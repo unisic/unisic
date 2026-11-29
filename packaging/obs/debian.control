@@ -19,7 +19,7 @@
 Source: unisic
 Section: graphics
 Priority: optional
-Maintainer: Unisic maintainers <unisic@debondor.com>
+Maintainer: Unisic maintainers <contact@unisic.app>
 Standards-Version: 4.7.0
 Homepage: https://github.com/unisic/unisic
 Build-Depends: debhelper-compat (= 13), cmake, ninja-build, g++, pkg-config,

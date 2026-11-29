@@ -1,4 +1,4 @@
-# Maintainer: Unisic maintainers <https://github.com/unisic/unisic/issues>
+# Maintainer: Unisic maintainers <contact@unisic.app>
 #
 # AUR binary package: repacks the .pkg.tar.zst that the release workflow
 # already builds inside an archlinux:base-devel container, so this is the

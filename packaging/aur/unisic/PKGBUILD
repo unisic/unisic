@@ -1,4 +1,4 @@
-# Maintainer: Unisic maintainers <https://github.com/unisic/unisic/issues>
+# Maintainer: Unisic maintainers <contact@unisic.app>
 #
 # AUR source package. Deliberately NOT a copy of packaging/arch/PKGBUILD:
 # that one feeds OBS and the GitHub release asset, and its unisic.install

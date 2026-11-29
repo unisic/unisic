@@ -607,7 +607,7 @@ install(FILES resources/icons/unisic.svg
 
 set(CPACK_PACKAGE_NAME "unisic")
 set(CPACK_PACKAGE_VENDOR "Unisic")
-set(CPACK_PACKAGE_CONTACT "Unisic maintainers")
+set(CPACK_PACKAGE_CONTACT "Unisic maintainers <contact@unisic.app>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Capture, annotate, record and share your screen on Linux Wayland")
 set(CPACK_PACKAGE_DESCRIPTION "Unisic covers the whole workflow after you press the hotkey: annotate on the selection overlay before the shot is taken, keep editing afterwards (blur, pixelate, numbered steps, crop, smart eraser), record the same region as GIF/MP4/WebM, and push the result to the clipboard, disk or a custom upload destination. Built for Wayland on legitimate APIs (xdg-desktop-portal, KWin ScreenShot2, PipeWire, KGlobalAccel), with a fully silent native capture path on KDE Plasma. Zero telemetry.")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/unisic/unisic")
@@ -615,7 +615,7 @@ set(CPACK_PACKAGE_VERSION ${UNISIC_VERSION_STRING})
 set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${UNISIC_VERSION_STRING}-${CMAKE_SYSTEM_PROCESSOR}")
 set(CPACK_STRIP_FILES TRUE)
 
-set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Unisic maintainers")
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Unisic maintainers <contact@unisic.app>")
 set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 # Everything the binary needs at RUNTIME that dpkg-shlibdeps cannot see for

@@ -141,7 +141,9 @@ Window {
     property int historyIndex: -1
     readonly property bool canUndo: historyIndex > 0
     readonly property bool canRedo: historyIndex < history.length - 1
-    readonly property bool edited: historyIndex > 0 && history[historyIndex] !== history[0]
+    // The loaded state, kept apart from history[0] because the 200-step cap shifts that out.
+    property string historyOrigin: ""
+    readonly property bool edited: historyIndex >= 0 && history[historyIndex] !== historyOrigin
     function snapshot() {
         return JSON.stringify({ s: trimStart, e: trimEnd, sp: splits, d: dropped, a: aspect,
                                 cp: cropPos, ss: shortSide, g: trackGains, m: trackMuted })
@@ -151,7 +153,9 @@ Window {
     function resetHistory() {
         if (historyIndex <= 0) {
             history = [snapshot()]
+            historyOrigin = history[0]
             historyIndex = 0
+            historyTimer.stop()     // the load's own changes are the origin, not an undo step
         }
     }
     function recordHistory() {

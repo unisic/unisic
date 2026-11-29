@@ -82,8 +82,13 @@ public:
     // Probe the audio streams (index + display label). No-op for GIF or once
     // a probe ran.
     Q_INVOKABLE void loadAudioTracks();
+    // Decode the frame at t at full size as PNG (frameGrabbed), off the GUI
+    // thread. Ignored while one is still decoding.
+    Q_INVOKABLE void grabFrame(qreal t);
 
 signals:
+    void frameGrabbed(const QByteArray &png);
+    void frameGrabFailed();
     void filmstripChanged();
     void keyframesChanged();
     void audioTracksChanged();
@@ -111,4 +116,5 @@ private:
     QVariantList m_audioTracks;
     bool m_audioProbed = false;
     QPointer<QProcess> m_audioProc;
+    QPointer<QProcess> m_frameProc;
 };

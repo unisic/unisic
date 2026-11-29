@@ -14,30 +14,30 @@
         <translation>录制失败：%1</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+13"/>
         <source>Could not move %1 to trash; the file is still on disk</source>
         <translation>无法将 %1 移到回收站，文件仍在磁盘上</translation>
     </message>
     <message>
-        <location line="+3548"/>
+        <location line="+3550"/>
         <location line="+1998"/>
         <location line="+20"/>
         <source>Copied to clipboard</source>
         <translation>已复制到剪贴板</translation>
     </message>
     <message>
-        <location line="-5020"/>
+        <location line="-5022"/>
         <location line="+25"/>
         <source>Nothing to recognize</source>
         <translation>没有可识别的内容</translation>
     </message>
     <message>
-        <location line="-727"/>
+        <location line="-725"/>
         <source>Unisic %1 installed - it will start on the next launch</source>
         <translation>Unisic %1 已安装，下次启动时将使用新版本</translation>
     </message>
     <message>
-        <location line="+705"/>
+        <location line="+703"/>
         <source>Recognizing text…</source>
         <translation>正在识别文本…</translation>
     </message>
@@ -82,7 +82,7 @@
         <translation>Dev: 形状编辑：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+5691"/>
+        <location filename="../src/AppContext.cpp" line="+5693"/>
         <location filename="../src/diag/SmokeTests.cpp" line="+818"/>
         <location line="+3619"/>
         <source>Quit</source>
@@ -124,7 +124,7 @@
         <translation>无法启动更新：%1</translation>
     </message>
     <message>
-        <location line="+1022"/>
+        <location line="+1020"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>读取按键需要访问输入设备。运行 “%1”，然后注销并重新登录。</translation>
     </message>
@@ -173,7 +173,7 @@
         <translation>无屏幕</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+586"/>
+        <location filename="../src/AppContext.cpp" line="+588"/>
         <source>No log file was opened for this run</source>
         <translation>本次运行没有打开日志文件</translation>
     </message>
@@ -482,7 +482,7 @@
     </message>
     <message>
         <location line="+148"/>
-        <location line="+28"/>
+        <location line="+26"/>
         <source>Instant replay failed: %1</source>
         <translation>即时回放失败：%1</translation>
     </message>
@@ -542,7 +542,7 @@
         <translation>未找到游戏窗口：正在录制整个屏幕</translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+111"/>
         <location line="+10"/>
         <source>Recording in %1…</source>
         <translation>将在 %1 秒后开始录制…</translation>
@@ -1269,7 +1269,7 @@
         <translation>剪辑未保存</translation>
     </message>
     <message>
-        <location line="+1119"/>
+        <location line="+1117"/>
         <location line="+1"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>选区太小，无法进行滚动截图</translation>
@@ -1286,7 +1286,7 @@
         <translation>正在保存剪辑…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+512"/>
+        <location filename="../src/AppContext.cpp" line="+514"/>
         <location line="+11"/>
         <source>Found.</source>
         <translation>已找到。</translation>
@@ -1883,12 +1883,12 @@
         <translation type="vanished">开始/保存即时回放</translation>
     </message>
     <message>
-        <location line="-4953"/>
+        <location line="-4955"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>没有名为 %1 的显示器。已连接的显示器：%2</translation>
     </message>
     <message>
-        <location line="+845"/>
+        <location line="+847"/>
         <source>Missing from this install. The Tesseract &quot;osd&quot; pack is required for OCR script detection.</source>
         <translation>当前安装缺少该组件。OCR 书写系统检测需要 Tesseract 的 “osd” 语言包。</translation>
     </message>
@@ -4141,7 +4141,7 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="+604"/>
+        <location filename="../src/record/GifRecorder.cpp" line="+606"/>
         <location line="+53"/>
         <source>Screen sharing was stopped</source>
         <translation>屏幕共享已停止</translation>
@@ -4208,7 +4208,7 @@
     </message>
     <message>
         <location line="+108"/>
-        <location line="+922"/>
+        <location line="+917"/>
         <location line="+51"/>
         <location line="+42"/>
         <location line="+155"/>
@@ -4216,7 +4216,7 @@
         <translation>无法启动 ffmpeg。是否已安装？</translation>
     </message>
     <message>
-        <location line="-1153"/>
+        <location line="-1148"/>
         <source>Recording encoder crashed</source>
         <translation>录制编码器崩溃了</translation>
     </message>
@@ -4236,7 +4236,7 @@
         <translation>pw-record 无法捕获所选应用的音频</translation>
     </message>
     <message>
-        <location line="+197"/>
+        <location line="+192"/>
         <source>Recording encoder is not running</source>
         <translation>录制编码器未运行</translation>
     </message>
@@ -11103,7 +11103,7 @@ Applies to the next capture.</source>
 <context>
     <name>TrimController</name>
     <message>
-        <location filename="../src/record/TrimController.cpp" line="+246"/>
+        <location filename="../src/record/TrimController.cpp" line="+287"/>
         <source>Track %1</source>
         <translation>音轨 %1</translation>
     </message>
@@ -11112,12 +11112,12 @@ Applies to the next capture.</source>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="+12"/>
-        <location line="+505"/>
+        <location line="+664"/>
         <source>Trim recording</source>
         <translation>剪辑录像</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+77"/>
         <source>Ctrl+S</source>
         <translation>Ctrl+S</translation>
     </message>
@@ -11132,12 +11132,13 @@ Applies to the next capture.</source>
         <translation>最大化</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="-245"/>
+        <location line="+251"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location line="+198"/>
+        <location line="+210"/>
         <source>Zoom out (-)</source>
         <translation>缩小 (-)</translation>
     </message>
@@ -11162,7 +11163,7 @@ Applies to the next capture.</source>
         <translation>移除此片段 (Del)</translation>
     </message>
     <message>
-        <location line="+94"/>
+        <location line="+98"/>
         <source>No thumbnails for this file</source>
         <translation>此文件没有缩略图</translation>
     </message>
@@ -11172,7 +11173,7 @@ Applies to the next capture.</source>
         <translation>正在加载缩略图…</translation>
     </message>
     <message>
-        <location line="+178"/>
+        <location line="+180"/>
         <source>Playhead</source>
         <translation>播放头</translation>
     </message>
@@ -11182,7 +11183,7 @@ Applies to the next capture.</source>
         <translation>%1，共 %2 秒。方向键微调，Home 和 End 跳转。</translation>
     </message>
     <message>
-        <location line="+60"/>
+        <location line="+71"/>
         <source>Trim start</source>
         <translation>剪辑起点</translation>
     </message>
@@ -11202,7 +11203,7 @@ Applies to the next capture.</source>
         <translation>%1 秒。按 O 键将其移到播放头。</translation>
     </message>
     <message>
-        <location line="-386"/>
+        <location line="-414"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -11211,22 +11212,20 @@ Applies to the next capture.</source>
         <translation type="vanished">选区：%1 → %2（%3）</translation>
     </message>
     <message>
-        <location line="-16"/>
         <source>Play the selection (Space)</source>
-        <translation>播放选区（空格键）</translation>
+        <translation type="vanished">播放选区（空格键）</translation>
     </message>
     <message>
-        <location line="+10"/>
         <source>Loop the selection (L)</source>
-        <translation>循环播放选区（L）</translation>
+        <translation type="vanished">循环播放选区（L）</translation>
     </message>
     <message>
-        <location line="+63"/>
+        <location line="+71"/>
         <source>Set start (I)</source>
         <translation>设置起点（I）</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Set end (O)</source>
         <translation>设置终点（O）</translation>
     </message>
@@ -11239,7 +11238,7 @@ Applies to the next capture.</source>
         <translation type="vanished">起点：%1 秒</translation>
     </message>
     <message>
-        <location line="+481"/>
+        <location line="+494"/>
         <location line="+7"/>
         <source>Start</source>
         <translation>起点</translation>
@@ -11285,7 +11284,184 @@ Applies to the next capture.</source>
         <translation>快速无损剪辑</translation>
     </message>
     <message>
-        <location line="-142"/>
+        <location line="-1361"/>
+        <source>Discard your changes?</source>
+        <translation>放弃更改？</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The cut, crop and audio changes are not saved. Close the trim window and discard them?</source>
+        <translation>剪切、裁剪和音频更改尚未保存。要关闭剪辑窗口并放弃这些更改吗？</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Discard</source>
+        <translation>放弃</translation>
+    </message>
+    <message>
+        <location line="+181"/>
+        <location line="+2"/>
+        <source>Could not read this frame</source>
+        <translation>无法读取此帧</translation>
+    </message>
+    <message>
+        <location line="+108"/>
+        <location line="+1"/>
+        <source>Play or pause</source>
+        <translation>播放或暂停</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Back 10 seconds</source>
+        <translation>后退 10 秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Forward 10 seconds</source>
+        <translation>前进 10 秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Back 5 seconds</source>
+        <translation>后退 5 秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Forward 5 seconds</source>
+        <translation>前进 5 秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Previous frame</source>
+        <translation>上一帧</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Next frame</source>
+        <translation>下一帧</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Slower preview</source>
+        <translation>减慢预览</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Faster preview</source>
+        <translation>加快预览</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Jump to the start of the selection</source>
+        <translation>跳到选区开头</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Jump to the end of the selection</source>
+        <translation>跳到选区结尾</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Set start at the playhead</source>
+        <translation>在播放头处设置起点</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Set end at the playhead</source>
+        <translation>在播放头处设置终点</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Split at the playhead</source>
+        <translation>在播放头处分割</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Remove or restore the part under the playhead</source>
+        <translation>删除或恢复播放头下的部分</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Loop the selection</source>
+        <translation>循环播放选区</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open this frame in the editor</source>
+        <translation>在编辑器中打开此帧</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zoom in on the timeline</source>
+        <translation>放大时间轴</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zoom out</source>
+        <translation>缩小</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show the whole timeline</source>
+        <translation>显示整个时间轴</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Undo</source>
+        <translation>撤销</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Redo</source>
+        <translation>重做</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Show / hide this list</source>
+        <translation>显示 / 隐藏此列表</translation>
+    </message>
+    <message>
+        <location line="+188"/>
+        <source>Undo (Ctrl+Z)</source>
+        <translation>撤销 (Ctrl+Z)</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Redo (Ctrl+Shift+Z)</source>
+        <translation>重做 (Ctrl+Shift+Z)</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Keyboard shortcuts (?)</source>
+        <translation>键盘快捷键（?）</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Open this frame in the editor (F)</source>
+        <translation>在编辑器中打开此帧 (F)</translation>
+    </message>
+    <message>
+        <location line="+203"/>
+        <source>Play the selection (Space, K)</source>
+        <translation>播放选区（空格键，K）</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Loop the selection (R)</source>
+        <translation>循环播放选区（R）</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Playback speed</source>
+        <translation>播放速度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>&lt; slower, &gt; faster. The saved clip keeps its speed.</source>
+        <translation>&lt; 减慢，&gt; 加快。保存的片段保持原速。</translation>
+    </message>
+    <message>
+        <location line="+455"/>
         <source>Trim options</source>
         <translation>剪辑选项</translation>
     </message>
@@ -11418,12 +11594,13 @@ Applies to the next capture.</source>
         <translation type="vanished">取消</translation>
     </message>
     <message>
-        <location line="-794"/>
+        <location line="-1048"/>
+        <location line="+225"/>
         <source>Save trimmed copy</source>
         <translation>保存剪辑副本</translation>
     </message>
     <message>
-        <location line="+145"/>
+        <location line="+146"/>
         <source>First frame · %1</source>
         <translation>第一帧 · %1</translation>
     </message>
@@ -12668,7 +12845,7 @@ Applies to the next capture.</source>
 <context>
     <name>VideoPreview</name>
     <message>
-        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="+165"/>
+        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="+170"/>
         <source>Pause</source>
         <translation>暂停</translation>
     </message>

@@ -43,6 +43,7 @@ Window {
             trimEnd = duration
         if (viewLen <= 0 || viewLen > duration)
             setView(0, duration)
+        resetHistory()
     }
     // Playback previews the CUT, not the file: it stays inside the selection and
     // (by default) loops it, so hitting play answers "what will I get?".
@@ -70,7 +71,8 @@ Window {
         if (isNaN(s) || s < 0) s = 0
         const m = Math.floor(s / 60)
         const sec = s - m * 60
-        return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1)
+        // Hundredths: one frame at 30-60 fps is 0.02-0.03 s, so a frame step shows.
+        return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(2)
     }
     function setStart(t) {
         let v = Math.max(0, Math.min(t, trimEnd - 0.1))
@@ -131,6 +133,100 @@ Window {
                             : dropped.filter(function(k) { return k !== part.key })
     }
     function clearCuts() { splits = []; dropped = [] }
+
+    // Undo: a snapshot of every edit once it settles (a drag is one step), so
+    // the change handlers below need no per-action bookkeeping. 200 steps of
+    // a few hundred bytes each.
+    property var history: []
+    property int historyIndex: -1
+    readonly property bool canUndo: historyIndex > 0
+    readonly property bool canRedo: historyIndex < history.length - 1
+    readonly property bool edited: historyIndex > 0 && history[historyIndex] !== history[0]
+    function snapshot() {
+        return JSON.stringify({ s: trimStart, e: trimEnd, sp: splits, d: dropped, a: aspect,
+                                cp: cropPos, ss: shortSide, g: trackGains, m: trackMuted })
+    }
+    // What loading fills in (the player's own length, the audio tracks) is the
+    // starting point, not an edit - as long as nothing was edited yet.
+    function resetHistory() {
+        if (historyIndex <= 0) {
+            history = [snapshot()]
+            historyIndex = 0
+        }
+    }
+    function recordHistory() {
+        if (activeHandle !== 0) {
+            historyTimer.restart()      // still dragging
+            return
+        }
+        const snap = snapshot()
+        if (historyIndex >= 0 && history[historyIndex] === snap)
+            return
+        const h = history.slice(0, historyIndex + 1)
+        h.push(snap)
+        if (h.length > 200)
+            h.shift()
+        history = h
+        historyIndex = h.length - 1
+    }
+    // An edit still inside its settle time is recorded first, so undo takes it back.
+    function flushHistory() {
+        if (historyTimer.running) {
+            historyTimer.stop()
+            recordHistory()
+        }
+    }
+    function restore(i) {
+        if (i < 0 || i >= history.length)
+            return
+        const o = JSON.parse(history[i])
+        historyIndex = i
+        trimStart = o.s; trimEnd = o.e; splits = o.sp; dropped = o.d
+        aspect = o.a; cropPos = o.cp; shortSide = o.ss; trackGains = o.g; trackMuted = o.m
+        historyTimer.stop()             // the restored state is already recorded
+    }
+    // Preview speed, YouTube's steps; the saved clip keeps the real speed.
+    readonly property var speeds: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+    property int speedIndex: 3
+    function stepSpeed(n) { speedIndex = Math.max(0, Math.min(speeds.length - 1, speedIndex + n)) }
+
+    // The player shows the frame that started at or before the playhead, while
+    // ffmpeg's -ss takes the first frame at or after it: aim half a frame
+    // before the shown frame's start so rounding cannot pick a neighbor.
+    function grabFrame() {
+        trimController.grabFrame(Math.max(0, (Math.floor(playhead / frameDur + 0.001) - 0.5) * frameDur))
+    }
+
+    // Closing with edits asks first, as the editor does; saving closes freely.
+    property bool closeConfirmed: false
+    onClosing: (close) => {
+        flushHistory()
+        if (edited && !closeConfirmed) {
+            close.accepted = false
+            discardTrim.open()
+        }
+    }
+    UConfirmDialog {
+        id: discardTrim
+        title: qsTr("Discard your changes?")
+        text: qsTr("The cut, crop and audio changes are not saved. Close the trim window and discard them?")
+        confirmText: qsTr("Discard")
+        destructive: true
+        onAccepted: { trimWindow.closeConfirmed = true; trimWindow.close() }
+    }
+
+    function undo() { flushHistory(); restore(historyIndex - 1) }
+    function redo() { flushHistory(); restore(historyIndex + 1) }
+    Timer { id: historyTimer; interval: 400; onTriggered: trimWindow.recordHistory() }
+    onTrimStartChanged: historyTimer.restart()
+    onTrimEndChanged: historyTimer.restart()
+    onSplitsChanged: historyTimer.restart()
+    onDroppedChanged: historyTimer.restart()
+    onAspectChanged: historyTimer.restart()
+    onCropPosChanged: historyTimer.restart()
+    onShortSideChanged: historyTimer.restart()
+    onTrackGainsChanged: historyTimer.restart()
+    onTrackMutedChanged: historyTimer.restart()
     // Where playback goes from t when t sits in a dropped part: the next kept
     // part's start, or -1 when none follows.
     function nextKeptFrom(t) {
@@ -181,6 +277,7 @@ Window {
             shortSide: shortSide,
             name: clipName.trim()
         })
+        closeConfirmed = true
         close()
     }
 
@@ -232,6 +329,9 @@ Window {
             return
         if (item.playing) {
             item.pause()
+            // The paused picture can run a frame or two past the last position
+            // tick; seek back onto it so I/O and F take the frame on screen.
+            seekTo(playhead)
             return
         }
         // Play always previews the clip: land inside a kept part first.
@@ -279,6 +379,7 @@ Window {
         // fit and never re-renders the strip on resize.
         trimController.buildFilmstrip(48, 72)
         trimController.loadAudioTracks()
+        resetHistory()
     }
     onLosslessChanged: {
         if (lossless) {
@@ -288,6 +389,11 @@ Window {
     }
     Connections {
         target: trimController
+        function onFrameGrabbed(png) {
+            if (!App.openImageData(png))
+                App.showToast(qsTr("Could not read this frame"), true)
+        }
+        function onFrameGrabFailed() { App.showToast(qsTr("Could not read this frame"), true) }
         function onKeyframesChanged() {
             if (trimWindow.snapping)
                 trimWindow.setStart(trimWindow.trimStart)
@@ -300,6 +406,7 @@ Window {
             }
             trimWindow.trackGains = gains
             trimWindow.trackMuted = flags
+            trimWindow.resetHistory()
         }
     }
     // Keep the preview on the cut: stop (or loop) at the out-point. The seek is
@@ -390,6 +497,38 @@ Window {
         }
     }
 
+    // Keep in sync with the `keys` handler below: this list is only its display.
+    UShortcutsHelp {
+        id: trimShortcuts
+        model: [
+            { keys: ["Space"], label: qsTr("Play or pause") },
+            { keys: ["K"], label: qsTr("Play or pause") },
+            { keys: ["J"], label: qsTr("Back 10 seconds") },
+            { keys: ["L"], label: qsTr("Forward 10 seconds") },
+            { keys: ["←"], label: qsTr("Back 5 seconds") },
+            { keys: ["→"], label: qsTr("Forward 5 seconds") },
+            { keys: [","], label: qsTr("Previous frame") },
+            { keys: ["."], label: qsTr("Next frame") },
+            { keys: ["<"], label: qsTr("Slower preview") },
+            { keys: [">"], label: qsTr("Faster preview") },
+            { keys: ["Home"], label: qsTr("Jump to the start of the selection") },
+            { keys: ["End"], label: qsTr("Jump to the end of the selection") },
+            { keys: ["I"], label: qsTr("Set start at the playhead") },
+            { keys: ["O"], label: qsTr("Set end at the playhead") },
+            { keys: ["S"], label: qsTr("Split at the playhead") },
+            { keys: ["Del"], label: qsTr("Remove or restore the part under the playhead") },
+            { keys: ["R"], label: qsTr("Loop the selection") },
+            { keys: ["F"], label: qsTr("Open this frame in the editor") },
+            { keys: ["+"], label: qsTr("Zoom in on the timeline") },
+            { keys: ["-"], label: qsTr("Zoom out") },
+            { keys: ["0"], label: qsTr("Show the whole timeline") },
+            { keys: ["Ctrl", "Z"], label: qsTr("Undo") },
+            { keys: ["Ctrl", "Shift", "Z"], label: qsTr("Redo") },
+            { keys: ["Ctrl", "S"], label: qsTr("Save trimmed copy") },
+            { keys: ["Ctrl", "W"], label: qsTr("Close") },
+            { keys: ["?"], label: qsTr("Show / hide this list") },
+        ]
+    }
     // One group of the settings column: a hairline above, the small uppercase
     // label, then its rows.
     component Section: Column {
@@ -421,8 +560,11 @@ Window {
         Accessible.ignored: true
     }
 
-    // Keyboard: space play/pause, I/O mark in-out at playhead, arrows scrub,
-    // comma/period step one frame, Home/End jump to the cut edges, L loops,
+    // Keyboard: space or K play/pause, I/O mark in-out at playhead, arrows jump
+    // 5 s and J/L 10 s, comma/period step one frame, Home/End jump to the cut
+    // edges, R loops, < and > (Shift+comma/period on US keys) change the preview speed, F opens the
+    // frame in the editor, Ctrl+Z/Ctrl+Shift+Z undo and redo, ? or Ctrl+/
+    // shows the list (trimShortcuts),
     // S splits at the playhead, Delete drops or restores the part under it,
     // +/- zoom the timeline and 0 fits it, Ctrl+S saves, Ctrl+W closes.
     //
@@ -445,19 +587,36 @@ Window {
             if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_S) {
                 trimWindow.save(); e.accepted = true; return
             }
+            if ((e.modifiers & Qt.ControlModifier) && (e.key === Qt.Key_Z || e.key === Qt.Key_Y)) {
+                if (e.key === Qt.Key_Y || (e.modifiers & Qt.ShiftModifier))
+                    trimWindow.redo()
+                else
+                    trimWindow.undo()
+                e.accepted = true; return
+            }
+            if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_Slash || e.key === Qt.Key_Question) {
+                trimShortcuts.opened ? trimShortcuts.close() : trimShortcuts.open(); e.accepted = true; return
+            }
             if (!hasPreview || !UKeys.unmodified(e) && e.modifiers !== Qt.ShiftModifier) return
+            // YouTube's keys: K plays, J/L jump 10 s, arrows 5 s, comma/period one frame.
             switch (e.key) {
-            case Qt.Key_Space: trimWindow.playPause(); e.accepted = true; break
+            case Qt.Key_Space:
+            case Qt.Key_K: trimWindow.playPause(); e.accepted = true; break
             case Qt.Key_I: setStart(playhead); e.accepted = true; break
             case Qt.Key_O: setEnd(playhead); e.accepted = true; break
-            case Qt.Key_Left: seekTo(playhead - (e.modifiers & Qt.ShiftModifier ? 5 : 1)); e.accepted = true; break
-            case Qt.Key_Right: seekTo(playhead + (e.modifiers & Qt.ShiftModifier ? 5 : 1)); e.accepted = true; break
+            case Qt.Key_Left: seekTo(playhead - 5); e.accepted = true; break
+            case Qt.Key_Right: seekTo(playhead + 5); e.accepted = true; break
+            case Qt.Key_J: seekTo(playhead - 10); e.accepted = true; break
+            case Qt.Key_L: seekTo(playhead + 10); e.accepted = true; break
             case Qt.Key_Home: seekTo(trimWindow.trimStart); e.accepted = true; break
             case Qt.Key_End: seekTo(trimWindow.endPreviewTime()); e.accepted = true; break
-            case Qt.Key_L: trimWindow.loopSelection = !trimWindow.loopSelection; e.accepted = true; break
+            case Qt.Key_R: trimWindow.loopSelection = !trimWindow.loopSelection; e.accepted = true; break
             case Qt.Key_S: trimWindow.splitAt(playhead); e.accepted = true; break
             case Qt.Key_Delete:
             case Qt.Key_Backspace: trimWindow.toggleDropAt(playhead); e.accepted = true; break
+            case Qt.Key_F: trimWindow.grabFrame(); e.accepted = true; break
+            case Qt.Key_Less: trimWindow.stepSpeed(-1); e.accepted = true; break
+            case Qt.Key_Greater: trimWindow.stepSpeed(1); e.accepted = true; break
             case Qt.Key_Comma: trimWindow.stepFrame(-1); e.accepted = true; break
             case Qt.Key_Period: trimWindow.stepFrame(1); e.accepted = true; break
             case Qt.Key_Plus:
@@ -549,6 +708,41 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
+                UIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 30
+                    iconName: "line-undo"
+                    iconSize: 16
+                    enabled: trimWindow.canUndo || historyTimer.running
+                    tooltip: qsTr("Undo (Ctrl+Z)")
+                    onClicked: trimWindow.undo()
+                }
+                UIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 30
+                    iconName: "line-redo"
+                    iconSize: 16
+                    enabled: trimWindow.canRedo
+                    tooltip: qsTr("Redo (Ctrl+Shift+Z)")
+                    onClicked: trimWindow.redo()
+                }
+                UIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 30
+                    iconName: "line-keyboard"
+                    iconSize: 16
+                    tooltip: qsTr("Keyboard shortcuts (?)")
+                    onClicked: trimShortcuts.open()
+                }
+                UIconButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 30
+                    iconName: "line-camera"
+                    iconSize: 16
+                    enabled: hasPreview
+                    tooltip: qsTr("Open this frame in the editor (F)")
+                    onClicked: trimWindow.grabFrame()
+                }
                 UButton {
                     anchors.verticalCenter: parent.verticalCenter
                     compact: true
@@ -620,6 +814,7 @@ Window {
                         fileUrl: App.fileDragUri(trimSourcePath)
                         trackGains: trimWindow.liveGains
                         mixTrack: trimWindow.mixTrackIndex
+                        playbackRate: trimWindow.speeds[trimWindow.speedIndex]
                     }
                 }
 
@@ -748,7 +943,7 @@ Window {
                                 iconName: (previewLoader.item && previewLoader.item.playing) ? "pause" : "play"
                                 iconSize: 18
                                 enabled: hasPreview
-                                tooltip: qsTr("Play the selection (Space)")
+                                tooltip: qsTr("Play the selection (Space, K)")
                                 onClicked: trimWindow.playPause()
                             }
                             UIconButton {
@@ -758,7 +953,7 @@ Window {
                                 iconSize: 18
                                 enabled: hasPreview
                                 active: trimWindow.loopSelection
-                                tooltip: qsTr("Loop the selection (L)")
+                                tooltip: qsTr("Loop the selection (R)")
                                 onClicked: trimWindow.loopSelection = !trimWindow.loopSelection
                             }
                             Item { width: 8; height: 1 }
@@ -768,6 +963,17 @@ Window {
                                 color: hasPreview ? Theme.textPrimary : Theme.textTertiary
                                 font.family: "monospace"
                                 font.pixelSize: 12
+                            }
+                            Item { width: 4; height: 1 }
+                            UComboBox {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 76; height: 30
+                                enabled: hasPreview
+                                model: trimWindow.speeds.map(function(s) { return s + "×" })
+                                currentIndex: trimWindow.speedIndex
+                                accessibleName: qsTr("Playback speed")
+                                accessibleDescription: qsTr("< slower, > faster. The saved clip keeps its speed.")
+                                onActivated: (i) => trimWindow.speedIndex = i
                             }
                         }
                         Row {
@@ -816,20 +1022,24 @@ Window {
                                 onClicked: trimWindow.toggleDropAt(trimWindow.playhead)
                             }
                             Sep { anchors.verticalCenter: parent.verticalCenter }
-                            UButton {
+                            // Icons, not text buttons: translated labels did not fit
+                            // beside the speed control at the minimum window width.
+                            UIconButton {
                                 anchors.verticalCenter: parent.verticalCenter
-                                compact: true; height: 30; cornerRadius: 7
-                                variant: "outline"
+                                width: 30; height: 30
+                                iconName: "line-mark-in"
+                                iconSize: 16
                                 enabled: hasPreview
-                                text: qsTr("Set start (I)")
+                                tooltip: qsTr("Set start (I)")
                                 onClicked: trimWindow.setStart(trimWindow.playhead)
                             }
-                            UButton {
+                            UIconButton {
                                 anchors.verticalCenter: parent.verticalCenter
-                                compact: true; height: 30; cornerRadius: 7
-                                variant: "outline"
+                                width: 30; height: 30
+                                iconName: "line-mark-out"
+                                iconSize: 16
                                 enabled: hasPreview
-                                text: qsTr("Set end (O)")
+                                tooltip: qsTr("Set end (O)")
                                 onClicked: trimWindow.setEnd(trimWindow.playhead)
                             }
                         }
@@ -1035,7 +1245,9 @@ Window {
                                     pressLength = trimWindow.trimEnd - trimWindow.trimStart
                                     pressSplits = trimWindow.splits
                                     pressDropped = trimWindow.dropped
-                                    mode = inSelection(m.x) ? 1 : 0
+                                    // A selection of the whole video cannot move, so there a
+                                    // drag scrubs; it used to do nothing and land on the start.
+                                    mode = inSelection(m.x) && pressLength < trimWindow.duration - 0.01 ? 1 : 0
                                     if (mode === 0)
                                         trimWindow.seekTo(timeline.timeAt(m.x))
                                 }
@@ -1110,6 +1322,17 @@ Window {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: 10; height: 10; radius: 5
                                 color: Theme.textPrimary
+                            }
+                            // Grab the line or its knob and drag, also inside a
+                            // selection, where a drag on the strip moves the selection.
+                            MouseArea {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 16; height: parent.height
+                                cursorShape: Qt.SizeHorCursor
+                                function timeAtPointer(m) { return timeline.timeAt(mapToItem(track, m.x, 0).x) }
+                                onPressed: (m) => trimWindow.scrubTo(timeAtPointer(m))
+                                onPositionChanged: (m) => { if (pressed) trimWindow.scrubTo(timeAtPointer(m)) }
+                                onReleased: (m) => trimWindow.scrubTo(timeAtPointer(m))
                             }
                         }
 

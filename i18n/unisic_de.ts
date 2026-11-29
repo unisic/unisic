@@ -14,7 +14,7 @@
         <translation>Aufnahme fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="404"/>
+        <location filename="../src/AppContext.cpp" line="402"/>
         <source>Could not move %1 to trash; the file is still on disk</source>
         <translation>%1 konnte nicht in den Papierkorb verschoben werden; die Datei liegt weiterhin auf der Festplatte</translation>
     </message>
@@ -26,8 +26,8 @@
         <translation>In die Zwischenablage kopiert</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="950"/>
-        <location filename="../src/AppContext.cpp" line="975"/>
+        <location filename="../src/AppContext.cpp" line="948"/>
+        <location filename="../src/AppContext.cpp" line="973"/>
         <source>Nothing to recognize</source>
         <translation>Nichts zu erkennen</translation>
     </message>
@@ -37,32 +37,32 @@
         <translation>Unisic %1 wurde installiert - es startet beim nächsten Start</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="953"/>
+        <location filename="../src/AppContext.cpp" line="951"/>
         <source>Recognizing text…</source>
         <translation>Text wird erkannt…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="958"/>
+        <location filename="../src/AppContext.cpp" line="956"/>
         <source>No text found</source>
         <translation>Kein Text gefunden</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="961"/>
+        <location filename="../src/AppContext.cpp" line="959"/>
         <source>Text copied</source>
         <translation>Text kopiert</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1173"/>
+        <location filename="../src/AppContext.cpp" line="1171"/>
         <source>Capture failed: %1</source>
         <translation>Aufnahme fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1180"/>
+        <location filename="../src/AppContext.cpp" line="1178"/>
         <source>. Install Unisic (sudo cmake --install build) and launch it from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.</source>
         <translation>. Installieren Sie Unisic (sudo cmake --install build) und starten Sie es aus dem Anwendungsmenü, damit KDE ihm die Rechte erteilt, und prüfen Sie, ob xdg-desktop-portal-kde läuft.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1193"/>
+        <location filename="../src/AppContext.cpp" line="1191"/>
         <source>. Install &apos;grim&apos; (works on sway/niri/Hyprland-style compositors) or an xdg-desktop-portal backend for your desktop.</source>
         <translation>. Installieren Sie „grim“ (für Compositors wie sway/niri/Hyprland) oder das xdg-desktop-portal-Backend Ihrer Arbeitsumgebung.</translation>
     </message>
@@ -124,46 +124,46 @@
         <translation>Die Aktualisierung konnte nicht gestartet werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1260"/>
+        <location filename="../src/AppContext.cpp" line="1258"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>Zum Mitlesen von Tastendrücken wird Zugriff auf die Eingabegeräte benötigt. Führen Sie „%1“ aus und melden Sie sich danach ab und wieder an.</translation>
     </message>
     <message>
+        <location filename="../src/AppContext.cpp" line="1613"/>
         <location filename="../src/AppContext.cpp" line="1615"/>
-        <location filename="../src/AppContext.cpp" line="1617"/>
+        <location filename="../src/AppContext.cpp" line="1702"/>
         <location filename="../src/AppContext.cpp" line="1704"/>
-        <location filename="../src/AppContext.cpp" line="1706"/>
-        <location filename="../src/AppContext.cpp" line="1716"/>
+        <location filename="../src/AppContext.cpp" line="1714"/>
         <source>Empty capture</source>
         <translation>Leere Aufnahme</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1674"/>
+        <location filename="../src/AppContext.cpp" line="1672"/>
         <source>No region to re-capture</source>
         <translation>Kein Bereich zum erneuten Aufnehmen</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1675"/>
+        <location filename="../src/AppContext.cpp" line="1673"/>
         <source>No region to re-capture yet - take a region screenshot first</source>
         <translation>Es gibt noch keinen Bereich zum erneuten Aufnehmen - nehmen Sie zuerst einen Bereich auf</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1684"/>
+        <location filename="../src/AppContext.cpp" line="1682"/>
         <source>Region&apos;s screen is no longer connected</source>
         <translation>Der Bildschirm dieses Bereichs ist nicht mehr angeschlossen</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1685"/>
+        <location filename="../src/AppContext.cpp" line="1683"/>
         <source>The screen that region was on is no longer connected</source>
         <translation>Der Bildschirm, auf dem dieser Bereich lag, ist nicht mehr angeschlossen</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1717"/>
+        <location filename="../src/AppContext.cpp" line="1715"/>
         <source>The stored region no longer fits that screen</source>
         <translation>Der gespeicherte Bereich passt nicht mehr auf diesen Bildschirm</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1842"/>
+        <location filename="../src/AppContext.cpp" line="1840"/>
         <source>Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.</source>
         <translation>Das Aufzeichnen eines einzelnen Fensters setzt eine Fensterauswahl voraus, die diese Arbeitsumgebung nicht anbietet - nehmen Sie stattdessen den Bildschirm oder einen Bereich auf.</translation>
     </message>
@@ -538,57 +538,57 @@
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="370"/>
-        <location filename="../src/AppContext.cpp" line="398"/>
+        <location filename="../src/AppContext.cpp" line="396"/>
         <source>Instant replay failed: %1</source>
         <translation>Die Sofortwiedergabe konnte nicht gespeichert werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1151"/>
-        <location filename="../src/AppContext.cpp" line="1156"/>
+        <location filename="../src/AppContext.cpp" line="1149"/>
+        <location filename="../src/AppContext.cpp" line="1154"/>
         <source>Capture in %1…</source>
         <translation>Aufnahme in %1…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1187"/>
+        <location filename="../src/AppContext.cpp" line="1185"/>
         <source>. GNOME is blocking silent screenshots for Unisic - run &quot;flatpak permission-reset screenshot&quot; and retry, and check that xdg-desktop-portal-gnome is running.</source>
         <translation>. GNOME blockiert stille Bildschirmfotos für Unisic - führen Sie „flatpak permission-reset screenshot“ aus, versuchen Sie es erneut und prüfen Sie, ob xdg-desktop-portal-gnome läuft.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1248"/>
+        <location filename="../src/AppContext.cpp" line="1246"/>
         <source>Reading mouse clicks needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>Zum Mitlesen von Mausklicks wird Zugriff auf die Eingabegeräte benötigt. Führen Sie „%1“ aus und melden Sie sich danach ab und wieder an.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1403"/>
-        <location filename="../src/AppContext.cpp" line="1416"/>
-        <location filename="../src/AppContext.cpp" line="1448"/>
-        <location filename="../src/AppContext.cpp" line="1458"/>
-        <location filename="../src/AppContext.cpp" line="1543"/>
-        <location filename="../src/AppContext.cpp" line="1554"/>
-        <location filename="../src/AppContext.cpp" line="1596"/>
-        <location filename="../src/AppContext.cpp" line="1607"/>
-        <location filename="../src/AppContext.cpp" line="1652"/>
-        <location filename="../src/AppContext.cpp" line="1696"/>
-        <location filename="../src/AppContext.cpp" line="1752"/>
-        <location filename="../src/AppContext.cpp" line="1763"/>
+        <location filename="../src/AppContext.cpp" line="1401"/>
+        <location filename="../src/AppContext.cpp" line="1414"/>
+        <location filename="../src/AppContext.cpp" line="1446"/>
+        <location filename="../src/AppContext.cpp" line="1456"/>
+        <location filename="../src/AppContext.cpp" line="1541"/>
+        <location filename="../src/AppContext.cpp" line="1552"/>
+        <location filename="../src/AppContext.cpp" line="1594"/>
+        <location filename="../src/AppContext.cpp" line="1605"/>
+        <location filename="../src/AppContext.cpp" line="1650"/>
+        <location filename="../src/AppContext.cpp" line="1694"/>
+        <location filename="../src/AppContext.cpp" line="1750"/>
+        <location filename="../src/AppContext.cpp" line="1761"/>
         <location filename="../src/main.cpp" line="358"/>
         <source>Another capture is already active</source>
         <translation>Es läuft bereits eine andere Aufnahme</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1479"/>
-        <location filename="../src/AppContext.cpp" line="1510"/>
-        <location filename="../src/AppContext.cpp" line="1574"/>
+        <location filename="../src/AppContext.cpp" line="1477"/>
+        <location filename="../src/AppContext.cpp" line="1508"/>
+        <location filename="../src/AppContext.cpp" line="1572"/>
         <source>Capture canceled</source>
         <translation>Aufnahme abgebrochen</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1945"/>
+        <location filename="../src/AppContext.cpp" line="1943"/>
         <source>Start instant replay first</source>
         <translation>Starten Sie zuerst die Sofortwiedergabe</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1953"/>
+        <location filename="../src/AppContext.cpp" line="1951"/>
         <source>Saving instant replay…</source>
         <translation>Sofortwiedergabe wird gespeichert…</translation>
     </message>
@@ -1269,19 +1269,19 @@
         <translation>Clip nicht gespeichert</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1490"/>
-        <location filename="../src/AppContext.cpp" line="1491"/>
+        <location filename="../src/AppContext.cpp" line="1488"/>
+        <location filename="../src/AppContext.cpp" line="1489"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>Die Auswahl ist zu klein für die Aufnahme mit Scrollen</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1896"/>
+        <location filename="../src/AppContext.cpp" line="1894"/>
         <source>No window to record. Click the window first, then start the recording.</source>
         <translation>Kein Fenster zum Aufnehmen. Klicke zuerst auf das Fenster und starte dann die Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="69"/>
-        <location filename="../src/AppContext.cpp" line="1951"/>
+        <location filename="../src/AppContext.cpp" line="1949"/>
         <source>Saving clip…</source>
         <translation>Clip wird gespeichert…</translation>
     </message>
@@ -2098,12 +2098,12 @@
         <translation type="vanished">Hochgeladen, aber is.gd konnte den Link nicht kürzen (%1). Der vollständige Link wird verwendet.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1641"/>
+        <location filename="../src/AppContext.cpp" line="1639"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>Kein Monitor mit dem Namen %1. Angeschlossen: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2080"/>
+        <location filename="../src/AppContext.cpp" line="2078"/>
         <source>No game window found: recording the whole screen</source>
         <translation>Kein Spielfenster gefunden: der ganze Bildschirm wird aufgenommen</translation>
     </message>
@@ -4359,63 +4359,63 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="604"/>
-        <location filename="../src/record/GifRecorder.cpp" line="657"/>
+        <location filename="../src/record/GifRecorder.cpp" line="606"/>
+        <location filename="../src/record/GifRecorder.cpp" line="659"/>
         <source>Screen sharing was stopped</source>
         <translation>Die Bildschirmfreigabe wurde beendet</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="629"/>
+        <location filename="../src/record/GifRecorder.cpp" line="631"/>
         <source>No window was picked</source>
         <translation>Es wurde kein Fenster ausgewählt</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="635"/>
+        <location filename="../src/record/GifRecorder.cpp" line="637"/>
         <source>Failed to start the window recording</source>
         <translation>Die Fensteraufnahme konnte nicht gestartet werden</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="723"/>
+        <location filename="../src/record/GifRecorder.cpp" line="725"/>
         <source>The shared screen doesn&apos;t match the one the region was selected on - pick &quot;%1&quot; in the sharing dialog</source>
         <translation>Der freigegebene Bildschirm ist nicht der, auf dem der Bereich ausgewählt wurde - wählen Sie „%1“ im Freigabedialog</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="768"/>
+        <location filename="../src/record/GifRecorder.cpp" line="770"/>
         <source>Failed to connect to the PipeWire stream</source>
         <translation>Die Verbindung zum PipeWire-Stream ist fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="781"/>
+        <location filename="../src/record/GifRecorder.cpp" line="783"/>
         <source>No screen is available to record</source>
         <translation>Es ist kein Bildschirm zum Aufnehmen verfügbar</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="800"/>
+        <location filename="../src/record/GifRecorder.cpp" line="802"/>
         <source>Failed to start X11 screen capture</source>
         <translation>Die X11-Bildschirmaufnahme konnte nicht gestartet werden</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="829"/>
+        <location filename="../src/record/GifRecorder.cpp" line="831"/>
         <source>PipeWire returned an invalid stream size</source>
         <translation>PipeWire hat eine ungültige Streamgröße geliefert</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="867"/>
+        <location filename="../src/record/GifRecorder.cpp" line="869"/>
         <source>Selected recording region is outside the chosen screen stream</source>
         <translation>Der gewählte Aufnahmebereich liegt außerhalb des gewählten Bildschirmstreams</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="868"/>
+        <location filename="../src/record/GifRecorder.cpp" line="870"/>
         <source>Recording stream is too small</source>
         <translation>Der Aufnahmestream ist zu klein</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="988"/>
+        <location filename="../src/record/GifRecorder.cpp" line="990"/>
         <source>System audio</source>
         <translation>Systemton</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="991"/>
+        <location filename="../src/record/GifRecorder.cpp" line="993"/>
         <source>Microphone</source>
         <translation>Mikrofon</translation>
     </message>
@@ -4424,84 +4424,84 @@
         <translation type="vanished">Anwendungston</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1211"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1213"/>
         <source>Mix</source>
         <translation>Mix</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1319"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2241"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2292"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2334"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2489"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1321"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2238"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2289"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2331"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2486"/>
         <source>ffmpeg could not be started. Is it installed?</source>
         <translation>ffmpeg konnte nicht gestartet werden. Ist es installiert?</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1336"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1338"/>
         <source>Recording encoder crashed</source>
         <translation>Der Aufnahme-Encoder ist abgestürzt</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1337"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1339"/>
         <source>Recording encoder stopped unexpectedly (code %1)</source>
         <translation>Der Aufnahme-Encoder hat unerwartet gestoppt (Code %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1354"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1356"/>
         <source>Recording encoder failed (code %1)</source>
         <translation>Der Aufnahme-Encoder ist fehlgeschlagen (Code %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1421"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1423"/>
         <source>pw-record could not capture the selected application audio</source>
         <translation>pw-record konnte den Ton der gewählten Anwendung nicht aufnehmen</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1618"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1615"/>
         <source>Recording encoder is not running</source>
         <translation>Der Aufnahme-Encoder läuft nicht</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1695"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1692"/>
         <source>Recording encoder hung and nothing could be salvaged</source>
         <translation>Der Aufnahme-Encoder hängt und es konnte nichts gerettet werden</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1748"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1745"/>
         <source>Instant replay needs at least one completed segment</source>
         <translation>Die Sofortwiedergabe braucht mindestens einen fertigen Abschnitt</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1927"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1924"/>
         <source>Could not snapshot the replay segments</source>
         <translation>Die Abschnitte der Wiedergabe konnten nicht gesichert werden</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1933"/>
-        <location filename="../src/record/GifRecorder.cpp" line="1943"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1930"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1940"/>
         <source>Could not prepare the replay export</source>
         <translation>Der Export der Wiedergabe konnte nicht vorbereitet werden</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1981"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2001"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1978"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1998"/>
         <source>Instant replay export failed</source>
         <translation>Der Export der Sofortwiedergabe ist fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2225"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2222"/>
         <source>Removing the paused sections failed</source>
         <translation>Das Entfernen der pausierten Abschnitte ist fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2281"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2320"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2278"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2317"/>
         <source>GIF conversion failed</source>
         <translation>Die GIF-Umwandlung ist fehlgeschlagen</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2476"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2473"/>
         <source>Video conversion failed</source>
         <translation>Die Videoumwandlung ist fehlgeschlagen</translation>
     </message>
@@ -11510,7 +11510,7 @@ Gilt ab der nächsten Aufnahme.</translation>
 <context>
     <name>TrimController</name>
     <message>
-        <location filename="../src/record/TrimController.cpp" line="246"/>
+        <location filename="../src/record/TrimController.cpp" line="287"/>
         <source>Track %1</source>
         <translation>Spur %1</translation>
     </message>
@@ -11519,97 +11519,98 @@ Gilt ab der nächsten Aufnahme.</translation>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="12"/>
-        <location filename="../qml/TrimWindow.qml" line="517"/>
+        <location filename="../qml/TrimWindow.qml" line="676"/>
         <source>Trim recording</source>
         <translation>Aufnahme zuschneiden</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="559"/>
+        <location filename="../qml/TrimWindow.qml" line="753"/>
         <source>Ctrl+S</source>
         <translation>Strg+S</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="574"/>
+        <location filename="../qml/TrimWindow.qml" line="768"/>
         <source>Minimize</source>
         <translation>Minimieren</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="579"/>
+        <location filename="../qml/TrimWindow.qml" line="773"/>
         <source>Maximize</source>
         <translation>Maximieren</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="585"/>
+        <location filename="../qml/TrimWindow.qml" line="528"/>
+        <location filename="../qml/TrimWindow.qml" line="779"/>
         <source>Close</source>
         <translation>Schließen</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="783"/>
+        <location filename="../qml/TrimWindow.qml" line="989"/>
         <source>Zoom out (-)</source>
         <translation>Herauszoomen (-)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="792"/>
+        <location filename="../qml/TrimWindow.qml" line="998"/>
         <source>Zoom in on the timeline (+, mouse wheel)</source>
         <translation>In die Zeitleiste zoomen (+, Mausrad)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="803"/>
+        <location filename="../qml/TrimWindow.qml" line="1009"/>
         <source>Split at the playhead (S)</source>
         <translation>Am Abspielkopf teilen (S)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="815"/>
+        <location filename="../qml/TrimWindow.qml" line="1021"/>
         <source>Restore this part (Del)</source>
         <translation>Diesen Teil wiederherstellen (Entf)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="815"/>
+        <location filename="../qml/TrimWindow.qml" line="1021"/>
         <source>Remove this part (Del)</source>
         <translation>Diesen Teil entfernen (Entf)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="909"/>
+        <location filename="../qml/TrimWindow.qml" line="1119"/>
         <source>No thumbnails for this file</source>
         <translation>Für diese Datei gibt es keine Vorschaubilder</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="910"/>
+        <location filename="../qml/TrimWindow.qml" line="1120"/>
         <source>Loading thumbnails…</source>
         <translation>Vorschaubilder werden geladen…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1088"/>
+        <location filename="../qml/TrimWindow.qml" line="1300"/>
         <source>Playhead</source>
         <translation>Abspielposition</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1089"/>
+        <location filename="../qml/TrimWindow.qml" line="1301"/>
         <source>%1 of %2 seconds. Arrow keys scrub, Home and End jump.</source>
         <translation>%1 von %2 Sekunden. Pfeiltasten spulen, Home und End springen.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1149"/>
+        <location filename="../qml/TrimWindow.qml" line="1372"/>
         <source>Trim start</source>
         <translation>Anfang des Zuschnitts</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1149"/>
+        <location filename="../qml/TrimWindow.qml" line="1372"/>
         <source>Trim end</source>
         <translation>Ende des Zuschnitts</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1151"/>
+        <location filename="../qml/TrimWindow.qml" line="1374"/>
         <source>%1 seconds. Press I to move it to the playhead.</source>
         <translation>%1 Sekunden. Drücken Sie I, um ihn zur Abspielposition zu bewegen.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1153"/>
+        <location filename="../qml/TrimWindow.qml" line="1376"/>
         <source>%1 seconds. Press O to move it to the playhead.</source>
         <translation>%1 Sekunden. Drücken Sie O, um ihn zur Abspielposition zu bewegen.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="767"/>
+        <location filename="../qml/TrimWindow.qml" line="962"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -11618,22 +11619,20 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation type="vanished">Auswahl: %1 → %2 (%3)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="751"/>
         <source>Play the selection (Space)</source>
-        <translation>Die Auswahl abspielen (Leertaste)</translation>
+        <translation type="vanished">Die Auswahl abspielen (Leertaste)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="761"/>
         <source>Loop the selection (L)</source>
-        <translation>Die Auswahl wiederholen (L)</translation>
+        <translation type="vanished">Die Auswahl wiederholen (L)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="824"/>
+        <location filename="../qml/TrimWindow.qml" line="1033"/>
         <source>Set start (I)</source>
         <translation>Anfang setzen (I)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="832"/>
+        <location filename="../qml/TrimWindow.qml" line="1042"/>
         <source>Set end (O)</source>
         <translation>Ende setzen (O)</translation>
     </message>
@@ -11646,8 +11645,8 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation type="vanished">Anfang: %1 s</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1313"/>
-        <location filename="../qml/TrimWindow.qml" line="1320"/>
+        <location filename="../qml/TrimWindow.qml" line="1536"/>
+        <location filename="../qml/TrimWindow.qml" line="1543"/>
         <source>Start</source>
         <translation>Start</translation>
     </message>
@@ -11656,167 +11655,344 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation type="vanished">Ende: %1 s</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1330"/>
-        <location filename="../qml/TrimWindow.qml" line="1335"/>
+        <location filename="../qml/TrimWindow.qml" line="1553"/>
+        <location filename="../qml/TrimWindow.qml" line="1558"/>
         <source>End</source>
         <translation>Ende</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1376"/>
+        <location filename="../qml/TrimWindow.qml" line="1599"/>
         <source>Audio tracks</source>
         <translation>Audiospuren</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1381"/>
+        <location filename="../qml/TrimWindow.qml" line="1604"/>
         <source>(the mix track is rebuilt from the tracks below)</source>
         <translation>(die Mix-Spur wird aus den Spuren darunter neu aufgebaut)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1401"/>
+        <location filename="../qml/TrimWindow.qml" line="1624"/>
         <source>Keep track %1</source>
         <translation>Spur %1 behalten</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1417"/>
+        <location filename="../qml/TrimWindow.qml" line="1640"/>
         <source>Volume of %1</source>
         <translation>Lautstärke von %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1426"/>
+        <location filename="../qml/TrimWindow.qml" line="1649"/>
         <source>off</source>
         <translation>stumm</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1349"/>
+        <location filename="../qml/TrimWindow.qml" line="1572"/>
         <source>Fast lossless cut</source>
         <translation>Schneller verlustfreier Schnitt</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1207"/>
+        <location filename="../qml/TrimWindow.qml" line="211"/>
+        <source>Discard your changes?</source>
+        <translation>Änderungen verwerfen?</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="212"/>
+        <source>The cut, crop and audio changes are not saved. Close the trim window and discard them?</source>
+        <translation>Schnitte, Zuschnitt und Audioänderungen sind nicht gespeichert. Das Zuschneidefenster schließen und sie verwerfen?</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="213"/>
+        <source>Discard</source>
+        <translation>Verwerfen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="394"/>
+        <location filename="../qml/TrimWindow.qml" line="396"/>
+        <source>Could not read this frame</source>
+        <translation>Dieses Bild konnte nicht gelesen werden</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="504"/>
+        <location filename="../qml/TrimWindow.qml" line="505"/>
+        <source>Play or pause</source>
+        <translation>Abspielen oder pausieren</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="506"/>
+        <source>Back 10 seconds</source>
+        <translation>10 Sekunden zurück</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="507"/>
+        <source>Forward 10 seconds</source>
+        <translation>10 Sekunden vor</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="508"/>
+        <source>Back 5 seconds</source>
+        <translation>5 Sekunden zurück</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="509"/>
+        <source>Forward 5 seconds</source>
+        <translation>5 Sekunden vor</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="510"/>
+        <source>Previous frame</source>
+        <translation>Vorheriges Bild</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="511"/>
+        <source>Next frame</source>
+        <translation>Nächstes Bild</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="512"/>
+        <source>Slower preview</source>
+        <translation>Langsamere Vorschau</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="513"/>
+        <source>Faster preview</source>
+        <translation>Schnellere Vorschau</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="514"/>
+        <source>Jump to the start of the selection</source>
+        <translation>Zum Anfang der Auswahl springen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="515"/>
+        <source>Jump to the end of the selection</source>
+        <translation>Zum Ende der Auswahl springen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="516"/>
+        <source>Set start at the playhead</source>
+        <translation>Anfang am Abspielkopf setzen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="517"/>
+        <source>Set end at the playhead</source>
+        <translation>Ende am Abspielkopf setzen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="518"/>
+        <source>Split at the playhead</source>
+        <translation>Am Abspielkopf teilen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="519"/>
+        <source>Remove or restore the part under the playhead</source>
+        <translation>Den Teil unter dem Abspielkopf entfernen oder wiederherstellen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="520"/>
+        <source>Loop the selection</source>
+        <translation>Die Auswahl wiederholen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="521"/>
+        <source>Open this frame in the editor</source>
+        <translation>Dieses Bild im Editor öffnen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="522"/>
+        <source>Zoom in on the timeline</source>
+        <translation>In die Zeitleiste zoomen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="523"/>
+        <source>Zoom out</source>
+        <translation>Herauszoomen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="524"/>
+        <source>Show the whole timeline</source>
+        <translation>Die ganze Zeitleiste zeigen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="525"/>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="526"/>
+        <source>Redo</source>
+        <translation>Wiederholen</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="529"/>
+        <source>Show / hide this list</source>
+        <translation>Diese Liste ein- oder ausblenden</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="717"/>
+        <source>Undo (Ctrl+Z)</source>
+        <translation>Rückgängig (Ctrl+Z)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="726"/>
+        <source>Redo (Ctrl+Shift+Z)</source>
+        <translation>Wiederholen (Ctrl+Shift+Z)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="734"/>
+        <source>Keyboard shortcuts (?)</source>
+        <translation>Tastenkürzel (?)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="743"/>
+        <source>Open this frame in the editor (F)</source>
+        <translation>Dieses Bild im Editor öffnen (F)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="946"/>
+        <source>Play the selection (Space, K)</source>
+        <translation>Die Auswahl abspielen (Leertaste, K)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="956"/>
+        <source>Loop the selection (R)</source>
+        <translation>Die Auswahl wiederholen (R)</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="974"/>
+        <source>Playback speed</source>
+        <translation>Wiedergabegeschwindigkeit</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="975"/>
+        <source>&lt; slower, &gt; faster. The saved clip keeps its speed.</source>
+        <translation>&lt; langsamer, &gt; schneller. Der gespeicherte Clip behält seine Geschwindigkeit.</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="1430"/>
         <source>Trim options</source>
         <translation>Zuschneide-Optionen</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1239"/>
+        <location filename="../qml/TrimWindow.qml" line="1462"/>
         <source>Selection</source>
         <translation>Auswahl</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1248"/>
+        <location filename="../qml/TrimWindow.qml" line="1471"/>
         <source>%1 of %2</source>
         <extracomment>Trim window: length of the selection, then of the whole recording.</extracomment>
         <translation>%1 von %2</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1257"/>
+        <location filename="../qml/TrimWindow.qml" line="1480"/>
         <source>Clip</source>
         <translation>Clip</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1261"/>
+        <location filename="../qml/TrimWindow.qml" line="1484"/>
         <source>Name (optional)</source>
         <translation>Name (optional)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1262"/>
+        <location filename="../qml/TrimWindow.qml" line="1485"/>
         <source>Clip name</source>
         <translation>Clipname</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1263"/>
+        <location filename="../qml/TrimWindow.qml" line="1486"/>
         <source>Becomes the file name, next to the recording.</source>
         <translation>Wird zum Dateinamen, neben der Aufnahme.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1272"/>
+        <location filename="../qml/TrimWindow.qml" line="1495"/>
         <source>Frame</source>
         <translation>Bildausschnitt</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1274"/>
-        <location filename="../qml/TrimWindow.qml" line="1280"/>
+        <location filename="../qml/TrimWindow.qml" line="1497"/>
+        <location filename="../qml/TrimWindow.qml" line="1503"/>
         <source>Aspect</source>
         <translation>Seitenverhältnis</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1278"/>
-        <location filename="../qml/TrimWindow.qml" line="1302"/>
+        <location filename="../qml/TrimWindow.qml" line="1501"/>
+        <location filename="../qml/TrimWindow.qml" line="1525"/>
         <source>As recorded</source>
         <translation>Wie aufgenommen</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1278"/>
+        <location filename="../qml/TrimWindow.qml" line="1501"/>
         <source>Landscape 16:9</source>
         <translation>Querformat 16:9</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1278"/>
+        <location filename="../qml/TrimWindow.qml" line="1501"/>
         <source>Vertical 9:16</source>
         <translation>Hochformat 9:16</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1278"/>
+        <location filename="../qml/TrimWindow.qml" line="1501"/>
         <source>Square 1:1</source>
         <translation>Quadrat 1:1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1286"/>
+        <location filename="../qml/TrimWindow.qml" line="1509"/>
         <source>Position</source>
         <translation>Position</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1292"/>
+        <location filename="../qml/TrimWindow.qml" line="1515"/>
         <source>Frame position, left to right</source>
         <translation>Position des Ausschnitts, von links nach rechts</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1293"/>
+        <location filename="../qml/TrimWindow.qml" line="1516"/>
         <source>Frame position, top to bottom</source>
         <translation>Position des Ausschnitts, von oben nach unten</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1298"/>
-        <location filename="../qml/TrimWindow.qml" line="1303"/>
+        <location filename="../qml/TrimWindow.qml" line="1521"/>
+        <location filename="../qml/TrimWindow.qml" line="1526"/>
         <source>Size</source>
         <translation>Größe</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1311"/>
+        <location filename="../qml/TrimWindow.qml" line="1534"/>
         <source>Range</source>
         <translation>Bereich</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1346"/>
+        <location filename="../qml/TrimWindow.qml" line="1569"/>
         <source>Saving</source>
         <translation>Speichern</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1354"/>
+        <location filename="../qml/TrimWindow.qml" line="1577"/>
         <source>Removed parts, a frame or a size are re-encoded, so this is off.</source>
         <translation>Entfernte Teile, ein Ausschnitt oder eine Größe werden neu kodiert, daher ist dies aus.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1356"/>
+        <location filename="../qml/TrimWindow.qml" line="1579"/>
         <source>Off: the selection is re-encoded and starts on the exact frame.</source>
         <translation>Aus: die Auswahl wird neu kodiert und beginnt genau auf dem gewählten Bild.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1358"/>
+        <location filename="../qml/TrimWindow.qml" line="1581"/>
         <source>Reading keyframes…</source>
         <translation>Schlüsselbilder werden gelesen…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1360"/>
+        <location filename="../qml/TrimWindow.qml" line="1583"/>
         <source>On: copies the streams, so the start snaps to a keyframe (ticks).</source>
         <translation>An: die Ströme werden kopiert, deshalb rastet der Anfang auf einem Schlüsselbild ein (Striche).</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1361"/>
+        <location filename="../qml/TrimWindow.qml" line="1584"/>
         <source>No keyframes found - saving will re-encode instead.</source>
         <translation>Keine Schlüsselbilder gefunden - beim Speichern wird stattdessen neu kodiert.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1352"/>
+        <location filename="../qml/TrimWindow.qml" line="1575"/>
         <source>A GIF is always re-rendered, so the cut lands on the exact frame.</source>
         <translation>Ein GIF wird immer neu erzeugt, deshalb liegt der Schnitt genau auf dem gewählten Bild.</translation>
     </message>
@@ -11825,22 +12001,23 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation type="vanished">Abbrechen</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="558"/>
+        <location filename="../qml/TrimWindow.qml" line="527"/>
+        <location filename="../qml/TrimWindow.qml" line="752"/>
         <source>Save trimmed copy</source>
         <translation>Zugeschnittene Kopie speichern</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="703"/>
+        <location filename="../qml/TrimWindow.qml" line="898"/>
         <source>First frame · %1</source>
         <translation>Erstes Bild · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="704"/>
+        <location filename="../qml/TrimWindow.qml" line="899"/>
         <source>Last frame · %1</source>
         <translation>Letztes Bild · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="715"/>
+        <location filename="../qml/TrimWindow.qml" line="910"/>
         <source>No video preview available.</source>
         <translation>Keine Videovorschau verfügbar.</translation>
     </message>
@@ -13084,12 +13261,12 @@ Gilt ab der nächsten Aufnahme.</translation>
 <context>
     <name>VideoPreview</name>
     <message>
-        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="165"/>
+        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="170"/>
         <source>Pause</source>
         <translation>Pause</translation>
     </message>
     <message>
-        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="165"/>
+        <location filename="../external/unisic-kit/qml/components/VideoPreview.qml" line="170"/>
         <source>Play</source>
         <translation>Abspielen</translation>
     </message>

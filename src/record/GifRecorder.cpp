@@ -353,8 +353,10 @@ QByteArray GifRecorder::compositeCursorOverlay(const QByteArray &encoded, qint64
 
     // Composite into a REUSED scratch buffer: resize only when the geometry
     // changes, so a 4K recording does not realloc ~33 MB every sample.
-    if (m_overlayFrame.size() != need)
-        m_overlayFrame.resize(need);
+    // QProcess may still hold the previous frame (shallow write): a fresh buffer
+    // then, since writing into a shared one would first deep-copy it.
+    if (m_overlayFrame.size() != need || !m_overlayFrame.isDetached())
+        m_overlayFrame = QByteArray(need, Qt::Uninitialized);
     memcpy(m_overlayFrame.data(), encoded.constData(), size_t(need));
 
     QImage img(reinterpret_cast<uchar *>(m_overlayFrame.data()),
@@ -1545,15 +1547,10 @@ void GifRecorder::sampleFrame()
 
     if (m_ffmpeg->write(MatroskaRawStream::frameHeader(pts, encoded.size())) <= 0)
         return;
-    qsizetype offset = 0;
-    while (offset < encoded.size()) {
-        const qint64 written = m_ffmpeg->write(encoded.constData() + offset,
-                                                encoded.size() - offset);
-        if (written <= 0)
-            break;
-        offset += written;
-    }
-    if (offset == encoded.size()) {
+    // The QByteArray overload: QProcess keeps a shallow copy of the frame
+    // instead of memcpy-ing it into its buffer (measured as 45% of the GUI
+    // thread at 1080p60 with the replay ring beside a recording).
+    if (m_ffmpeg->write(encoded) == encoded.size()) {
         m_framesWritten = target;
         m_lastPtsMs = pts;
     }

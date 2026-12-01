@@ -137,7 +137,7 @@ case "$cmd" in
 deps)
     # The FULL set, not a useful subset: Unisic has no optional dependencies, so
     # a missing one is a configure failure rather than a quieter build. Keep this
-    # list equal to the Fedora one in .github/workflows/rpm.yml and CLAUDE.md.
+    # list equal to the Fedora one in .github/workflows/rpm.yml and AGENTS.md.
     sudo dnf install -y cmake ninja-build gcc-c++ pkgconf-pkg-config \
         qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel \
         qt6-qtwayland-devel qt6-qtbase-private-devel qt6-qttools-devel \

@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review config. Everything not set here comes from the org-wide
+# defaults in github.com/unisic/coderabbit (inheritance), then schema defaults.
+# AGENTS.md and CLAUDE.md are read automatically as review guidelines; this
+# file only adds what CodeRabbit cannot find on its own.
+
+inheritance: true
+
+reviews:
+  # Most bugs here are invisible (Wayland authorization, D-Bus flags, Qt
+  # lifetimes, QSettings quirks), so more feedback is worth the extra noise.
+  profile: assertive
+
+  path_filters:
+    # Vendored models, emoji and runtime headers, not our code.
+    - "!third_party/**"
+
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: >-
+        Conventional Commits: `type(optional scope): subject`, where type is one
+        of feat, fix, refactor, perf, docs, test, build, ci, chore, revert.
+        Imperative mood, about 72 characters at most.
+    custom_checks:
+      - name: Bilingual changelog entry
+        mode: warning
+        instructions: >-
+          If the pull request changes behavior a user can see (UI, capture,
+          recording, settings, packaging, CLI), resources/CHANGELOG.md must gain
+          an entry under the newest version heading, in BOTH the `### English`
+          and the `### Polski` block. Pure refactors, tests, CI and internal docs
+          need none. When the pull request closes a GitHub issue, the entry
+          thanks the reporter by handle and links the issue.
+      - name: Translations complete
+        mode: warning
+        instructions: >-
+          Every user-facing string added or changed through qsTr() or tr() must
+          have a filled <translation> in all i18n/unisic_*.ts files, with no
+          type="unfinished" marker left on it. English equals the source text.
+          Placeholders such as %1 and tokens such as %date% stay verbatim.
+          Passes when no user-facing string changed.
+
+knowledge_base:
+  code_guidelines:
+    filePatterns:
+      - files: "docs/dev/architecture.md"
+        applyTo: "src/**"
+      - files: "docs/dev/ui-kit.md"
+        applyTo: "qml/**"
+      - files: "docs/dev/pipelines.md"
+        applyTo: "src/record/**,src/hotkeys/**,src/main.cpp,src/AppContext.*,src/diag/**,src/Settings.*"
+      - files: "docs/dev/packaging.md"
+        applyTo: "packaging/**,.github/workflows/**,CMakeLists.txt,cmake/**,unisic.spec,nix/**,.packit.yaml,src/update/**"
+      - files: "docs/dev/i18n.md"
+        applyTo: "i18n/**,qml/**"
+  linked_repositories:
+    - repository: unisic/unisic-kit
+      instructions: >-
+        Git submodule at external/unisic-kit, QML module Unisic.Kit: the
+        design system (Theme.qml tokens, UKeys, UFlyout, UFocusRing, the U*
+        components) and shared C++ (ThemeController, IconImageProvider,
+        ConfigPath, FfmpegUtil, X11Hotkeys, X11ShmGrabber, PipeWireGrabber).
+        A reusable control belongs there, not in this repository.
+    - repository: unisic/unisic-website
+      instructions: >-
+        Website and user docs. content/docs/** and lib/i18n/dictionaries/**
+        repeat README facts (languages, formats, sessions, default hotkeys)
+        and the installer lives there as public/install.sh; a change that
+        alters those facts needs a matching update there.

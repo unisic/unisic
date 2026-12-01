@@ -1057,6 +1057,7 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         auto capture = AudioCapture::open(AudioCapture::Source::Application, target.device, &error);
         if (!capture) {
             qWarning() << "unisic: could not capture the audio of" << target.label << error;
+            emit problem(tr("Recording without the sound of %1: %2").arg(target.label, error));
             continue;
         }
         args << capture->ffmpegInput();

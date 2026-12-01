@@ -25,6 +25,7 @@
 #include "hotkeys/PrintKeyRelay.h"
 
 class QQmlEngine;
+class QQmlComponent;
 class QMenu;
 class QIcon;
 class QSystemTrayIcon;
@@ -702,6 +703,8 @@ public:
     // important: shown even when the user disabled notifications (errors
     // must not vanish silently).
     Q_INVOKABLE void showToast(const QString &text, bool important = false);
+    // A window whose QML failed to load: a broken build, so the user is asked to report it.
+    void reportBrokenWindow(const QQmlComponent &component);
     // Every quit that starts in the UI goes through here instead of Qt.quit(),
     // purely so the log names the path that ended the process. `reason` is a
     // fixed English tag for the log, never shown to the user.
@@ -969,6 +972,7 @@ private:
     // Consecutive re-installs whose entries the desktop wiped again before the
     // next pass - the give-up valve for a rewrite war (see reassert lambda).
     int m_shortcutReassertMisses = 0;
+    bool m_shortcutReassertFailShown = false; // toast once per launch, then log only
     void dispatchHotkey(const QString &actionId);
     void bindPortalHotkeys();
     void bindX11Hotkeys();
@@ -1406,6 +1410,8 @@ private:
     QPointer<QScreen> m_pendingRecordScreen;
     QMenu *m_trayMenu = nullptr; // setContextMenu does not take ownership
     QString m_toast;
+    QString m_heldProblem; // important toast not yet shown as a notification (no tray yet, or recording)
+    void flushHeldProblem();
     bool m_screenCastPortalPresent = true; // optimistic until the async probe answers
     bool m_vaapiAvailable = false;
     bool m_nvencAvailable = false;

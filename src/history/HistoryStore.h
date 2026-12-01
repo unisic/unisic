@@ -112,6 +112,9 @@ signals:
     // Emitted once per explicit user deletion (single remove or Clear all) —
     // AppContext plays the fixed trash sound cue on it.
     void entryTrashed();
+    // The history file was damaged and set aside, or could not be saved;
+    // AppContext shows it as an important toast.
+    void problem(const QString &message);
 
 public:
     // Drop entries whose capture file vanished on disk. Entries whose whole

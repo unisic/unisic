@@ -274,6 +274,8 @@ void ScrollCaptureController::openPortalSession()
     });
     connect(m_session, &ScreenCastSession::failed, this, [this](const QString &err) {
         qWarning() << "Scroll capture portal session failed:" << err;
+        if (err != QLatin1String("cancelled"))
+            m_app->showToast(tr("Scrolling capture failed: %1").arg(err), true);
         cancel();
     });
 
@@ -308,6 +310,7 @@ void ScrollCaptureController::wireGrabber(IScreenGrabber *grabber)
 
     connect(grabber, &IScreenGrabber::streamError, this, [this](const QString &e) {
         qWarning() << "Scroll capture grabber error:" << e;
+        m_app->showToast(tr("Scrolling capture failed: %1").arg(e), true);
     });
 }
 
@@ -465,7 +468,7 @@ void ScrollCaptureController::createOverlayWindow()
 
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/ScrollCaptureOverlay.qml")));
     if (component.isError()) {
-        qWarning() << "ScrollCaptureOverlay component error:" << component.errorString();
+        m_app->reportBrokenWindow(component);
         return;
     }
 

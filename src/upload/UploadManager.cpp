@@ -349,6 +349,14 @@ void UploadManager::loadDestinations()
                         + QString::number(QDateTime::currentSecsSinceEpoch());
     QFile::rename(configPath(), bak);
     qWarning() << "destinations.json unparseable, preserved as" << bak;
+    reportProblem(tr("The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded.").arg(bak));
+}
+
+// Queued: loading (and the first save) run in the constructor, before
+// AppContext connects to problem().
+void UploadManager::reportProblem(const QString &message)
+{
+    QMetaObject::invokeMethod(this, [this, message] { emit problem(message); }, Qt::QueuedConnection);
 }
 
 void UploadManager::persistDestinations()
@@ -361,9 +369,9 @@ void UploadManager::persistDestinations()
         if (f.commit())
             lockToOwner(configPath());
         else
-            qWarning() << "could not write" << configPath() << f.errorString();
+            reportProblem(tr("Couldn't save the upload servers: %1").arg(f.errorString()));
     } else {
-        qWarning() << "could not open" << configPath() << f.errorString();
+        reportProblem(tr("Couldn't save the upload servers: %1").arg(f.errorString()));
     }
     // A reorder, a delete or a rename can change the top; the setting follows.
     if (m_settings && !m_destinations.isEmpty())

@@ -269,6 +269,7 @@ AppContext::AppContext(QObject *parent)
 
     connect(m_recorder, &GifRecorder::started, this, &AppContext::recordingChanged);
     connect(m_recorder, &GifRecorder::pausedChanged, this, &AppContext::recordingChanged);
+    connect(this, &AppContext::recordingChanged, this, &AppContext::flushHeldProblem);
     // Portal approved + stream live, but encoding is HELD: run the countdown /
     // start cue, then commit. The start sound is played here (before commit), not
     // on started(), so it is never captured in the recording.
@@ -401,6 +402,14 @@ AppContext::AppContext(QObject *parent)
     connect(m_history, &HistoryStore::fileTrashFailed, this, [this](const QString &path) {
         showToast(tr("Could not move %1 to trash; the file is still on disk").arg(path), true);
     });
+    const auto showProblem = [this](const QString &message) { showToast(message, true); };
+    connect(m_history, &HistoryStore::problem, this, showProblem);
+    connect(m_uploads, &UploadManager::problem, this, showProblem);
+    connect(m_recorder, &GifRecorder::problem, this, showProblem);
+    connect(m_replay, &GifRecorder::problem, this, showProblem);
+    if (!m_settings->corruptBackup().isEmpty())
+        showProblem(tr("Your settings file was damaged. It was kept as %1 and the defaults were loaded.")
+                        .arg(m_settings->corruptBackup()));
 
     // Fixed (non-configurable) trash cue on every explicit history deletion.
     connect(m_history, &HistoryStore::entryTrashed, this, &AppContext::playTrashSound);
@@ -1066,6 +1075,29 @@ void AppContext::showToast(const QString &text, bool important)
         return;
     m_toast = text;
     emit toastChanged();
+    // The toast lives in the main window; a problem raised while that window is
+    // closed (the app spends its day in the tray) would otherwise reach nobody.
+    // It goes out as a system notification instead, once a tray exists and no
+    // recording would film it; until then the latest one waits (older ones
+    // are in the log).
+    if (important && !mainWindowVisible()) {
+        m_heldProblem = text;
+        flushHeldProblem();
+    }
+}
+
+void AppContext::flushHeldProblem()
+{
+    if (!m_heldProblem.isEmpty() && m_tray && !recording())
+        m_tray->showMessage(QGuiApplication::applicationDisplayName(), std::exchange(m_heldProblem, {}),
+                            QSystemTrayIcon::Warning);
+}
+
+void AppContext::reportBrokenWindow(const QQmlComponent &component)
+{
+    qWarning().noquote() << component.errorString();
+    showToast(tr("A Unisic window failed to open. Please report this - "
+                 "Settings › General › Activity log has the details."), true);
 }
 
 QString AppContext::formatShortcut(int key, int modifiers, int nativeScanCode) const
@@ -3477,7 +3509,7 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
 
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/RecordBorder.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
 
@@ -4407,7 +4439,7 @@ void AppContext::showTrimWindow(const QString &path, qreal duration, qreal frame
         return;
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/TrimWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
     auto *ctx = new QQmlContext(m_engine->rootContext(), this);
@@ -5164,7 +5196,7 @@ void AppContext::openEditor(const QImage &img, const QString &overwritePath, qui
         return;
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/EditorWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
     auto *session = new EditorSession(this, img, overwritePath, historyId, this);
@@ -5281,7 +5313,7 @@ void AppContext::finishOpenPreview(bool saved, const QString &tmp, const QSize &
     }
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/PreviewWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         QFile::remove(tmp);
         return;
     }
@@ -6423,6 +6455,9 @@ void AppContext::armDesktopShortcutReassert()
         if (r.ok)
             qInfo() << "Re-asserted" << r.written << "desktop shortcuts in"
                     << ShortcutBinder::desktopName(b) << "(the desktop rewrote its store)";
+        else if (!std::exchange(m_shortcutReassertFailShown, true))
+            showToast(tr("Couldn't restore the Unisic shortcuts in %1: %2")
+                          .arg(ShortcutBinder::desktopName(b), r.error), true);
         else
             qWarning() << "Desktop shortcut re-assert failed:" << r.error;
     };
@@ -7106,6 +7141,7 @@ void AppContext::setupTray()
     connect(m_tray, &QSystemTrayIcon::messageClicked, this, &AppContext::showMainWindowRequested);
     m_tray->show();
     emit trayAvailableChanged();
+    flushHeldProblem(); // a startup problem (damaged history, settings) raised before the tray
 }
 
 // Render an image (SVG included) at `size` and flat-recolor it to `color`

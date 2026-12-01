@@ -162,6 +162,9 @@ signals:
     // so the path alone cannot tell them apart, and history files them apart.
     void finished(const QString &filePath, const QString &origin = {});
     void failed(const QString &error);
+    // Something went wrong but the recording goes on (an application's sound
+    // could not be captured); AppContext shows it as an important toast.
+    void problem(const QString &message);
     void replayExportFailed(const QString &error);
     // 0..1 while a stopped recording is converted or a replay is written out.
     // The receiver resets it on finished/failed/replayExportFailed.

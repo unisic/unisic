@@ -115,7 +115,7 @@ void OverlayController::createWindows()
                                      ? m_screens[i]->name()
                                      : QString::number(i);
             qWarning() << "Freeze capture returned a null image for screen" << name;
-            m_app->showToast(tr("Screen capture failed for screen %1").arg(name));
+            m_app->showToast(tr("Screen capture failed for screen %1").arg(name), true);
             cancel();
             return;
         }
@@ -124,7 +124,7 @@ void OverlayController::createWindows()
     QQmlEngine *engine = m_app->qmlEngine();
     QQmlComponent component(engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/OverlayWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        m_app->reportBrokenWindow(component);
         cancel();
         return;
     }

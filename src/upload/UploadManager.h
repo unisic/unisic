@@ -245,6 +245,9 @@ signals:
     // Result of testDestination(). `ok` false carries `error`; `ok` true with an
     // empty `url` is the legitimate curl case (no publicUrlBase configured).
     void testFinished(bool ok, const QString &url, const QString &error);
+    // A failure the user must hear about (servers file damaged or not saved);
+    // AppContext shows it as an important toast.
+    void problem(const QString &message);
 
 private:
     // What a request is FOR. A capture upload and the server editor's test
@@ -262,6 +265,7 @@ private:
 
     void loadDestinations();
     void persistDestinations();
+    void reportProblem(const QString &message);
     void ensureBuiltins();
     QString configPath() const;
     // Exactly one of `data` (in-memory capture bytes) or `srcPath` (a file on

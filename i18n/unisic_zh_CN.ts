@@ -4,7 +4,7 @@
 <context>
     <name>AppContext</name>
     <message>
-        <location filename="../src/AppContext.cpp" line="+330"/>
+        <location filename="../src/AppContext.cpp" line="+331"/>
         <source>Encoding…</source>
         <translation>正在编码…</translation>
     </message>
@@ -19,25 +19,25 @@
         <translation>无法将 %1 移到回收站，文件仍在磁盘上</translation>
     </message>
     <message>
-        <location line="+3550"/>
+        <location line="+3581"/>
         <location line="+1998"/>
         <location line="+20"/>
         <source>Copied to clipboard</source>
         <translation>已复制到剪贴板</translation>
     </message>
     <message>
-        <location line="-5022"/>
+        <location line="-5045"/>
         <location line="+25"/>
         <source>Nothing to recognize</source>
         <translation>没有可识别的内容</translation>
     </message>
     <message>
-        <location line="-725"/>
+        <location line="-734"/>
         <source>Unisic %1 installed - it will start on the next launch</source>
         <translation>Unisic %1 已安装，下次启动时将使用新版本</translation>
     </message>
     <message>
-        <location line="+703"/>
+        <location line="+712"/>
         <source>Recognizing text…</source>
         <translation>正在识别文本…</translation>
     </message>
@@ -52,7 +52,7 @@
         <translation>文本已复制</translation>
     </message>
     <message>
-        <location line="+212"/>
+        <location line="+235"/>
         <source>Capture failed: %1</source>
         <translation>截图失败：%1</translation>
     </message>
@@ -82,7 +82,7 @@
         <translation>Dev: 形状编辑：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+5693"/>
+        <location filename="../src/AppContext.cpp" line="+5696"/>
         <location filename="../src/diag/SmokeTests.cpp" line="+818"/>
         <location line="+3619"/>
         <source>Quit</source>
@@ -114,7 +114,7 @@
         <translation>Dev: 释放时截图：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="-6647"/>
+        <location filename="../src/AppContext.cpp" line="-6682"/>
         <source>Opened a terminal to install the update.</source>
         <translation>已打开终端以安装更新。</translation>
     </message>
@@ -124,7 +124,7 @@
         <translation>无法启动更新：%1</translation>
     </message>
     <message>
-        <location line="+1020"/>
+        <location line="+1052"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>读取按键需要访问输入设备。运行 “%1”，然后注销并重新登录。</translation>
     </message>
@@ -449,18 +449,18 @@
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="+131"/>
-        <location line="+295"/>
+        <location line="+298"/>
         <location line="+291"/>
         <source>Copy last capture</source>
         <translation>复制上次截图</translation>
     </message>
     <message>
-        <location line="-2882"/>
+        <location line="-2885"/>
         <source>Uploaded, link copied</source>
         <translation>已上传，链接已复制</translation>
     </message>
     <message>
-        <location line="-3766"/>
+        <location line="-3798"/>
         <source>Unisic %1 is available - updating automatically</source>
         <translation>Unisic %1 已发布，正在自动更新</translation>
     </message>
@@ -481,13 +481,23 @@
         <translation>请按安装 Unisic 时的方式更新。点击打开。</translation>
     </message>
     <message>
-        <location line="+148"/>
+        <location line="+149"/>
         <location line="+26"/>
         <source>Instant replay failed: %1</source>
         <translation>即时回放失败：%1</translation>
     </message>
     <message>
-        <location line="+753"/>
+        <location line="+14"/>
+        <source>Your settings file was damaged. It was kept as %1 and the defaults were loaded.</source>
+        <translation>设置文件已损坏。已将其保留为 %1，并载入了默认设置。</translation>
+    </message>
+    <message>
+        <location line="+688"/>
+        <source>A Unisic window failed to open. Please report this - Settings › General › Activity log has the details.</source>
+        <translation>无法打开 Unisic 窗口。请报告此问题 - 详情见设置 › 通用 › 活动日志。</translation>
+    </message>
+    <message>
+        <location line="+82"/>
         <location line="+5"/>
         <source>Capture in %1…</source>
         <translation>将在 %1 秒后截图…</translation>
@@ -1224,13 +1234,13 @@
         <translation>无法编码截图</translation>
     </message>
     <message>
-        <location line="-3701"/>
+        <location line="-3733"/>
         <source>It installs itself in the background. Click to open Unisic.</source>
         <translation>更新会在后台自动安装。点击打开 Unisic。</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="+236"/>
-        <location filename="../src/AppContext.cpp" line="+94"/>
+        <location filename="../src/AppContext.cpp" line="+95"/>
         <source>%1 s</source>
         <translation>%1 秒</translation>
     </message>
@@ -1269,7 +1279,7 @@
         <translation>剪辑未保存</translation>
     </message>
     <message>
-        <location line="+1117"/>
+        <location line="+1148"/>
         <location line="+1"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>选区太小，无法进行滚动截图</translation>
@@ -1756,26 +1766,26 @@
     </message>
     <message>
         <location line="+10"/>
-        <location line="+572"/>
+        <location line="+575"/>
         <location filename="../src/diag/SmokeTests.cpp" line="-205"/>
         <source>Capture full screen</source>
         <translation>截取全屏</translation>
     </message>
     <message>
-        <location line="-571"/>
-        <location line="+570"/>
+        <location line="-574"/>
+        <location line="+573"/>
         <location filename="../src/diag/SmokeTests.cpp" line="-1"/>
         <source>Capture region</source>
         <translation>截取区域</translation>
     </message>
     <message>
-        <location line="-569"/>
-        <location line="+575"/>
+        <location line="-572"/>
+        <location line="+578"/>
         <source>Capture scrolling region</source>
         <translation>截取滚动区域</translation>
     </message>
     <message>
-        <location line="-574"/>
+        <location line="-577"/>
         <source>Capture active window</source>
         <translation>截取当前活动窗口</translation>
     </message>
@@ -1847,7 +1857,7 @@
         <translation>Dev: 桌面快捷键：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+219"/>
+        <location filename="../src/AppContext.cpp" line="+222"/>
         <location line="+258"/>
         <source>Capture screen under cursor</source>
         <translation>截取光标所在的屏幕</translation>
@@ -1859,7 +1869,7 @@
         <translation>重新截取上次区域</translation>
     </message>
     <message>
-        <location line="-574"/>
+        <location line="-577"/>
         <source>Record GIF (start/stop)</source>
         <translation>录制 GIF（开始/停止）</translation>
     </message>
@@ -1874,7 +1884,7 @@
         <translation>OCR 区域（复制文本）</translation>
     </message>
     <message>
-        <location line="+302"/>
+        <location line="+305"/>
         <source>Open quick task chooser</source>
         <translation>打开快速任务选择器</translation>
     </message>
@@ -1883,7 +1893,7 @@
         <translation type="vanished">开始/保存即时回放</translation>
     </message>
     <message>
-        <location line="-4955"/>
+        <location line="-4958"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>没有名为 %1 的显示器。已连接的显示器：%2</translation>
     </message>
@@ -1908,7 +1918,12 @@
         <translation>已上传，但 %1 无法缩短链接（%2）。已使用完整链接。</translation>
     </message>
     <message>
-        <location line="+2540"/>
+        <location line="+2398"/>
+        <source>Couldn&apos;t restore the Unisic shortcuts in %1: %2</source>
+        <translation>无法在 %1 中恢复 Unisic 快捷键：%2</translation>
+    </message>
+    <message>
+        <location line="+145"/>
         <location line="+119"/>
         <source>Stop recording (emergency)</source>
         <translation>停止录制（紧急）</translation>
@@ -1946,8 +1961,8 @@
         <translation>截取窗口</translation>
     </message>
     <message>
-        <location line="-563"/>
-        <location line="+566"/>
+        <location line="-566"/>
+        <location line="+569"/>
         <source>Measure</source>
         <translation>测量</translation>
     </message>
@@ -1963,14 +1978,14 @@
         <translation>录制视频（区域）</translation>
     </message>
     <message>
-        <location line="-572"/>
-        <location line="+573"/>
+        <location line="-575"/>
+        <location line="+576"/>
         <source>Record video (full screen)</source>
         <translation>录制视频（全屏）</translation>
     </message>
     <message>
-        <location line="-571"/>
-        <location line="+572"/>
+        <location line="-574"/>
+        <location line="+575"/>
         <source>Record video (window)</source>
         <translation>录制视频（窗口）</translation>
     </message>
@@ -1980,8 +1995,8 @@
         <translation>录制 GIF（区域）</translation>
     </message>
     <message>
-        <location line="-574"/>
-        <location line="+575"/>
+        <location line="-577"/>
+        <location line="+578"/>
         <source>Record GIF (full screen)</source>
         <translation>录制 GIF（全屏）</translation>
     </message>
@@ -2001,20 +2016,20 @@
         <translation>停止录制</translation>
     </message>
     <message>
-        <location line="-572"/>
-        <location line="+578"/>
+        <location line="-575"/>
+        <location line="+581"/>
         <source>Upload a file…</source>
         <translation>上传文件…</translation>
     </message>
     <message>
-        <location line="-577"/>
-        <location line="+578"/>
+        <location line="-580"/>
+        <location line="+581"/>
         <source>Upload clipboard</source>
         <translation>上传剪贴板内容</translation>
     </message>
     <message>
-        <location line="-577"/>
-        <location line="+578"/>
+        <location line="-580"/>
+        <location line="+581"/>
         <source>QR code of copied text</source>
         <translation>复制文本的二维码</translation>
     </message>
@@ -2040,7 +2055,7 @@
         <translation>打开 Unisic</translation>
     </message>
     <message>
-        <location line="+370"/>
+        <location line="+371"/>
         <source>Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</source>
         <translation>图像 (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</translation>
     </message>
@@ -4202,7 +4217,12 @@
         <translation>麦克风</translation>
     </message>
     <message>
-        <location line="+220"/>
+        <location line="+67"/>
+        <source>Recording without the sound of %1: %2</source>
+        <translation>录制中没有 %1 的声音：%2</translation>
+    </message>
+    <message>
+        <location line="+154"/>
         <source>Mix</source>
         <translation>混合</translation>
     </message>
@@ -4849,6 +4869,19 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="+960"/>
         <source>(not saved)</source>
         <translation>（未保存）</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryStore</name>
+    <message>
+        <location filename="../src/history/HistoryStore.cpp" line="+186"/>
+        <source>Your capture history was damaged. It was kept as %1 and a new history started.</source>
+        <translation>截图历史记录已损坏。已将其保留为 %1，并开始了新的历史记录。</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>Couldn&apos;t save the capture history: %1</source>
+        <translation>无法保存截图历史记录：%1</translation>
     </message>
 </context>
 <context>
@@ -5971,6 +6004,15 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
 </context>
 <context>
+    <name>ScrollCaptureController</name>
+    <message>
+        <location filename="../src/capture/ScrollCaptureController.cpp" line="+278"/>
+        <location line="+35"/>
+        <source>Scrolling capture failed: %1</source>
+        <translation>滚动截图失败：%1</translation>
+    </message>
+</context>
+<context>
     <name>ScrollCaptureOverlay</name>
     <message>
         <location filename="../qml/ScrollCaptureOverlay.qml" line="+127"/>
@@ -5994,7 +6036,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+19"/>
-        <location filename="../src/capture/ScrollCaptureController.cpp" line="+547"/>
+        <location filename="../src/capture/ScrollCaptureController.cpp" line="+237"/>
         <source>Finish</source>
         <translation>完成</translation>
     </message>
@@ -12658,7 +12700,18 @@ Applies to the next capture.</source>
 <context>
     <name>UploadManager</name>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="+738"/>
+        <location filename="../src/upload/UploadManager.cpp" line="+352"/>
+        <source>The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded.</source>
+        <translation>上传服务器文件已损坏。已将其保留为 %1，只载入了内置服务器。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <location line="+2"/>
+        <source>Couldn&apos;t save the upload servers: %1</source>
+        <translation>无法保存上传服务器：%1</translation>
+    </message>
+    <message>
+        <location line="+372"/>
         <location line="+9"/>
         <source>File name</source>
         <translation>文件名</translation>

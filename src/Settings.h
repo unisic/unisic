@@ -294,9 +294,11 @@ public:
         if (m_s.status() == QSettings::FormatError) {
             const QString f = m_s.fileName();
             QFile::remove(f + QStringLiteral(".corrupt"));
-            if (QFile::rename(f, f + QStringLiteral(".corrupt")))
-                qWarning() << "Settings file was corrupt - backed up to" << (f + ".corrupt")
+            if (QFile::rename(f, f + QStringLiteral(".corrupt"))) {
+                m_corruptBackup = f + QStringLiteral(".corrupt");
+                qWarning() << "Settings file was corrupt - backed up to" << m_corruptBackup
                            << "and started fresh";
+            }
             m_s.sync(); // re-open the now-absent file cleanly
         }
 
@@ -397,6 +399,8 @@ public:
     // False when the config file cannot actually be written back (the UI shows
     // a warning banner so the user is not left re-configuring every launch).
     bool persistent() const { return m_writable; }
+    // Where a corrupt config was moved at startup, empty when it was fine.
+    QString corruptBackup() const { return m_corruptBackup; }
     Q_INVOKABLE QString configPath() const { return m_s.fileName(); }
 
     static QString defaultSaveDir()
@@ -1116,4 +1120,5 @@ private:
     QSettings m_s{UnisicConfig::filePath(), QSettings::IniFormat};
     QTimer m_syncTimer;
     bool m_writable = true;
+    QString m_corruptBackup;
 };

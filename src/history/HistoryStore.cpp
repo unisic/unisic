@@ -182,6 +182,9 @@ void HistoryStore::load()
             QFile::rename(path, bak);
             qWarning() << "history.json unparseable, preserved as" << bak
                        << err.errorString();
+            // Queued: load() runs in the constructor, before AppContext connects.
+            const QString msg = tr("Your capture history was damaged. It was kept as %1 and a new history started.").arg(bak);
+            QMetaObject::invokeMethod(this, [this, msg] { emit problem(msg); }, Qt::QueuedConnection);
         }
         return;
     }
@@ -229,10 +232,13 @@ void HistoryStore::persistNow()
     // QSaveFile: atomic rename-replace — a crash mid-write can no longer
     // truncate history.json to garbage.
     QSaveFile f(dataDir() + "/history.json");
-    if (f.open(QIODevice::WriteOnly)) {
+    bool ok = f.open(QIODevice::WriteOnly);
+    if (ok) {
         f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-        f.commit();
+        ok = f.commit();
     }
+    if (!ok)
+        emit problem(tr("Couldn't save the capture history: %1").arg(f.errorString()));
 }
 
 int HistoryStore::rowCount(const QModelIndex &parent) const

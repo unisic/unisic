@@ -1015,6 +1015,7 @@ if(BUILD_TESTING)
     qt_add_executable(unisic_ocr_engine_test
         tests/OcrEngineTest.cpp
         src/ocr/OcrEngines.h src/ocr/WindowsOcr.h src/ocr/OcrWord.h
+        src/ocr/OcrEngine.h src/ocr/OcrEngine.cpp src/ocr/PaddleOcr.h src/ocr/PaddleOcr.cpp
     )
     if(WIN32)
         target_sources(unisic_ocr_engine_test PRIVATE src/ocr/WindowsOcr_win.cpp)
@@ -1023,8 +1024,9 @@ if(BUILD_TESTING)
     else()
         target_sources(unisic_ocr_engine_test PRIVATE src/ocr/WindowsOcr.cpp)
     endif()
-    target_link_libraries(unisic_ocr_engine_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
-    target_include_directories(unisic_ocr_engine_test PRIVATE src)
+    target_link_libraries(unisic_ocr_engine_test PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test
+                          PkgConfig::TESSERACT ZXing::ZXing)
+    target_include_directories(unisic_ocr_engine_test PRIVATE src third_party)
     add_test(NAME unisic_ocr_engine_test COMMAND unisic_ocr_engine_test)
     # QPainter text needs a platform plugin.
     set_tests_properties(unisic_ocr_engine_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

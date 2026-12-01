@@ -5493,14 +5493,19 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="+262"/>
-        <location line="+95"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="+56"/>
+        <source>Text recognition failed (%1: %2). Please report this - Settings › General › Activity log has the details.</source>
+        <translation>文字识别失败（%1：%2）。请报告此问题 - 详情见设置 › 通用 › 活动日志。</translation>
+    </message>
+    <message>
+        <location line="+217"/>
+        <location line="+104"/>
         <source>No image to recognize</source>
         <translation>没有可识别的图像</translation>
     </message>
     <message>
-        <location line="-63"/>
-        <location line="+116"/>
+        <location line="-68"/>
+        <location line="+125"/>
         <source>OCR language data for &quot;%1&quot; not found. Install the Tesseract language packs</source>
         <translation>未找到“%1”的 OCR 语言数据。请安装 Tesseract 语言包</translation>
     </message>
@@ -11112,7 +11117,7 @@ Applies to the next capture.</source>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="+12"/>
-        <location line="+664"/>
+        <location line="+668"/>
         <source>Trim recording</source>
         <translation>剪辑录像</translation>
     </message>

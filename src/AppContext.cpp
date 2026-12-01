@@ -951,7 +951,7 @@ void AppContext::ocrImage(const QImage &img)
     showToast(tr("Recognizing text…"));
     m_ocr->recognize(img, effectiveOcrLanguages(), m_settings->ocrAutoLanguage(), [this](const QString &text, const QString &err) {
         if (!err.isEmpty())
-            showToast(err);
+            showToast(err, true);
         else if (text.isEmpty())
             showToast(tr("No text found"));
         else {

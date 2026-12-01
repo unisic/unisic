@@ -5731,14 +5731,19 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="262"/>
-        <location filename="../src/ocr/OcrEngine.cpp" line="357"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="56"/>
+        <source>Text recognition failed (%1: %2). Please report this - Settings › General › Activity log has the details.</source>
+        <translation>Il riconoscimento del testo non è riuscito (%1: %2). Segnalalo, per favore - i dettagli sono in Impostazioni › Generale › Registro attività.</translation>
+    </message>
+    <message>
+        <location filename="../src/ocr/OcrEngine.cpp" line="273"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="377"/>
         <source>No image to recognize</source>
         <translation>Nessuna immagine da riconoscere</translation>
     </message>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="294"/>
-        <location filename="../src/ocr/OcrEngine.cpp" line="410"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="309"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="434"/>
         <source>OCR language data for &quot;%1&quot; not found. Install the Tesseract language packs</source>
         <translation>Dati della lingua OCR per &quot;%1&quot; non trovati. Installa i pacchetti lingua di Tesseract</translation>
     </message>
@@ -11519,98 +11524,98 @@ Si applica alla prossima cattura.</translation>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="12"/>
-        <location filename="../qml/TrimWindow.qml" line="676"/>
+        <location filename="../qml/TrimWindow.qml" line="680"/>
         <source>Trim recording</source>
         <translation>Ritaglia registrazione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="753"/>
+        <location filename="../qml/TrimWindow.qml" line="757"/>
         <source>Ctrl+S</source>
         <translation>Ctrl+S</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="768"/>
+        <location filename="../qml/TrimWindow.qml" line="772"/>
         <source>Minimize</source>
         <translation>Minimizza</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="773"/>
+        <location filename="../qml/TrimWindow.qml" line="777"/>
         <source>Maximize</source>
         <translation>Massimizza</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="528"/>
-        <location filename="../qml/TrimWindow.qml" line="779"/>
+        <location filename="../qml/TrimWindow.qml" line="532"/>
+        <location filename="../qml/TrimWindow.qml" line="783"/>
         <source>Close</source>
         <translation>Chiudi</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="989"/>
+        <location filename="../qml/TrimWindow.qml" line="993"/>
         <source>Zoom out (-)</source>
         <translation>Riduci zoom (-)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="998"/>
+        <location filename="../qml/TrimWindow.qml" line="1002"/>
         <source>Zoom in on the timeline (+, mouse wheel)</source>
         <translation>Ingrandisci la timeline (+, rotellina)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1009"/>
+        <location filename="../qml/TrimWindow.qml" line="1013"/>
         <source>Split at the playhead (S)</source>
         <translation>Dividi alla testina (S)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1021"/>
+        <location filename="../qml/TrimWindow.qml" line="1025"/>
         <source>Restore this part (Del)</source>
         <translation>Ripristina questa parte (Canc)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1021"/>
+        <location filename="../qml/TrimWindow.qml" line="1025"/>
         <source>Remove this part (Del)</source>
         <translation>Rimuovi questa parte (Canc)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1119"/>
+        <location filename="../qml/TrimWindow.qml" line="1123"/>
         <source>No thumbnails for this file</source>
         <translation>Nessuna miniatura per questo file</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1120"/>
+        <location filename="../qml/TrimWindow.qml" line="1124"/>
         <source>Loading thumbnails…</source>
         <translation>Caricamento miniature…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1300"/>
+        <location filename="../qml/TrimWindow.qml" line="1304"/>
         <source>Playhead</source>
         <translation>Indicatore di riproduzione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1301"/>
+        <location filename="../qml/TrimWindow.qml" line="1305"/>
         <source>%1 of %2 seconds. Arrow keys scrub, Home and End jump.</source>
         <translation>%1 di %2 secondi. Le frecce scorrono, Home e Fine saltano.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1372"/>
+        <location filename="../qml/TrimWindow.qml" line="1376"/>
         <source>Trim start</source>
         <translation>Inizio del ritaglio</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1372"/>
+        <location filename="../qml/TrimWindow.qml" line="1376"/>
         <source>Trim end</source>
         <translation>Fine del ritaglio</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1374"/>
+        <location filename="../qml/TrimWindow.qml" line="1378"/>
         <source>%1 seconds. Press I to move it to the playhead.</source>
         <translation>%1 secondi. Premi I per spostarlo sull&apos;indicatore di riproduzione.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1376"/>
+        <location filename="../qml/TrimWindow.qml" line="1380"/>
         <source>%1 seconds. Press O to move it to the playhead.</source>
         <translation>%1 secondi. Premi O per spostarlo sull&apos;indicatore di riproduzione.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="962"/>
+        <location filename="../qml/TrimWindow.qml" line="966"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -11627,12 +11632,12 @@ Si applica alla prossima cattura.</translation>
         <translation type="vanished">Ripeti la selezione (L)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1033"/>
+        <location filename="../qml/TrimWindow.qml" line="1037"/>
         <source>Set start (I)</source>
         <translation>Imposta inizio (I)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1042"/>
+        <location filename="../qml/TrimWindow.qml" line="1046"/>
         <source>Set end (O)</source>
         <translation>Imposta fine (O)</translation>
     </message>
@@ -11645,8 +11650,8 @@ Si applica alla prossima cattura.</translation>
         <translation type="vanished">Inizio: %1 s</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1536"/>
-        <location filename="../qml/TrimWindow.qml" line="1543"/>
+        <location filename="../qml/TrimWindow.qml" line="1540"/>
+        <location filename="../qml/TrimWindow.qml" line="1547"/>
         <source>Start</source>
         <translation>Inizio</translation>
     </message>
@@ -11655,344 +11660,344 @@ Si applica alla prossima cattura.</translation>
         <translation type="vanished">Fine: %1 s</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1553"/>
-        <location filename="../qml/TrimWindow.qml" line="1558"/>
+        <location filename="../qml/TrimWindow.qml" line="1557"/>
+        <location filename="../qml/TrimWindow.qml" line="1562"/>
         <source>End</source>
         <translation>Fine</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1599"/>
+        <location filename="../qml/TrimWindow.qml" line="1603"/>
         <source>Audio tracks</source>
         <translation>Tracce audio</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1604"/>
+        <location filename="../qml/TrimWindow.qml" line="1608"/>
         <source>(the mix track is rebuilt from the tracks below)</source>
         <translation>(la traccia mix viene ricostruita dalle tracce qui sotto)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1624"/>
+        <location filename="../qml/TrimWindow.qml" line="1628"/>
         <source>Keep track %1</source>
         <translation>Mantieni la traccia %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1640"/>
+        <location filename="../qml/TrimWindow.qml" line="1644"/>
         <source>Volume of %1</source>
         <translation>Volume di %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1649"/>
+        <location filename="../qml/TrimWindow.qml" line="1653"/>
         <source>off</source>
         <translation>muta</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1572"/>
+        <location filename="../qml/TrimWindow.qml" line="1576"/>
         <source>Fast lossless cut</source>
         <translation>Taglio rapido senza perdita</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="211"/>
+        <location filename="../qml/TrimWindow.qml" line="215"/>
         <source>Discard your changes?</source>
         <translation>Scartare le modifiche?</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="212"/>
+        <location filename="../qml/TrimWindow.qml" line="216"/>
         <source>The cut, crop and audio changes are not saved. Close the trim window and discard them?</source>
         <translation>Tagli, ritaglio e modifiche audio non sono salvati. Chiudere la finestra di taglio e scartarli?</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="213"/>
+        <location filename="../qml/TrimWindow.qml" line="217"/>
         <source>Discard</source>
         <translation>Scarta</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="394"/>
-        <location filename="../qml/TrimWindow.qml" line="396"/>
+        <location filename="../qml/TrimWindow.qml" line="398"/>
+        <location filename="../qml/TrimWindow.qml" line="400"/>
         <source>Could not read this frame</source>
         <translation>Impossibile leggere questo fotogramma</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="504"/>
-        <location filename="../qml/TrimWindow.qml" line="505"/>
+        <location filename="../qml/TrimWindow.qml" line="508"/>
+        <location filename="../qml/TrimWindow.qml" line="509"/>
         <source>Play or pause</source>
         <translation>Riproduci o metti in pausa</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="506"/>
+        <location filename="../qml/TrimWindow.qml" line="510"/>
         <source>Back 10 seconds</source>
         <translation>Indietro di 10 secondi</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="507"/>
+        <location filename="../qml/TrimWindow.qml" line="511"/>
         <source>Forward 10 seconds</source>
         <translation>Avanti di 10 secondi</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="508"/>
+        <location filename="../qml/TrimWindow.qml" line="512"/>
         <source>Back 5 seconds</source>
         <translation>Indietro di 5 secondi</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="509"/>
+        <location filename="../qml/TrimWindow.qml" line="513"/>
         <source>Forward 5 seconds</source>
         <translation>Avanti di 5 secondi</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="510"/>
+        <location filename="../qml/TrimWindow.qml" line="514"/>
         <source>Previous frame</source>
         <translation>Fotogramma precedente</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="511"/>
+        <location filename="../qml/TrimWindow.qml" line="515"/>
         <source>Next frame</source>
         <translation>Fotogramma successivo</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="512"/>
+        <location filename="../qml/TrimWindow.qml" line="516"/>
         <source>Slower preview</source>
         <translation>Anteprima più lenta</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="513"/>
+        <location filename="../qml/TrimWindow.qml" line="517"/>
         <source>Faster preview</source>
         <translation>Anteprima più veloce</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="514"/>
+        <location filename="../qml/TrimWindow.qml" line="518"/>
         <source>Jump to the start of the selection</source>
         <translation>Vai all&apos;inizio della selezione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="515"/>
+        <location filename="../qml/TrimWindow.qml" line="519"/>
         <source>Jump to the end of the selection</source>
         <translation>Vai alla fine della selezione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="516"/>
+        <location filename="../qml/TrimWindow.qml" line="520"/>
         <source>Set start at the playhead</source>
         <translation>Imposta inizio alla testina</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="517"/>
+        <location filename="../qml/TrimWindow.qml" line="521"/>
         <source>Set end at the playhead</source>
         <translation>Imposta fine alla testina</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="518"/>
+        <location filename="../qml/TrimWindow.qml" line="522"/>
         <source>Split at the playhead</source>
         <translation>Dividi alla testina</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="519"/>
+        <location filename="../qml/TrimWindow.qml" line="523"/>
         <source>Remove or restore the part under the playhead</source>
         <translation>Rimuovi o ripristina la parte sotto la testina</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="520"/>
+        <location filename="../qml/TrimWindow.qml" line="524"/>
         <source>Loop the selection</source>
         <translation>Ripeti la selezione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="521"/>
+        <location filename="../qml/TrimWindow.qml" line="525"/>
         <source>Open this frame in the editor</source>
-        <translation>Apri questo fotogramma nell'editor</translation>
+        <translation>Apri questo fotogramma nell&apos;editor</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="522"/>
+        <location filename="../qml/TrimWindow.qml" line="526"/>
         <source>Zoom in on the timeline</source>
         <translation>Ingrandisci la timeline</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="523"/>
+        <location filename="../qml/TrimWindow.qml" line="527"/>
         <source>Zoom out</source>
         <translation>Riduci</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="524"/>
+        <location filename="../qml/TrimWindow.qml" line="528"/>
         <source>Show the whole timeline</source>
         <translation>Mostra tutta la timeline</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="525"/>
+        <location filename="../qml/TrimWindow.qml" line="529"/>
         <source>Undo</source>
         <translation>Annulla</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="526"/>
+        <location filename="../qml/TrimWindow.qml" line="530"/>
         <source>Redo</source>
         <translation>Ripeti</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="529"/>
+        <location filename="../qml/TrimWindow.qml" line="533"/>
         <source>Show / hide this list</source>
         <translation>Mostra / nascondi questo elenco</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="717"/>
+        <location filename="../qml/TrimWindow.qml" line="721"/>
         <source>Undo (Ctrl+Z)</source>
         <translation>Annulla (Ctrl+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="726"/>
+        <location filename="../qml/TrimWindow.qml" line="730"/>
         <source>Redo (Ctrl+Shift+Z)</source>
         <translation>Ripeti (Ctrl+Shift+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="734"/>
+        <location filename="../qml/TrimWindow.qml" line="738"/>
         <source>Keyboard shortcuts (?)</source>
         <translation>Scorciatoie da tastiera (?)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="743"/>
+        <location filename="../qml/TrimWindow.qml" line="747"/>
         <source>Open this frame in the editor (F)</source>
-        <translation>Apri questo fotogramma nell'editor (F)</translation>
+        <translation>Apri questo fotogramma nell&apos;editor (F)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="946"/>
+        <location filename="../qml/TrimWindow.qml" line="950"/>
         <source>Play the selection (Space, K)</source>
         <translation>Riproduci la selezione (Spazio, K)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="956"/>
+        <location filename="../qml/TrimWindow.qml" line="960"/>
         <source>Loop the selection (R)</source>
         <translation>Ripeti la selezione (R)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="974"/>
+        <location filename="../qml/TrimWindow.qml" line="978"/>
         <source>Playback speed</source>
         <translation>Velocità di riproduzione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="975"/>
+        <location filename="../qml/TrimWindow.qml" line="979"/>
         <source>&lt; slower, &gt; faster. The saved clip keeps its speed.</source>
         <translation>&lt; più lento, &gt; più veloce. La clip salvata mantiene la sua velocità.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1430"/>
+        <location filename="../qml/TrimWindow.qml" line="1434"/>
         <source>Trim options</source>
         <translation>Opzioni di taglio</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1462"/>
+        <location filename="../qml/TrimWindow.qml" line="1466"/>
         <source>Selection</source>
         <translation>Selezione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1471"/>
+        <location filename="../qml/TrimWindow.qml" line="1475"/>
         <source>%1 of %2</source>
         <extracomment>Trim window: length of the selection, then of the whole recording.</extracomment>
         <translation>%1 di %2</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1480"/>
+        <location filename="../qml/TrimWindow.qml" line="1484"/>
         <source>Clip</source>
         <translation>Clip</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1484"/>
+        <location filename="../qml/TrimWindow.qml" line="1488"/>
         <source>Name (optional)</source>
         <translation>Nome (facoltativo)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1485"/>
+        <location filename="../qml/TrimWindow.qml" line="1489"/>
         <source>Clip name</source>
         <translation>Nome della clip</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1486"/>
+        <location filename="../qml/TrimWindow.qml" line="1490"/>
         <source>Becomes the file name, next to the recording.</source>
         <translation>Diventa il nome del file, accanto alla registrazione.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1495"/>
+        <location filename="../qml/TrimWindow.qml" line="1499"/>
         <source>Frame</source>
         <translation>Inquadratura</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1497"/>
-        <location filename="../qml/TrimWindow.qml" line="1503"/>
+        <location filename="../qml/TrimWindow.qml" line="1501"/>
+        <location filename="../qml/TrimWindow.qml" line="1507"/>
         <source>Aspect</source>
         <translation>Proporzioni</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1501"/>
-        <location filename="../qml/TrimWindow.qml" line="1525"/>
+        <location filename="../qml/TrimWindow.qml" line="1505"/>
+        <location filename="../qml/TrimWindow.qml" line="1529"/>
         <source>As recorded</source>
         <translation>Come registrato</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1501"/>
+        <location filename="../qml/TrimWindow.qml" line="1505"/>
         <source>Landscape 16:9</source>
         <translation>Orizzontale 16:9</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1501"/>
+        <location filename="../qml/TrimWindow.qml" line="1505"/>
         <source>Vertical 9:16</source>
         <translation>Verticale 9:16</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1501"/>
+        <location filename="../qml/TrimWindow.qml" line="1505"/>
         <source>Square 1:1</source>
         <translation>Quadrato 1:1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1509"/>
+        <location filename="../qml/TrimWindow.qml" line="1513"/>
         <source>Position</source>
         <translation>Posizione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1515"/>
+        <location filename="../qml/TrimWindow.qml" line="1519"/>
         <source>Frame position, left to right</source>
         <translation>Posizione dell’inquadratura, da sinistra a destra</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1516"/>
+        <location filename="../qml/TrimWindow.qml" line="1520"/>
         <source>Frame position, top to bottom</source>
         <translation>Posizione dell’inquadratura, dall’alto in basso</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1521"/>
-        <location filename="../qml/TrimWindow.qml" line="1526"/>
+        <location filename="../qml/TrimWindow.qml" line="1525"/>
+        <location filename="../qml/TrimWindow.qml" line="1530"/>
         <source>Size</source>
         <translation>Dimensione</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1534"/>
+        <location filename="../qml/TrimWindow.qml" line="1538"/>
         <source>Range</source>
         <translation>Intervallo</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1569"/>
+        <location filename="../qml/TrimWindow.qml" line="1573"/>
         <source>Saving</source>
         <translation>Salvataggio</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1577"/>
+        <location filename="../qml/TrimWindow.qml" line="1581"/>
         <source>Removed parts, a frame or a size are re-encoded, so this is off.</source>
         <translation>Parti rimosse, un’inquadratura o una dimensione vengono ricodificate, quindi questo è disattivato.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1579"/>
+        <location filename="../qml/TrimWindow.qml" line="1583"/>
         <source>Off: the selection is re-encoded and starts on the exact frame.</source>
         <translation>Disattivato: la selezione viene ricodificata e inizia sul fotogramma esatto.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1581"/>
+        <location filename="../qml/TrimWindow.qml" line="1585"/>
         <source>Reading keyframes…</source>
         <translation>Lettura dei fotogrammi chiave…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1583"/>
+        <location filename="../qml/TrimWindow.qml" line="1587"/>
         <source>On: copies the streams, so the start snaps to a keyframe (ticks).</source>
         <translation>Attivo: copia le tracce, quindi l&apos;inizio salta a un fotogramma chiave (tacche).</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1584"/>
+        <location filename="../qml/TrimWindow.qml" line="1588"/>
         <source>No keyframes found - saving will re-encode instead.</source>
         <translation>Nessun fotogramma chiave trovato: il salvataggio ricodificherà.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1575"/>
+        <location filename="../qml/TrimWindow.qml" line="1579"/>
         <source>A GIF is always re-rendered, so the cut lands on the exact frame.</source>
         <translation>Una GIF viene sempre rigenerata, quindi il taglio cade sul fotogramma esatto.</translation>
     </message>
@@ -12001,23 +12006,23 @@ Si applica alla prossima cattura.</translation>
         <translation type="vanished">Annulla</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="527"/>
-        <location filename="../qml/TrimWindow.qml" line="752"/>
+        <location filename="../qml/TrimWindow.qml" line="531"/>
+        <location filename="../qml/TrimWindow.qml" line="756"/>
         <source>Save trimmed copy</source>
         <translation>Salva copia ritagliata</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="898"/>
+        <location filename="../qml/TrimWindow.qml" line="902"/>
         <source>First frame · %1</source>
         <translation>Primo fotogramma · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="899"/>
+        <location filename="../qml/TrimWindow.qml" line="903"/>
         <source>Last frame · %1</source>
         <translation>Ultimo fotogramma · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="910"/>
+        <location filename="../qml/TrimWindow.qml" line="914"/>
         <source>No video preview available.</source>
         <translation>Nessuna anteprima video disponibile.</translation>
     </message>

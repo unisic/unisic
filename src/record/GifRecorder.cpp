@@ -559,6 +559,7 @@ bool GifRecorder::tryOpenKWinStream()
         stream = m_kwinCast->createRegionStream(logical.toAlignedRect(),
                                                 m_streamScale > 0 ? m_streamScale : dpr, mode);
     } else if (m_source == Window && !m_windowUuid.isEmpty()) {
+        m_windowNamed = true;
         stream = m_kwinCast->createWindowStream(std::exchange(m_windowUuid, QString()), mode);
     } else if (m_source == Window) {
         // Interactive pick: KWin's own click-a-window mode resolves the uuid.
@@ -691,7 +692,8 @@ void GifRecorder::openPortalSession()
     // names the target screen and onStreamReady verifies the stream).
     QString restoreToken =
         m_settings->raw()->value(restoreTokenKey(m_source, m_targetScreen)).toString();
-    if (m_source == Screen && QGuiApplication::screens().size() > 1)
+    if ((m_source == Screen && QGuiApplication::screens().size() > 1)
+        || (m_source == Window && m_windowNamed))
         restoreToken.clear();
     m_session->start(cursorMode, m_source == Window ? 2u : 1u, restoreToken);
 }
@@ -2678,6 +2680,7 @@ void GifRecorder::cleanup()
     m_encodeSize = {};
     m_replayStamp = {};
     m_windowUuid.clear();
+    m_windowNamed = false;
     m_targetScreen = nullptr;
     m_hasAudio = false;
     m_audioTrackTitles.clear();

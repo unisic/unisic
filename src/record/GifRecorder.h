@@ -327,6 +327,9 @@ private:
     QString m_replayGame;          // see setReplayGame
     QString m_sessionGame;
     QString m_windowUuid;
+    // The window was named by Unisic (a game's), not picked: a portal fallback
+    // must then show its picker, never replay the window a stored token names.
+    bool m_windowNamed = false;
     // The replay watermark, rendered once per ring and cropped to its own
     // pixels so each frame blends only that rectangle.
     QImage m_replayStamp;

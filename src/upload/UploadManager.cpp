@@ -1619,11 +1619,16 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
         }
         const quint64 job = m_currentJob; // runChain() has moved on by the time it is done
         const auto chain = m_chains.value(job);
-        const auto stop = chain ? chain->stop : std::make_shared<std::atomic_bool>(false);
+        // Two flags: the chain's (cancel()) and this attempt's own. Only the
+        // attempt's is set on the watcher's destruction, which also happens
+        // after a normal finish (deleteLater), so a later fallback server of
+        // the same chain can still stage its copy.
+        const auto canceled = chain ? chain->stop : std::make_shared<std::atomic_bool>(false);
+        const auto abandoned = std::make_shared<std::atomic_bool>(false);
         auto *watcher = new QFutureWatcher<bool>(this);
         // Destroyed with this object (app quit): the worker stops at the next
         // chunk instead of copying the rest for nobody.
-        connect(watcher, &QObject::destroyed, [stop] { stop->store(true); });
+        connect(watcher, &QObject::destroyed, [abandoned] { abandoned->store(true); });
         connect(watcher, &QFutureWatcher<bool>::finished, this,
                 [this, watcher, tmp, job, dest, fileName, mime, purpose, cb] {
             watcher->deleteLater();
@@ -1643,14 +1648,14 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
             curlUpload(dest, {}, {}, fileName, mime, purpose, cb, tmp);
             m_currentJob = outer;
         });
-        watcher->setFuture(QtConcurrent::run([tmp, src, data, stop] {
+        watcher->setFuture(QtConcurrent::run([tmp, src, data, canceled, abandoned] {
             if (!src)
                 return tmp->write(data) == data.size() && tmp->flush();
             if (!src->seek(0))
                 return false;
             QByteArray buf(1 << 20, Qt::Uninitialized);
             for (;;) {
-                if (stop->load())
+                if (canceled->load() || abandoned->load())
                     return false;
                 const qint64 n = src->read(buf.data(), buf.size());
                 if (n == 0)

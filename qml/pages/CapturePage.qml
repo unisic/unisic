@@ -210,7 +210,7 @@ Item {
 
                     Repeater {
                         model: [
-                            { art: fullArt,   title: qsTr("Full screen"), sub: qsTr("Every monitor at once"),             hotkey: App.settings.hotkeyFullScreen, action: 0 },
+                            { art: fullArt,   title: qsTr("Full screen"), sub: App.settings.fullscreenScope === "screen" ? qsTr("The monitor under the cursor") : qsTr("Every monitor at once"), hotkey: App.settings.hotkeyFullScreen, action: 0 },
                             { art: regionArt, title: qsTr("Region"),      sub: qsTr("Select, then annotate live"),        hotkey: App.settings.hotkeyRegion,     action: 1 },
                             { art: windowArt, title: qsTr("Window"),      sub: qsTr("The active window, frame included"), hotkey: App.settings.hotkeyWindow,     action: 2 },
                             { art: scrollArt, title: qsTr("Scrolling"),   sub: qsTr("A long page, stitched as it scrolls"), hotkey: App.settings.hotkeyScroll,   action: 3 },

@@ -295,7 +295,9 @@ QImage loadWatermark(const QString &path)
     // and then watermarkImage scales it back down - a double resample that
     // fringes the alpha edges).
     if (sourceSize.width() > 1024 || sourceSize.height() > 1024)
-        reader.setScaledSize(sourceSize.scaled(QSize(1024, 1024), Qt::KeepAspectRatio));
+        // At least a pixel a side: a 4096x2 strip would fit to 1024x0, a null read.
+        reader.setScaledSize(sourceSize.scaled(QSize(1024, 1024), Qt::KeepAspectRatio)
+                                 .expandedTo(QSize(1, 1)));
     return reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 

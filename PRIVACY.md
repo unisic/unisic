@@ -32,8 +32,11 @@ check, each one starts from something you do.
 
 - What: the capture or recording you upload, its file name, and any keys or
   tokens you entered for that server, sent to the upload server.
-- When: only when you press Upload, or after every capture if you turned on
-  "Upload and copy the link" (off by default).
+- When: only when you press Upload, after every capture if you turned on
+  "Upload and copy the link" (off by default), or, if you set a watched
+  folder (Settings > After capture > Watched folder, empty by default), for
+  every new file of any kind that lands in that folder. Clear that field to
+  stop it.
 - Which server: the one on top of your list on the Servers page (catbox.moe
   by default), or the one you pick from the capture card. If that server
   fails, the Failure Chain switch on the Servers page (on by default) sends

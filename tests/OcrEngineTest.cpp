@@ -2,13 +2,14 @@
 #include <QFont>
 #include <QImage>
 #include <QPainter>
+#include "ocr/OcrEngine.h"
 #include "ocr/OcrEngines.h"
 #include "ocr/WindowsOcr.h"
 
 // The OCR engine choice (default per platform, fallback for an id this build
 // cannot run), the word-to-glyph split the Windows engine relies on, and on
-// Windows one real Windows.Media.Ocr run. Everything but that last case is
-// pure logic and runs on Linux too.
+// Windows one real Windows.Media.Ocr run. Off Windows, a failed engine run
+// must also come back with an error rather than an empty result.
 class OcrEngineTest : public QObject
 {
     Q_OBJECT
@@ -137,6 +138,34 @@ private slots:
         QVERIFY2(glyphs.size() >= 4, qPrintable(QString::number(glyphs.size())));
         for (const OcrWord &w : glyphs)
             QVERIFY(img.rect().contains(w.rect));
+    }
+
+    // An engine that cannot run, with a Tesseract fallback that cannot run
+    // either, must report it: an empty result reads as "No text found" and the
+    // user never learns OCR is broken.
+    void failedEngineReportsError()
+    {
+        if (WindowsOcr::built())
+            QSKIP("PaddleOCR is not an engine of the Windows build");
+        QImage img(64, 32, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        const QString noLang = QStringLiteral("no-such-lang");
+        OcrEngine boxes, text; // no setPaddleSetup(): no runtime, no model
+        boxes.setEngine(QStringLiteral("paddle"));
+        text.setEngine(QStringLiteral("paddle"));
+        QString boxesErr, textErr;
+        bool boxesDone = false, textDone = false;
+        boxes.recognizeBoxes(img, noLang, false, [&](const QVector<OcrWord> &, const QString &e) {
+            boxesErr = e;
+            boxesDone = true;
+        });
+        text.recognize(img, noLang, false, [&](const QString &, const QString &e) {
+            textErr = e;
+            textDone = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(boxesDone && textDone, 20000);
+        QVERIFY2(boxesErr.contains(QLatin1String("PaddleOCR")), qPrintable(boxesErr));
+        QVERIFY2(textErr.contains(QLatin1String("PaddleOCR")), qPrintable(textErr));
     }
 };
 

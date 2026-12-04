@@ -98,6 +98,10 @@ public:
     // (GifRecorder::replayStem's "_<tag>"), "" when none: "Recently played"
     // shows it for a game with no art of its own.
     Q_INVOKABLE QString gameThumbnail(const QString &tag) const;
+    // Is this file named after that game (its base name ends in "_<tag>",
+    // before an optional "-<n>" collision suffix)? Exact, so "Doom" does not
+    // also match "Doom Eternal".
+    static bool fileIsForGame(const QString &filePath, const QString &tag);
     // Batch delete (trashing the files), skipping starred entries like remove().
     // One persist, one watch rebuild and one trash cue for the whole batch.
     Q_INVOKABLE void removeByIds(const QVariantList &ids);
@@ -112,6 +116,9 @@ signals:
     // Emitted once per explicit user deletion (single remove or Clear all) —
     // AppContext plays the fixed trash sound cue on it.
     void entryTrashed();
+    // The history file was damaged and set aside, or could not be saved;
+    // AppContext shows it as an important toast.
+    void problem(const QString &message);
 
 public:
     // Drop entries whose capture file vanished on disk. Entries whose whole

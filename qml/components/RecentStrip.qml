@@ -55,7 +55,8 @@ Column {
         if (ts >= startOfToday)
             //: Age of a capture in Recent, hours. Short form, no plural.
             return qsTranslate("CapturePage", "%1 h ago").arg(Math.floor(mins / 60))
-        if (ts >= new Date(startOfToday.getTime() - 86400000))
+        // From calendar fields: a DST day is not 24 hours long.
+        if (ts >= new Date(root.now.getFullYear(), root.now.getMonth(), root.now.getDate() - 1))
             return qsTranslate("CapturePage", "Yesterday")
         return ts.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
     }

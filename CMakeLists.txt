@@ -551,6 +551,8 @@ if(NOT WIN32)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic/models)
     install(FILES third_party/paddleocr/LICENSE
         DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic RENAME LICENSE.paddleocr)
+    install(FILES third_party/paddleocr/NOTICE
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic RENAME NOTICE.paddleocr)
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/share/unisic)
     file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/third_party/paddleocr
         ${CMAKE_BINARY_DIR}/share/unisic/models SYMBOLIC)
@@ -607,7 +609,7 @@ install(FILES resources/icons/unisic.svg
 
 set(CPACK_PACKAGE_NAME "unisic")
 set(CPACK_PACKAGE_VENDOR "Unisic")
-set(CPACK_PACKAGE_CONTACT "Unisic maintainers")
+set(CPACK_PACKAGE_CONTACT "Unisic maintainers <contact@unisic.app>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Capture, annotate, record and share your screen on Linux Wayland")
 set(CPACK_PACKAGE_DESCRIPTION "Unisic covers the whole workflow after you press the hotkey: annotate on the selection overlay before the shot is taken, keep editing afterwards (blur, pixelate, numbered steps, crop, smart eraser), record the same region as GIF/MP4/WebM, and push the result to the clipboard, disk or a custom upload destination. Built for Wayland on legitimate APIs (xdg-desktop-portal, KWin ScreenShot2, PipeWire, KGlobalAccel), with a fully silent native capture path on KDE Plasma. Zero telemetry.")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/unisic/unisic")
@@ -615,7 +617,7 @@ set(CPACK_PACKAGE_VERSION ${UNISIC_VERSION_STRING})
 set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}-${UNISIC_VERSION_STRING}-${CMAKE_SYSTEM_PROCESSOR}")
 set(CPACK_STRIP_FILES TRUE)
 
-set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Unisic maintainers")
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Unisic maintainers <contact@unisic.app>")
 set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 # Everything the binary needs at RUNTIME that dpkg-shlibdeps cannot see for
@@ -1015,6 +1017,7 @@ if(BUILD_TESTING)
     qt_add_executable(unisic_ocr_engine_test
         tests/OcrEngineTest.cpp
         src/ocr/OcrEngines.h src/ocr/WindowsOcr.h src/ocr/OcrWord.h
+        src/ocr/OcrEngine.h src/ocr/OcrEngine.cpp src/ocr/PaddleOcr.h src/ocr/PaddleOcr.cpp
     )
     if(WIN32)
         target_sources(unisic_ocr_engine_test PRIVATE src/ocr/WindowsOcr_win.cpp)
@@ -1023,8 +1026,9 @@ if(BUILD_TESTING)
     else()
         target_sources(unisic_ocr_engine_test PRIVATE src/ocr/WindowsOcr.cpp)
     endif()
-    target_link_libraries(unisic_ocr_engine_test PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
-    target_include_directories(unisic_ocr_engine_test PRIVATE src)
+    target_link_libraries(unisic_ocr_engine_test PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test
+                          PkgConfig::TESSERACT ZXing::ZXing)
+    target_include_directories(unisic_ocr_engine_test PRIVATE src third_party)
     add_test(NAME unisic_ocr_engine_test COMMAND unisic_ocr_engine_test)
     # QPainter text needs a platform plugin.
     set_tests_properties(unisic_ocr_engine_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

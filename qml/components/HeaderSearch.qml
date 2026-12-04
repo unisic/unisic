@@ -87,11 +87,23 @@ Rectangle {
                 out.push({ title: settingsTabs[t], sub: qsTr("Settings"), icon: settingsTabIcons[t],
                            run: (function (tab) { return function () { root.openSettings(tab, "") } })(t) })
         }
-        out.push({ title: qsTr("Search settings for \"%1\"").arg(root.query), sub: qsTr("Settings"), icon: "line-search",
-                   run: function () { root.openSettings(-1, root.query) } })
+        // Captured now: runCurrent() dismisses, which empties root.query.
+        var words = root.query
+        out.push({ title: qsTr("Search settings for \"%1\"").arg(words), sub: qsTr("Settings"), icon: "line-search",
+                   run: function () { root.openSettings(-1, words) } })
         return out
     }
     onQueryChanged: current = 0
+
+    // Keyboard only: a hover never scrolls the list under the pointer.
+    function revealCurrent() {
+        var item = current < matches.length ? matchRows.itemAt(current) : null
+        var top = item ? item.y : captureList.y + (current - matches.length) * 40
+        if (top < resultFlick.contentY)
+            resultFlick.contentY = top
+        else if (top + 40 > resultFlick.contentY + resultFlick.height)
+            resultFlick.contentY = top + 40 - resultFlick.height
+    }
 
     function runCurrent() {
         if (current < matches.length) {
@@ -231,8 +243,8 @@ Rectangle {
         onActiveFocusChanged: if (!activeFocus) popup.close()
 
         Keys.onEscapePressed: root.dismiss()
-        Keys.onDownPressed: if (root.total > 0) root.current = (root.current + 1) % root.total
-        Keys.onUpPressed: if (root.total > 0) root.current = (root.current - 1 + root.total) % root.total
+        Keys.onDownPressed: if (root.total > 0) { root.current = (root.current + 1) % root.total; root.revealCurrent() }
+        Keys.onUpPressed: if (root.total > 0) { root.current = (root.current - 1 + root.total) % root.total; root.revealCurrent() }
         Keys.onReturnPressed: if (root.total > 0) root.runCurrent()
         Keys.onEnterPressed: if (root.total > 0) root.runCurrent()
 
@@ -299,6 +311,7 @@ Rectangle {
                 width: popup.availableWidth
 
                 Repeater {
+                    id: matchRows
                     model: root.matches
                     delegate: ResultRow {
                         required property var modelData
@@ -342,7 +355,12 @@ Rectangle {
                         required property string kind
                         function activate() {
                             root.dismiss()
-                            if (filePath === "") return
+                            // An upload whose local file is gone: the link is
+                            // what is left, so copy it as History does.
+                            if (filePath === "") {
+                                if (url !== "") { App.copyText(url); App.showToast(qsTranslate("HistoryPage", "Link copied")) }
+                                return
+                            }
                             if (kind === "image") App.previewFromHistory(filePath)
                             else App.openFile(filePath)
                         }

@@ -104,7 +104,7 @@ void CaptureNotification::setUrl(const QString &url)
 
 qreal CaptureNotification::uploadProgress() const
 {
-    return m_uploading && m_app ? m_app->uploads()->progress() : -1;
+    return m_uploading && m_uploadJob && m_app ? m_app->uploads()->progress(m_uploadJob) : -1;
 }
 
 void CaptureNotification::setUploading(bool on)
@@ -112,9 +112,16 @@ void CaptureNotification::setUploading(bool on)
     if (m_uploading == on)
         return;
     m_uploading = on;
+    m_uploadJob = 0;
     if (on)
         m_uploadError.clear();
     emit stateChanged();
+}
+
+void CaptureNotification::setUploadJob(quint64 job)
+{
+    m_uploadJob = job;
+    emit uploadProgressChanged();
 }
 
 void CaptureNotification::setUploadFailed(const QString &error)
@@ -216,11 +223,15 @@ void CaptureNotification::openCapture()
 
 void CaptureNotification::upload()
 {
-    m_app->uploadFromNotification(this, m_image, m_filePath);
+    uploadTo(QString());
 }
 
 void CaptureNotification::uploadTo(const QString &destination)
 {
+    // A recording whose file is gone (trashed after its upload): m_image is
+    // only its poster frame.
+    if (m_filePath.isEmpty() && m_kind != QLatin1String("image"))
+        return;
     m_app->uploadFromNotification(this, m_image, m_filePath, destination);
 }
 

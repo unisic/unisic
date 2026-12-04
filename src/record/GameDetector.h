@@ -6,6 +6,7 @@
 
 class QDBusVariant;
 class QDBusMessage;
+class QDBusError;
 
 // Is a game running, and which one? Drives instant replay's "while a game is
 // running" mode, names the clips and fills "Recently played". Sources, none
@@ -30,7 +31,9 @@ class GameDetector : public QObject
     Q_OBJECT
 public:
     explicit GameDetector(QObject *parent = nullptr);
-    bool running() const { return m_probe.running || m_gameModeClients > 0; }
+    // A GameMode game counts once ListGames answered, so whoever starts
+    // recording on runningChanged already has its pid (gamePids).
+    bool running() const { return m_probe.running || (m_gameModeClients > 0 && m_gameModeListed); }
     // The game's display name, empty when none runs or it has no name.
     QString game() const { return m_probe.running ? m_probe.name : m_gameModeName; }
     // A local picture of the game (Steam's library art), "" when there is none.
@@ -38,7 +41,9 @@ public:
 
     // The game's processes: the one that found it (Steam's reaper, Proton,
     // the cloud client, the GameMode client) and everything under it, read
-    // from /proc when asked. Empty on Windows. For finding the game's window.
+    // from /proc when asked (on Windows: the topmost process running from the
+    // Steam game's install folder, and its tree from a Toolhelp snapshot). For
+    // finding the game's window.
     QList<qint64> gamePids() const;
 
     struct Probe
@@ -57,6 +62,7 @@ private slots:
     void onGameModeProperties(const QString &iface, const QVariantMap &changed, const QStringList &);
     void onGameModeCount(const QDBusVariant &count);
     void onGameModeGames(const QDBusMessage &reply);
+    void onGameModeGamesFailed(const QDBusError &);
 
 private:
     static Probe probe(); // per platform
@@ -70,4 +76,5 @@ private:
     int m_gameModeClients = 0;
     QString m_gameModeName;
     qint64 m_gameModePid = 0;
+    bool m_gameModeListed = false; // ListGames answered (or failed) for these clients
 };

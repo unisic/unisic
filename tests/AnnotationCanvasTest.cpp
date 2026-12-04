@@ -753,6 +753,9 @@ void AnnotationCanvasTest::sensitiveTextFindsWhatToCover()
         {QStringLiteral("card 4111 1111 1111 1112"), {QStringLiteral("number:4111 1111 1111 1112")}},
         {QStringLiteral("IBAN PL61 1090 1014 0000 0712 1981 2874"),
          {QStringLiteral("iban:PL61 1090 1014 0000 0712 1981 2874")}},
+        // A currency after it is not part of the number.
+        {QStringLiteral("IBAN PL61 1090 1014 0000 0712 1981 2874 PLN"),
+         {QStringLiteral("iban:PL61 1090 1014 0000 0712 1981 2874")}},
         // A Polish account number written without the country code: all 26
         // digits, never only the card-length start of it.
         {QStringLiteral("nr 61 1090 1014 0000 0712 1981 2874"),
@@ -2048,7 +2051,10 @@ void AnnotationCanvasTest::arrangeAndDuplicate()
     QCOMPARE(canvas.annotCount(), 3);
     QCOMPARE(canvas.selectedCount(), 1);
     // renderScale is 1 here, so the copy sits 16 px down-right.
-    QVERIFY2(canvas.rendered().pixelColor(160, 160).blue() > 200, "the copy is offset");
+    // Blue, not just a blue channel: the white background has one too.
+    const QColor copyPixel = canvas.rendered().pixelColor(160, 160);
+    QVERIFY2(copyPixel.blue() > 200 && copyPixel.red() < 60 && copyPixel.green() < 60,
+             "the copy is offset");
     canvas.undo();
     QCOMPARE(canvas.annotCount(), 2);
 

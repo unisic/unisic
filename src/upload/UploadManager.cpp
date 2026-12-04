@@ -2,6 +2,7 @@
 #include "Settings.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QHostAddress>
 #include <QHttpMultiPart>
 #include <QBuffer>
 #include <QImage>
@@ -349,6 +350,14 @@ void UploadManager::loadDestinations()
                         + QString::number(QDateTime::currentSecsSinceEpoch());
     QFile::rename(configPath(), bak);
     qWarning() << "destinations.json unparseable, preserved as" << bak;
+    reportProblem(tr("The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded.").arg(bak));
+}
+
+// Queued: loading (and the first save) run in the constructor, before
+// AppContext connects to problem().
+void UploadManager::reportProblem(const QString &message)
+{
+    QMetaObject::invokeMethod(this, [this, message] { emit problem(message); }, Qt::QueuedConnection);
 }
 
 void UploadManager::persistDestinations()
@@ -361,9 +370,9 @@ void UploadManager::persistDestinations()
         if (f.commit())
             lockToOwner(configPath());
         else
-            qWarning() << "could not write" << configPath() << f.errorString();
+            reportProblem(tr("Couldn't save the upload servers: %1").arg(f.errorString()));
     } else {
-        qWarning() << "could not open" << configPath() << f.errorString();
+        reportProblem(tr("Couldn't save the upload servers: %1").arg(f.errorString()));
     }
     // A reorder, a delete or a rename can change the top; the setting follows.
     if (m_settings && !m_destinations.isEmpty())
@@ -825,7 +834,7 @@ void UploadManager::setBusy(bool b)
 
 void UploadManager::trackTransfer(QObject *transfer)
 {
-    m_transfers.insert(transfer, {0, 0});
+    m_transfers.insert(transfer, Transfer{m_currentJob, 0, 0});
     connect(transfer, &QObject::destroyed, this, [this, transfer] {
         m_transfers.remove(transfer); // the key only, never dereferenced
         emit progressChanged();
@@ -838,38 +847,41 @@ void UploadManager::setTransferProgress(const QObject *transfer, qint64 sent, qi
     auto it = m_transfers.find(transfer);
     if (it == m_transfers.end() || total <= 0)
         return;
-    *it = {sent, total};
+    it->sent = sent;
+    it->total = total;
     emit progressChanged();
 }
 
-qreal UploadManager::progress() const
+qreal UploadManager::progress(quint64 job) const
 {
     qint64 sent = 0, total = 0;
-    for (const auto &t : m_transfers) {
-        sent += t.first;
-        total += t.second;
+    for (const Transfer &t : m_transfers) {
+        if (job != 0 && t.job != job)
+            continue;
+        sent += t.sent;
+        total += t.total;
     }
     return total > 0 ? qBound(0.0, qreal(sent) / total, 1.0) : -1;
 }
 
-void UploadManager::uploadFile(const QString &filePath, Callback cb, const QString &primary)
+quint64 UploadManager::uploadFile(const QString &filePath, Callback cb, const QString &primary)
 {
-    uploadFileTo(uploadChainFor(primary), filePath, std::move(cb));
+    return uploadFileTo(uploadChainFor(primary), filePath, std::move(cb));
 }
 
-void UploadManager::uploadData(const QByteArray &data, const QString &fileName,
-                               const QString &mime, Callback cb, const QString &primary)
+quint64 UploadManager::uploadData(const QByteArray &data, const QString &fileName,
+                                  const QString &mime, Callback cb, const QString &primary)
 {
-    startUpload(uploadChainFor(primary), data, {}, fileName, mime, std::move(cb));
+    return startUpload(uploadChainFor(primary), data, {}, fileName, mime, std::move(cb));
 }
 
-void UploadManager::uploadDataTo(const QStringList &servers, const QByteArray &data,
-                                 const QString &fileName, const QString &mime, Callback cb)
+quint64 UploadManager::uploadDataTo(const QStringList &servers, const QByteArray &data,
+                                    const QString &fileName, const QString &mime, Callback cb)
 {
-    startUpload(servers, data, {}, fileName, mime, std::move(cb));
+    return startUpload(servers, data, {}, fileName, mime, std::move(cb));
 }
 
-void UploadManager::uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb)
+quint64 UploadManager::uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb)
 {
     {
         // Early readability check only - the payload itself is streamed from
@@ -878,10 +890,10 @@ void UploadManager::uploadFileTo(const QStringList &servers, const QString &file
         QFile f(filePath);
         if (!f.open(QIODevice::ReadOnly)) {
             cb({}, {}, tr("Cannot read %1").arg(filePath));
-            return;
+            return 0;
         }
     }
-    startUpload(servers, {}, filePath, QFileInfo(filePath).fileName(),
+    return startUpload(servers, {}, filePath, QFileInfo(filePath).fileName(),
                 QMimeDatabase().mimeTypeForFile(filePath).name(), std::move(cb));
 }
 
@@ -922,21 +934,24 @@ struct UploadManager::Chain {
     QStringList names;  // servers to try, in order (uploadChain())
     QStringList errors; // "name: error" per failed server; size() = next index
     Callback cb;
+    quint64 job = 0;
 };
 
-void UploadManager::startUpload(const QStringList &servers, const QByteArray &data,
-                                const QString &srcPath, const QString &fileName,
-                                const QString &mime, Callback cb)
+quint64 UploadManager::startUpload(const QStringList &servers, const QByteArray &data,
+                                   const QString &srcPath, const QString &fileName,
+                                   const QString &mime, Callback cb)
 {
     if (servers.isEmpty()) {
         cb({}, {}, tr("No upload server configured"));
-        return;
+        return 0;
     }
     // Hold busy across the gap between one server failing and the next one
     // starting, or the editor's Upload button would flicker back on.
     ++m_active;
     setBusy(true);
-    runChain(std::make_shared<Chain>(Chain{data, srcPath, fileName, mime, servers, {}, std::move(cb)}));
+    const quint64 job = m_nextJob++;
+    runChain(std::make_shared<Chain>(Chain{data, srcPath, fileName, mime, servers, {}, std::move(cb), job}));
+    return job;
 }
 
 void UploadManager::runChain(const std::shared_ptr<Chain> &c)
@@ -976,8 +991,12 @@ void UploadManager::runChain(const std::shared_ptr<Chain> &c)
     const QJsonObject dest = findDestination(name);
     if (dest.isEmpty())
         done({}, {}, tr("Upload server \"%1\" no longer exists").arg(name));
-    else
+    else {
+        const quint64 outer = m_currentJob; // a synchronous refusal re-enters runChain
+        m_currentJob = c->job;
         startUploadTo(dest, c->data, c->srcPath, c->fileName, c->mime, Purpose::Capture, done);
+        m_currentJob = outer;
+    }
 }
 
 void UploadManager::startUploadTo(const QJsonObject &dest, const QByteArray &data,
@@ -995,7 +1014,7 @@ void UploadManager::startUploadTo(const QJsonObject &dest, const QByteArray &dat
         cb({}, {}, tr("Imgur needs your own Client-ID. Register a free application at "
                       "https://api.imgur.com/oauth2/addclient (\"Anonymous usage without "
                       "user authorization\"), then paste the Client-ID into "
-                      "Destinations → %1 → Edit.").arg(dest.value(QStringLiteral("name")).toString()));
+                      "Servers → %1 → Edit.").arg(dest.value(QStringLiteral("name")).toString()));
         return;
     }
     if (isVgyMe(dest) && vgyMeUserKey(dest).isEmpty()) {
@@ -1543,6 +1562,23 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
             curlConfig += curlConfigLine(QStringLiteral("header"),
                                          QStringLiteral("Content-Type: ") + mime);
     }
+    // A proxy from the environment cannot reach this machine's loopback, so a
+    // local destination (MinIO, the S3 self-test's server) goes direct.
+    const QUrl targetUrl(target);
+    const QString host = targetUrl.host();
+    const bool loopback = host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0
+                          || QHostAddress(host).isLoopback();
+    // The signed PUT carries the access key id and the object in the clear over
+    // plain http. Enforced here too, not only in the Servers form, because an
+    // imported destinations.json never passes through that form.
+    if (s3 && !loopback
+        && targetUrl.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0) {
+        delete tmp;
+        cb({}, {}, tr("An S3 address must start with https://"));
+        return;
+    }
+    if (loopback)
+        curlConfig += curlConfigLine(QStringLiteral("noproxy"), host);
     args << QStringLiteral("-K") << QStringLiteral("-");
     // Skipping host-key verification enables silent MITM; only on explicit
     // per-destination opt-in ("insecure": true) for curl builds whose sftp
@@ -1555,7 +1591,9 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
     // stderr is read as it comes (the bar's percentages), so it is collected
     // here; the bar is a few hundred bytes per second at most.
     const auto stderrText = std::make_shared<QByteArray>();
-    connect(proc, &QProcess::readyReadStandardError, this, [this, proc, stderrText, purpose] {
+    // In bytes, like the HTTP transfers it is summed with in progress().
+    const qint64 fileBytes = QFileInfo(uploadPath).size();
+    connect(proc, &QProcess::readyReadStandardError, this, [this, proc, stderrText, purpose, fileBytes] {
         const QByteArray chunk = proc->readAllStandardError();
         stderrText->append(chunk);
         if (purpose != Purpose::Capture)
@@ -1566,7 +1604,7 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
         while (it.hasNext())
             last = it.next().captured(1);
         if (!last.isEmpty())
-            setTransferProgress(proc, qint64(last.toDouble() * 10), 1000);
+            setTransferProgress(proc, qint64(last.toDouble() / 100.0 * fileBytes), fileBytes);
     });
     if (purpose == Purpose::Capture)
         trackTransfer(proc);

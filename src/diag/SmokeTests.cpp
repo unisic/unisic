@@ -109,6 +109,7 @@
 #include <QDesktopServices>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QDir>
 #include <QBuffer>
 #include <QTimer>
@@ -1025,6 +1026,10 @@ void AppContext::devTestPrint()
 // trashed with the history entry and its link kept through a prune.
 QString AppContext::trashAfterUploadCheck()
 {
+    // The fixture goes into the live history: at its 500-entry cap that would
+    // evict the user's oldest unstarred capture, which removing it never restores.
+    if (m_history->rowCount() >= 500)
+        return QStringLiteral("SKIP (history is full, the fixture would evict a capture)");
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const QString path = dir + QStringLiteral("/smoke-trash-%1.png")
                                    .arg(QUuid::createUuid().toString(QUuid::Id128));
@@ -1048,13 +1053,18 @@ QString AppContext::trashAfterUploadCheck()
         fails << QStringLiteral("trashed while a program had the file");
     m_settings->setExternalActionEnabled(false);
     const QString inTrash = trashAfterUpload(path, id, &card);
-    if (inTrash.isEmpty() || QFile::exists(path) || !QFile::exists(inTrash))
+    // Qt may move the file without reporting where it went: the gone source
+    // is the proof, the trash path only checked when there is one.
+    if (QFile::exists(path) || (!inTrash.isEmpty() && !QFile::exists(inTrash)))
         fails << QStringLiteral("not moved to the trash");
     const QVariantMap e = m_history->entryById(id);
     if (!e.value(QStringLiteral("filePath")).toString().isEmpty()
         || e.value(QStringLiteral("url")).toString() != link)
         fails << QStringLiteral("history entry kept the path or lost the link");
-    m_history->pruneMissing();
+    // Scoped to the fixture's directory: the live store's other entries are
+    // not this check's to prune.
+    const QSet<QString> fixtureDir{QFileInfo(path).absolutePath()};
+    m_history->pruneMissing(&fixtureDir);
     if (m_history->entryById(id).isEmpty())
         fails << QStringLiteral("pruned, link and all");
     if (!card.filePath().isEmpty())
@@ -1187,12 +1197,21 @@ static QString watchFolderCheck()
     write(QStringLiteral("new.txt"));
     write(QStringLiteral(".hidden"));
     write(QStringLiteral("download.part"));
-    while (got.isEmpty() && t.elapsed() < 5000)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    // Event loops woken by timers, not a processEvents() spin: that returns
+    // at once while the watcher only waits for its settle timer.
+    if (got.isEmpty()) {
+        QEventLoop loop;
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        QObject::connect(&watch, &FolderWatch::fileReady, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
     const qint64 after = t.elapsed();
-    // One more settle period, so a second hand-over would show up.
-    while (t.elapsed() < after + 2 * FolderWatch::kSettleMs)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    {
+        // One more settle period, so a second hand-over would show up.
+        QEventLoop loop;
+        QTimer::singleShot(2 * FolderWatch::kSettleMs, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
     if (got != QStringList{QStringLiteral("new.txt")})
         return QStringLiteral("FAIL (handed over: [%1])").arg(got.join(QLatin1String(", ")));
     return QStringLiteral("PASS (new file after %1 ms; the old one, a dotfile and a .part stayed)").arg(after);
@@ -2705,8 +2724,24 @@ static QString autoRedactCheck(const QVector<OcrWord> &words)
     if (canvas.annotCount() != 0)
         return QStringLiteral("FAIL (batch needs more than one undo)");
     canvas.ocrSelectAll();
-    canvas.redactOcrSelection(false);
-    if (canvas.rendered().pixelColor(450, 188) != QColor(Qt::white))
+    if (!canvas.redactOcrSelection(false))
+        return QStringLiteral("FAIL (selection not redacted)");
+    // A white gap proves nothing unless both words beside it are covered.
+    QRect left, right;
+    for (const OcrWord &w : words) {
+        if (w.rect.center().y() < 160 || w.rect.center().y() > 210)
+            continue;
+        if (left.isNull() && w.rect.right() < 300)
+            left = w.rect;
+        if (right.isNull() && w.rect.left() > 700)
+            right = w.rect;
+    }
+    if (left.isNull() || right.isNull())
+        return QStringLiteral("FAIL (OCR did not read both Settings and copy)");
+    const QImage split = canvas.rendered();
+    if (split.copy(left) == base.copy(left) || split.copy(right) == base.copy(right))
+        return QStringLiteral("FAIL (Settings or copy left uncovered)");
+    if (split.pixelColor(450, 188) != QColor(Qt::white))
         return QStringLiteral("FAIL (bar spans the gap between Settings and copy)");
     return QStringLiteral("PASS (%1 finding(s): %2; one undo, uncover leaves the export, gap split)")
         .arg(n).arg(kinds.join(QLatin1Char(',')));
@@ -3585,7 +3620,12 @@ static QString editorLayoutCheck(QQuickWindow *win)
             fails << QStringLiteral("%1: text options hidden").arg(layout);
             continue;
         }
-        const QRectF bound = floating ? window : top ? sceneRect(optionsBar) : contentBound();
+        // Top: the bar's row plus, when the options wrap, the rows that extend
+        // its background over the canvas (beside the rail, never over it).
+        QRectF topBound = sceneRect(optionsBar);
+        if (QQuickItem *rows = find("editorOptionsRows"); rows && rows->isVisible())
+            topBound = topBound.united(sceneRect(rows));
+        const QRectF bound = floating ? window : top ? topBound : contentBound();
         const QString out = spill(options, bound);
         if (!inside(sceneRect(options), bound) || !out.isEmpty())
             fails << QStringLiteral("%1: options spill out (%2)")
@@ -4460,8 +4500,12 @@ void AppContext::devTestRedactReview()
     }
     whenLaidOut(win, this, [this, win] {
         const QString r = redactReviewCheck(win);
-        if (win)
+        // The check's own scratch editor: its toggles leave undo entries, and
+        // a close guarded by canUndo would stop at the discard dialog.
+        if (win) {
+            win->setProperty("closeConfirmed", true);
             win->close();
+        }
         showToast(tr("Dev: auto-redact review %1").arg(r), !r.startsWith(QLatin1String("PASS")));
     });
 }
@@ -4861,7 +4905,13 @@ static QString headerSearchCheck(QQuickWindow *win)
     if (win->property("currentPage").toInt() != 5 || !settings || settings->property("tab").toInt() != 8) {
         out << QStringLiteral("category route did not open Settings at tab 8");
     } else {
-        QMetaObject::invokeMethod(win, "openSettingsAt", Q_ARG(QVariant, -1), Q_ARG(QVariant, tab));
+        // Through the result row, as a user picks it: runCurrent() dismisses
+        // (emptying the query) before the row's callback runs.
+        input->setProperty("text", tab);
+        QCoreApplication::processEvents();
+        // "Search settings for ..." is always the last match.
+        search->setProperty("current", search->property("matches").toList().size() - 1);
+        QMetaObject::invokeMethod(search, "runCurrent");
         QCoreApplication::processEvents();
         if (settings->property("searchQuery").toString() != tab)
             out << QStringLiteral("search route left Settings search at \"%1\"")
@@ -6793,22 +6843,34 @@ void AppContext::runSmokeTest()
                                        : QStringLiteral("HEALED %1 (re-run to confirm)").arg(bad)));
             // Every conflicting action must be marked for its Settings row (the
             // only place a conflict is shown), and no clean one may stay marked.
-            QSet<QString> conflicted, audited;
+            // A failed query keeps the old mark and observes nothing, so it is
+            // left out of the comparison and reported on its own.
+            QSet<QString> conflicted, audited, failed;
             for (const QString &l : lines) {
-                audited.insert(l.section(QLatin1Char(':'), 0, 0));
+                const QString id = l.section(QLatin1Char(':'), 0, 0);
+                if (l.endsWith(QLatin1String(": query failed")))
+                    failed.insert(id);
+                else
+                    audited.insert(id);
                 if (l.contains(QLatin1String(": CONFLICT ")))
-                    conflicted.insert(l.section(QLatin1Char(':'), 0, 0));
+                    conflicted.insert(id);
             }
+            audited -= failed;
+            conflicted -= failed;
             QSet<QString> marked;
             for (auto it = m_hotkeyConflicts.cbegin(); it != m_hotkeyConflicts.cend(); ++it)
                 if (audited.contains(it.key())
                     && !it.value().toMap().value(QStringLiteral("refused")).toBool())
                     marked.insert(it.key());
             smokeLog(QStringLiteral("  conflict marks: ")
-                     + (marked == conflicted
+                     + (audited.isEmpty() && !failed.isEmpty()
+                            ? QStringLiteral("SKIP (no query answered)")
+                        : marked == conflicted
                             ? QStringLiteral("PASS (%1 marked)").arg(marked.size())
                             : QStringLiteral("FAIL (%1 conflicting, %2 marked)")
-                                  .arg(conflicted.size()).arg(marked.size())));
+                                  .arg(conflicted.size()).arg(marked.size()))
+                     + (failed.isEmpty() ? QString()
+                                         : QStringLiteral(", %1 not checked (query failed)").arg(failed.size())));
         }
         smokeLog(QStringLiteral("native hotkeys (%1): ").arg(QStringLiteral(UNISIC_HOTKEY_NATIVE_BACKEND))
                  + x11HotkeysCheck(hotkeyBackend()));
@@ -7939,6 +8001,9 @@ void AppContext::runSmokeTest()
         int closed = 0;
         for (const QPointer<QQuickWindow> &w : std::as_const(m_smokeWindows)) {
             if (w) {
+                // Scratch windows: an editor or trim window with test edits
+                // would otherwise wait at its discard dialog.
+                w->setProperty("closeConfirmed", true);
                 w->close();
                 ++closed;
             }

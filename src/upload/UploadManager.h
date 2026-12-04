@@ -76,17 +76,18 @@ public:
     // Settings::uploadFailureChain on, every other server down the list
     // follows, each tried only after the one before it failed. The callback
     // fires once - with the first link, or with every server's error when all
-    // of them failed.
-    void uploadFile(const QString &filePath, Callback cb, const QString &primary = {});
-    void uploadData(const QByteArray &data, const QString &fileName, const QString &mime,
+    // of them failed. Returns the upload's job id for progress(job), 0 when it
+    // was refused before any transfer started (the callback already ran).
+    quint64 uploadFile(const QString &filePath, Callback cb, const QString &primary = {});
+    quint64 uploadData(const QByteArray &data, const QString &fileName, const QString &mime,
                     Callback cb, const QString &primary = {});
     // Exactly `servers`, in this order, with no settings consulted: a server
     // picked by hand ({name}) must never be swapped for another, and the
     // checks chain scratch servers without reaching a real host. A name that
     // is not (or no longer) stored fails its turn.
-    void uploadDataTo(const QStringList &servers, const QByteArray &data,
-                      const QString &fileName, const QString &mime, Callback cb);
-    void uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb);
+    quint64 uploadDataTo(const QStringList &servers, const QByteArray &data,
+                         const QString &fileName, const QString &mime, Callback cb);
+    quint64 uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb);
 
     // Shortens a link through `service`: "tinyurl" for TinyURL, anything else
     // is.gd. Opt-in only: the service, a third party, sees every address it
@@ -245,6 +246,9 @@ signals:
     // Result of testDestination(). `ok` false carries `error`; `ok` true with an
     // empty `url` is the legitimate curl case (no publicUrlBase configured).
     void testFinished(bool ok, const QString &url, const QString &error);
+    // A failure the user must hear about (servers file damaged or not saved);
+    // AppContext shows it as an important toast.
+    void problem(const QString &message);
 
 private:
     // What a request is FOR. A capture upload and the server editor's test
@@ -262,6 +266,7 @@ private:
 
     void loadDestinations();
     void persistDestinations();
+    void reportProblem(const QString &message);
     void ensureBuiltins();
     QString configPath() const;
     // Exactly one of `data` (in-memory capture bytes) or `srcPath` (a file on
@@ -272,8 +277,8 @@ private:
                     const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
     void curlUpload(const QJsonObject &dest, const QByteArray &data, const QString &srcPath,
                     const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
-    void startUpload(const QStringList &servers, const QByteArray &data, const QString &srcPath,
-                     const QString &fileName, const QString &mime, Callback cb);
+    quint64 startUpload(const QStringList &servers, const QByteArray &data, const QString &srcPath,
+                        const QString &fileName, const QString &mime, Callback cb);
     struct Chain;
     void runChain(const std::shared_ptr<Chain> &c);
     bool moveActiveToTop();
@@ -296,11 +301,18 @@ private:
     int m_active = 0; // in-flight CAPTURE uploads; busy = m_active > 0
     // Sent/total per capture transfer (QNetworkReply or curl QProcess), keyed
     // by the object and dropped when it is destroyed: bounded by m_active.
-    QHash<const QObject *, QPair<qint64, qint64>> m_transfers;
+    // `job` is the chain that started it, so a capture card shows only its own.
+    struct Transfer { quint64 job = 0; qint64 sent = 0, total = 0; };
+    QHash<const QObject *, Transfer> m_transfers;
+    quint64 m_nextJob = 1;
+    // The chain whose server runChain() is starting right now: every transfer
+    // is created synchronously inside that call, so trackTransfer() tags it.
+    quint64 m_currentJob = 0;
     void trackTransfer(QObject *transfer);
     void setTransferProgress(const QObject *transfer, qint64 sent, qint64 total);
 public:
-    qreal progress() const;
+    // 0..1 over every capture transfer (job 0) or over one job's; -1 = unknown.
+    qreal progress(quint64 job = 0) const;
 private:
     QString m_fallbackFrom, m_fallbackTo, m_fallbackReason;
     // Correlates a testFinished() emission with the QML test that asked for it

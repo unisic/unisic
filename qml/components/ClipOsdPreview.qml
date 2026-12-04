@@ -67,7 +67,7 @@ Item {
             maxWidth: Math.min(420, pills.each)
             tone: "busy"
             title: qsTranslate("AppContext", "Saving clip…")
-            animate: root.visible
+            animate: root.visible && pills.visible
         }
         ClipOsdPill {
             id: pill3

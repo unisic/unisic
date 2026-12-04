@@ -905,14 +905,28 @@ Flow {
         title: qsTr("Width")
         value: qsTr("%1 px").arg(root.canvas.strokeWidth)
         USlider {
+            id: widthSlider
+            // The range follows a width set elsewhere (a thick shape selected),
+            // never one this slider writes: shrinking it mid-drag would remap
+            // the pointer, and moving right could then make the stroke thinner.
+            property real rangeTop: 24
+            property bool writing: false
+            Component.onCompleted: rangeTop = Math.max(24, root.canvas ? root.canvas.strokeWidth : 0)
+            Connections {
+                target: root.canvas
+                function onStrokeWidthChanged() {
+                    if (!widthSlider.writing)
+                        widthSlider.rangeTop = Math.max(24, root.canvas.strokeWidth)
+                }
+            }
             activeFocusOnTab: root.controlsFocusable && enabled
             visible: root.inspector && root.showWidth
             width: Math.max(160, root.maxWidth)
             from: 1
-            to: Math.max(24, root.canvas.strokeWidth)
+            to: rangeTop
             value: root.canvas.strokeWidth
             accessibleName: qsTr("Stroke width")
-            onMoved: (v) => root.canvas.strokeWidth = Math.round(v)
+            onMoved: (v) => { writing = true; root.canvas.strokeWidth = Math.round(v); writing = false }
         }
     }
     Cell {

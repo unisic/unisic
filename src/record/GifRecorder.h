@@ -53,6 +53,9 @@ public:
     bool recording() const { return m_state != Idle; }
     SourceType sourceType() const { return m_source; } // valid while recording
     bool instantReplayActive() const { return m_state != Idle && m_output == Replay; }
+    // The longest clip the running ring can give (s), 0 when none runs: a
+    // short ring keeps the length it started with, whatever the setting says now.
+    int replayRingSeconds() const { return instantReplayActive() ? m_replayRingSeconds : 0; }
     // Pause/resume: the frame sampler keeps writing (frozen) frames and audio
     // keeps flowing so the intermediate stays A/V-synced through the gap; the
     // paused wall-clock spans are excised from BOTH streams before conversion.
@@ -162,6 +165,9 @@ signals:
     // so the path alone cannot tell them apart, and history files them apart.
     void finished(const QString &filePath, const QString &origin = {});
     void failed(const QString &error);
+    // Something went wrong but the recording goes on (an application's sound
+    // could not be captured); AppContext shows it as an important toast.
+    void problem(const QString &message);
     void replayExportFailed(const QString &error);
     // 0..1 while a stopped recording is converted or a replay is written out.
     // The receiver resets it on finished/failed/replayExportFailed.
@@ -316,6 +322,7 @@ private:
     QProcess *m_replayExporter = nullptr;
     QFutureWatcher<QStringList> *m_replaySnapshot = nullptr; // copy phase of a replay save
     int m_replayWrap = 0;          // segment_wrap of the running ring
+    int m_replayRingSeconds = 0;   // see replayRingSeconds()
     bool m_keepSession = false;    // this ring keeps the whole session
     QString m_replayGame;          // see setReplayGame
     QString m_sessionGame;
@@ -336,7 +343,9 @@ private:
     // Adds the ffmpeg "-progress pipe:1" reader to p (call before start): maps
     // out_time over totalMs onto [from, to] of saveProgress. Errors stay on stderr.
     void watchProgress(QProcess *p, qint64 totalMs, qreal from, qreal to);
-    void exportReplaySnapshot(const QString &snapshot, const QStringList &linked, bool session = false);
+    void finishReplayRing();
+    void exportReplaySnapshot(const QString &snapshot, const QStringList &linked,
+                              const QStringList &trackTitles, bool session = false);
     QString replayStem(const QString &kind, const QString &game) const;
     // Clips: clipSaveDirectory, else recordings. Sessions: clipSessionDirectory,
     // else the clips folder. The session ring sits hidden inside the latter.

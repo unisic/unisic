@@ -29,8 +29,10 @@ Popup {
     property var lookup: ({})
     // Each group's catalogue indices.
     property var byGroup: []
+    // The language `catalog` was read in: a live language switch reads it again.
+    property string catalogLanguage: ""
     function load() {
-        if (catalog || !canvas)
+        if ((catalog && catalogLanguage === Qt.uiLanguage) || !canvas)
             return
         const c = canvas.stickerCatalog(Qt.uiLanguage)
         var at = {}
@@ -45,6 +47,7 @@ Popup {
         }
         lookup = at
         byGroup = groups
+        catalogLanguage = Qt.uiLanguage
         catalog = c
     }
 

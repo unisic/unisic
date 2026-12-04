@@ -220,7 +220,7 @@ Item {
             Text {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: App.settings.afterUploadCopyLink ? qsTr("Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. After every upload the link is copied to your clipboard.")
+                text: App.settings.afterUploadCopyLink ? qsTr("Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard.")
                                                       : qsTr("Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl.")
                 color: Theme.textSecondary
                 font.pixelSize: 13
@@ -757,6 +757,15 @@ Item {
                 else delete d.user
                 if (fS3Region.text.trim() !== "") d.s3Region = fS3Region.text.trim()
                 else delete d.s3Region
+                // A signed S3 upload over plain http hands the file to anyone on
+                // the path. This machine's own loopback (MinIO, the self-test)
+                // never leaves it.
+                var host = (/^[a-z][a-z0-9+.-]*:\/\/(?:[^\/@?#]*@)?(\[[^\]]*\]|[^\/:?#]*)/i.exec(d.requestUrl) || [])[1] || ""
+                if (d.s3Region && !/^https:\/\//i.test(d.requestUrl)
+                        && !/^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i.test(host)) {
+                    App.showToast(qsTr("An S3 address must start with https://"))
+                    return null
+                }
                 if (fPublicBase.text.trim() !== "") d.publicUrlBase = fPublicBase.text.trim()
                 else delete d.publicUrlBase
                 // An empty extractor MEANS something here, so it is not

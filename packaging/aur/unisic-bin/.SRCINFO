@@ -7,6 +7,7 @@ pkgbase = unisic-bin
 	license = GPL-3.0-or-later
 	license = CC-BY-4.0
 	license = Unicode-3.0
+	license = Apache-2.0
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = qt6-svg

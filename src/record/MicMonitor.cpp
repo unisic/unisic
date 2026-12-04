@@ -26,7 +26,8 @@ MicMonitor::~MicMonitor()
 
 bool MicMonitor::available() const
 {
-    return !AudioCapture::monitorArgs(QString(), 1.0).isEmpty();
+    return !AudioCapture::monitorArgs(QString(), 1.0).isEmpty()
+           && !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
 }
 
 void MicMonitor::setDevice(const QString &device)

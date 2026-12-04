@@ -133,7 +133,7 @@ Item {
                         sub: qsTr("Cut a start and an end")
                         hotkey: App.settings.hotkeyTrimVideo
                         subLines: 1
-                        onOpenHotkeys: page.openSettings(-1, qsTranslate("SettingsPage", "Trim a video"))
+                        onOpenHotkeys: page.openSettings(-1, qsTranslate("SettingsPage", "Open in the clip editor"))
                         onActivated: App.openFileForEditing("video")
                     }
                 }

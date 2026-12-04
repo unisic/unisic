@@ -24,6 +24,9 @@
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <cmath>
 #include <mutex>
 #include <utility>
@@ -273,6 +276,11 @@ QImage BackgroundRemover::Runtime::mask(const QString &modelFile, const QImage &
 
     const QImage rgb = src.scaled(kSide, kSide, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                            .convertToFormat(QImage::Format_RGB888);
+    // A failed allocation is a null QImage, whose scanlines are null.
+    if (rgb.isNull()) {
+        *err = QStringLiteral("out of memory");
+        return {};
+    }
     std::vector<float> input(size_t(3) * kSide * kSide);
     const size_t plane = size_t(kSide) * kSide;
     for (int y = 0; y < kSide; ++y) {
@@ -373,6 +381,10 @@ QImage BackgroundRemover::Runtime::mask(const QString &modelFile, const QImage &
         return {};
     }
     QImage m(kSide, kSide, QImage::Format_Grayscale8);
+    if (m.isNull()) {
+        *err = QStringLiteral("out of memory");
+        return {};
+    }
     for (int y = 0; y < kSide; ++y) {
         uchar *line = m.scanLine(y);
         const float *row = logits + size_t(y) * kSide;
@@ -390,6 +402,8 @@ Cut BackgroundRemover::Runtime::cutOut(const QString &modelFile, const QImage &s
         return {{}, err};
     const QImage mask = small.scaled(src.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     QImage img = src.convertToFormat(QImage::Format_ARGB32);
+    if (mask.isNull() || img.isNull())
+        return {{}, QStringLiteral("out of memory")};
     const int w = img.width(), h = img.height();
     Plane colour{w, h, std::vector<float>(size_t(w) * h * 3)};
     std::vector<float> alpha(size_t(w) * h);
@@ -495,6 +509,9 @@ void BackgroundRemover::probe()
         candidates.append({fi.absoluteFilePath(), -1});
 
     m_runtimeInfo.clear();
+    // The first runtime only new enough for OCR is kept as a fallback while a
+    // later candidate may still be new enough for background removal.
+    std::shared_ptr<Runtime> ocrOnly;
     for (const auto &[name, version] : candidates) {
         auto rt = std::make_shared<Runtime>();
         if (version >= 0)
@@ -518,17 +535,29 @@ void BackgroundRemover::probe()
             rt->lib.unload();
             continue;
         }
+        if (ocrOnly && rt->version < kMinRuntime) {
+            rt->lib.unload();
+            continue;
+        }
         if (OrtStatus *s = rt->api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "unisic", &rt->env)) {
             m_runtimeInfo = QString::fromUtf8(rt->api->GetErrorMessage(s));
             rt->api->ReleaseStatus(s);
             continue;
         }
+        if (rt->version < kMinRuntime) {
+            ocrOnly = rt;
+            continue;
+        }
         m_rt = rt;
-        m_runtimeInfo = rt->version >= kMinRuntime
-                            ? tr("ONNX Runtime %1").arg(ver)
-                            : tr("ONNX Runtime %1 is too old, %2 or newer is needed").arg(ver, kMinRuntime.toString());
+        m_runtimeInfo = tr("ONNX Runtime %1").arg(ver);
         qInfo().noquote() << "ONNX Runtime" << ver << "from" << rt->lib.fileName();
         return;
+    }
+    if (ocrOnly) {
+        m_rt = ocrOnly;
+        const QString ver = ocrOnly->version.toString();
+        m_runtimeInfo = tr("ONNX Runtime %1 is too old, %2 or newer is needed").arg(ver, kMinRuntime.toString());
+        qInfo().noquote() << "ONNX Runtime" << ver << "from" << ocrOnly->lib.fileName();
     }
 }
 
@@ -668,18 +697,38 @@ void BackgroundRemover::fetch(int pin)
 }
 
 // The archive is already verified, so only the one library is unpacked from
-// it, by name. tar is part of every Linux base system.
+// it, by name. tar is part of every Linux base system. It unpacks into a
+// staging folder and the library is renamed into place only once tar succeeded
+// and nobody canceled, so a failed, killed or canceled unpack never leaves a
+// half-written library where probe() looks first.
 void BackgroundRemover::installRuntime(const QString &archive)
 {
     m_extracting = true;
+    const QString staging = runtimeDir() + QStringLiteral("/.unpack");
+    QDir(staging).removeRecursively();
+    QDir().mkpath(staging);
     auto *tar = new QProcess(this);
+    m_tar = tar;
     tar->setProcessChannelMode(QProcess::MergedChannels);
-    auto done = [this, tar, archive](const QString &problem) {
+    auto done = [this, tar, archive, staging](const QString &problem) {
         tar->deleteLater();
+        m_tar = nullptr;
         m_extracting = false;
         QFile::remove(archive);
-        if (!problem.isEmpty()) {
-            fail(tr("Cannot unpack ONNX Runtime: %1").arg(problem));
+        QString why = problem;
+        // rename(2) replaces an older copy in one step.
+        if (why.isEmpty() && !m_cancelled
+            && std::rename(QFile::encodeName(staging + QLatin1Char('/') + QLatin1String(kRuntimeFile)).constData(),
+                           QFile::encodeName(runtimeDir() + QLatin1Char('/') + QLatin1String(kRuntimeFile)).constData())
+                   != 0)
+            why = QString::fromLocal8Bit(std::strerror(errno));
+        QDir(staging).removeRecursively();
+        if (m_cancelled) {
+            emit stateChanged();
+            return;
+        }
+        if (!why.isEmpty()) {
+            fail(tr("Cannot unpack ONNX Runtime: %1").arg(why));
             return;
         }
         m_probed = false;
@@ -693,12 +742,18 @@ void BackgroundRemover::installRuntime(const QString &archive)
         if (e == QProcess::FailedToStart)
             done(tar->errorString());
     });
-    connect(tar, &QProcess::finished, this, [this, tar, done](int code, QProcess::ExitStatus status) {
+    connect(tar, &QProcess::finished, this, [tar, done, staging](int code, QProcess::ExitStatus status) {
         const bool unpacked = status == QProcess::NormalExit && code == 0
-                              && QFile::exists(runtimeDir() + QLatin1Char('/') + QLatin1String(kRuntimeFile));
-        done(unpacked ? QString() : QString::fromLocal8Bit(tar->readAll()).trimmed());
+                              && QFile::exists(staging + QLatin1Char('/') + QLatin1String(kRuntimeFile));
+        if (unpacked) {
+            done(QString());
+            return;
+        }
+        // tar can fail without a word; that is still a failure.
+        const QString out = QString::fromLocal8Bit(tar->readAll()).trimmed();
+        done(!out.isEmpty() ? out : tr("tar exited with code %1").arg(code));
     });
-    tar->start(QStringLiteral("tar"), {QStringLiteral("-xzf"), archive, QStringLiteral("-C"), runtimeDir(),
+    tar->start(QStringLiteral("tar"), {QStringLiteral("-xzf"), archive, QStringLiteral("-C"), staging,
                                        QStringLiteral("--strip-components=2"), QLatin1String(kRuntimeMember)});
 }
 
@@ -708,6 +763,8 @@ void BackgroundRemover::cancelDownload()
     m_cancelled = true;
     if (m_reply)
         m_reply->abort();
+    if (m_tar)
+        m_tar->kill();
 }
 
 void BackgroundRemover::deleteDownloads()

@@ -2,6 +2,7 @@
 #include <QImage>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QNetworkReply>
 #include <QSysInfo>
 #include <QTimer>
@@ -83,9 +84,9 @@ public:
     // each checked against its pinned size and SHA-256 before it is kept.
     Q_INVOKABLE void download();
     Q_INVOKABLE void cancelDownload();
-    // Removes the downloaded model and runtime; OCR then runs on the system's
-    // runtime, or Tesseract. A runtime already loaded stays mapped until
-    // Unisic quits; the files go now.
+    // Removes the downloaded model and runtime. A runtime already loaded stays
+    // mapped, and OCR keeps using it, until Unisic restarts; only then does OCR
+    // fall back to the system's runtime, or Tesseract. The files go now.
     Q_INVOKABLE void deleteDownloads();
 
     // The picture with everything but the subject made transparent, off the
@@ -117,6 +118,7 @@ private:
     QPointer<QNetworkReply> m_reply;
     QList<int> m_queue;              // pins still to fetch, in order
     bool m_extracting = false;
+    QPointer<QProcess> m_tar;        // the unpack in progress, killed by a cancel
     bool m_cancelled = false;
     qint64 m_doneBytes = 0;
     qint64 m_totalBytes = 0;

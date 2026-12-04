@@ -23,6 +23,9 @@ class HistoryFilterModel : public QSortFilterProxyModel
     // (a whole replay session, Settings::clipKeepSession). A clip out of the
     // instant-replay ring is its own category, not a "video" — that is the one
     // thing the file itself cannot tell you.
+    // A game's file tag (Clips page): only files named after exactly that
+    // game, HistoryStore::fileIsForGame. Empty = no game filter.
+    Q_PROPERTY(QString gameTag READ gameTag WRITE setGameTag NOTIFY filterChanged)
     Q_PROPERTY(QString kindFilter READ kindFilter WRITE setKindFilter NOTIFY filterChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY filterChanged)
     Q_PROPERTY(bool uploadedOnly READ uploadedOnly WRITE setUploadedOnly NOTIFY filterChanged)
@@ -37,6 +40,8 @@ public:
 
     QString searchText() const { return m_searchText; }
     void setSearchText(const QString &t);
+    QString gameTag() const { return m_gameTag; }
+    void setGameTag(const QString &t);
     QString kindFilter() const { return m_kindFilter; }
     void setKindFilter(const QString &k);
     bool favoritesOnly() const { return m_favoritesOnly; }
@@ -74,6 +79,7 @@ private:
 
     QString m_searchText;
     QString m_kindFilter;
+    QString m_gameTag;
     bool m_favoritesOnly = false;
     bool m_uploadedOnly = false;
 };

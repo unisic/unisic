@@ -4,6 +4,8 @@ Everything needed to build Unisic as a Flatpak and to submit it to Flathub.
 
 - `app.unisic.Unisic.yml` - the manifest. This exact file is what the Flathub
   submission repository contains, at its root.
+- `flathub.json` - restricts Flathub's build to x86_64; it goes into the
+  submission repository root next to the manifest.
 - `build.sh` - build, install and run the bundle locally, and run the linter
   Flathub reviewers run.
 
@@ -182,8 +184,12 @@ the short form of it, with the Unisic-specific answers filled in.
    fails on it.
 4. **Fork <https://github.com/flathub/flathub>**, branch from `new-pr` (not
    `master`), and add exactly two files at the repository root:
-   `app.unisic.Unisic.yml` (this manifest, unchanged) and nothing else unless a
-   patch is genuinely needed. Open the PR titled `Add app.unisic.Unisic`.
+   `app.unisic.Unisic.yml` (this manifest, unchanged) and `flathub.json`
+   (also here, unchanged), and nothing else unless a patch is genuinely
+   needed. `flathub.json` limits the build to x86_64: Flathub builds aarch64
+   too by default, and there the `onnxruntime` module (x86_64 only) would be
+   skipped, leaving OCR on Tesseract and "Remove background" without its
+   runtime. Open the PR titled `Add app.unisic.Unisic`.
 5. **Answer the reviewer.** Expect questions about the permission store, about
    `--device=input` with `/run/udev` (the Permissions section above is the
    answer: the overlays read event devices through libinput, and the udev

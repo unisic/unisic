@@ -38,8 +38,49 @@ TrimController::~TrimController()
         m_audioProc->kill();
         m_audioProc->waitForFinished(1000);
     }
+    if (m_frameProc) {
+        m_frameProc->disconnect(this);
+        m_frameProc->kill();
+        m_frameProc->waitForFinished(1000);
+    }
     if (!m_stripPath.isEmpty())
         QFile::remove(m_stripPath);
+}
+
+void TrimController::grabFrame(qreal t)
+{
+    if (m_frameProc)
+        return;
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty()) {
+        emit frameGrabFailed();
+        return;
+    }
+    auto *proc = new QProcess(this);
+    m_frameProc = proc;
+    connect(proc, &QProcess::finished, this, [this, proc](int code, QProcess::ExitStatus status) {
+        m_frameProc = nullptr;
+        const QByteArray png = proc->readAllStandardOutput();
+        proc->deleteLater();
+        if (code != 0 || status != QProcess::NormalExit || png.isEmpty())
+            emit frameGrabFailed();
+        else
+            emit frameGrabbed(png);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        m_frameProc = nullptr;
+        proc->deleteLater();
+        emit frameGrabFailed();
+    });
+    // -ss before -i seeks to the keyframe, then decodes up to t: the exact frame.
+    proc->start(ffmpeg, {QStringLiteral("-nostats"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+                         QStringLiteral("-ss"), QString::number(qMax<qreal>(0, t), 'f', 3),
+                         QStringLiteral("-i"), m_path,
+                         QStringLiteral("-frames:v"), QStringLiteral("1"),
+                         QStringLiteral("-f"), QStringLiteral("image2pipe"),
+                         QStringLiteral("-c:v"), QStringLiteral("png"), QStringLiteral("-")});
 }
 
 void TrimController::setFilmstripState(int state)
@@ -196,6 +237,7 @@ void TrimController::loadAudioTracks()
     const QString ffprobe = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
     if (ffprobe.isEmpty()) {
         m_audioProbed = true;
+        m_audioFailed = true;
         emit audioTracksChanged();
         return;
     }
@@ -209,6 +251,7 @@ void TrimController::loadAudioTracks()
         proc->deleteLater();
         m_audioProbed = true;
         if (code != 0 || status != QProcess::NormalExit) {
+            m_audioFailed = true;
             emit audioTracksChanged();
             return;
         }
@@ -257,6 +300,7 @@ void TrimController::loadAudioTracks()
         m_audioProc = nullptr;
         proc->deleteLater();
         m_audioProbed = true;
+        m_audioFailed = true;
         emit audioTracksChanged();
     });
     proc->start(ffprobe, {QStringLiteral("-v"), QStringLiteral("error"),

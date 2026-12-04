@@ -19,6 +19,7 @@
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QRegularExpression>
+#include <QHash>
 #include <QSet>
 #include <QtMath>
 #include <QtConcurrent>
@@ -453,7 +454,10 @@ void AnnotationCanvas::undo()
     m_redo.append({m_base, m_items, m_stepCounter});
     Snapshot s = m_undo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
+    const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
+    // Words, and a recognition still running, belong to the base just swapped out.
+    if (newBase && m_ocrMode) setOcrMode(false);
     m_items = s.items;
     m_stepCounter = s.stepCounter; // keep step numbering in sync with the items
     // The item list changed wholesale — a stale selection index would point at
@@ -471,7 +475,9 @@ void AnnotationCanvas::redo()
     m_undo.append({m_base, m_items, m_stepCounter});
     Snapshot s = m_redo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
+    const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
+    if (newBase && m_ocrMode) setOcrMode(false);
     m_items = s.items;
     m_stepCounter = s.stepCounter;
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
@@ -511,8 +517,7 @@ bool AnnotationCanvas::pasteClipboard(qreal imgX, qreal imgY)
         const QImage image = qvariant_cast<QImage>(mime->imageData());
         if (image.isNull())
             return false;
-        insertImageAnnot(image, QPointF(imgX, imgY));
-        return true;
+        return insertImageAnnot(image, QPointF(imgX, imgY));
     }
     if (!mime->hasText() || mime->text().trimmed().isEmpty())
         return false;
@@ -527,11 +532,10 @@ bool AnnotationCanvas::insertImageFile(const QString &path, qreal imgX, qreal im
     const QImage image = reader.read();
     if (image.isNull() || m_base.isNull())
         return false;
-    insertImageAnnot(image, QPointF(imgX, imgY));
-    return true;
+    return insertImageAnnot(image, QPointF(imgX, imgY));
 }
 
-void AnnotationCanvas::insertImageAnnot(QImage image, const QPointF &centre)
+bool AnnotationCanvas::insertImageAnnot(QImage image, const QPointF &centre)
 {
     image.setDevicePixelRatio(1.0);
     QSizeF size = image.size();
@@ -542,7 +546,11 @@ void AnnotationCanvas::insertImageAnnot(QImage image, const QPointF &centre)
     const QSizeF maxSize(m_base.width() * 0.6, m_base.height() * 0.6);
     if (size.width() > maxSize.width() || size.height() > maxSize.height()) {
         size.scale(maxSize, Qt::KeepAspectRatio);
-        image = image.scaled(size.toSize(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        // At least a pixel a side: a tiny canvas would round the fit to 0.
+        image = image.scaled(size.toSize().expandedTo(QSize(1, 1)), Qt::IgnoreAspectRatio,
+                             Qt::SmoothTransformation);
+        if (image.isNull())
+            return false;
         size = image.size();
     }
     pushUndo();
@@ -552,6 +560,7 @@ void AnnotationCanvas::insertImageAnnot(QImage image, const QPointF &centre)
     a.image = image;
     m_items.append(a);
     updateImgRect(annotBoundsImg(a));
+    return true;
 }
 
 // Stickers are rendered once in a square this big and scaled down on paint, so
@@ -732,6 +741,8 @@ void AnnotationCanvas::pushUndoCoalesced(int propId)
                           && m_coalesceTimer.elapsed() < 900);
     if (!sameRun)
         pushUndo();
+    else
+        emit historyChanged(); // no new entry, but the picture changed: staleness guards count it
     m_lastCoalesceProp = propId;
     m_lastCoalesceIndex = m_selectedAnnot;
     m_coalesceTimer.restart();
@@ -743,10 +754,13 @@ void AnnotationCanvas::applyStyleToSelected()
         return;
     Annot &a = m_items[m_selectedAnnot];
     a.color = m_color;
-    a.fillColor = m_fillColor;
+    // An auto-redaction bar keeps its opaque fill: the review counts it as
+    // covering its finding, so a fill edit must not turn it into an outline.
+    if (a.redactGroup == 0)
+        a.fillColor = m_fillColor;
     // Measure and Spotlight keep their sub-mode in `filled`; a colour pick on
     // a selected size box must not turn it back into a distance line.
-    if (a.type == Rect || a.type == Ellipse || a.type == Callout)
+    if ((a.type == Rect || a.type == Ellipse || a.type == Callout) && a.redactGroup == 0)
         a.filled = m_fillEnabled;
     a.width = m_strokeWidth;
     a.arrowHeadStyle = m_arrowHeadStyle;
@@ -766,9 +780,9 @@ void AnnotationCanvas::applyPropTo(Annot &a, int propId) const
 {
     switch (propId) {
     case PStroke: a.color = m_color; break;
-    case PFillColor: a.fillColor = m_fillColor; break;
+    case PFillColor: if (a.redactGroup == 0) a.fillColor = m_fillColor; break;
     case PFillEnabled:
-        if (a.type == Rect || a.type == Ellipse || a.type == Callout)
+        if ((a.type == Rect || a.type == Ellipse || a.type == Callout) && a.redactGroup == 0)
             a.filled = m_fillEnabled;
         break;
     case PWidth: a.width = m_strokeWidth; break;
@@ -838,7 +852,8 @@ void AnnotationCanvas::toggleAnnotSelected(int index)
         }
         // The props bar follows the primary, so another member takes its place.
         const int next = m_extraSel.takeLast();
-        selectAnnots(next, m_extraSel);
+        const QVector<int> rest = m_extraSel; // selectAnnot() clears the member
+        selectAnnots(next, rest);
     } else if (m_extraSel.removeOne(index)) {
         emit selectedAnnotChanged();
         update();
@@ -1173,21 +1188,13 @@ int AnnotationCanvas::ocrCaretAt(const QPointF &p) const
     const int k = ocrLineAt(p);
     if (k < 0)
         return -1;
-    const OcrLine &L = m_ocrLines[k];
-    if (p.x() <= QRectF(m_ocrWords[L.first].rect).left())
-        return L.first;                       // caret before the line's first glyph
-    if (p.x() >= QRectF(m_ocrWords[L.last].rect).right())
-        return L.last + 1;                    // caret after the line's last glyph
-    // Otherwise the nearest inter-glyph gap on this line: for each glyph decide
-    // left- or right-edge by which side of its centre the cursor falls on.
-    for (int i = L.first; i <= L.last; ++i) {
-        const QRectF r(m_ocrWords[i].rect);
-        if (p.x() < r.center().x())
-            return i;                         // caret before glyph i
-        if (p.x() <= r.right())
-            return i + 1;                     // caret after glyph i
-    }
-    return L.last + 1;
+    // The glyph under (or nearest to) the cursor, then the side of its centre
+    // the cursor is on. Geometry, not index order: right-to-left glyphs are in
+    // logical order with decreasing x, so their left half is the caret AFTER.
+    const int i = ocrGlyphAtOnLine(k, p.x());
+    const QRectF r(m_ocrWords[i].rect);
+    const bool leftHalf = p.x() < r.center().x();
+    return leftHalf != m_ocrWords[i].text.isRightToLeft() ? i : i + 1;
 }
 
 int AnnotationCanvas::ocrGlyphAtOnLine(int line, qreal x) const
@@ -1345,6 +1352,10 @@ QVector<AnnotationCanvas::Annot> AnnotationCanvas::ocrGlyphBars(const QVector<in
         if (i < 0 || i >= m_ocrWords.size())
             continue;
         const int lk = ocrLineOfGlyph(i);
+        // A glyph of several UTF-16 units (a letter plus a combining mark)
+        // comes once per unit; it is one glyph of the same run.
+        if (i == prevIdx)
+            continue;
         const QRectF gr(m_ocrWords[i].rect);
         if (lk != k || i != prevIdx + 1) {
             flush();
@@ -1470,7 +1481,7 @@ int AnnotationCanvas::autoRedact(const QStringList &kinds)
         return 0;
     QVector<int> map;
     const QString text = ocrAllText(&map);
-    QVector<QRectF> already;
+    QVector<QRectF> already; // every bar, a switched-off one too: that is the user's call
     int group = 0;
     for (const Annot &a : std::as_const(m_items)) {
         if (a.redactGroup > 0) {
@@ -1492,11 +1503,15 @@ int AnnotationCanvas::autoRedact(const QStringList &kinds)
                 glyphs.append(g);
         QVector<Annot> bars = ocrGlyphBars(glyphs, Rect, bar, true, bar);
         // Geometry, not text, decides "already covered": the same address shown
-        // twice is two findings, and a bar the user deleted comes back. The
-        // centre, not an overlap: grown bars of two tight lines may touch.
+        // twice is two findings, and a bar the user deleted comes back. Every
+        // new bar must lie inside an existing one, not just touch it: grown
+        // bars of two tight lines may touch, and a bar over part of the match
+        // would leave the rest readable.
         if (bars.isEmpty()
-            || std::any_of(already.cbegin(), already.cend(),
-                           [&](const QRectF &r) { return r.contains(bars.first().rect.center()); }))
+            || std::all_of(bars.cbegin(), bars.cend(), [&](const Annot &b) {
+                   return std::any_of(already.cbegin(), already.cend(),
+                                      [&](const QRectF &r) { return r.contains(b.rect.normalized()); });
+               }))
             continue;
         ++group;
         ++matches;
@@ -1715,7 +1730,11 @@ void AnnotationCanvas::selectAnnotIndex(int index, bool toggle)
 
 void AnnotationCanvas::selectAllAnnots()
 {
-    if (m_items.isEmpty()) return;
+    // A move/resize/rotate in flight writes its press-time geometry into the
+    // primary; changing the primary mid-gesture would move the wrong shape.
+    if (m_items.isEmpty() || m_drag == PendingMoveAnnot || m_drag == MoveAnnot
+        || m_drag == ResizeAnnot || m_drag == RotateAnnot)
+        return;
     QVector<int> rest(m_items.size() - 1);
     std::iota(rest.begin(), rest.end(), 0);
     selectAnnots(int(m_items.size()) - 1, rest);
@@ -1731,6 +1750,10 @@ void AnnotationCanvas::duplicateSelected()
     std::sort(src.begin(), src.end()); // the copies keep the originals' stacking
     int primary = -1;
     QVector<int> copies;
+    int lastGroup = 0;
+    for (const Annot &o : std::as_const(m_items))
+        lastGroup = qMax(lastGroup, o.redactGroup);
+    QHash<int, int> copiedGroup; // original group -> its copy's, so one finding stays one
     for (int i : std::as_const(src)) {
         Annot c = m_items[i];
         translateAnnot(c, QPointF(off, off));
@@ -1738,10 +1761,10 @@ void AnnotationCanvas::duplicateSelected()
             c.number = ++m_stepCounter;
         // A copied auto-redaction is a finding of its own in the review list.
         if (c.redactGroup > 0) {
-            c.redactGroup = 0;
-            for (const Annot &o : std::as_const(m_items))
-                c.redactGroup = qMax(c.redactGroup, o.redactGroup);
-            ++c.redactGroup;
+            auto g = copiedGroup.find(c.redactGroup);
+            if (g == copiedGroup.end())
+                g = copiedGroup.insert(c.redactGroup, ++lastGroup);
+            c.redactGroup = *g;
         }
         m_items.append(c);
         if (i == m_selectedAnnot)
@@ -1868,7 +1891,11 @@ int AnnotationCanvas::annotAt(const QPointF &at) const
                                || a.type == Highlight || a.type == SmartErase
                                || a.type == PastedImage || a.type == Magnify
                                || a.type == Spotlight;
-            if (solid) {
+            if (a.type == Spotlight && a.filled) { // an elliptical hole
+                QPainterPath hole;
+                hole.addEllipse(r);
+                if (hole.contains(pos)) return i;
+            } else if (solid) {
                 if (r.contains(pos)) return i;
             } else {
                 // Outline only: within tol of the border band.
@@ -2139,9 +2166,9 @@ void AnnotationCanvas::applyCrop()
 // each shape's geometry through the transform is the upgrade if re-editing
 // after a rotate ever matters. The step counter is kept, so a new marker
 // continues the baked numbering.
-void AnnotationCanvas::replaceBaseFlattened(const QImage &img)
+bool AnnotationCanvas::replaceBaseFlattened(const QImage &img)
 {
-    if (img.isNull()) return;
+    if (img.isNull()) return false; // a transform that could not allocate its output
     pushUndo();
     m_base = img;
     m_items.clear();
@@ -2153,6 +2180,7 @@ void AnnotationCanvas::replaceBaseFlattened(const QImage &img)
     emit renderScaleChanged();
     emit selectionRectChanged();
     update();
+    return true;
 }
 
 void AnnotationCanvas::rotateImage(bool clockwise)
@@ -2177,10 +2205,10 @@ bool AnnotationCanvas::scaleImage(int width, int height)
     if (m_base.isNull() || width < 1 || height < 1 || width > 16384 || height > 16384
         || qint64(width) * height > kMaxPixels)
         return false;
-    if (QSize(width, height) != m_base.size())
-        replaceBaseFlattened(rendered().scaled(width, height, Qt::IgnoreAspectRatio,
-                                               Qt::SmoothTransformation));
-    return true;
+    if (QSize(width, height) == m_base.size())
+        return true;
+    return replaceBaseFlattened(rendered().scaled(width, height, Qt::IgnoreAspectRatio,
+                                                  Qt::SmoothTransformation));
 }
 
 // The Cut out drag picks the strip by its longer side: wider than tall cuts
@@ -2201,6 +2229,8 @@ bool AnnotationCanvas::cutOut(bool columns, int from, int to)
     const int keep = extent - (to - from);
     QImage out = columns ? QImage(keep, src.height(), src.format())
                          : QImage(src.width(), keep, src.format());
+    if (out.isNull())
+        return false;
     QPainter p(&out);
     p.setCompositionMode(QPainter::CompositionMode_Source);
     if (columns) {
@@ -2211,8 +2241,7 @@ bool AnnotationCanvas::cutOut(bool columns, int from, int to)
         p.drawImage(QPoint(0, from), src, QRect(0, to, src.width(), extent - to));
     }
     p.end();
-    replaceBaseFlattened(out);
-    return true;
+    return replaceBaseFlattened(out);
 }
 
 // ---------------------------------------------------------------- painting
@@ -4440,10 +4469,13 @@ void AnnotationCanvas::wheelEvent(QWheelEvent *e)
         const QRectF before = pixelLoupeRect();
         const bool up = e->angleDelta().y() > 0;
         if (m_loupeCollapsed) {
-            if (up)
+            if (up) {
                 m_loupeCollapsed = false;   // revive at the current (min) zoom
+                emit loupeCollapsedChanged();
+            }
         } else if (!up && m_pixelLoupeZoom <= 5) {
             m_loupeCollapsed = true;        // zoomed out far enough: hide it
+            emit loupeCollapsedChanged();
         } else {
             setPixelLoupeZoom(m_pixelLoupeZoom + (up ? 1 : -1));
         }

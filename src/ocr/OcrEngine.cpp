@@ -35,7 +35,7 @@ struct OcrBoxResult { QVector<OcrWord> words; QString error; };
 // PaddleOCR, when it is the engine. false means Tesseract reads instead: no
 // runtime, a model file missing, or a run failed.
 bool runPaddle(const PaddleOcr::Setup &s, const QImage &img, const std::atomic_bool &cancelled,
-               QVector<OcrWord> *words, QString *text)
+               QVector<OcrWord> *words, QString *text, QString *whyOut)
 {
     QString why = QStringLiteral("ONNX Runtime or the model is missing");
     // Four threads: 107 ms a screenshot for tiny on an i5-13400F against 144 ms
@@ -45,7 +45,17 @@ bool runPaddle(const PaddleOcr::Setup &s, const QImage &img, const std::atomic_b
         return true;
     if (!cancelled.load())
         qWarning("OCR: PaddleOCR cannot run (%s), using Tesseract", qUtf8Printable(why));
+    *whyOut = why;
     return false;
+}
+
+// The error of a run that read nothing because an engine failed. Without it
+// the failure reads as "No text found" and the user never learns to report it.
+QString engineFailed(const char *engine, const QString &why)
+{
+    return QObject::tr("Text recognition failed (%1: %2). Please report this - "
+                       "Settings › General › Activity log has the details.")
+        .arg(QLatin1String(engine), why);
 }
 
 // The tessdata directories the loader consults, honouring TESSDATA_PREFIX (when
@@ -208,6 +218,9 @@ QImage normalizePolarity(const QImage &src)
     const QImage g = src.convertToFormat(QImage::Format_Grayscale8);
     const int w = g.width(), h = g.height();
     QImage out(w, h, QImage::Format_Grayscale8);
+    // Out of memory: the plain grey copy (null too if that failed) is read as it is.
+    if (out.isNull())
+        return g;
     std::vector<quint16> ring(size_t(win) * w);
     std::vector<quint32> col(w, 0);
     // Row y's sums over [x-r, x+r] (49 * 255 fits 16 bits) into its ring slot,
@@ -258,6 +271,7 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
                          PaddleOcr::Setup paddle, std::shared_ptr<std::atomic_bool> cancelled)
 {
     OcrBoxResult r;
+    QString failed;
     if (img.isNull()) {
         r.error = QObject::tr("No image to recognize");
         return r;
@@ -272,13 +286,16 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
         if (cancelled->load())
             return r;
         qWarning("OCR: Windows OCR cannot run (%s), using Tesseract", qUtf8Printable(why));
+        failed = engineFailed("Windows OCR", why);
     }
     if (engine == QLatin1String("paddle")) {
-        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr))
+        QString why;
+        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr, &why))
             return r;
         r.words.clear();
         if (cancelled->load())
             return r;
+        failed = engineFailed("PaddleOCR", why);
     }
     // Auto-language: detect the script (OSD) and narrow to its langpacks - far
     // more accurate than loading every installed pack at once. Empty result
@@ -291,8 +308,9 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
     tesseract::TessBaseAPI api;
     const bool ok = initTess(api, langs.toUtf8());
     if (!ok) {
-        r.error = QObject::tr("OCR language data for \"%1\" not found. "
-                              "Install the Tesseract language packs").arg(langs);
+        r.error = !failed.isEmpty() ? failed
+                                    : QObject::tr("OCR language data for \"%1\" not found. "
+                                                  "Install the Tesseract language packs").arg(langs);
         return r;
     }
     // Sparse text, not the default single block: a screenshot is a scatter of
@@ -300,6 +318,11 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
     // and the column beside it into garbled lines. Sparse mode alone loses
     // light text on dark cards, hence the polarity pass.
     const QImage grey = normalizePolarity(img);
+    if (grey.isNull()) {
+        api.End();
+        r.error = !failed.isEmpty() ? failed : engineFailed("Tesseract", QStringLiteral("out of memory"));
+        return r;
+    }
     api.SetImage(grey.constBits(), grey.width(), grey.height(), 1,
                  static_cast<int>(grey.bytesPerLine()));
     api.SetSourceResolution(96);
@@ -310,6 +333,8 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
     monitor.cancel_this = cancelled.get();
     if (api.Recognize(&monitor) != 0 || cancelled->load()) {
         api.End();
+        if (!cancelled->load())
+            r.error = !failed.isEmpty() ? failed : engineFailed("Tesseract", QStringLiteral("Recognize() failed"));
         return r;
     }
     tesseract::ResultIterator *it = api.GetIterator();
@@ -342,6 +367,8 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
         delete it;
     }
     api.End();
+    if (r.words.isEmpty())
+        r.error = failed;
     return r;
 }
 
@@ -353,6 +380,7 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
                  PaddleOcr::Setup paddle, std::shared_ptr<std::atomic_bool> cancelled)
 {
     OcrResult r;
+    QString failed;
     if (img.isNull()) {
         r.error = QObject::tr("No image to recognize");
         return r;
@@ -387,12 +415,15 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
         if (cancelled->load())
             return r;
         qWarning("OCR: Windows OCR cannot run (%s), using Tesseract", qUtf8Printable(why));
+        failed = engineFailed("Windows OCR", why);
     }
     if (engine == QLatin1String("paddle")) {
-        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text))
+        QString why;
+        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text, &why))
             return r;
         if (cancelled->load())
             return r;
+        failed = engineFailed("PaddleOCR", why);
     }
     // Auto-language: narrow to the detected script's langpacks (see runOcrBoxes).
     if (autoScript) {
@@ -407,8 +438,9 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
     // then retries the known distro tessdata dirs (unless the user pinned one).
     const bool ok = initTess(api, langs.toUtf8());
     if (!ok) {
-        r.error = QObject::tr("OCR language data for \"%1\" not found. "
-                              "Install the Tesseract language packs").arg(langs);
+        r.error = !failed.isEmpty() ? failed
+                                    : QObject::tr("OCR language data for \"%1\" not found. "
+                                                  "Install the Tesseract language packs").arg(langs);
         return r;
     }
     const QImage rgba = img.convertToFormat(QImage::Format_RGBA8888);
@@ -428,8 +460,12 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
         char *out = api.GetUTF8Text();
         r.text = out ? QString::fromUtf8(out).trimmed() : QString();
         delete[] out;
+    } else if (!cancelled->load() && failed.isEmpty()) {
+        failed = engineFailed("Tesseract", QStringLiteral("Recognize() failed"));
     }
     api.End();
+    if (r.text.isEmpty())
+        r.error = failed;
     return r;
 }
 } // namespace
@@ -507,6 +543,8 @@ void OcrEngine::recognize(const QImage &img, const QString &langs, bool autoScri
     connect(fw, &QFutureWatcher<OcrResult>::finished, this, [fw, cb]() {
         const OcrResult r = fw->result();
         fw->deleteLater();
+        if (!r.error.isEmpty())
+            qWarning().noquote() << "OCR:" << r.error;
         cb(r.text, r.error);
     });
     const QString engine = OcrEngines::resolve(m_engine);
@@ -521,6 +559,8 @@ void OcrEngine::recognizeBoxes(const QImage &img, const QString &langs, bool aut
     connect(fw, &QFutureWatcher<OcrBoxResult>::finished, this, [fw, cb]() {
         const OcrBoxResult r = fw->result();
         fw->deleteLater();
+        if (!r.error.isEmpty())
+            qWarning().noquote() << "OCR:" << r.error;
         cb(r.words, r.error);
     });
     const QString engine = OcrEngines::resolve(m_engine);

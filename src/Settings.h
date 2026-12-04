@@ -244,14 +244,18 @@ public:
         // EXCEPT hotkeys, which are seeded unbound: the stable component
         // still owns its keys daemon-side, so copied bindings would lose
         // every press and come up as conflicts on each launch. Assign
-        // dev-specific keys in Settings → Hotkeys when needed.
+        // dev-specific keys in Settings → Hotkeys when needed. The watched
+        // upload folder starts empty too: both apps watching it would upload
+        // every new file twice.
         const QString stableConf = UnisicConfig::stableConfigDir() + QStringLiteral("/unisic.conf");
         if (m_s.allKeys().isEmpty() && QFile::exists(stableConf)) {
             QSettings stable(stableConf, QSettings::IniFormat);
             const QStringList keys = stable.allKeys();
             for (const QString &k : keys)
-                m_s.setValue(k, k.startsWith(QLatin1String("hotkeys/")) ? QString()
-                                                                        : stable.value(k));
+                m_s.setValue(k, k.startsWith(QLatin1String("hotkeys/"))
+                                        || k == QLatin1String("upload/watchFolder")
+                                    ? QVariant(QString())
+                                    : stable.value(k));
             // MUST list EVERY hotkey: the loop above only blanks hotkeys/* keys
             // physically present in stable's file, but a hotkey left at its code
             // default is never written there, so it would ship BOUND on a fresh
@@ -294,9 +298,11 @@ public:
         if (m_s.status() == QSettings::FormatError) {
             const QString f = m_s.fileName();
             QFile::remove(f + QStringLiteral(".corrupt"));
-            if (QFile::rename(f, f + QStringLiteral(".corrupt")))
-                qWarning() << "Settings file was corrupt - backed up to" << (f + ".corrupt")
+            if (QFile::rename(f, f + QStringLiteral(".corrupt"))) {
+                m_corruptBackup = f + QStringLiteral(".corrupt");
+                qWarning() << "Settings file was corrupt - backed up to" << m_corruptBackup
                            << "and started fresh";
+            }
             m_s.sync(); // re-open the now-absent file cleanly
         }
 
@@ -397,6 +403,8 @@ public:
     // False when the config file cannot actually be written back (the UI shows
     // a warning banner so the user is not left re-configuring every launch).
     bool persistent() const { return m_writable; }
+    // Where a corrupt config was moved at startup, empty when it was fine.
+    QString corruptBackup() const { return m_corruptBackup; }
     Q_INVOKABLE QString configPath() const { return m_s.fileName(); }
 
     static QString defaultSaveDir()
@@ -1116,4 +1124,5 @@ private:
     QSettings m_s{UnisicConfig::filePath(), QSettings::IniFormat};
     QTimer m_syncTimer;
     bool m_writable = true;
+    QString m_corruptBackup;
 };

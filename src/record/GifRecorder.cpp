@@ -109,6 +109,9 @@ GifRecorder::~GifRecorder()
     if (m_replaySnapshot) {
         m_replaySnapshot->future().cancel();
         m_replaySnapshot->waitForFinished();
+        // Its finished handler, which hands the copy to an export, never runs now.
+        QDir(m_replaySnapshotDir).removeRecursively();
+        m_replaySnapshotDir.clear();
     }
     abort();
     // A session export still running at quit: its half-written file and its
@@ -353,8 +356,10 @@ QByteArray GifRecorder::compositeCursorOverlay(const QByteArray &encoded, qint64
 
     // Composite into a REUSED scratch buffer: resize only when the geometry
     // changes, so a 4K recording does not realloc ~33 MB every sample.
-    if (m_overlayFrame.size() != need)
-        m_overlayFrame.resize(need);
+    // QProcess may still hold the previous frame (shallow write): a fresh buffer
+    // then, since writing into a shared one would first deep-copy it.
+    if (m_overlayFrame.size() != need || !m_overlayFrame.isDetached())
+        m_overlayFrame = QByteArray(need, Qt::Uninitialized);
     memcpy(m_overlayFrame.data(), encoded.constData(), size_t(need));
 
     QImage img(reinterpret_cast<uchar *>(m_overlayFrame.data()),
@@ -913,12 +918,15 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         QString ringBase = tmpBase;
         if (m_keepSession && QDir().mkpath(sessionBase) && QFileInfo(sessionBase).isWritable())
             ringBase = sessionBase;
-        m_replayDir = ringBase + QStringLiteral("/unisic-replay-ring");
-        QDir(m_replayDir).removeRecursively();
         // Sessions a crash left behind; a running session export keeps its own.
         QStringList exporting;
         for (QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
             exporting << p->property("sessionDir").toString();
+        m_replayDir = ringBase + QStringLiteral("/unisic-replay-ring");
+        // A session exported in place (its rename failed) still owns that name.
+        if (exporting.contains(m_replayDir))
+            m_replayDir += QStringLiteral("-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QDir(m_replayDir).removeRecursively();
         for (const QString &base : {tmpBase, sessionBase}) {
             for (const QFileInfo &stale : QDir(base).entryInfoList(
                      {QStringLiteral("unisic-replay-ring-session-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -1055,6 +1063,7 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         auto capture = AudioCapture::open(AudioCapture::Source::Application, target.device, &error);
         if (!capture) {
             qWarning() << "unisic: could not capture the audio of" << target.label << error;
+            emit problem(tr("Recording without the sound of %1: %2").arg(target.label, error));
             continue;
         }
         args << capture->ffmpegInput();
@@ -1288,6 +1297,7 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         const int segments = m_keepSession ? kSessionSeconds / 2 + 2
                                            : replaySegmentCount(m_settings->instantReplaySeconds());
         m_replayWrap = segments;
+        m_replayRingSeconds = m_keepSession ? 3600 : qBound(10, m_settings->instantReplaySeconds(), 3600);
         // The segment muxer can only cut on a keyframe. libx264(rgb) at
         // -preset ultrafast has no forced GOP, so keyint defaults to 250 frames
         // (~4-8s) and every "2s" segment is really ~8s - the ring then holds far
@@ -1303,10 +1313,13 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
              // wrap - 1 entries at most, or the oldest could name the file
              // being rewritten; no more than a clip needs, so a session ring
              // rewrites a small list every 2 s rather than hours of names.
+             // A session ring lists the longest clip there is (about 30 KB):
+             // the clip length can grow while it runs and the session has it.
              << QStringLiteral("-segment_list") << m_replayDir + QStringLiteral("/ring.txt")
              << QStringLiteral("-segment_list_type") << QStringLiteral("flat")
              << QStringLiteral("-segment_list_size")
-             << QString::number(qMin(segments - 1, replaySegmentCount(m_settings->instantReplaySeconds())))
+             << QString::number(qMin(segments - 1, replaySegmentCount(m_keepSession ? 3600
+                                                       : m_settings->instantReplaySeconds())))
              << m_tempPath;
     } else {
         args << m_tempPath;
@@ -1358,29 +1371,18 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
                        << ") - converting the salvageable temp anyway";
         }
         if (m_output == Replay) {
-            // A ring that keeps the session leaves its segments to the
-            // session export: moved aside (a rename, same directory) so
-            // cleanup() and the next ring cannot touch them.
-            QString session;
-            QStringList segments;
-            if (m_keepSession) {
-                for (const QFileInfo &f : QDir(m_replayDir).entryInfoList(
-                         {QStringLiteral("segment-*.mkv")}, QDir::Files, QDir::Time | QDir::Reversed)) {
-                    if (f.size() > 0)
-                        segments << f.fileName();
-                }
-                session = m_replayDir + QStringLiteral("-session-")
-                          + QUuid::createUuid().toString(QUuid::WithoutBraces);
-                if (segments.isEmpty() || !QDir().rename(m_replayDir, session))
-                    session.clear();
+            // A clip still copying reads this ring: the rename below and
+            // cleanup() run once it is done (its own finished handler, connected
+            // first, has handed the copy to its export by then). Waiting on the
+            // event loop keeps the window alive through an hour-long clip.
+            if (m_replaySnapshot) {
+                connect(m_replaySnapshot, &QFutureWatcherBase::finished, this, [this] {
+                    if (m_state == Converting)
+                        finishReplayRing();
+                }, Qt::SingleShotConnection);
+                return;
             }
-            cleanup();
-            emit finished({});
-            if (!session.isEmpty()) {
-                for (QString &name : segments)
-                    name.prepend(session + QLatin1Char('/'));
-                exportReplaySnapshot(session, segments, /*session=*/true);
-            }
+            finishReplayRing();
         } else {
             maybeExcisePauses([this] {
                 if (m_output == Gif)
@@ -1545,15 +1547,10 @@ void GifRecorder::sampleFrame()
 
     if (m_ffmpeg->write(MatroskaRawStream::frameHeader(pts, encoded.size())) <= 0)
         return;
-    qsizetype offset = 0;
-    while (offset < encoded.size()) {
-        const qint64 written = m_ffmpeg->write(encoded.constData() + offset,
-                                                encoded.size() - offset);
-        if (written <= 0)
-            break;
-        offset += written;
-    }
-    if (offset == encoded.size()) {
+    // The QByteArray overload: QProcess keeps a shallow copy of the frame
+    // instead of memcpy-ing it into its buffer (measured as 45% of the GUI
+    // thread at 1080p60 with the replay ring beside a recording).
+    if (m_ffmpeg->write(encoded) == encoded.size()) {
         m_framesWritten = target;
         m_lastPtsMs = pts;
     }
@@ -1739,11 +1736,47 @@ QStringList GifRecorder::ringOrder(const QString &dir)
     return names;
 }
 
+// The replay ring's encoder has exited (stop()). A ring that keeps the
+// session leaves its segments to the session export: moved aside (a rename,
+// same directory) so cleanup() and the next ring cannot touch them.
+void GifRecorder::finishReplayRing()
+{
+    QString session;
+    QStringList segments;
+    const QStringList titles = m_audioTrackTitles; // cleanup() clears them
+    if (m_keepSession) {
+        for (const QFileInfo &f : QDir(m_replayDir).entryInfoList(
+                 {QStringLiteral("segment-*.mkv")}, QDir::Files, QDir::Time | QDir::Reversed)) {
+            if (f.size() > 0)
+                segments << f.fileName();
+        }
+        session = m_replayDir + QStringLiteral("-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (segments.isEmpty()) {
+            session.clear();
+        } else if (!QDir().rename(m_replayDir, session)) {
+            // Exported where it lies: cleanup() skips it and the
+            // next ring picks another directory (start()).
+            session = m_replayDir;
+            m_replayDir.clear();
+        }
+    }
+    cleanup();
+    emit finished({});
+    if (!session.isEmpty()) {
+        for (QString &name : segments)
+            name.prepend(session + QLatin1Char('/'));
+        exportReplaySnapshot(session, segments, titles, /*session=*/true);
+    }
+}
+
 void GifRecorder::saveInstantReplay()
 {
-    if (m_state != Recording || m_output != Replay || m_replayExporter || m_replaySnapshot)
+    if (m_output != Replay || m_replayExporter || m_replaySnapshot)
         return;
-    QStringList segments = ringOrder(m_replayDir);
+    // Starting has no segment yet either; the caller already shows "Saving".
+    if (m_state != Recording && m_state != Starting)
+        return;
+    QStringList segments = m_state == Recording ? ringOrder(m_replayDir) : QStringList();
     if (segments.isEmpty()) {
         emit replayExportFailed(tr("Instant replay needs at least one completed segment"));
         return;
@@ -1774,15 +1807,18 @@ void GifRecorder::saveInstantReplay()
     // destructor; IO = one read + one write of the ring, RAM = Qt's copy buffer.
     auto *watcher = new QFutureWatcher<QStringList>(this);
     m_replaySnapshot = watcher;
+    m_replaySnapshotDir = snapshot; // the destructor's, until the export takes it
     const int count = int(sources.size());
     connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this, count](int done) {
         emit saveProgress(0.4 * done / count);
     });
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, snapshot] {
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, watcher, snapshot, titles = m_audioTrackTitles] {
         const QStringList linked = watcher->future().resultCount() > 0 ? watcher->result() : QStringList();
         watcher->deleteLater();
         m_replaySnapshot = nullptr;
-        exportReplaySnapshot(snapshot, linked);
+        m_replaySnapshotDir.clear();
+        exportReplaySnapshot(snapshot, linked, titles);
     });
     emit saveProgress(0);
     watcher->setFuture(QtConcurrent::run([sources, snapshot](QPromise<QStringList> &promise) {
@@ -1793,8 +1829,10 @@ void GifRecorder::saveInstantReplay()
             if (promise.isCanceled())
                 return;
             const QString target = snapshot + QStringLiteral("/%1.mkv").arg(number++, 4, 10, QLatin1Char('0'));
-            if (QFile::copy(source, target))
-                linked << target;
+            // All or nothing: a missing segment would save a shorter clip as if whole.
+            if (!QFile::copy(source, target))
+                return;
+            linked << target;
             promise.setProgressValue(number);
         }
         promise.addResult(linked);
@@ -1897,9 +1935,11 @@ QString GifRecorder::sessionDirectory(const Settings *settings)
 }
 
 // Hidden, so the sessions folder shows recordings only.
+// Absolute: ffmpeg reads concat entries relative to the list, and the stale
+// sweep compares these paths with absolute ones.
 QString GifRecorder::sessionRingBase(const Settings *settings)
 {
-    return sessionDirectory(settings) + QStringLiteral("/.unisic-ring");
+    return QDir::cleanPath(QDir(sessionDirectory(settings)).absoluteFilePath(QStringLiteral(".unisic-ring")));
 }
 
 // "Unisic_Replay_<stamp>" or "Unisic_Session_<stamp>", "_<game>" after it
@@ -1920,7 +1960,8 @@ QString GifRecorder::replayStem(const QString &kind, const QString &game) const
 // snapshot), written beside the clips as a recording to cut clips from. It
 // runs alongside a clip export and outlives abort(): only the destructor
 // stops it (the "sessionDir" property tells it which processes those are).
-void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringList &linked, bool session)
+void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringList &linked,
+                                       const QStringList &trackTitles, bool session)
 {
     if (linked.isEmpty()) {
         QDir(snapshot).removeRecursively();
@@ -1933,7 +1974,9 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
         emit replayExportFailed(tr("Could not prepare the replay export"));
         return;
     }
-    for (QString path : std::as_const(linked)) {
+    // Every input sits beside the list, and ffmpeg resolves a bare name there.
+    for (const QString &linkedPath : std::as_const(linked)) {
+        QString path = QFileInfo(linkedPath).fileName();
         path.replace(QLatin1Char('\''), QLatin1String("'\\''"));
         concat.write("file '" + path.toUtf8() + "'\n");
     }
@@ -2012,7 +2055,7 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
     // FLAC portably, so only audio is converted; the already-encoded video
     // remains a zero-copy concat. Explicit maps: ffmpeg's default stream
     // selection would pick ONE audio stream and drop the rest.
-    exportArgs << finalAudioArgs(/*webm=*/false, m_audioTrackTitles)
+    exportArgs << finalAudioArgs(/*webm=*/false, trackTitles)
                << QStringLiteral("-movflags") << QStringLiteral("+faststart") << out;
     process->start(QStringLiteral("ffmpeg"), exportArgs);
 }
@@ -2587,6 +2630,8 @@ void GifRecorder::cleanup()
     }
     m_audioFifoPaths.clear();
     if (!m_replayDir.isEmpty()) {
+        if (m_replaySnapshot)
+            m_replaySnapshot->waitForFinished(); // a clip copy still reads the ring
         QDir(m_replayDir).removeRecursively();
         dropEmptyRingBase(m_replayDir);
     }

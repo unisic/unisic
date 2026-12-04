@@ -83,6 +83,7 @@ private:
     AppContext *m_app;
     QImage m_image;
     QString m_overwritePath;       // non-empty when editing an existing file
+    QString m_savedPath;           // the last successful save, for the header only
     // The history entry this capture already owns (0 = none, e.g. a pasted or
     // dropped image). Save and Upload update THAT entry instead of adding a
     // second one, so one capture stays one tile.
@@ -92,5 +93,5 @@ private:
     bool m_statusExported = true;
     bool m_scanPending = false;     // report once startOcrPick's words land
     bool m_scanLeavesOcr = false;   // ...and leave the OCR mode it entered
-    quint64 m_edits = 0;           // canvas history changes, a staleness guard
+    quint64 m_edits = 0;           // canvas edits (coalesced ones too), a staleness guard
 };

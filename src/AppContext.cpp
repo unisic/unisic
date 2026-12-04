@@ -269,6 +269,7 @@ AppContext::AppContext(QObject *parent)
 
     connect(m_recorder, &GifRecorder::started, this, &AppContext::recordingChanged);
     connect(m_recorder, &GifRecorder::pausedChanged, this, &AppContext::recordingChanged);
+    connect(this, &AppContext::recordingChanged, this, &AppContext::flushHeldProblem);
     // Portal approved + stream live, but encoding is HELD: run the countdown /
     // start cue, then commit. The start sound is played here (before commit), not
     // on started(), so it is never captured in the recording.
@@ -353,9 +354,14 @@ AppContext::AppContext(QObject *parent)
         connect(r, &GifRecorder::started, this, [r, this] {
             qInfo() << (r == m_replay ? "Instant replay started" : "Recording started");
         });
-        connect(r, &GifRecorder::saveProgress, this, &AppContext::setSaveProgress);
-        connect(r, &GifRecorder::replayExportFailed, this, [this] { setSaveProgress(-1); });
-        connect(r, &GifRecorder::failed, this, [this] { setSaveProgress(-1); });
+        connect(r, &GifRecorder::saveProgress, this, [this, r](qreal p) { setSaveProgress(p, r); });
+        connect(r, &GifRecorder::replayExportFailed, this, [this, r] { setSaveProgress(-1, r); });
+        connect(r, &GifRecorder::failed, this, [this, r] { setSaveProgress(-1, r); });
+        // The ring stopping (no file) leaves a clip export it runs on the bar.
+        connect(r, &GifRecorder::finished, this, [this, r](const QString &path) {
+            if (r == m_recorder || !path.isEmpty())
+                setSaveProgress(-1, r);
+        });
     }
     connect(m_settings, &Settings::instantReplayAutoChanged, this, &AppContext::applyInstantReplayAuto);
     // Queued: the recorder signals before it is fully idle, and the ring must
@@ -378,6 +384,7 @@ AppContext::AppContext(QObject *parent)
         m_pendingCountdownSecs = 0;
         m_recordHoldActive = false;
         m_countdownTarget = nullptr;
+        m_countdownTimer = nullptr; // its next tick sees it is stale and stops
     };
     connect(m_recorder, &GifRecorder::failed, this, [this, dropHold](const QString &e) {
         m_converting = false;
@@ -401,6 +408,14 @@ AppContext::AppContext(QObject *parent)
     connect(m_history, &HistoryStore::fileTrashFailed, this, [this](const QString &path) {
         showToast(tr("Could not move %1 to trash; the file is still on disk").arg(path), true);
     });
+    const auto showProblem = [this](const QString &message) { showToast(message, true); };
+    connect(m_history, &HistoryStore::problem, this, showProblem);
+    connect(m_uploads, &UploadManager::problem, this, showProblem);
+    connect(m_recorder, &GifRecorder::problem, this, showProblem);
+    connect(m_replay, &GifRecorder::problem, this, showProblem);
+    if (!m_settings->corruptBackup().isEmpty())
+        showProblem(tr("Your settings file was damaged. It was kept as %1 and the defaults were loaded.")
+                        .arg(m_settings->corruptBackup()));
 
     // Fixed (non-configurable) trash cue on every explicit history deletion.
     connect(m_history, &HistoryStore::entryTrashed, this, &AppContext::playTrashSound);
@@ -951,7 +966,7 @@ void AppContext::ocrImage(const QImage &img)
     showToast(tr("Recognizing text…"));
     m_ocr->recognize(img, effectiveOcrLanguages(), m_settings->ocrAutoLanguage(), [this](const QString &text, const QString &err) {
         if (!err.isEmpty())
-            showToast(err);
+            showToast(err, true);
         else if (text.isEmpty())
             showToast(tr("No text found"));
         else {
@@ -1066,6 +1081,29 @@ void AppContext::showToast(const QString &text, bool important)
         return;
     m_toast = text;
     emit toastChanged();
+    // The toast lives in the main window; a problem raised while that window is
+    // closed (the app spends its day in the tray) would otherwise reach nobody.
+    // It goes out as a system notification instead, once a tray exists and no
+    // recording would film it; until then the latest one waits (older ones
+    // are in the log).
+    if (important && !mainWindowVisible()) {
+        m_heldProblem = text;
+        flushHeldProblem();
+    }
+}
+
+void AppContext::flushHeldProblem()
+{
+    if (!m_heldProblem.isEmpty() && m_tray && !recording())
+        m_tray->showMessage(QGuiApplication::applicationDisplayName(), std::exchange(m_heldProblem, {}),
+                            QSystemTrayIcon::Warning);
+}
+
+void AppContext::reportBrokenWindow(const QQmlComponent &component)
+{
+    qWarning().noquote() << component.errorString();
+    showToast(tr("A Unisic window failed to open. Please report this - "
+                 "Settings › General › Activity log has the details."), true);
 }
 
 QString AppContext::formatShortcut(int key, int modifiers, int nativeScanCode) const
@@ -1859,11 +1897,19 @@ void AppContext::startVideoWindow()
 // shortcut: the area is fixed at the start, so moving the window or covering
 // it shows in the recording; Windows.Graphics.Capture would follow the window.
 // A window's logical rect as the region recorder wants it: physical pixels
-// relative to the screen holding its centre, clipped to that screen. Empty
-// when it is on no screen or too small to record.
+// relative to the screen showing most of it (its centre may be off-screen),
+// clipped to that screen. Empty when it is on no screen or too small to record.
 static QRect windowCrop(const QRect &logical, QScreen **screenOut, qreal *dprOut)
 {
-    QScreen *screen = logical.isEmpty() ? nullptr : QGuiApplication::screenAt(logical.center());
+    QScreen *screen = nullptr;
+    qint64 best = 0;
+    for (QScreen *s : QGuiApplication::screens()) {
+        const QRect o = s->geometry().intersected(logical);
+        if (qint64(o.width()) * o.height() > best) {
+            best = qint64(o.width()) * o.height();
+            screen = s;
+        }
+    }
     *screenOut = screen;
     if (!screen)
         return {};
@@ -1972,11 +2018,20 @@ void AppContext::showClipIndicator(const QString &title, const QString &detail,
     m_clipOsd->show(title, detail, tone, ms);
 }
 
-void AppContext::setSaveProgress(qreal p)
+// One bar for every save in flight (a recording, a clip export, a trim): it
+// shows the one furthest from done, and a job that ends clears only itself.
+void AppContext::setSaveProgress(qreal p, const void *job)
 {
-    if (qFuzzyCompare(m_saveProgress + 2, p + 2))
+    if (p < 0)
+        m_saveJobs.remove(job);
+    else
+        m_saveJobs.insert(job, p);
+    qreal shown = -1;
+    for (const qreal v : std::as_const(m_saveJobs))
+        shown = shown < 0 ? v : qMin(shown, v);
+    if (qFuzzyCompare(m_saveProgress + 2, shown + 2))
         return;
-    m_saveProgress = p;
+    m_saveProgress = shown;
     emit saveProgressChanged();
 }
 
@@ -2038,12 +2093,18 @@ void AppContext::onGameChanged(const QString &name)
     m_settings->setRecentGames(games.mid(0, 12));
 }
 
-void AppContext::applyInstantReplayAuto()
+// A detector kept alive by a running ring answers in any mode: only "game" asks it.
+bool AppContext::autoReplayWanted() const
 {
     const QString mode = m_settings->instantReplayAuto();
+    return mode == QLatin1String("launch")
+           || (mode == QLatin1String("game") && m_gameDetector && m_gameDetector->running());
+}
+
+void AppContext::applyInstantReplayAuto()
+{
     updateGameDetector();
-    const bool want = mode == QLatin1String("launch") || (m_gameDetector && m_gameDetector->running());
-    if (!want) {
+    if (!autoReplayWanted()) {
         if (autoReplayActive())
             stopInstantReplay();
         return;
@@ -2051,8 +2112,8 @@ void AppContext::applyInstantReplayAuto()
     if (instantReplayActive() || m_replayStarting || (m_recordHoldActive && m_countdownTarget == m_replay)
         || !recordingAvailable())
         return;
-    m_pendingRecordRegion = {};
-    m_pendingRecordScreen = nullptr;
+    // The ring takes its region from startReplayRing, never from the pending
+    // one: that belongs to a region recording maybe still waiting for its stream.
     m_replayAuto = true;
     startReplayRing(false);
 }
@@ -2087,6 +2148,18 @@ void AppContext::startReplayRing(bool hold)
         m_replayStarting = false;
         if (instantReplayActive())
             return; // started another way while KWin answered
+        if (m_replayAuto && !autoReplayWanted()) {
+            m_replayWindowTries = 0; // turned off, or the game ended, while KWin answered
+            return;
+        }
+        // Another game started while KWin answered: look up its window instead.
+        // Only the root pid is compared, the game's children come and go.
+        if (m_replayAuto && (m_gameDetector && m_gameDetector->running()
+                                 ? m_gameDetector->gamePids().value(0) : 0) != pids.value(0)) {
+            m_replayWindowTries = 0;
+            QTimer::singleShot(0, this, &AppContext::applyInstantReplayAuto);
+            return;
+        }
         if (!uuid.isEmpty() && m_replay->canStreamWindow()) {
             m_replayWindowTries = 0;
             m_replay->setWindowUuid(uuid);
@@ -2190,8 +2263,18 @@ void AppContext::runRecordCountdownVisuals(int secs)
 
     auto remaining = std::make_shared<int>(secs);
     auto *timer = new QTimer(this);
+    m_countdownTimer = timer;
     timer->setInterval(1000);
     connect(timer, &QTimer::timeout, this, [this, timer, remaining, inFrame]() {
+        // Canceled (its hold dropped) or replaced by a later countdown: a stale
+        // tick must not commit or cue whatever holds the start now.
+        if (timer != m_countdownTimer || !m_recordHoldActive) {
+            timer->stop();
+            timer->deleteLater();
+            if (timer == m_countdownTimer)
+                m_countdownTimer = nullptr;
+            return;
+        }
         if (--(*remaining) > 0) {
             if (inFrame)
                 setRecordBorderCountdown(*remaining);
@@ -2201,6 +2284,7 @@ void AppContext::runRecordCountdownVisuals(int secs)
         }
         timer->stop();
         timer->deleteLater();
+        m_countdownTimer = nullptr;
         commitRecordingAfterCue();
     });
     timer->start();
@@ -3477,7 +3561,7 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
 
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/RecordBorder.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
 
@@ -3613,7 +3697,6 @@ void AppContext::hideRecordBorder()
 
 void AppContext::onRecordingFinished(const QString &path, const QString &origin)
 {
-    setSaveProgress(-1);
     emit recordingChanged();
     if (path.isEmpty())
         return; // stopping the rolling replay ring creates no output by itself
@@ -3708,18 +3791,23 @@ void AppContext::finishRecordingEntry(const QString &path, const QImage &thumb, 
     if (m_settings->uploadAfterCapture()
         || (origin == QLatin1String("replay") && m_settings->clipUpload())) {
         if (np) np->setUploading(true);
-        m_uploads->uploadFile(path, [this, path, historyId, np](const QString &url, const QString &del,
-                                                               const QString &err) {
+        // A clip opened in the trim editor stays: the editor reads and exports from it.
+        const bool editing = origin == QLatin1String("replay") && m_settings->clipOpenReplay();
+        const quint64 job = m_uploads->uploadFile(path, [this, path, historyId, np, editing](const QString &url, const QString &del,
+                                                                        const QString &err) {
             if (err.isEmpty()) {
                 m_history->setUrl(path, url, del);
                 afterUploadActions(url);
                 if (np) np->setUrl(url);
-                trashAfterUpload(path, historyId, np);
+                if (!editing)
+                    trashAfterUpload(path, historyId, np);
             } else {
                 showToast(tr("Upload failed: %1").arg(err), true);
                 if (np) np->setUploadFailed(err);
             }
         });
+        if (np && np->uploading())
+            np->setUploadJob(job);
     }
 
     scheduleMemoryTrim();
@@ -3888,7 +3976,7 @@ void AppContext::finishCapture(const QImage &img, bool inhibited, bool forceCopy
                                 : FilenameTemplate::withExtension(
                                       fileName, FilenameTemplate::extensionForMime(mime));
             // The per-hotkey destination goes first, then the failure chain.
-            m_uploads->uploadData(data, upName, mime,
+            const quint64 job = m_uploads->uploadData(data, upName, mime,
                 [this, path, historyId, np](const QString &url, const QString &del, const QString &err) {
                     if (!err.isEmpty()) {
                         // The capture already lives in history (added before the
@@ -3905,6 +3993,8 @@ void AppContext::finishCapture(const QImage &img, bool inhibited, bool forceCopy
                     if (np) np->setUrl(url);
                     trashAfterUpload(path, historyId, np);
                 }, uploadDestination);
+            if (np && np->uploading())
+                np->setUploadJob(job);
         }, upFmt);
     } else if (!path.isEmpty() && !cliMode) {
         showToast(tr("Saved %1").arg(path));
@@ -3956,7 +4046,8 @@ QString AppContext::trashAfterUpload(const QString &path, quint64 historyId, Cap
 {
     // An after-capture program got this path and may still be reading it.
     if (!m_settings->afterUploadTrashFile() || path.isEmpty()
-        || (m_settings->externalActionEnabled() && !m_settings->externalActionCommand().trimmed().isEmpty()))
+        || (m_settings->externalActionEnabled() && !m_settings->externalActionCommand().trimmed().isEmpty())
+        || m_actionPaths.contains(path)) // switched off since, but its action still runs
         return {};
     // The trash, never a hard delete: the link may expire or die, and then the
     // trash is the only copy left.
@@ -4407,7 +4498,7 @@ void AppContext::showTrimWindow(const QString &path, qreal duration, qreal frame
         return;
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/TrimWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
     auto *ctx = new QQmlContext(m_engine->rootContext(), this);
@@ -4449,14 +4540,14 @@ void AppContext::runTrimStep(const QStringList &args,
         // Progress on stdout, the diagnostic stays on stderr.
         fullArgs.prepend(QStringLiteral("pipe:1"));
         fullArgs.prepend(QStringLiteral("-progress"));
-        setSaveProgress(from);
+        setSaveProgress(from, this);
         connect(process, &QProcess::readyReadStandardOutput, this,
                 [this, process, progressMs, from, to] {
             while (process->canReadLine()) {
                 const QByteArray line = process->readLine().trimmed();
                 if (line.startsWith("out_time_us=")) {
                     const qreal f = qBound(0.0, line.mid(12).toLongLong() / (progressMs * 1000.0), 1.0);
-                    setSaveProgress(from + (to - from) * f);
+                    setSaveProgress(from + (to - from) * f, this);
                 }
             }
         });
@@ -4474,7 +4565,7 @@ void AppContext::runTrimStep(const QStringList &args,
         process->deleteLater();
         const bool ok = code == 0 && status == QProcess::NormalExit;
         if (progressMs > 0 && (last || !ok))
-            setSaveProgress(-1);
+            setSaveProgress(-1, this); // trims share one entry
         done(ok, diagnostic);
     });
     connect(process, &QProcess::errorOccurred, this,
@@ -4484,7 +4575,7 @@ void AppContext::runTrimStep(const QStringList &args,
         *completed = true;
         process->deleteLater();
         if (progressMs > 0)
-            setSaveProgress(-1);
+            setSaveProgress(-1, this); // trims share one entry
         done(false, tr("Trimming requires ffmpeg"));
     });
     process->start(ffmpeg, fullArgs);
@@ -4530,7 +4621,9 @@ void AppContext::trimGif(const QString &path, const QString &output,
                 [this, path, output, palette, range, quality, lengthMs](bool ok, const QString &diagnostic) {
         if (!ok) {
             QFile::remove(palette);
+            m_trimOutputs.removeOne(output);
             showToast(tr("Trim failed: %1").arg(diagnostic), true);
+            emit clipExportFinished(output, false);
             return;
         }
         runTrimStep({QStringLiteral("-y"), QStringLiteral("-nostats"),
@@ -4543,12 +4636,15 @@ void AppContext::trimGif(const QString &path, const QString &output,
                      output},
                     [this, output, palette](bool ok2, const QString &diagnostic2) {
             QFile::remove(palette);
+            m_trimOutputs.removeOne(output);
             if (!ok2) {
                 QFile::remove(output);
                 showToast(tr("Trim failed: %1").arg(diagnostic2), true);
+                emit clipExportFinished(output, false);
                 return;
             }
             onRecordingFinished(output);
+            emit clipExportFinished(output, true);
         }, lengthMs, 0.5, 1.0);
     }, lengthMs, 0.0, 0.5);
 }
@@ -4563,7 +4659,7 @@ void AppContext::trimRecording(const QString &path, qreal startSeconds, qreal en
                 {QStringLiteral("mixTrack"), mixTrack}});
 }
 
-void AppContext::exportClip(const QVariantMap &options)
+QString AppContext::exportClip(const QVariantMap &options)
 {
     const QString path = options.value(QStringLiteral("path")).toString();
     QList<QPointF> segments;
@@ -4580,11 +4676,11 @@ void AppContext::exportClip(const QVariantMap &options)
     }
     if (!QFileInfo::exists(path) || segments.isEmpty() || keptSeconds < 0.05) {
         showToast(tr("Invalid trim range"), true);
-        return;
+        return {};
     }
     if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {
         showToast(tr("Trimming requires ffmpeg"), true);
-        return;
+        return {};
     }
     const QFileInfo source(path);
     // A clip title becomes the file name; whatever a file system or a shell
@@ -4596,8 +4692,10 @@ void AppContext::exportClip(const QVariantMap &options)
         base = source.completeBaseName() + QStringLiteral("-trimmed");
     const QString stem = source.absolutePath() + QLatin1Char('/') + base;
     QString output = stem + QLatin1Char('.') + source.suffix();
-    for (int i = 1; QFileInfo::exists(output); ++i)
+    // Also past the names of exports still running: they exist only once ffmpeg writes.
+    for (int i = 1; QFileInfo::exists(output) || m_trimOutputs.contains(output); ++i)
         output = stem + QStringLiteral("-%1.").arg(i) + source.suffix();
+    m_trimOutputs.append(output); // released by every end of the export below
 
     const QVariantMap crop = options.value(QStringLiteral("crop")).toMap();
     const QString tail = ClipGraph::videoTail(
@@ -4613,7 +4711,7 @@ void AppContext::exportClip(const QVariantMap &options)
     const QString suffix = source.suffix().toLower();
     if (suffix == QLatin1String("gif")) {
         trimGif(path, output, segments, reframed ? tail : QString(), keptMs);
-        return;
+        return output;
     }
 
     // The trim window sends one gain per audio track; all-1.0 (or none) means
@@ -4639,12 +4737,15 @@ void AppContext::exportClip(const QVariantMap &options)
     const QString origin = category == QLatin1String("replay") || category == QLatin1String("session")
                                ? QStringLiteral("clip") : QString();
     const auto finish = [this, output, origin](bool ok, const QString &diagnostic) {
+        m_trimOutputs.removeOne(output);
         if (!ok) {
             QFile::remove(output);
             showToast(tr("Trim failed: %1").arg(diagnostic), true);
+            emit clipExportFinished(output, false);
             return;
         }
         onRecordingFinished(output, origin);
+        emit clipExportFinished(output, true);
     };
 
     const QPointF first = segments.first();
@@ -4674,7 +4775,7 @@ void AppContext::exportClip(const QVariantMap &options)
                  << QStringLiteral("-c:a") << QStringLiteral("copy");
         args << output;
         runTrimStep(args, finish, keptMs);
-        return;
+        return output;
     }
 
     // Re-encode. With -ss/-t in front of -i ffmpeg seeks to the keyframe
@@ -4759,6 +4860,7 @@ void AppContext::exportClip(const QVariantMap &options)
     }
     args << output;
     runTrimStep(args, finish, keptMs);
+    return output;
 }
 
 void AppContext::runExternalAction(const QImage &image, const QString &savedPath)
@@ -4772,8 +4874,12 @@ void AppContext::runExternalAction(const QImage &image, const QString &savedPath
                                  m_settings->externalActionTimeoutSec(),
                                  ExternalActionRunner::kMaxTimeoutSec) * 1000;
     const auto launch = [this, timeoutMs](const QString &input, bool temporary) {
+        if (!temporary)
+            m_actionPaths.append(input); // trashAfterUpload leaves it alone until the action ends
         m_actionRunner->run(m_settings->externalActionCommand(), input, temporary,
-            [this](const QString &output, const QString &error) {
+            [this, input, temporary](const QString &output, const QString &error) {
+            if (!temporary)
+                m_actionPaths.removeOne(input);
             if (!error.isEmpty()) {
                 showToast(tr("External action failed: %1").arg(error), true);
                 return;
@@ -5095,7 +5201,18 @@ QByteArray AppContext::printPdf(const QImage &img, const QVariantMap &pageSetup)
         const double m = marginMm * 72.0 / 25.4;
         const QRectF page(0, 0, pdf.width(), pdf.height());
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.drawImage(printImageRect(img.size(), page.adjusted(m, m, -m, -m)), img);
+        QRectF area = page.adjusted(m, m, -m, -m);
+        // One deep margin (a 110 mm top) leaves no room on every side: then
+        // each margin on its own edge, as the portal names them.
+        if (area.width() <= 0 || area.height() <= 0) {
+            const auto pt = [&pageSetup](const char *key) {
+                return std::max(0.0, pageSetup.value(QLatin1String(key)).toDouble()) * 72.0 / 25.4;
+            };
+            area = page.adjusted(pt("MarginLeft"), pt("MarginTop"), -pt("MarginRight"), -pt("MarginBottom"));
+            if (area.width() <= 0 || area.height() <= 0)
+                area = page;
+        }
+        p.drawImage(printImageRect(img.size(), area), img);
     }
     return buf.data();
 }
@@ -5120,7 +5237,9 @@ void AppContext::uploadFromHistory(const QString &filePath)
         && editableKindFor(filePath) == QLatin1String("image")) {
         QImageReader reader(filePath);
         reader.setAutoTransform(true);
-        const QImage img = reader.read();
+        // editableKindFor counts frames only for .gif; an animated WebP is
+        // "image" there but would lose all frames but the first here.
+        const QImage img = reader.imageCount() > 1 ? QImage() : reader.read();
         if (!img.isNull()) {
             encodeImageAsync(img, [this, filePath](const QByteArray &data, const QString &mime) {
                 if (data.isEmpty()) {
@@ -5164,7 +5283,7 @@ void AppContext::openEditor(const QImage &img, const QString &overwritePath, qui
         return;
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/EditorWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         return;
     }
     auto *session = new EditorSession(this, img, overwritePath, historyId, this);
@@ -5281,7 +5400,7 @@ void AppContext::finishOpenPreview(bool saved, const QString &tmp, const QSize &
     }
     QQmlComponent component(m_engine, QUrl(QStringLiteral("qrc:/qt/qml/Unisic/qml/PreviewWindow.qml")));
     if (component.isError()) {
-        qWarning() << component.errorString();
+        reportBrokenWindow(component);
         QFile::remove(tmp);
         return;
     }
@@ -5356,10 +5475,10 @@ void AppContext::uploadFromNotification(CaptureNotification *n, const QImage &im
             afterUploadActions(url);
             if (np) np->setUrl(url);
         };
-        if (destination.isEmpty())
-            m_uploads->uploadFile(path, cb);
-        else
-            m_uploads->uploadFileTo({destination}, path, cb);
+        const quint64 job = destination.isEmpty() ? m_uploads->uploadFile(path, cb)
+                                                  : m_uploads->uploadFileTo({destination}, path, cb);
+        if (np && np->uploading())
+            np->setUploadJob(job);
         return;
     }
     const QString upFmt = uploadImageFormat();
@@ -5386,10 +5505,11 @@ void AppContext::uploadFromNotification(CaptureNotification *n, const QImage &im
             afterUploadActions(url);
             if (np) np->setUrl(url);
         };
-        if (destination.isEmpty())
-            m_uploads->uploadData(data, fileName, mime, cb);
-        else
-            m_uploads->uploadDataTo({destination}, data, fileName, mime, cb);
+        const quint64 job = destination.isEmpty()
+                                ? m_uploads->uploadData(data, fileName, mime, cb)
+                                : m_uploads->uploadDataTo({destination}, data, fileName, mime, cb);
+        if (np && np->uploading())
+            np->setUploadJob(job);
     }, upFmt);
 }
 
@@ -6423,6 +6543,9 @@ void AppContext::armDesktopShortcutReassert()
         if (r.ok)
             qInfo() << "Re-asserted" << r.written << "desktop shortcuts in"
                     << ShortcutBinder::desktopName(b) << "(the desktop rewrote its store)";
+        else if (!std::exchange(m_shortcutReassertFailShown, true))
+            showToast(tr("Couldn't restore the Unisic shortcuts in %1: %2")
+                          .arg(ShortcutBinder::desktopName(b), r.error), true);
         else
             qWarning() << "Desktop shortcut re-assert failed:" << r.error;
     };
@@ -7040,7 +7163,11 @@ QMenu *AppContext::buildTrayMenu()
             for (const QScreen *s : screens) {
                 const QSize px = s->geometry().size() * s->devicePixelRatio();
                 sub->addAction(QStringLiteral("%1 (%2x%3)").arg(s->name()).arg(px.width()).arg(px.height()),
-                               this, [this, name = s->name()] { captureScreenNamed(name); });
+                               this, [this, name = s->name()] {
+                                   m_trayTrigger = true;
+                                   captureScreenNamed(name);
+                                   m_trayTrigger = false;
+                               });
             }
         }
     });
@@ -7106,6 +7233,7 @@ void AppContext::setupTray()
     connect(m_tray, &QSystemTrayIcon::messageClicked, this, &AppContext::showMainWindowRequested);
     m_tray->show();
     emit trayAvailableChanged();
+    flushHeldProblem(); // a startup problem (damaged history, settings) raised before the tray
 }
 
 // Render an image (SVG included) at `size` and flat-recolor it to `color`

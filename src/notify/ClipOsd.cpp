@@ -95,7 +95,8 @@ void ClipOsd::show(const QString &title, const QString &detail, const QString &t
         return;
     }
 
-    if (m_helper && m_helper->state() == QProcess::Running) {
+    // Starting too: a second helper would leave the first one's line showing.
+    if (m_helper && m_helper->state() != QProcess::NotRunning) {
         // shortcut: a line written while the helper is already fading out is
         // lost; the pill is a hint, and the next event shows again.
         m_helper->write(osdLine(title, detail, tone, ms, look));

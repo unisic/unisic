@@ -40,6 +40,30 @@ private slots:
     void pressFreezesTheGlideAndTheClickLands();
 };
 
+// Stamps the moment contentY first reaches `goal` from inside its change
+// signal, so a poll that wakes late cannot make an early landing look on time.
+class LandingClock : public QObject
+{
+    Q_OBJECT
+public:
+    LandingClock(QObject *flick, qreal goal, const QElapsedTimer &clock)
+        : m_flick(flick), m_goal(goal), m_clock(clock)
+    {
+        connect(flick, SIGNAL(contentYChanged()), this, SLOT(changed()));
+    }
+    qint64 landed = -1;
+private slots:
+    void changed()
+    {
+        if (landed < 0 && m_flick->property("contentY").toReal() == m_goal)
+            landed = m_clock.elapsed();
+    }
+private:
+    QObject *m_flick;
+    qreal m_goal;
+    const QElapsedTimer &m_clock;
+};
+
 // A Flickable with one small click target, scrolled by the real WheelBoost.
 static const char *kSceneTemplate = R"QML(
 import QtQuick
@@ -185,12 +209,14 @@ void WheelBoostTest::oneNotchIsChromiumsStep()
     LOAD_SCENE(kSceneTemplate);
     QElapsedTimer clock;
     clock.start();
+    LandingClock landing(flick, 120.0, clock);
     notch(view);
     QVERIFY2(contentY(flick) < 120.0, "a notch must glide, not jump");
-    QTRY_COMPARE_WITH_TIMEOUT(contentY(flick), 120.0, kSettleTimeoutMs);
+    QTRY_VERIFY_WITH_TIMEOUT(landing.landed >= 0, kSettleTimeoutMs);
+    const qint64 landed = landing.landed;
     // 10 ms of slack for the glide's millisecond clock.
-    QVERIFY2(clock.elapsed() >= 190,
-             qPrintable(QStringLiteral("landed after %1 ms, Chromium takes 200").arg(clock.elapsed())));
+    QVERIFY2(landed >= 190,
+             qPrintable(QStringLiteral("landed after %1 ms, Chromium takes 200").arg(landed)));
     QTest::qWait(250);
     QCOMPARE(contentY(flick), 120.0); // no overshoot, no drift after landing
 }
@@ -275,9 +301,9 @@ void WheelBoostTest::pressFreezesTheGlideAndTheClickLands()
     auto *target = flick->findChild<QQuickItem *>(QStringLiteral("target"));
     QVERIFY(target);
 
-    // Catch the glide mid-flight with the target still on screen: moved, but
-    // less than 90 px. A loaded machine can deliver the first tick too late for
-    // that, so a miss lets the step land, rewinds and tries again; the test is
+    // Catch the glide mid-flight with the target's click point still on
+    // screen. A loaded machine can deliver the first tick too late for that,
+    // so a miss lets the step land, rewinds and tries again; the test is
     // about what a press does, not about how fast the scheduler is.
     qreal movedBy = 0;
     bool caught = false;
@@ -289,7 +315,9 @@ void WheelBoostTest::pressFreezesTheGlideAndTheClickLands()
         while (contentY(flick) <= 0.0 && clock.elapsed() < kSettleTimeoutMs)
             QTest::qWait(1);
         movedBy = contentY(flick);
-        caught = movedBy > 0.0 && movedBy < 90.0;
+        const QPointF center = target->mapToScene(QPointF(target->width() / 2, target->height() / 2));
+        caught = movedBy > 0.0 && movedBy < 120.0
+                 && QRectF(0, 0, view.width(), view.height()).contains(center);
         if (!caught)
             QTRY_COMPARE_WITH_TIMEOUT(contentY(flick), 120.0, kSettleTimeoutMs);
     }

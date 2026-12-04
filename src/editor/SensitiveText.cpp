@@ -198,10 +198,13 @@ QVector<SensitiveMatch> findSensitiveText(const QString &text)
         "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}"));
     scan(email, QStringLiteral("email"), 0);
 
-    static const RE iban(QStringLiteral("\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\\b"));
-    scan(iban, QStringLiteral("iban"), 0, [](const QString &s) {
-        return ibanValid(QString(s).remove(QLatin1Char(' ')));
-    });
+    // Group 1 is the match without its 1-3 character tail: when the whole
+    // fails the checksum, a currency after the number ("... 2874 PLN") was
+    // swallowed as that tail, and the second pass tries the IBAN without it.
+    static const RE iban(QStringLiteral("\\b([A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){2,7})(?: ?[A-Z0-9]{1,3})?\\b"));
+    const auto ibanOk = [](const QString &s) { return ibanValid(QString(s).remove(QLatin1Char(' '))); };
+    scan(iban, QStringLiteral("iban"), 0, ibanOk);
+    scan(iban, QStringLiteral("iban"), 1, ibanOk);
 
     // The whole grouped run or nothing: a 26-digit account number must not
     // pass as the card hiding in its first 16 digits.

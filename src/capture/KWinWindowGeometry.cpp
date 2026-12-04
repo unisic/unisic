@@ -55,10 +55,14 @@ void KWinWindowGeometry::queryWindow(const QList<qint64> &pids, WindowCallback c
     }
     m_cb = std::move(cb);
 
+    // Per-query names: the overlay and replay each own an instance, and a
+    // shared name would let one query's cleanup unregister the other's endpoint.
+    static quint64 querySeq = 0;
+    const quint64 seq = ++querySeq;
     const qint64 pid = QCoreApplication::applicationPid();
-    m_serviceName = QStringLiteral("app.unisic.kwingeom_%1").arg(pid);
-    m_objectPath = QStringLiteral("/kwingeom");
-    m_pluginName = QStringLiteral("unisic-active-window-%1").arg(pid);
+    m_serviceName = QStringLiteral("app.unisic.kwingeom_%1_%2").arg(pid).arg(seq);
+    m_objectPath = QStringLiteral("/kwingeom%1").arg(seq);
+    m_pluginName = QStringLiteral("unisic-active-window-%1-%2").arg(pid).arg(seq);
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.registerService(m_serviceName)

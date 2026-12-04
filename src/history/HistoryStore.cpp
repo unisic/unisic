@@ -182,6 +182,9 @@ void HistoryStore::load()
             QFile::rename(path, bak);
             qWarning() << "history.json unparseable, preserved as" << bak
                        << err.errorString();
+            // Queued: load() runs in the constructor, before AppContext connects.
+            const QString msg = tr("Your capture history was damaged. It was kept as %1 and a new history started.").arg(bak);
+            QMetaObject::invokeMethod(this, [this, msg] { emit problem(msg); }, Qt::QueuedConnection);
         }
         return;
     }
@@ -229,10 +232,13 @@ void HistoryStore::persistNow()
     // QSaveFile: atomic rename-replace — a crash mid-write can no longer
     // truncate history.json to garbage.
     QSaveFile f(dataDir() + "/history.json");
-    if (f.open(QIODevice::WriteOnly)) {
+    bool ok = f.open(QIODevice::WriteOnly);
+    if (ok) {
         f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-        f.commit();
+        ok = f.commit();
     }
+    if (!ok)
+        emit problem(tr("Couldn't save the capture history: %1").arg(f.errorString()));
 }
 
 int HistoryStore::rowCount(const QModelIndex &parent) const
@@ -395,8 +401,13 @@ bool HistoryStore::setFilePathById(quint64 id, const QString &filePath)
         return false;
     for (int i = 0; i < m_entries.size(); ++i) {
         if (m_entries[i].id == id) {
+            // A pre-0.7.1 replay is known only by its file name: keep its
+            // category once the name is gone.
+            if (filePath.isEmpty() && m_entries[i].origin.isEmpty()
+                && categoryOf(m_entries[i]) == QLatin1String("replay"))
+                m_entries[i].origin = QStringLiteral("replay");
             m_entries[i].filePath = filePath;
-            emit dataChanged(index(i), index(i), {FilePathRole});
+            emit dataChanged(index(i), index(i), {FilePathRole, CategoryRole});
             persist();
             rebuildWatches();
             return true;
@@ -500,19 +511,26 @@ QString HistoryStore::gameThumbnail(const QString &tag) const
 {
     if (tag.isEmpty())
         return {};
-    static const QRegularExpression numbered(QStringLiteral("-\\d+$")); // "<stem>-2.mp4"
-    const QString suffix = QLatin1Char('_') + tag;
     for (const Entry &e : m_entries) { // newest first
         if (e.thumbPath.isEmpty())
             continue;
         if (e.origin != QLatin1String("replay") && e.origin != QLatin1String("session")
             && e.origin != QLatin1String("clip"))
             continue;
-        QString base = QFileInfo(e.filePath).completeBaseName();
-        if (base.endsWith(suffix) || base.remove(numbered).endsWith(suffix))
+        if (fileIsForGame(e.filePath, tag))
             return e.thumbPath;
     }
     return {};
+}
+
+bool HistoryStore::fileIsForGame(const QString &filePath, const QString &tag)
+{
+    if (tag.isEmpty())
+        return false;
+    static const QRegularExpression numbered(QStringLiteral("-\\d+$")); // "<stem>-2.mp4"
+    const QString suffix = QLatin1Char('_') + tag;
+    QString base = QFileInfo(filePath).completeBaseName();
+    return base.endsWith(suffix) || base.remove(numbered).endsWith(suffix);
 }
 
 QVariantMap HistoryStore::entryById(quint64 id) const

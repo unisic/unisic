@@ -25,6 +25,7 @@ bool FolderWatch::setPath(const QString &path)
     m_known.clear();
     m_pending.clear();
     m_path.clear();
+    m_canonical.clear();
     if (path.isEmpty())
         return true;
     const QFileInfo info(path);
@@ -37,6 +38,7 @@ bool FolderWatch::setPath(const QString &path)
     if (!m_watcher.addPath(abs))
         return false;
     m_path = abs;
+    m_canonical = info.canonicalFilePath();
     m_known = QSet<QString>(existing.cbegin(), existing.cend());
     m_settle.start();
     return true;

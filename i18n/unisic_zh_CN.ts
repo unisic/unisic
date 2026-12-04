@@ -4,12 +4,12 @@
 <context>
     <name>AppContext</name>
     <message>
-        <location filename="../src/AppContext.cpp" line="+331"/>
+        <location filename="../src/AppContext.cpp" line="+333"/>
         <source>Encoding…</source>
         <translation>正在编码…</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+69"/>
         <source>Recording failed: %1</source>
         <translation>录制失败：%1</translation>
     </message>
@@ -19,25 +19,25 @@
         <translation>无法将 %1 移到回收站，文件仍在磁盘上</translation>
     </message>
     <message>
-        <location line="+3633"/>
-        <location line="+2028"/>
+        <location line="+3665"/>
+        <location line="+2055"/>
         <location line="+20"/>
         <source>Copied to clipboard</source>
         <translation>已复制到剪贴板</translation>
     </message>
     <message>
-        <location line="-5127"/>
+        <location line="-5184"/>
         <location line="+25"/>
         <source>Nothing to recognize</source>
         <translation>没有可识别的内容</translation>
     </message>
     <message>
-        <location line="-740"/>
+        <location line="-746"/>
         <source>Unisic %1 installed - it will start on the next launch</source>
         <translation>Unisic %1 已安装，下次启动时将使用新版本</translation>
     </message>
     <message>
-        <location line="+718"/>
+        <location line="+724"/>
         <source>Recognizing text…</source>
         <translation>正在识别文本…</translation>
     </message>
@@ -82,14 +82,14 @@
         <translation>Dev: 形状编辑：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+5778"/>
+        <location filename="../src/AppContext.cpp" line="+5835"/>
         <location filename="../src/diag/SmokeTests.cpp" line="+834"/>
-        <location line="+3629"/>
+        <location line="+3634"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-3617"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-3622"/>
         <source>Dev: language: %1</source>
         <translation>Dev: 语言：%1</translation>
     </message>
@@ -114,7 +114,7 @@
         <translation>Dev: 释放时截图：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="-6770"/>
+        <location filename="../src/AppContext.cpp" line="-6833"/>
         <source>Opened a terminal to install the update.</source>
         <translation>已打开终端以安装更新。</translation>
     </message>
@@ -124,7 +124,7 @@
         <translation>无法启动更新：%1</translation>
     </message>
     <message>
-        <location line="+1058"/>
+        <location line="+1064"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>读取按键需要访问输入设备。运行 “%1”，然后注销并重新登录。</translation>
     </message>
@@ -173,7 +173,7 @@
         <translation>无屏幕</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+634"/>
+        <location filename="../src/AppContext.cpp" line="+664"/>
         <source>No log file was opened for this run</source>
         <translation>本次运行没有打开日志文件</translation>
     </message>
@@ -263,7 +263,7 @@
         <translation>Dev: 卡片当前已静音（全屏 / 勿扰模式抑制生效中）</translation>
     </message>
     <message>
-        <location line="+1647"/>
+        <location line="+1652"/>
         <source>Dev: added a test history entry</source>
         <translation>Dev: 已添加一条测试历史记录</translation>
     </message>
@@ -345,22 +345,22 @@
     <message>
         <location filename="../src/AppContext.cpp" line="+1204"/>
         <location line="+227"/>
-        <location line="+1662"/>
+        <location line="+1689"/>
         <source>Saved %1</source>
         <translation>已保存 %1</translation>
     </message>
     <message>
-        <location line="-1857"/>
+        <location line="-1884"/>
         <location line="+179"/>
-        <location line="+1271"/>
-        <location line="+17"/>
-        <location line="+188"/>
-        <location filename="../src/upload/UploadSources.cpp" line="+137"/>
+        <location line="+1292"/>
+        <location line="+21"/>
+        <location line="+190"/>
+        <location filename="../src/upload/UploadSources.cpp" line="+156"/>
         <source>Upload failed: %1</source>
         <translation>上传失败：%1</translation>
     </message>
     <message>
-        <location line="-1532"/>
+        <location line="-1559"/>
         <source>Could not save to %1. Check the save folder in Settings</source>
         <translation>无法保存到 %1。请检查设置中的保存文件夹</translation>
     </message>
@@ -381,7 +381,7 @@
     </message>
     <message>
         <location line="+2"/>
-        <location filename="../src/upload/UploadSources.cpp" line="-86"/>
+        <location filename="../src/upload/UploadSources.cpp" line="-105"/>
         <source>All files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
@@ -396,7 +396,7 @@
         <translation>打开录像进行剪辑</translation>
     </message>
     <message>
-        <location line="+1969"/>
+        <location line="+1996"/>
         <location line="+34"/>
         <source>None of the selected captures are saved on disk.</source>
         <translation>所选截图中没有任何一项已保存到磁盘。</translation>
@@ -455,12 +455,12 @@
         <translation>复制上次截图</translation>
     </message>
     <message>
-        <location line="-2914"/>
+        <location line="-2941"/>
         <source>Uploaded, link copied</source>
         <translation>已上传，链接已复制</translation>
     </message>
     <message>
-        <location line="-3857"/>
+        <location line="-3893"/>
         <source>Unisic %1 is available - updating automatically</source>
         <translation>Unisic %1 已发布，正在自动更新</translation>
     </message>
@@ -481,7 +481,7 @@
         <translation>请按安装 Unisic 时的方式更新。点击打开。</translation>
     </message>
     <message>
-        <location line="+154"/>
+        <location line="+158"/>
         <location line="+27"/>
         <source>Instant replay failed: %1</source>
         <translation>即时回放失败：%1</translation>
@@ -492,7 +492,7 @@
         <translation>设置文件已损坏。已将其保留为 %1，并载入了默认设置。</translation>
     </message>
     <message>
-        <location line="+688"/>
+        <location line="+690"/>
         <source>A Unisic window failed to open. Please report this - Settings › General › Activity log has the details.</source>
         <translation>无法打开 Unisic 窗口。请报告此问题 - 详情见设置 › 通用 › 活动日志。</translation>
     </message>
@@ -537,7 +537,7 @@
         <translation>截图已取消</translation>
     </message>
     <message>
-        <location line="+379"/>
+        <location line="+397"/>
         <source>Start instant replay first</source>
         <translation>请先启动即时回放</translation>
     </message>
@@ -547,18 +547,23 @@
         <translation>正在保存即时回放…</translation>
     </message>
     <message>
-        <location line="+142"/>
         <source>No game window found: recording the whole screen</source>
-        <translation>未找到游戏窗口：正在录制整个屏幕</translation>
+        <translation type="vanished">未找到游戏窗口：正在录制整个屏幕</translation>
     </message>
     <message>
-        <location line="+123"/>
+        <location line="+146"/>
+        <location line="+53"/>
+        <source>No window to record: instant replay did not start</source>
+        <translation>没有可录制的窗口：即时回放未启动</translation>
+    </message>
+    <message>
+        <location line="+78"/>
         <location line="+20"/>
         <source>Recording in %1…</source>
         <translation>将在 %1 秒后开始录制…</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-5842"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-5847"/>
         <source>Dev: clipboard paste: %1</source>
         <translation>Dev: 剪贴板粘贴：%1</translation>
     </message>
@@ -789,7 +794,7 @@
         <translation>Dev: 自动遮盖：%1</translation>
     </message>
     <message>
-        <location line="+692"/>
+        <location line="+697"/>
         <source>Dev: editor layouts %1</source>
         <translation>Dev: 编辑器布局：%1</translation>
     </message>
@@ -909,7 +914,7 @@
         <translation>主窗口可见</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-5212"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-5217"/>
         <source>Dev: OCR highlight + redact: FAIL (%1)</source>
         <translation>Dev: OCR 高亮与涂黑：失败（%1）</translation>
     </message>
@@ -1046,7 +1051,7 @@
         <translation>Dev: 编辑器缩放 %1</translation>
     </message>
     <message>
-        <location line="+1230"/>
+        <location line="+1235"/>
         <source>Dev: leave filename field %1</source>
         <translation>Dev: 离开文件名字段 %1</translation>
     </message>
@@ -1107,7 +1112,7 @@
         <translation>无法保存到 %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-4774"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-4779"/>
         <source>Dev: hide while capturing: %1</source>
         <translation>Dev: 截图时隐藏：%1</translation>
     </message>
@@ -1137,7 +1142,7 @@
         <translation>%1 失败，已上传到 %2：%3。%4</translation>
     </message>
     <message>
-        <location line="+830"/>
+        <location line="+835"/>
         <source>Can&apos;t open %1 for editing</source>
         <translation>无法打开 %1 进行编辑</translation>
     </message>
@@ -1188,22 +1193,22 @@
     </message>
     <message>
         <location line="+7"/>
-        <location line="+936"/>
+        <location line="+958"/>
         <source>Save the capture first to copy its file path</source>
         <translation>请先保存截图，才能复制其文件路径</translation>
     </message>
     <message>
-        <location line="-854"/>
+        <location line="-870"/>
         <source>Uploading %1…</source>
         <translation>正在上传 %1…</translation>
     </message>
     <message>
-        <location line="-1151"/>
+        <location line="-1162"/>
         <source>Uploaded</source>
         <translation>已上传</translation>
     </message>
     <message>
-        <location line="+1321"/>
+        <location line="+1348"/>
         <source>Couldn&apos;t open preview</source>
         <translation>无法打开预览</translation>
     </message>
@@ -1229,12 +1234,12 @@
         <translation>请先保存或上传截图，才能将其复制为链接</translation>
     </message>
     <message>
-        <location line="-2092"/>
+        <location line="-2119"/>
         <source>Could not encode the capture</source>
         <translation>无法编码截图</translation>
     </message>
     <message>
-        <location line="-3791"/>
+        <location line="-3827"/>
         <source>It installs itself in the background. Click to open Unisic.</source>
         <translation>更新会在后台自动安装。点击打开 Unisic。</translation>
     </message>
@@ -1274,12 +1279,12 @@
         <translation>即时回放已关闭</translation>
     </message>
     <message>
-        <location line="+41"/>
+        <location line="+45"/>
         <source>Clip not saved</source>
         <translation>剪辑未保存</translation>
     </message>
     <message>
-        <location line="+1149"/>
+        <location line="+1151"/>
         <location line="+1"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>选区太小，无法进行滚动截图</translation>
@@ -1291,12 +1296,12 @@
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="+8"/>
-        <location filename="../src/AppContext.cpp" line="+55"/>
+        <location filename="../src/AppContext.cpp" line="+73"/>
         <source>Saving clip…</source>
         <translation>正在保存剪辑…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+552"/>
+        <location filename="../src/AppContext.cpp" line="+564"/>
         <location line="+11"/>
         <source>Found.</source>
         <translation>已找到。</translation>
@@ -1366,14 +1371,14 @@
         <translation>无法读取录像时长</translation>
     </message>
     <message>
-        <location line="+204"/>
+        <location line="+209"/>
         <source>Invalid trim range</source>
         <translation>无效的剪辑范围</translation>
     </message>
     <message>
-        <location line="-145"/>
-        <location line="+46"/>
-        <location line="+103"/>
+        <location line="-150"/>
+        <location line="+49"/>
+        <location line="+105"/>
         <source>Trimming requires ffmpeg</source>
         <translation>剪辑需要 ffmpeg</translation>
     </message>
@@ -1446,7 +1451,7 @@
         <translation>Dev: 安装器更新：失败（%1）</translation>
     </message>
     <message>
-        <location line="+2140"/>
+        <location line="+2145"/>
         <source>memory only</source>
         <translation>仅在内存中</translation>
     </message>
@@ -1546,14 +1551,14 @@
         <translation>Dev: X11 录制抓帧：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="-584"/>
-        <location line="+1355"/>
+        <location filename="../src/AppContext.cpp" line="-589"/>
+        <location line="+1382"/>
         <location filename="../src/upload/UploadSources.cpp" line="+10"/>
         <source>Can&apos;t find %1</source>
         <translation>找不到 %1</translation>
     </message>
     <message>
-        <location line="-1348"/>
+        <location line="-1375"/>
         <location line="+53"/>
         <source>Unisic opens files, not folders</source>
         <translation>Unisic 只能打开文件，不能打开文件夹</translation>
@@ -1580,7 +1585,7 @@
     </message>
     <message>
         <location line="+30"/>
-        <location filename="../src/upload/UploadSources.cpp" line="+83"/>
+        <location filename="../src/upload/UploadSources.cpp" line="+102"/>
         <source>The clipboard is empty</source>
         <translation>剪贴板是空的</translation>
     </message>
@@ -1590,7 +1595,7 @@
         <translation>剪贴板里没有可粘贴的图像</translation>
     </message>
     <message>
-        <location line="+207"/>
+        <location line="+212"/>
         <location line="+17"/>
         <location line="+101"/>
         <source>Trim failed: %1</source>
@@ -1627,12 +1632,12 @@
         <translation>无法打开 %1 进行打印</translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+105"/>
         <source>Could not encode %1 for upload</source>
         <translation>无法为上传编码 %1</translation>
     </message>
     <message>
-        <location line="+215"/>
+        <location line="+222"/>
         <source>Upload to %1 failed: %2</source>
         <translation>上传到 %1 失败：%2</translation>
     </message>
@@ -1893,12 +1898,12 @@
         <translation type="vanished">开始/保存即时回放</translation>
     </message>
     <message>
-        <location line="-5040"/>
+        <location line="-5097"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>没有名为 %1 的显示器。已连接的显示器：%2</translation>
     </message>
     <message>
-        <location line="+893"/>
+        <location line="+923"/>
         <source>Missing from this install. The Tesseract &quot;osd&quot; pack is required for OCR script detection.</source>
         <translation>当前安装缺少该组件。OCR 书写系统检测需要 Tesseract 的 “osd” 语言包。</translation>
     </message>
@@ -1918,7 +1923,7 @@
         <translation>已上传，但 %1 无法缩短链接（%2）。已使用完整链接。</translation>
     </message>
     <message>
-        <location line="+2427"/>
+        <location line="+2454"/>
         <source>Couldn&apos;t restore the Unisic shortcuts in %1: %2</source>
         <translation>无法在 %1 中恢复 Unisic 快捷键：%2</translation>
     </message>
@@ -2130,7 +2135,7 @@
         <translation>%1 在归档过程中发生了变化</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="-93"/>
+        <location filename="../src/upload/UploadSources.cpp" line="-112"/>
         <source>Upload a file</source>
         <translation>上传文件</translation>
     </message>
@@ -2140,7 +2145,7 @@
         <translation>Unisic 只能上传文件，不能上传文件夹</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+84"/>
         <source>Uploading the copied image…</source>
         <translation>正在上传复制的图像…</translation>
     </message>
@@ -3448,18 +3453,18 @@
         <translation>上传失败：%1</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+25"/>
         <source>Recognizing text…</source>
         <translation>正在识别文本…</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+30"/>
         <source>No text found</source>
         <translation>未找到文本</translation>
     </message>
     <message>
-        <location line="-32"/>
-        <location line="+34"/>
+        <location line="-34"/>
+        <location line="+36"/>
         <source>Text recognized - click a line, double-click a word, or drag for letters · Ctrl+A all · Ctrl+C copy</source>
         <translation>已识别文本，点击一行、双击一个词，或拖动选择字母 · Ctrl+A 全选 · Ctrl+C 复制</translation>
     </message>
@@ -3659,49 +3664,49 @@
     </message>
     <message>
         <location line="+231"/>
-        <location line="+1017"/>
+        <location line="+1018"/>
         <source>Duplicate</source>
         <translation>复制一份</translation>
     </message>
     <message>
-        <location line="-1005"/>
+        <location line="-1006"/>
         <source>Arrange</source>
         <translation>排列</translation>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1004"/>
+        <location line="+1005"/>
         <source>Bring to front</source>
         <translation>置于顶层</translation>
     </message>
     <message>
-        <location line="-1002"/>
-        <location line="+1004"/>
+        <location line="-1003"/>
+        <location line="+1005"/>
         <source>Bring forward</source>
         <translation>上移一层</translation>
     </message>
     <message>
-        <location line="-1002"/>
-        <location line="+1004"/>
+        <location line="-1003"/>
+        <location line="+1005"/>
         <source>Send backward</source>
         <translation>下移一层</translation>
     </message>
     <message>
-        <location line="-1002"/>
-        <location line="+1004"/>
+        <location line="-1003"/>
+        <location line="+1005"/>
         <source>Send to back</source>
         <translation>置于底层</translation>
     </message>
     <message numerus="yes">
-        <location line="-994"/>
-        <location line="+996"/>
+        <location line="-995"/>
+        <location line="+997"/>
         <source>Delete %n shape(s)</source>
         <translation>
             <numerusform>删除 %n 个形状</numerusform>
         </translation>
     </message>
     <message>
-        <location line="-852"/>
+        <location line="-853"/>
         <source>Rotate left</source>
         <translation>向左旋转</translation>
     </message>
@@ -3727,19 +3732,19 @@
     </message>
     <message>
         <location line="+62"/>
-        <location line="+214"/>
+        <location line="+215"/>
         <source>On the whole image</source>
         <translation>整张图片</translation>
     </message>
     <message>
-        <location line="-200"/>
-        <location line="+210"/>
+        <location line="-201"/>
+        <location line="+211"/>
         <source>Copy text</source>
         <translation>复制文本</translation>
     </message>
     <message>
-        <location line="-191"/>
-        <location line="+207"/>
+        <location line="-192"/>
+        <location line="+208"/>
         <source>Remove background</source>
         <translation>移除背景</translation>
     </message>
@@ -3760,7 +3765,7 @@
         <translation>1:1</translation>
     </message>
     <message>
-        <location line="-1111"/>
+        <location line="-1112"/>
         <source>Print…</source>
         <translation>打印…</translation>
     </message>
@@ -3811,7 +3816,7 @@
     </message>
     <message>
         <location line="+110"/>
-        <location line="+996"/>
+        <location line="+997"/>
         <source>Delete shape</source>
         <translation>删除形状</translation>
     </message>
@@ -3867,7 +3872,7 @@
         <translation>缩放</translation>
     </message>
     <message>
-        <location line="-1111"/>
+        <location line="-1112"/>
         <source>Editor actions</source>
         <translation>编辑器操作</translation>
     </message>
@@ -3993,7 +3998,7 @@
         <translation>保存为…</translation>
     </message>
     <message>
-        <location line="+2553"/>
+        <location line="+2554"/>
         <source>Zoom out (Ctrl+-)</source>
         <translation>缩小（Ctrl+-）</translation>
     </message>
@@ -4022,7 +4027,7 @@
         <translation>放大（Ctrl++）</translation>
     </message>
     <message>
-        <location line="-2584"/>
+        <location line="-2585"/>
         <source>Save as GIF</source>
         <translation>保存为 GIF</translation>
     </message>
@@ -4055,7 +4060,7 @@
     <message>
         <location line="-40"/>
         <location line="+356"/>
-        <location line="+209"/>
+        <location line="+210"/>
         <source>Auto-redact</source>
         <translation>自动遮盖</translation>
     </message>
@@ -4072,7 +4077,7 @@
         <translation type="vanished">长数字</translation>
     </message>
     <message>
-        <location line="-518"/>
+        <location line="-519"/>
         <source>Select all</source>
         <translation>全选</translation>
     </message>
@@ -4181,7 +4186,7 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="+609"/>
+        <location filename="../src/record/GifRecorder.cpp" line="+617"/>
         <location line="+53"/>
         <source>Screen sharing was stopped</source>
         <translation>屏幕共享已停止</translation>
@@ -4232,7 +4237,7 @@
         <translation>录制流尺寸太小</translation>
     </message>
     <message>
-        <location line="+123"/>
+        <location line="+128"/>
         <source>System audio</source>
         <translation>系统音频</translation>
     </message>
@@ -4253,7 +4258,7 @@
     </message>
     <message>
         <location line="+112"/>
-        <location line="+952"/>
+        <location line="+977"/>
         <location line="+51"/>
         <location line="+42"/>
         <location line="+155"/>
@@ -4261,7 +4266,7 @@
         <translation>无法启动 ffmpeg。是否已安装？</translation>
     </message>
     <message>
-        <location line="-1183"/>
+        <location line="-1208"/>
         <source>Recording encoder crashed</source>
         <translation>录制编码器崩溃了</translation>
     </message>
@@ -4296,19 +4301,24 @@
         <translation>即时回放需要至少一个已完成的片段</translation>
     </message>
     <message>
-        <location line="+187"/>
+        <location line="+213"/>
+        <source>Session not saved. Its recording is kept in %1</source>
+        <translation>会话未保存。其录制内容保留在 %1</translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>Could not snapshot the replay segments</source>
         <translation>无法生成回放片段快照</translation>
     </message>
     <message>
-        <location line="+6"/>
-        <location line="+12"/>
+        <location line="+5"/>
+        <location line="+11"/>
         <source>Could not prepare the replay export</source>
         <translation>无法准备回放导出</translation>
     </message>
     <message>
-        <location line="+38"/>
-        <location line="+20"/>
+        <location line="+36"/>
+        <location line="+19"/>
         <source>Instant replay export failed</source>
         <translation>即时回放导出失败</translation>
     </message>
@@ -11217,7 +11227,7 @@ Applies to the next capture.</source>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="+12"/>
-        <location line="+728"/>
+        <location line="+738"/>
         <source>Trim recording</source>
         <translation>剪辑录像</translation>
     </message>
@@ -11278,7 +11288,7 @@ Applies to the next capture.</source>
         <translation>正在加载缩略图…</translation>
     </message>
     <message>
-        <location line="+180"/>
+        <location line="+185"/>
         <source>Playhead</source>
         <translation>播放头</translation>
     </message>
@@ -11308,7 +11318,7 @@ Applies to the next capture.</source>
         <translation>%1 秒。按 O 键将其移到播放头。</translation>
     </message>
     <message>
-        <location line="-414"/>
+        <location line="-419"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -11343,7 +11353,7 @@ Applies to the next capture.</source>
         <translation type="vanished">起点：%1 秒</translation>
     </message>
     <message>
-        <location line="+494"/>
+        <location line="+499"/>
         <location line="+7"/>
         <source>Start</source>
         <translation>起点</translation>
@@ -11389,7 +11399,7 @@ Applies to the next capture.</source>
         <translation>快速无损剪辑</translation>
     </message>
     <message>
-        <location line="-1401"/>
+        <location line="-1416"/>
         <source>Discard your changes?</source>
         <translation>放弃更改？</translation>
     </message>
@@ -11409,7 +11419,7 @@ Applies to the next capture.</source>
         <translation>无法拼接各部分：ffprobe 无法读取此文件的音轨。请只保留一部分，或检查是否已安装 ffprobe</translation>
     </message>
     <message>
-        <location line="+153"/>
+        <location line="+163"/>
         <location line="+2"/>
         <source>Could not read this frame</source>
         <translation>无法读取此帧</translation>
@@ -11571,7 +11581,7 @@ Applies to the next capture.</source>
         <translation>&lt; 减慢，&gt; 加快。保存的片段保持原速。</translation>
     </message>
     <message>
-        <location line="+455"/>
+        <location line="+460"/>
         <source>Trim options</source>
         <translation>剪辑选项</translation>
     </message>
@@ -11704,7 +11714,7 @@ Applies to the next capture.</source>
         <translation type="vanished">取消</translation>
     </message>
     <message>
-        <location line="-1049"/>
+        <location line="-1054"/>
         <location line="+225"/>
         <source>Save trimmed copy</source>
         <translation>保存剪辑副本</translation>
@@ -12763,7 +12773,7 @@ Applies to the next capture.</source>
 <context>
     <name>UploadManager</name>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="+353"/>
+        <location filename="../src/upload/UploadManager.cpp" line="+357"/>
         <source>The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded.</source>
         <translation>上传服务器文件已损坏。已将其保留为 %1，只载入了内置服务器。</translation>
     </message>
@@ -12865,25 +12875,31 @@ Applies to the next capture.</source>
         <translation>此 .sxcu 使用 ShareX RegexList 响应解析，Unisic 目前无法导入。导入后请把上传目标的 URL 提取器改为 $json:…$ 或 $text$ 变量。</translation>
     </message>
     <message>
-        <location line="+81"/>
-        <location line="+392"/>
+        <location line="+84"/>
+        <location line="+408"/>
         <location line="+56"/>
         <source>Cannot read %1</source>
         <translation>无法读取 %1</translation>
     </message>
     <message>
-        <location line="-395"/>
-        <location line="+62"/>
+        <location line="-403"/>
+        <location line="+71"/>
         <source>No upload server configured</source>
         <translation>未配置上传服务器</translation>
     </message>
     <message>
-        <location line="-45"/>
+        <location line="-52"/>
+        <location line="+653"/>
+        <source>Upload canceled</source>
+        <translation>上传已取消</translation>
+    </message>
+    <message>
+        <location line="-647"/>
         <source>%1: %2</source>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+32"/>
         <source>Upload server &quot;%1&quot; no longer exists</source>
         <translation>上传服务器“%1”已不存在</translation>
     </message>
@@ -12927,7 +12943,7 @@ Applies to the next capture.</source>
         <translation>GitHub Pages 需要仓库和令牌。请填写上方字段，然后重新测试。</translation>
     </message>
     <message>
-        <location line="+284"/>
+        <location line="+282"/>
         <source>GitHub did not accept the token (%1)</source>
         <translation>GitHub 未接受该令牌（%1）</translation>
     </message>
@@ -12952,22 +12968,22 @@ Applies to the next capture.</source>
         <translation>服务器报告错误：%1</translation>
     </message>
     <message>
-        <location line="+91"/>
+        <location line="+187"/>
         <source>Cannot create temp file</source>
         <translation>无法创建临时文件</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+15"/>
         <source>Cannot write temp file</source>
         <translation>无法写入临时文件</translation>
     </message>
     <message>
-        <location line="+75"/>
+        <location line="-48"/>
         <source>An S3 address must start with https://</source>
         <translation>S3 地址必须以 https:// 开头</translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+150"/>
         <source>Could not run curl. Is it installed? (needed for FTP/SFTP uploads)</source>
         <translation>无法运行 curl。是否已安装？（FTP/SFTP 上传需要）</translation>
     </message>

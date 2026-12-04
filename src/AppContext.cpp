@@ -8,6 +8,8 @@
 #include "capture/KWinWindowGeometry.h"
 #include "overlay/OverlayController.h"
 #include "upload/UploadManager.h"
+#include "upload/RegularFile.h"
+#include "upload/FolderWatch.h"
 #include "actions/ExternalActionRunner.h"
 #include "history/HistoryStore.h"
 #include "history/CaptureStats.h"
@@ -370,8 +372,12 @@ AppContext::AppContext(QObject *parent)
     connect(m_replay, &GifRecorder::failed, this, &AppContext::updateReplayDot, Qt::QueuedConnection);
     connect(m_settings, &Settings::clipStatusDotChanged, this, &AppContext::updateReplayDot);
     connect(m_settings, &Settings::clipStatusCornerChanged, this, &AppContext::updateReplayDot);
-    // After startup settles (portal probe, tray), not on the startup path.
-    QTimer::singleShot(3000, this, &AppContext::applyInstantReplayAuto);
+    // After startup settles (portal probe, tray), not on the startup path. A
+    // stop pressed before then (the emergency stop) cancels it too.
+    QTimer::singleShot(3000, this, [this, gen = m_replayStartGen] {
+        if (gen == m_replayStartGen)
+            applyInstantReplayAuto();
+    });
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);
@@ -574,10 +580,11 @@ void AppContext::dispatchHotkey(const QString &action)
     // Emergency stop first, and NOT behind the shortcut-recorder guard:
     // it must fire even while the settings UI is capturing a key press.
     if (action == QLatin1String("stop-recording")) {
+        // Everything that records, the replay ring included, and a ring
+        // still looking up its window or waiting to retry.
         if (recording())
             stopRecording();
-        else if (instantReplayActive())
-            stopInstantReplay();
+        stopInstantReplay();
         return;
     }
     if (m_shortcutRecording)
@@ -617,7 +624,8 @@ void AppContext::dispatchHotkey(const QString &action)
         if (instantReplayActive()) saveInstantReplay();
         else startInstantReplay();
     } else if (action == QLatin1String("replay-toggle")) {
-        if (instantReplayActive()) stopInstantReplay();
+        // A ring still looking up its window counts as on: the toggle cancels it.
+        if (instantReplayActive() || m_replayStarting) stopInstantReplay();
         else startInstantReplay();
     } else if (action == QLatin1String("record-screen")) {
         if (recording()) stopRecording();
@@ -1084,8 +1092,8 @@ void AppContext::showToast(const QString &text, bool important)
     // The toast lives in the main window; a problem raised while that window is
     // closed (the app spends its day in the tray) would otherwise reach nobody.
     // It goes out as a system notification instead, once a tray exists and no
-    // recording would film it; until then the latest one waits (older ones
-    // are in the log).
+    // recording or replay ring would film it; until then the latest one waits
+    // (older ones are in the log).
     if (important && !mainWindowVisible()) {
         m_heldProblem = text;
         flushHeldProblem();
@@ -1094,7 +1102,7 @@ void AppContext::showToast(const QString &text, bool important)
 
 void AppContext::flushHeldProblem()
 {
-    if (!m_heldProblem.isEmpty() && m_tray && !recording())
+    if (!m_heldProblem.isEmpty() && m_tray && !recording() && !instantReplayActive())
         m_tray->showMessage(QGuiApplication::applicationDisplayName(), std::exchange(m_heldProblem, {}),
                             QSystemTrayIcon::Warning);
 }
@@ -1980,7 +1988,25 @@ void AppContext::startInstantReplay()
 
 void AppContext::stopInstantReplay()
 {
+    dropReplayStart();
     m_replay->stop();
+}
+
+// A stop before the ring exists: the KWin lookup still in flight and an
+// automatic retry still queued must not start it behind the user's back.
+void AppContext::dropReplayStart()
+{
+    ++m_replayStartGen;
+    m_replayStarting = false;
+    m_replayWindowTries = 0;
+    // A manual start holds for the start cue; with no recorder to fail, the
+    // hold would block every later countdown.
+    if (m_countdownTarget == m_replay && !m_replay->instantReplayActive()) {
+        m_pendingCountdownSecs = 0;
+        m_recordHoldActive = false;
+        m_countdownTarget = nullptr;
+        m_countdownTimer = nullptr;
+    }
 }
 
 void AppContext::saveInstantReplay()
@@ -2123,7 +2149,9 @@ void AppContext::applyInstantReplayAuto()
 // stream follows that window wherever it moves and whatever covers it; on
 // Windows its area is recorded as a region; with no way to find a window
 // (no KWin, a sandbox) the screen is. An automatic start waits up to 30 s
-// for a game still loading to open its window, then records the screen.
+// for a game still loading to open its window. Where windows CAN be looked
+// up, a failed lookup starts nothing and says so: widening to the screen
+// would put every unrelated window into the buffer.
 // Cost: one throwaway KWin script per start (KWinWindowGeometry).
 void AppContext::startReplayRing(bool hold)
 {
@@ -2134,17 +2162,21 @@ void AppContext::startReplayRing(bool hold)
     const QList<qint64> pids = m_gameDetector && m_gameDetector->running() ? m_gameDetector->gamePids()
                                                                             : QList<qint64>();
     // No game and Unisic itself in front (Start pressed in this window): the
-    // "window in front" would be Unisic, so the screen is recorded instead.
+    // "window in front" would be Unisic, so there is no window to record, and
+    // this desktop could look one up, so it does not widen to the screen.
     if (pids.isEmpty() && QGuiApplication::focusWindow()) {
-        showToast(tr("No game window found: recording the whole screen"));
-        m_replay->start(GifRecorder::Replay, GifRecorder::Screen, {}, nullptr, hold);
+        dropReplayStart();
+        showToast(tr("No window to record: instant replay did not start"), true);
         return;
     }
     m_replayStarting = true;
+    const int gen = m_replayStartGen;
     auto *geom = new KWinWindowGeometry(this);
-    geom->queryWindow(pids, [this, geom, hold, pids](const QRect &logical, const QString &uuid,
-                                                     const QString &error) {
+    geom->queryWindow(pids, [this, geom, hold, pids, gen](const QRect &logical, const QString &uuid,
+                                                          const QString &error) {
         geom->deleteLater();
+        if (gen != m_replayStartGen)
+            return; // stopped while KWin answered
         m_replayStarting = false;
         if (instantReplayActive())
             return; // started another way while KWin answered
@@ -2157,7 +2189,10 @@ void AppContext::startReplayRing(bool hold)
         if (m_replayAuto && (m_gameDetector && m_gameDetector->running()
                                  ? m_gameDetector->gamePids().value(0) : 0) != pids.value(0)) {
             m_replayWindowTries = 0;
-            QTimer::singleShot(0, this, &AppContext::applyInstantReplayAuto);
+            QTimer::singleShot(0, this, [this, gen] {
+                if (gen == m_replayStartGen)
+                    applyInstantReplayAuto();
+            });
             return;
         }
         if (!uuid.isEmpty() && m_replay->canStreamWindow()) {
@@ -2176,12 +2211,20 @@ void AppContext::startReplayRing(bool hold)
         }
         if (m_replayAuto && !pids.isEmpty() && m_replayWindowTries < 10) {
             ++m_replayWindowTries;
-            QTimer::singleShot(3000, this, &AppContext::applyInstantReplayAuto);
+            // Still "starting" while the retry waits, so the on/off hotkey
+            // cancels it (dropReplayStart) instead of starting a second ring.
+            m_replayStarting = true;
+            QTimer::singleShot(3000, this, [this, gen] {
+                if (gen != m_replayStartGen) // stopped by the user meanwhile
+                    return;
+                m_replayStarting = false;
+                applyInstantReplayAuto();
+            });
             return;
         }
-        m_replayWindowTries = 0;
-        qWarning() << "Instant replay: no window to record, recording the screen:" << error;
-        m_replay->start(GifRecorder::Replay, GifRecorder::Screen, {}, nullptr, hold);
+        qWarning() << "Instant replay: no window to record, not started:" << error;
+        dropReplayStart();
+        showToast(tr("No window to record: instant replay did not start"), true);
     });
 }
 
@@ -4526,7 +4569,7 @@ void AppContext::showTrimWindow(const QString &path, qreal duration, qreal frame
 
 void AppContext::runTrimStep(const QStringList &args,
                              std::function<void(bool, const QString &)> done,
-                             qint64 progressMs, qreal from, qreal to)
+                             qint64 progressMs, qreal from, qreal to, const void *progressJob)
 {
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     if (ffmpeg.isEmpty()) {
@@ -4534,20 +4577,23 @@ void AppContext::runTrimStep(const QStringList &args,
         return;
     }
     auto *process = new QProcess(this);
+    // One progress entry per export, so two running exports never clear each
+    // other's; a multi-stage export passes the same identity to every stage.
+    const void *job = progressJob ? progressJob : process;
     const auto completed = std::make_shared<bool>(false);
     QStringList fullArgs = args;
     if (progressMs > 0) {
         // Progress on stdout, the diagnostic stays on stderr.
         fullArgs.prepend(QStringLiteral("pipe:1"));
         fullArgs.prepend(QStringLiteral("-progress"));
-        setSaveProgress(from, this);
+        setSaveProgress(from, job);
         connect(process, &QProcess::readyReadStandardOutput, this,
-                [this, process, progressMs, from, to] {
+                [this, process, progressMs, from, to, job] {
             while (process->canReadLine()) {
                 const QByteArray line = process->readLine().trimmed();
                 if (line.startsWith("out_time_us=")) {
                     const qreal f = qBound(0.0, line.mid(12).toLongLong() / (progressMs * 1000.0), 1.0);
-                    setSaveProgress(from + (to - from) * f, this);
+                    setSaveProgress(from + (to - from) * f, job);
                 }
             }
         });
@@ -4556,7 +4602,7 @@ void AppContext::runTrimStep(const QStringList &args,
     }
     const bool last = progressMs > 0 && to >= 1.0;
     connect(process, &QProcess::finished, this,
-            [this, process, completed, done, progressMs, last](int code, QProcess::ExitStatus status) {
+            [this, process, completed, done, progressMs, last, job](int code, QProcess::ExitStatus status) {
         if (*completed)
             return;
         *completed = true;
@@ -4565,17 +4611,17 @@ void AppContext::runTrimStep(const QStringList &args,
         process->deleteLater();
         const bool ok = code == 0 && status == QProcess::NormalExit;
         if (progressMs > 0 && (last || !ok))
-            setSaveProgress(-1, this); // trims share one entry
+            setSaveProgress(-1, job);
         done(ok, diagnostic);
     });
     connect(process, &QProcess::errorOccurred, this,
-            [this, process, completed, done, progressMs](QProcess::ProcessError error) {
+            [this, process, completed, done, progressMs, job](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart || *completed)
             return;
         *completed = true;
         process->deleteLater();
         if (progressMs > 0)
-            setSaveProgress(-1, this); // trims share one entry
+            setSaveProgress(-1, job);
         done(false, tr("Trimming requires ffmpeg"));
     });
     process->start(ffmpeg, fullArgs);
@@ -4611,6 +4657,8 @@ void AppContext::trimGif(const QString &path, const QString &output,
     const QString palette = cache.filePath(QStringLiteral("trim-palette-%1-%2.png")
                                                .arg(QCoreApplication::applicationPid())
                                                .arg(++paletteSerial));
+    // Lives as long as either stage's callback: the progress identity of both.
+    const auto job = std::make_shared<char>();
     runTrimStep({QStringLiteral("-y"), QStringLiteral("-nostats"),
                  QStringLiteral("-loglevel"), QStringLiteral("error"),
                  QStringLiteral("-i"), path,
@@ -4618,7 +4666,7 @@ void AppContext::trimGif(const QString &path, const QString &output,
                  range + QStringLiteral(";[v]%1[p]").arg(FfmpegUtil::gifPaletteGenFilter(quality)),
                  QStringLiteral("-map"), QStringLiteral("[p]"),
                  palette},
-                [this, path, output, palette, range, quality, lengthMs](bool ok, const QString &diagnostic) {
+                [this, path, output, palette, range, quality, lengthMs, job](bool ok, const QString &diagnostic) {
         if (!ok) {
             QFile::remove(palette);
             m_trimOutputs.removeOne(output);
@@ -4634,7 +4682,7 @@ void AppContext::trimGif(const QString &path, const QString &output,
                      range + QStringLiteral(";[v][1:v]%1[g]").arg(FfmpegUtil::gifPaletteUseFilter(quality)),
                      QStringLiteral("-map"), QStringLiteral("[g]"),
                      output},
-                    [this, output, palette](bool ok2, const QString &diagnostic2) {
+                    [this, output, palette, job](bool ok2, const QString &diagnostic2) {
             QFile::remove(palette);
             m_trimOutputs.removeOne(output);
             if (!ok2) {
@@ -4645,8 +4693,8 @@ void AppContext::trimGif(const QString &path, const QString &output,
             }
             onRecordingFinished(output);
             emit clipExportFinished(output, true);
-        }, lengthMs, 0.5, 1.0);
-    }, lengthMs, 0.0, 0.5);
+        }, lengthMs, 0.5, 1.0, job.get());
+    }, lengthMs, 0.0, 0.5, job.get());
 }
 
 void AppContext::trimRecording(const QString &path, qreal startSeconds, qreal endSeconds,
@@ -5217,10 +5265,19 @@ QByteArray AppContext::printPdf(const QImage &img, const QVariantMap &pageSetup)
     return buf.data();
 }
 
-void AppContext::uploadFromHistory(const QString &filePath)
+void AppContext::uploadFromHistory(const QString &filePath, const QString &watchedDir)
 {
     if (filePath.isEmpty())
         return;
+    // A watched-folder upload whose watch was cleared or moved since: it starts
+    // nothing more, and its failure (the cancel included) stays quiet.
+    // The epoch, not the path: turning the same folder off and on again must
+    // not let an encode still running from the old watch send its file.
+    const auto unwatched = [this, watchedDir, epoch = m_watchEpoch] {
+        return !watchedDir.isEmpty()
+               && (epoch != m_watchEpoch || !m_folderWatch
+                   || m_folderWatch->canonicalPath() != watchedDir);
+    };
     // Upload the FILE itself (works for images, GIFs and videos alike) and
     // attach the resulting URL to this entry so the card's link/copy-link
     // light up. afterUploadActions honours the copy-link / open-in-browser
@@ -5233,15 +5290,26 @@ void AppContext::uploadFromHistory(const QString &filePath)
     // editableKindFor already tells those apart by frame count. The file on
     // disk is never touched.
     const QString upFmt = uploadImageFormat();
-    if (!upFmt.isEmpty() && !FilenameTemplate::sameFormat(QFileInfo(filePath).suffix(), upFmt)
-        && editableKindFor(filePath) == QLatin1String("image")) {
-        QImageReader reader(filePath);
+    // Not editableKindFor(): it would open the pathname before the checked
+    // open below. The reader's own frame count tells an animated file apart,
+    // and a recording has no image reader: both fall through to the file upload.
+    if (!upFmt.isEmpty() && !FilenameTemplate::sameFormat(QFileInfo(filePath).suffix(), upFmt)) {
+        // Read through the same no-symlink, regular-file handle the plain
+        // upload uses: a watched folder's entry swapped for a link after the
+        // checks must not get a file from elsewhere re-encoded and sent.
+        QFile file;
+        QImageReader reader;
+        if (openRegularFile(filePath, file, watchedDir))
+            reader.setDevice(&file);
         reader.setAutoTransform(true);
         // editableKindFor counts frames only for .gif; an animated WebP is
         // "image" there but would lose all frames but the first here.
-        const QImage img = reader.imageCount() > 1 ? QImage() : reader.read();
+        const QImage img = !reader.device() || reader.imageCount() > 1 ? QImage() : reader.read();
         if (!img.isNull()) {
-            encodeImageAsync(img, [this, filePath](const QByteArray &data, const QString &mime) {
+            encodeImageAsync(img, [this, filePath, watchedDir, unwatched](const QByteArray &data,
+                                                                          const QString &mime) {
+                if (unwatched())
+                    return;
                 if (data.isEmpty()) {
                     showToast(tr("Could not encode %1 for upload")
                                   .arg(QFileInfo(filePath).fileName()), true);
@@ -5249,10 +5317,11 @@ void AppContext::uploadFromHistory(const QString &filePath)
                 }
                 const QString name = FilenameTemplate::withExtension(
                     QFileInfo(filePath).fileName(), FilenameTemplate::extensionForMime(mime));
-                m_uploads->uploadData(data, name, mime,
-                    [this, filePath](const QString &url, const QString &del, const QString &err) {
+                const quint64 job = m_uploads->uploadData(data, name, mime,
+                    [this, filePath, unwatched](const QString &url, const QString &del, const QString &err) {
                         if (!err.isEmpty()) {
-                            showToast(tr("Upload failed: %1").arg(err), true);
+                            if (!unwatched())
+                                showToast(tr("Upload failed: %1").arg(err), true);
                             return;
                         }
                         // The link belongs to the tile of the file it came
@@ -5260,21 +5329,27 @@ void AppContext::uploadFromHistory(const QString &filePath)
                         m_history->setUrl(filePath, url, del);
                         afterUploadActions(url);
                     });
+                if (!watchedDir.isEmpty())
+                    noteWatchJob(job);
             }, upFmt);
             return;
         }
         // Unreadable as an image (a format Qt has no reader for): fall through
         // and send the file as it is rather than refusing the upload outright.
     }
-    m_uploads->uploadFile(filePath, [this, filePath](const QString &url, const QString &del,
-                                                     const QString &err) {
+    const quint64 job = m_uploads->uploadFile(filePath, [this, filePath, unwatched](const QString &url,
+                                                                                const QString &del,
+                                                                                const QString &err) {
         if (!err.isEmpty()) {
-            showToast(tr("Upload failed: %1").arg(err), true);
+            if (!unwatched())
+                showToast(tr("Upload failed: %1").arg(err), true);
             return;
         }
         m_history->setUrl(filePath, url, del);
         afterUploadActions(url);
-    });
+    }, {}, watchedDir);
+    if (!watchedDir.isEmpty())
+        noteWatchJob(job);
 }
 
 void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId)

@@ -36,10 +36,10 @@ void EditorSession::bindCanvas(AnnotationCanvas *canvas)
             if (!m_canvas)
                 return;
             QPointer<AnnotationCanvas> canvas(m_canvas);
-            m_app->ocrBoxes(m_canvas->image(),
-                            [canvas](const QVector<OcrWord> &words, const QString &) {
+            const QImage base = m_canvas->image();
+            m_app->ocrBoxes(base, [canvas, key = base.cacheKey()](const QVector<OcrWord> &words, const QString &) {
                 if (canvas)
-                    canvas->setGlyphBoxes(words);
+                    canvas->setGlyphBoxes(words, key);
             });
         });
         connect(m_canvas, &AnnotationCanvas::historyChanged, this, [this] { ++m_edits; });
@@ -264,6 +264,7 @@ void EditorSession::startOcrPick()
     if (!m_canvas)
         return;
     m_scanPending = m_scanLeavesOcr = false;
+    m_ocrError.clear();
     // Words an auto-redact scan left for this same image are reused: running
     // the model again costs seconds and gives the same boxes.
     const bool reuse = !m_canvas->ocrMode() && m_canvas->hasOcrWords();
@@ -288,6 +289,8 @@ void EditorSession::startOcrPick()
         if (!canvas || canvas->ocrSeq() != seq || !canvas->ocrMode())
             return;
         canvas->setOcrWords(words);
+        if (self)
+            self->m_ocrError = err;
         if (self && self->m_scanPending) {
             self->m_scanPending = false;
             if (self->m_scanLeavesOcr) {
@@ -344,7 +347,7 @@ void EditorSession::scanSensitive()
     if (!m_canvas)
         return;
     if (m_canvas->ocrMode() ? !m_canvas->ocrBusy() : m_canvas->hasOcrWords()) {
-        reportSensitive(QString());
+        reportSensitive(m_canvas->ocrMode() ? m_ocrError : QString());
         return;
     }
     const bool enter = !m_canvas->ocrMode();

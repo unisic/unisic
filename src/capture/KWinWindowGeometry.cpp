@@ -138,7 +138,13 @@ void KWinWindowGeometry::queryWindow(const QList<qint64> &pids, WindowCallback c
 
 void KWinWindowGeometry::report(int x, int y, int w, int h, const QString &uuid)
 {
-    if (!m_cb)
+    // Any client on the session bus can call this exported slot: take only
+    // KWin's. A method reply carries no sender name in Qt, so ask the bus who
+    // owns org.kde.KWin: one round trip to the bus daemon per answered query.
+    if (!m_cb || !calledFromDBus())
+        return;
+    const QString owner = QDBusConnection::sessionBus().interface()->serviceOwner(QStringLiteral("org.kde.KWin"));
+    if (owner.isEmpty() || message().service() != owner)
         return;
     if (w <= 0 || h <= 0) {
         finish({}, QStringLiteral("no matching window"));

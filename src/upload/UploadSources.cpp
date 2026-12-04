@@ -75,7 +75,17 @@ void AppContext::startWatchFolder()
         const QString dir = m_settings->watchFolder().trimmed();
         // Set per keystroke while the path is typed: a half-typed path is not
         // worth a warning, the settings row says it is not a folder.
+        const QString before = m_folderWatch->canonicalPath();
         m_folderWatch->setPath(dir);
+        // Turned off or pointed elsewhere: what the old folder handed over and
+        // is not on the wire yet (encoding, a curl copy being staged, the next
+        // server of the failure chain) is not sent. A transfer under way ends.
+        if (m_folderWatch->canonicalPath() != before) {
+            for (const quint64 job : std::as_const(m_watchJobs))
+                m_uploads->cancel(job);
+            m_watchJobs.clear();
+            ++m_watchEpoch;
+        }
         emit watchFolderActiveChanged();
     };
     connect(m_settings, &Settings::watchFolderChanged, this, apply);
@@ -87,14 +97,24 @@ void AppContext::startWatchFolder()
             return;
         // Checked again at upload time: an entry swapped for a symbolic link
         // after the scan would send a file from outside the chosen folder.
-        // shortcut: the uploader reopens the path after this check, so a swap
-        // inside that window still wins; upload an O_NOFOLLOW handle instead if
-        // a watched folder shared with other users has to be safe.
+        // This check only keeps the toast quiet; what closes the race is that
+        // the uploader opens the entry once without following a link
+        // (openRegularFile) and every server reads that handle.
         if (QFileInfo(path).isSymLink())
             return;
         qInfo().noquote() << "watched folder: uploading" << path;
-        uploadPath(path);
+        // Held to the folder as it resolved when the watch started: a watched
+        // folder or a parent of it replaced by a link meanwhile must not make
+        // the open land on a file elsewhere (openRegularFile's insideDir).
+        uploadFromHistory(path, m_folderWatch->canonicalPath());
     });
+}
+
+void AppContext::noteWatchJob(quint64 job)
+{
+    m_watchJobs.removeIf([this](quint64 j) { return !m_uploads->pending(j); });
+    if (m_uploads->pending(job))
+        m_watchJobs.append(job);
 }
 
 bool AppContext::watchFolderActive() const

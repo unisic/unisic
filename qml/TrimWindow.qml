@@ -314,18 +314,28 @@ Window {
             shortSide: shortSide,
             name: clipName.trim()
         })
-        if (output !== "")
+        if (output !== "") {
             exportingTo = output
+            exportedState = snapshot()
+        }
     }
+    // The edits the running export was started from: one made while it encodes
+    // is not in the file, so the window then stays open with it.
+    property string exportedState: ""
     Connections {
         target: App
         function onClipExportFinished(output, ok) {
             if (output !== trimWindow.exportingTo)
                 return
             trimWindow.exportingTo = ""
-            if (ok) {
+            if (!ok)
+                return
+            if (trimWindow.snapshot() === trimWindow.exportedState) {
                 trimWindow.closeConfirmed = true
                 trimWindow.close()
+            } else {
+                // Saved up to the export: only what came after asks before closing.
+                trimWindow.historyOrigin = trimWindow.exportedState
             }
         }
     }
@@ -1340,7 +1350,12 @@ Window {
                                     // The cuts travel with the selection.
                                     const shift = start - pressStart
                                     trimWindow.splits = pressSplits.map(function(t) { return t + shift })
-                                    trimWindow.dropped = pressDropped.map(function(k) { return k < 0 ? k : k + shift })
+                                    // By the split's index, not by sign: a split moved below 0
+                                    // must not turn into the first part's -1 key on the next move.
+                                    trimWindow.dropped = pressDropped.map(function(k) {
+                                        const i = pressSplits.indexOf(k)
+                                        return i < 0 ? k : trimWindow.splits[i]
+                                    })
                                     trimWindow.scrubTo(start)
                                 }
                                 onReleased: (m) => {

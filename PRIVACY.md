@@ -36,7 +36,8 @@ check, each one starts from something you do.
   "Upload and copy the link" (off by default), or, if you set a watched
   folder (Settings > After capture > Watched folder, empty by default), for
   every new file of any kind that lands in that folder. Clear that field to
-  stop it.
+  stop it: nothing new is sent after that, but a transfer already on its way
+  to a server finishes.
 - Which server: the one on top of your list on the Servers page (catbox.moe
   by default), or the one you pick from the capture card. If that server
   fails, the Failure Chain switch on the Servers page (on by default) sends

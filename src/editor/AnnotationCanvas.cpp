@@ -1562,8 +1562,10 @@ void AnnotationCanvas::setRedactionCovered(int group, bool covered)
     updateImgRect(dirty);
 }
 
-void AnnotationCanvas::setGlyphBoxes(const QVector<OcrWord> &words)
+void AnnotationCanvas::setGlyphBoxes(const QVector<OcrWord> &words, qint64 baseKey)
 {
+    if (baseKey != 0 && baseKey != m_base.cacheKey())
+        return; // the reset in replaceBaseFlattened already re-armed the request
     m_glyphBoxes = words;
     m_glyphBoxesReady = true;
     m_glyphBoxesBaseKey = m_base.cacheKey();
@@ -2176,6 +2178,11 @@ bool AnnotationCanvas::replaceBaseFlattened(const QImage &img)
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     // OCR word boxes are in the old pixel grid.
     if (m_ocrMode) setOcrMode(false);
+    // So are the Highlight glyph boxes: forget them so the next Highlight asks again.
+    m_glyphBoxes.clear();
+    m_glyphBoxesReady = false;
+    m_glyphBoxesRequested = false;
+    m_glyphBoxesBaseKey = -1;
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();

@@ -488,6 +488,10 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
     if (std::max(W, H) > kMaxSide) {
         const double r = double(kMaxSide) / std::max(W, H);
         pre = resizeLinear(pre, round32(int(W * r)), round32(int(H * r)));
+        if (pre.isNull()) { // the min-side ratio below would divide by zero
+            *why = noMemory;
+            return false;
+        }
     }
     if (std::min(pre.width(), pre.height()) < kMinSide) {
         const double r = double(kMinSide) / std::min(pre.width(), pre.height());

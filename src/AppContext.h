@@ -857,8 +857,10 @@ public:
     Q_INVOKABLE void copyAsFromHistory(const QString &filePath, const QString &url,
                                        const QString &format);
     // Upload a saved capture file (history card) to the active destination and
-    // write the resulting URL back onto its history entry.
-    Q_INVOKABLE void uploadFromHistory(const QString &filePath);
+    // write the resulting URL back onto its history entry. `watchedDir` (the
+    // watched folder's canonical path) marks a watched-folder upload: the file
+    // must really be in that folder, and the job ends when the watch changes.
+    Q_INVOKABLE void uploadFromHistory(const QString &filePath, const QString &watchedDir = {});
     // Print a saved image file (history card) through printImage.
     Q_INVOKABLE void printFromHistory(const QString &filePath);
     void ocrImage(const QImage &img);                // OCR + copy recognized text
@@ -1169,6 +1171,7 @@ private:
     bool m_replayAuto = false;          // the ring was started by the setting
     bool m_replayStarting = false;      // startReplayRing is looking for the window
     int m_replayWindowTries = 0;        // auto start waiting for the game's window
+    int m_replayStartGen = 0;           // bumped by a stop: stale lookups and retries do nothing
     bool m_replayStopping = false;      // the ring is closing its last segment
     qreal m_saveProgress = -1;
     QHash<const void *, qreal> m_saveJobs; // per job; at most the two recorders + trims
@@ -1179,6 +1182,7 @@ private:
     // is no 5 s poll at all.
     void updateGameDetector();
     void startReplayRing(bool hold);
+    void dropReplayStart(); // cancel a pending window lookup, its retry and its hold
     void onGameChanged(const QString &name);
     void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
@@ -1307,7 +1311,8 @@ private:
     // the GIF cut chains two of these (palettegen, then paletteuse).
     void runTrimStep(const QStringList &args,
                      std::function<void(bool, const QString &)> done,
-                     qint64 progressMs = 0, qreal from = 0, qreal to = 1);
+                     qint64 progressMs = 0, qreal from = 0, qreal to = 1,
+                     const void *progressJob = nullptr);
     void trimGif(const QString &path, const QString &output, const QList<QPointF> &segments,
                  const QString &videoTail, qint64 lengthMs);
     // Dev harness: cut a generated clip both ways through the real trim path and
@@ -1377,6 +1382,13 @@ private:
     QDBusServiceWatcher *m_trayWatcher = nullptr; // at most one, reused across retries
     QFileSystemWatcher *m_trayIconsWatcher = nullptr; // watches trayIconsDir() for drops
     FolderWatch *m_folderWatch = nullptr; // Settings > Upload > watched folder
+    // Its uploads still running, canceled when the setting changes; pruned on
+    // each insert, so bounded by the uploads in flight.
+    QList<quint64> m_watchJobs;
+    void noteWatchJob(quint64 job);
+    // Bumped whenever the watched folder changes or turns off: work handed
+    // over by an earlier watch carries the old value and sends nothing.
+    quint64 m_watchEpoch = 0;
     QTimer *m_trimTimer = nullptr;
     QTimer *m_updateRestartTimer = nullptr; // retries the idle auto-restart
     // Newest screenshot, encoded off-thread (megabytes, not a pinned 4K

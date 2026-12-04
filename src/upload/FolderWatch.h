@@ -21,6 +21,9 @@ public:
     // a folder that can be watched.
     bool setPath(const QString &path);
     QString path() const { return m_path; }
+    // The folder as it resolved when the watch started, links included: what
+    // an upload from it is held to (openRegularFile's insideDir).
+    QString canonicalPath() const { return m_canonical; }
 
     static constexpr int kSettleMs = 1000;
     // At most this many files per settle tick, the rest wait for the next one:
@@ -45,6 +48,7 @@ private:
     QFileSystemWatcher m_watcher;
     QTimer m_settle;
     QString m_path;
+    QString m_canonical;
     QSet<QString> m_known;           // in the folder already, or handed over
     QHash<QString, Stamp> m_pending; // new, waiting to hold still
 };

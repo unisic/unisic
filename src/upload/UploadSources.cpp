@@ -84,6 +84,7 @@ void AppContext::startWatchFolder()
             for (const quint64 job : std::as_const(m_watchJobs))
                 m_uploads->cancel(job);
             m_watchJobs.clear();
+            ++m_watchEpoch;
         }
         emit watchFolderActiveChanged();
     };

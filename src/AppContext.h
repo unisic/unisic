@@ -1386,6 +1386,9 @@ private:
     // each insert, so bounded by the uploads in flight.
     QList<quint64> m_watchJobs;
     void noteWatchJob(quint64 job);
+    // Bumped whenever the watched folder changes or turns off: work handed
+    // over by an earlier watch carries the old value and sends nothing.
+    quint64 m_watchEpoch = 0;
     QTimer *m_trimTimer = nullptr;
     QTimer *m_updateRestartTimer = nullptr; // retries the idle auto-restart
     // Newest screenshot, encoded off-thread (megabytes, not a pinned 4K

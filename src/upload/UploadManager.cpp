@@ -944,12 +944,16 @@ struct UploadManager::Chain {
     Callback cb;
     quint64 job = 0;
     bool canceled = false;
+    // Stops a curl staging copy mid-file (cancel() or app quit).
+    std::shared_ptr<std::atomic_bool> stop = std::make_shared<std::atomic_bool>(false);
 };
 
 void UploadManager::cancel(quint64 job)
 {
-    if (const auto c = m_chains.value(job))
+    if (const auto c = m_chains.value(job)) {
         c->canceled = true;
+        c->stop->store(true);
+    }
 }
 
 quint64 UploadManager::startUpload(const QStringList &servers, const QByteArray &data,
@@ -1614,7 +1618,8 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
             return;
         }
         const quint64 job = m_currentJob; // runChain() has moved on by the time it is done
-        const auto stop = std::make_shared<std::atomic_bool>(false);
+        const auto chain = m_chains.value(job);
+        const auto stop = chain ? chain->stop : std::make_shared<std::atomic_bool>(false);
         auto *watcher = new QFutureWatcher<bool>(this);
         // Destroyed with this object (app quit): the worker stops at the next
         // chunk instead of copying the rest for nobody.
@@ -1624,12 +1629,13 @@ void UploadManager::curlUpload(const QJsonObject &dest, const QByteArray &data,
             watcher->deleteLater();
             // A short write or failed flush (disk full) would upload a
             // truncated or empty file yet still return a "success" URL.
-            if (!watcher->result()) {
-                cb({}, {}, tr("Cannot write temp file"));
-                return;
-            }
+            // Canceled first: a stopped copy also reads as a failed write.
             if (const auto c = m_chains.value(job); c && c->canceled) {
                 cb({}, {}, tr("Upload canceled"));
+                return;
+            }
+            if (!watcher->result()) {
+                cb({}, {}, tr("Cannot write temp file"));
                 return;
             }
             const quint64 outer = m_currentJob; // trackTransfer() tags the job

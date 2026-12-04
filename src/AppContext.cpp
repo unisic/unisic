@@ -2211,9 +2211,14 @@ void AppContext::startReplayRing(bool hold)
         }
         if (m_replayAuto && !pids.isEmpty() && m_replayWindowTries < 10) {
             ++m_replayWindowTries;
+            // Still "starting" while the retry waits, so the on/off hotkey
+            // cancels it (dropReplayStart) instead of starting a second ring.
+            m_replayStarting = true;
             QTimer::singleShot(3000, this, [this, gen] {
-                if (gen == m_replayStartGen) // not stopped by the user meanwhile
-                    applyInstantReplayAuto();
+                if (gen != m_replayStartGen) // stopped by the user meanwhile
+                    return;
+                m_replayStarting = false;
+                applyInstantReplayAuto();
             });
             return;
         }
@@ -5266,9 +5271,12 @@ void AppContext::uploadFromHistory(const QString &filePath, const QString &watch
         return;
     // A watched-folder upload whose watch was cleared or moved since: it starts
     // nothing more, and its failure (the cancel included) stays quiet.
-    const auto unwatched = [this, watchedDir] {
+    // The epoch, not the path: turning the same folder off and on again must
+    // not let an encode still running from the old watch send its file.
+    const auto unwatched = [this, watchedDir, epoch = m_watchEpoch] {
         return !watchedDir.isEmpty()
-               && (!m_folderWatch || m_folderWatch->canonicalPath() != watchedDir);
+               && (epoch != m_watchEpoch || !m_folderWatch
+                   || m_folderWatch->canonicalPath() != watchedDir);
     };
     // Upload the FILE itself (works for images, GIFs and videos alike) and
     // attach the resulting URL to this entry so the card's link/copy-link
@@ -5282,8 +5290,10 @@ void AppContext::uploadFromHistory(const QString &filePath, const QString &watch
     // editableKindFor already tells those apart by frame count. The file on
     // disk is never touched.
     const QString upFmt = uploadImageFormat();
-    if (!upFmt.isEmpty() && !FilenameTemplate::sameFormat(QFileInfo(filePath).suffix(), upFmt)
-        && editableKindFor(filePath) == QLatin1String("image")) {
+    // Not editableKindFor(): it would open the pathname before the checked
+    // open below. The reader's own frame count tells an animated file apart,
+    // and a recording has no image reader: both fall through to the file upload.
+    if (!upFmt.isEmpty() && !FilenameTemplate::sameFormat(QFileInfo(filePath).suffix(), upFmt)) {
         // Read through the same no-symlink, regular-file handle the plain
         // upload uses: a watched folder's entry swapped for a link after the
         // checks must not get a file from elsewhere re-encoded and sent.

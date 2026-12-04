@@ -28,6 +28,7 @@ set(_unisic_linux_only
     src/notify/CardSurface.cpp
     src/notify/NativeSound.cpp
     src/ocr/WindowsOcr.cpp
+    src/upload/RegularFile.cpp
     src/platform/DesktopShell.cpp
     src/update/StagedUpdate.cpp)
 set_source_files_properties(${_unisic_linux_only} PROPERTIES HEADER_FILE_ONLY ON SKIP_AUTOMOC ON)
@@ -47,6 +48,7 @@ target_sources(unisic PRIVATE
     src/notify/CardSurface_win.cpp
     src/notify/NativeSound_win.cpp
     src/ocr/WindowsOcr_win.cpp
+    src/upload/RegularFile_win.cpp
     src/platform/DesktopShell_win.cpp
     src/update/StagedUpdate_win.cpp
     # The exe's icon and version information (Explorer, taskbar, Start menu,

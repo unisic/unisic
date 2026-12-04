@@ -9,6 +9,7 @@
 #include <qqmlregistration.h>
 #include <QUrl>
 
+class QFile;
 class QNetworkAccessManager;
 class Settings;
 class HistoryStore;
@@ -269,15 +270,16 @@ private:
     void reportProblem(const QString &message);
     void ensureBuiltins();
     QString configPath() const;
-    // Exactly one of `data` (in-memory capture bytes) or `srcPath` (a file on
-    // disk — recordings can be hundreds of MB) is used. The path variants
-    // STREAM the payload (multipart body device / curl -T <path>) instead of
-    // holding the whole file in RAM for the duration of the transfer.
-    void httpUpload(const QJsonObject &dest, const QByteArray &data, const QString &srcPath,
+    // Exactly one of `data` (in-memory capture bytes) or `src` (a file on
+    // disk — recordings can be hundreds of MB) is used. `src` is the handle
+    // uploadFileTo() opened and checked; every server of a chain reads it from
+    // the start and never reopens the path. HTTP STREAMS it (multipart body
+    // device); curl gets a private copy, since it takes a path.
+    void httpUpload(const QJsonObject &dest, const QByteArray &data, const std::shared_ptr<QFile> &src,
                     const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
-    void curlUpload(const QJsonObject &dest, const QByteArray &data, const QString &srcPath,
+    void curlUpload(const QJsonObject &dest, const QByteArray &data, const std::shared_ptr<QFile> &src,
                     const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
-    quint64 startUpload(const QStringList &servers, const QByteArray &data, const QString &srcPath,
+    quint64 startUpload(const QStringList &servers, const QByteArray &data, const std::shared_ptr<QFile> &src,
                         const QString &fileName, const QString &mime, Callback cb);
     struct Chain;
     void runChain(const std::shared_ptr<Chain> &c);
@@ -287,7 +289,7 @@ private:
     // a caller can upload to a config that is not (or not yet) in the store.
     // Every caller states its Purpose: the public upload entry points are
     // real captures, testDestination() is the one test.
-    void startUploadTo(const QJsonObject &dest, const QByteArray &data, const QString &srcPath,
+    void startUploadTo(const QJsonObject &dest, const QByteArray &data, const std::shared_ptr<QFile> &src,
                        const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
     static bool isImgur(const QJsonObject &dest);
     static QString imgurClientId(const QJsonObject &dest);

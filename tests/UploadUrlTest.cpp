@@ -1,7 +1,11 @@
 #include <QtTest>
 #include <QTemporaryDir>
 #include <QJsonDocument>
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
 #include "Settings.h"
+#include "upload/RegularFile.h"
 #include "upload/UploadManager.h"
 
 class UploadUrlTest : public QObject
@@ -16,6 +20,7 @@ private slots:
     // GitHub Pages (parked, docs/dev/architecture.md):
     // void gitHubPagesSupport();
     void uploadChain();
+    void regularFileOnly();
     void liveBuzzheavierUpload();
     void liveVgyMeUpload();
 };
@@ -402,6 +407,47 @@ void UploadUrlTest::liveVgyMeUpload()
     QVERIFY2(ok, qPrintable(err));
     QVERIFY2(url.contains(QStringLiteral("vgy.me")), qPrintable(url));
     qInfo() << "live vgy.me upload landed at" << url;
+}
+
+// The upload reads the handle openRegularFile() returns, never the path again,
+// so this is what decides whether a watched folder's swapped entry is sent.
+void UploadUrlTest::regularFileOnly()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plain = dir.filePath("a.txt");
+    {
+        QFile w(plain);
+        QVERIFY(w.open(QIODevice::WriteOnly));
+        w.write("payload");
+    }
+    QFile file;
+    QVERIFY(openRegularFile(plain, file));
+    QCOMPARE(file.readAll(), QByteArray("payload"));
+    // Read again from the start, as the next server of a chain does.
+    QVERIFY(file.seek(0));
+    QCOMPARE(file.readAll(), QByteArray("payload"));
+
+    QFile folder;
+    QVERIFY(!openRegularFile(dir.path(), folder));
+    QVERIFY(!folder.isOpen());
+    QFile missing;
+    QVERIFY(!openRegularFile(dir.filePath("none"), missing));
+
+#ifdef Q_OS_WIN
+    QSKIP("QFile::link makes a .lnk shortcut on Windows, not a symbolic link");
+#else
+    const QString link = dir.filePath("link.txt");
+    QVERIFY(QFile::link(plain, link));
+    QFile viaLink;
+    QVERIFY(!openRegularFile(link, viaLink));
+    QVERIFY(!viaLink.isOpen());
+    // A FIFO is refused at once instead of blocking open() until a writer comes.
+    const QString fifo = dir.filePath("fifo");
+    QCOMPARE(::mkfifo(QFile::encodeName(fifo).constData(), 0600), 0);
+    QFile viaFifo;
+    QVERIFY(!openRegularFile(fifo, viaFifo));
+#endif
 }
 
 QTEST_MAIN(UploadUrlTest)

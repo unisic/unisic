@@ -314,18 +314,28 @@ Window {
             shortSide: shortSide,
             name: clipName.trim()
         })
-        if (output !== "")
+        if (output !== "") {
             exportingTo = output
+            exportedState = snapshot()
+        }
     }
+    // The edits the running export was started from: one made while it encodes
+    // is not in the file, so the window then stays open with it.
+    property string exportedState: ""
     Connections {
         target: App
         function onClipExportFinished(output, ok) {
             if (output !== trimWindow.exportingTo)
                 return
             trimWindow.exportingTo = ""
-            if (ok) {
+            if (!ok)
+                return
+            if (trimWindow.snapshot() === trimWindow.exportedState) {
                 trimWindow.closeConfirmed = true
                 trimWindow.close()
+            } else {
+                // Saved up to the export: only what came after asks before closing.
+                trimWindow.historyOrigin = trimWindow.exportedState
             }
         }
     }

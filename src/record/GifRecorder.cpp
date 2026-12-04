@@ -922,14 +922,19 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         QStringList exporting;
         for (QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
             exporting << p->property("sessionDir").toString();
-        m_replayDir = ringBase + QStringLiteral("/unisic-replay-ring");
+        // Named after the application: the release and the dev build run side
+        // by side and may share the sessions folder, and each would otherwise
+        // wipe the other's live ring and sweep its exporting sessions
+        // ("unisic-replay-ring" for the release, as before).
+        const QString ringName = QCoreApplication::applicationName() + QStringLiteral("-replay-ring");
+        m_replayDir = ringBase + QLatin1Char('/') + ringName;
         // A session exported in place (its rename failed) still owns that name.
         if (exporting.contains(m_replayDir))
             m_replayDir += QStringLiteral("-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         QDir(m_replayDir).removeRecursively();
         for (const QString &base : {tmpBase, sessionBase}) {
             for (const QFileInfo &stale : QDir(base).entryInfoList(
-                     {QStringLiteral("unisic-replay-ring-session-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+                     {ringName + QStringLiteral("-session-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
                 if (!exporting.contains(stale.absoluteFilePath()))
                     QDir(stale.absoluteFilePath()).removeRecursively();
             }
@@ -1824,14 +1829,28 @@ void GifRecorder::saveInstantReplay()
     watcher->setFuture(QtConcurrent::run([sources, snapshot](QPromise<QStringList> &promise) {
         promise.setProgressRange(0, int(sources.size()));
         QStringList linked;
+        // A slow copy can fall behind the writer, which then rewrites a listed
+        // segment (or the one being read) in place: stamp each file first and
+        // fail the export if it changed before its copy finished.
+        QList<std::pair<qint64, QDateTime>> stamps;
+        for (const QString &source : sources) {
+            const QFileInfo info(source);
+            stamps.append({info.size(), info.lastModified()});
+        }
         int number = 0;
         for (const QString &source : sources) {
             if (promise.isCanceled())
                 return;
+            const auto stamp = stamps.at(number);
             const QString target = snapshot + QStringLiteral("/%1.mkv").arg(number++, 4, 10, QLatin1Char('0'));
             // All or nothing: a missing segment would save a shorter clip as if whole.
             if (!QFile::copy(source, target))
                 return;
+            const QFileInfo after(source);
+            if (after.size() != stamp.first || after.lastModified() != stamp.second) {
+                qWarning() << "Instant replay: segment rewritten during the snapshot:" << source;
+                return;
+            }
             linked << target;
             promise.setProgressValue(number);
         }
@@ -1963,15 +1982,30 @@ QString GifRecorder::replayStem(const QString &kind, const QString &game) const
 void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringList &linked,
                                        const QStringList &trackTitles, bool session)
 {
+    // A clip's snapshot is a disposable copy. A session's is the only copy of
+    // the whole session: a failed export keeps it, moved out of the name the
+    // next ring start sweeps, and says where.
+    const auto fail = [this, snapshot, session](const QString &error) {
+        if (!session) {
+            QDir(snapshot).removeRecursively();
+            emit replayExportFailed(error);
+            return;
+        }
+        QString kept = QFileInfo(snapshot).path() + QLatin1Char('/') + QCoreApplication::applicationName()
+                       + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if (!QDir().rename(snapshot, kept))
+            kept = snapshot;
+        qWarning() << "Session export failed, its segments are kept in" << kept << ":" << error;
+        emit replayExportFailed(tr("Session not saved. Its recording is kept in %1")
+                                    .arg(QDir::toNativeSeparators(kept)));
+    };
     if (linked.isEmpty()) {
-        QDir(snapshot).removeRecursively();
-        emit replayExportFailed(tr("Could not snapshot the replay segments"));
+        fail(tr("Could not snapshot the replay segments"));
         return;
     }
     QSaveFile concat(snapshot + QStringLiteral("/concat.txt"));
     if (!concat.open(QIODevice::WriteOnly)) {
-        QDir(snapshot).removeRecursively();
-        emit replayExportFailed(tr("Could not prepare the replay export"));
+        fail(tr("Could not prepare the replay export"));
         return;
     }
     // Every input sits beside the list, and ffmpeg resolves a bare name there.
@@ -1982,8 +2016,7 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
     }
     const QString concatPath = concat.fileName();
     if (!concat.commit()) {
-        QDir(snapshot).removeRecursively();
-        emit replayExportFailed(tr("Could not prepare the replay export"));
+        fail(tr("Could not prepare the replay export"));
         return;
     }
 
@@ -2006,7 +2039,7 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
     const auto completed = std::make_shared<bool>(false);
     watchProgress(process, qint64(linked.size()) * 2000, 0.4, 1); // 2 s segments
     connect(process, &QProcess::finished, this,
-            [this, process, snapshot, out, completed, session](int code, QProcess::ExitStatus status) {
+            [this, process, snapshot, out, completed, session, fail](int code, QProcess::ExitStatus status) {
         if (*completed)
             return;
         *completed = true;
@@ -2017,18 +2050,17 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
             m_replayExportPath.clear();
         }
         process->deleteLater();
-        QDir(snapshot).removeRecursively();
-        dropEmptyRingBase(snapshot);
         if (code != 0 || status != QProcess::NormalExit) {
             QFile::remove(out);
-            emit replayExportFailed(diagnostic.isEmpty() ? tr("Instant replay export failed")
-                                                          : diagnostic);
+            fail(diagnostic.isEmpty() ? tr("Instant replay export failed") : diagnostic);
             return;
         }
+        QDir(snapshot).removeRecursively();
+        dropEmptyRingBase(snapshot);
         emit finished(out, session ? QStringLiteral("session") : QStringLiteral("replay"));
     });
     connect(process, &QProcess::errorOccurred, this,
-            [this, process, snapshot, out, completed](QProcess::ProcessError error) {
+            [this, process, out, completed, fail](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart || *completed)
             return;
         *completed = true;
@@ -2039,9 +2071,7 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
         }
         process->deleteLater();
         QFile::remove(out);
-        QDir(snapshot).removeRecursively();
-        dropEmptyRingBase(snapshot);
-        emit replayExportFailed(tr("Instant replay export failed"));
+        fail(tr("Instant replay export failed"));
     });
     QStringList exportArgs{QStringLiteral("-y"), QStringLiteral("-nostats"),
                            QStringLiteral("-loglevel"), QStringLiteral("error"),

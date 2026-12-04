@@ -187,6 +187,7 @@ qt_add_executable(unisic
     src/editor/BackgroundRemover.h src/editor/BackgroundRemover.cpp
     src/overlay/OverlayController.h src/overlay/OverlayController.cpp
     src/upload/UploadManager.h src/upload/UploadManager.cpp
+    src/upload/RegularFile.h src/upload/RegularFile.cpp
     # AppContext's upload entry points that are not captures (same class).
     src/upload/UploadSources.cpp
     src/upload/FolderWatch.h src/upload/FolderWatch.cpp
@@ -941,12 +942,17 @@ if(BUILD_TESTING)
     qt_add_executable(unisic_upload_url_test
         tests/UploadUrlTest.cpp
         src/upload/UploadManager.h src/upload/UploadManager.cpp
+        src/upload/RegularFile.h src/upload/RegularFile.cpp
         src/Settings.h src/Settings.cpp
         src/actions/ExternalActionRunner.h src/actions/ExternalActionRunner.cpp
     )
     target_link_libraries(unisic_upload_url_test PRIVATE
         Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
     target_include_directories(unisic_upload_url_test PRIVATE src external/unisic-kit/src)
+    if(WIN32)
+        target_sources(unisic_upload_url_test PRIVATE src/upload/RegularFile_win.cpp)
+        target_compile_definitions(unisic_upload_url_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    endif()
     add_test(NAME unisic_upload_url_test COMMAND unisic_upload_url_test)
     set_tests_properties(unisic_upload_url_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 

@@ -2176,6 +2176,11 @@ bool AnnotationCanvas::replaceBaseFlattened(const QImage &img)
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     // OCR word boxes are in the old pixel grid.
     if (m_ocrMode) setOcrMode(false);
+    // So are the Highlight glyph boxes: forget them so the next Highlight asks again.
+    m_glyphBoxes.clear();
+    m_glyphBoxesReady = false;
+    m_glyphBoxesRequested = false;
+    m_glyphBoxesBaseKey = -1;
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();

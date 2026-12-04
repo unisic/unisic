@@ -87,9 +87,9 @@ void AppContext::startWatchFolder()
             return;
         // Checked again at upload time: an entry swapped for a symbolic link
         // after the scan would send a file from outside the chosen folder.
-        // shortcut: the uploader reopens the path after this check, so a swap
-        // inside that window still wins; upload an O_NOFOLLOW handle instead if
-        // a watched folder shared with other users has to be safe.
+        // This check only keeps the toast quiet; what closes the race is that
+        // the uploader opens the entry once without following a link
+        // (openRegularFile) and every server reads that handle.
         if (QFileInfo(path).isSymLink())
             return;
         qInfo().noquote() << "watched folder: uploading" << path;

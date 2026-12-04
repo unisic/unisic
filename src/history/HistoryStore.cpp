@@ -406,8 +406,9 @@ bool HistoryStore::setFilePathById(quint64 id, const QString &filePath)
             if (filePath.isEmpty() && m_entries[i].origin.isEmpty()
                 && categoryOf(m_entries[i]) == QLatin1String("replay"))
                 m_entries[i].origin = QStringLiteral("replay");
+            m_dimCache.remove(m_entries[i].filePath);
             m_entries[i].filePath = filePath;
-            emit dataChanged(index(i), index(i), {FilePathRole, CategoryRole});
+            emit dataChanged(index(i), index(i), {FilePathRole, CategoryRole, DimensionsRole, SizeTextRole});
             persist();
             rebuildWatches();
             return true;
@@ -527,10 +528,22 @@ bool HistoryStore::fileIsForGame(const QString &filePath, const QString &tag)
 {
     if (tag.isEmpty())
         return false;
-    static const QRegularExpression numbered(QStringLiteral("-\\d+$")); // "<stem>-2.mp4"
-    const QString suffix = QLatin1Char('_') + tag;
-    QString base = QFileInfo(filePath).completeBaseName();
-    return base.endsWith(suffix) || base.remove(numbered).endsWith(suffix);
+    // The whole game field after the stamp (GifRecorder::replayStem), so the
+    // tag "Eternal" does not match "..._Doom_Eternal"; then the suffixes a
+    // name can grow: "-<n>" on a collision, "-trimmed" on a clip cut from it.
+    static const QRegularExpression stem(QStringLiteral(
+        "^Unisic_(?:Replay|Session)_\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}_(.+)$"));
+    static const QRegularExpression numbered(QStringLiteral("-\\d+$"));
+    const QRegularExpressionMatch m = stem.match(QFileInfo(filePath).completeBaseName());
+    if (!m.hasMatch())
+        return false;
+    QString game = m.captured(1);
+    if (game == tag || game.remove(numbered) == tag)
+        return true;
+    if (!game.endsWith(QLatin1String("-trimmed")))
+        return false;
+    game.chop(8);
+    return game == tag || game.remove(numbered) == tag;
 }
 
 QVariantMap HistoryStore::entryById(quint64 id) const

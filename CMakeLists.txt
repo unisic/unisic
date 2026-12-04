@@ -947,7 +947,7 @@ if(BUILD_TESTING)
         src/actions/ExternalActionRunner.h src/actions/ExternalActionRunner.cpp
     )
     target_link_libraries(unisic_upload_url_test PRIVATE
-        Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Test)
+        Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Concurrent Qt6::Test)
     target_include_directories(unisic_upload_url_test PRIVATE src external/unisic-kit/src)
     if(WIN32)
         target_sources(unisic_upload_url_test PRIVATE src/upload/RegularFile_win.cpp)

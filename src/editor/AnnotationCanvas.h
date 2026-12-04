@@ -343,7 +343,9 @@ public:
     // here so a plain Highlight drag over text snaps to the text line(s).
     // Requested lazily via glyphBoxesRequested() when the Highlight tool is
     // picked; the overlay (no OCR) simply never delivers and stays plain.
-    void setGlyphBoxes(const QVector<OcrWord> &words);
+    // baseKey: m_base.cacheKey() of the image that was OCR'd; boxes of a base a
+    // transform has since replaced are dropped (0 = the current base).
+    void setGlyphBoxes(const QVector<OcrWord> &words, qint64 baseKey = 0);
     Q_INVOKABLE void nudgeSelection(qreal dx, qreal dy);
     Q_INVOKABLE void selectAll();
     // Preset the selection (image px, clamped to the image) — the overlay's

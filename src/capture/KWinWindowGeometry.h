@@ -1,4 +1,5 @@
 #pragma once
+#include <QDBusContext>
 #include <QObject>
 #include <QRect>
 #include <functional>
@@ -18,7 +19,7 @@ class QTimer;
 //
 // The reply lands on a per-process bus name, so a dev build and the installed
 // app querying at the same moment can never eat each other's answer.
-class KWinWindowGeometry : public QObject
+class KWinWindowGeometry : public QObject, protected QDBusContext
 {
     Q_OBJECT
     // Pins the D-Bus interface the KWin script calls into. Without it Qt derives

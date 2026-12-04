@@ -10,6 +10,7 @@
 #include <QUrl>
 
 class QFile;
+class QTemporaryFile;
 class QNetworkAccessManager;
 class Settings;
 class HistoryStore;
@@ -79,7 +80,10 @@ public:
     // fires once - with the first link, or with every server's error when all
     // of them failed. Returns the upload's job id for progress(job), 0 when it
     // was refused before any transfer started (the callback already ran).
-    quint64 uploadFile(const QString &filePath, Callback cb, const QString &primary = {});
+    // `insideDir` (a canonical folder, empty = any): the file opened must really
+    // be an entry of that folder (openRegularFile), else the upload is refused.
+    quint64 uploadFile(const QString &filePath, Callback cb, const QString &primary = {},
+                       const QString &insideDir = {});
     quint64 uploadData(const QByteArray &data, const QString &fileName, const QString &mime,
                     Callback cb, const QString &primary = {});
     // Exactly `servers`, in this order, with no settings consulted: a server
@@ -88,7 +92,13 @@ public:
     // is not (or no longer) stored fails its turn.
     quint64 uploadDataTo(const QStringList &servers, const QByteArray &data,
                          const QString &fileName, const QString &mime, Callback cb);
-    quint64 uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb);
+    quint64 uploadFileTo(const QStringList &servers, const QString &filePath, Callback cb,
+                         const QString &insideDir = {});
+    // A job still running (pending), and stopping one: a canceled job starts
+    // no further server and no curl transfer whose private copy is still being
+    // staged, and ends with an error. A transfer already under way finishes.
+    bool pending(quint64 job) const { return m_chains.contains(job); }
+    void cancel(quint64 job);
 
     // Shortens a link through `service`: "tinyurl" for TinyURL, anything else
     // is.gd. Opt-in only: the service, a third party, sees every address it
@@ -274,15 +284,20 @@ private:
     // disk — recordings can be hundreds of MB) is used. `src` is the handle
     // uploadFileTo() opened and checked; every server of a chain reads it from
     // the start and never reopens the path. HTTP STREAMS it (multipart body
-    // device); curl gets a private copy, since it takes a path.
+    // device); curl gets a private copy, since it takes a path. That copy is
+    // written off the GUI thread; curlUpload() then calls itself with it as
+    // `staged` and starts curl.
     void httpUpload(const QJsonObject &dest, const QByteArray &data, const std::shared_ptr<QFile> &src,
                     const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
     void curlUpload(const QJsonObject &dest, const QByteArray &data, const std::shared_ptr<QFile> &src,
-                    const QString &fileName, const QString &mime, Purpose purpose, Callback cb);
+                    const QString &fileName, const QString &mime, Purpose purpose, Callback cb,
+                    const std::shared_ptr<QTemporaryFile> &staged = {});
     quint64 startUpload(const QStringList &servers, const QByteArray &data, const std::shared_ptr<QFile> &src,
                         const QString &fileName, const QString &mime, Callback cb);
     struct Chain;
     void runChain(const std::shared_ptr<Chain> &c);
+    // Every chain from startUpload() until it ends: bounded by the uploads in flight.
+    QHash<quint64, std::shared_ptr<Chain>> m_chains;
     bool moveActiveToTop();
     QJsonObject findDestination(const QString &name) const; // exact; {} when missing
     // Same as startUpload() but with the destination object already resolved, so

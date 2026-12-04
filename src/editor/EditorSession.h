@@ -93,5 +93,8 @@ private:
     bool m_statusExported = true;
     bool m_scanPending = false;     // report once startOcrPick's words land
     bool m_scanLeavesOcr = false;   // ...and leave the OCR mode it entered
+    // The open pick's recognition error: a later scan must report it, not
+    // "Nothing sensitive found" over words that were never read.
+    QString m_ocrError;
     quint64 m_edits = 0;           // canvas edits (coalesced ones too), a staleness guard
 };

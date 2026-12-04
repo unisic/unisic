@@ -9,6 +9,7 @@
 #include "overlay/OverlayController.h"
 #include "upload/UploadManager.h"
 #include "upload/RegularFile.h"
+#include "upload/FolderWatch.h"
 #include "actions/ExternalActionRunner.h"
 #include "history/HistoryStore.h"
 #include "history/CaptureStats.h"
@@ -371,8 +372,12 @@ AppContext::AppContext(QObject *parent)
     connect(m_replay, &GifRecorder::failed, this, &AppContext::updateReplayDot, Qt::QueuedConnection);
     connect(m_settings, &Settings::clipStatusDotChanged, this, &AppContext::updateReplayDot);
     connect(m_settings, &Settings::clipStatusCornerChanged, this, &AppContext::updateReplayDot);
-    // After startup settles (portal probe, tray), not on the startup path.
-    QTimer::singleShot(3000, this, &AppContext::applyInstantReplayAuto);
+    // After startup settles (portal probe, tray), not on the startup path. A
+    // stop pressed before then (the emergency stop) cancels it too.
+    QTimer::singleShot(3000, this, [this, gen = m_replayStartGen] {
+        if (gen == m_replayStartGen)
+            applyInstantReplayAuto();
+    });
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);
@@ -619,7 +624,8 @@ void AppContext::dispatchHotkey(const QString &action)
         if (instantReplayActive()) saveInstantReplay();
         else startInstantReplay();
     } else if (action == QLatin1String("replay-toggle")) {
-        if (instantReplayActive()) stopInstantReplay();
+        // A ring still looking up its window counts as on: the toggle cancels it.
+        if (instantReplayActive() || m_replayStarting) stopInstantReplay();
         else startInstantReplay();
     } else if (action == QLatin1String("record-screen")) {
         if (recording()) stopRecording();
@@ -2156,10 +2162,11 @@ void AppContext::startReplayRing(bool hold)
     const QList<qint64> pids = m_gameDetector && m_gameDetector->running() ? m_gameDetector->gamePids()
                                                                             : QList<qint64>();
     // No game and Unisic itself in front (Start pressed in this window): the
-    // "window in front" would be Unisic, so the screen is recorded instead.
+    // "window in front" would be Unisic, so there is no window to record, and
+    // this desktop could look one up, so it does not widen to the screen.
     if (pids.isEmpty() && QGuiApplication::focusWindow()) {
-        showToast(tr("No game window found: recording the whole screen"));
-        m_replay->start(GifRecorder::Replay, GifRecorder::Screen, {}, nullptr, hold);
+        dropReplayStart();
+        showToast(tr("No window to record: instant replay did not start"), true);
         return;
     }
     m_replayStarting = true;
@@ -5253,10 +5260,16 @@ QByteArray AppContext::printPdf(const QImage &img, const QVariantMap &pageSetup)
     return buf.data();
 }
 
-void AppContext::uploadFromHistory(const QString &filePath)
+void AppContext::uploadFromHistory(const QString &filePath, const QString &watchedDir)
 {
     if (filePath.isEmpty())
         return;
+    // A watched-folder upload whose watch was cleared or moved since: it starts
+    // nothing more, and its failure (the cancel included) stays quiet.
+    const auto unwatched = [this, watchedDir] {
+        return !watchedDir.isEmpty()
+               && (!m_folderWatch || m_folderWatch->canonicalPath() != watchedDir);
+    };
     // Upload the FILE itself (works for images, GIFs and videos alike) and
     // attach the resulting URL to this entry so the card's link/copy-link
     // light up. afterUploadActions honours the copy-link / open-in-browser
@@ -5276,14 +5289,17 @@ void AppContext::uploadFromHistory(const QString &filePath)
         // checks must not get a file from elsewhere re-encoded and sent.
         QFile file;
         QImageReader reader;
-        if (openRegularFile(filePath, file))
+        if (openRegularFile(filePath, file, watchedDir))
             reader.setDevice(&file);
         reader.setAutoTransform(true);
         // editableKindFor counts frames only for .gif; an animated WebP is
         // "image" there but would lose all frames but the first here.
         const QImage img = !reader.device() || reader.imageCount() > 1 ? QImage() : reader.read();
         if (!img.isNull()) {
-            encodeImageAsync(img, [this, filePath](const QByteArray &data, const QString &mime) {
+            encodeImageAsync(img, [this, filePath, watchedDir, unwatched](const QByteArray &data,
+                                                                          const QString &mime) {
+                if (unwatched())
+                    return;
                 if (data.isEmpty()) {
                     showToast(tr("Could not encode %1 for upload")
                                   .arg(QFileInfo(filePath).fileName()), true);
@@ -5291,10 +5307,11 @@ void AppContext::uploadFromHistory(const QString &filePath)
                 }
                 const QString name = FilenameTemplate::withExtension(
                     QFileInfo(filePath).fileName(), FilenameTemplate::extensionForMime(mime));
-                m_uploads->uploadData(data, name, mime,
-                    [this, filePath](const QString &url, const QString &del, const QString &err) {
+                const quint64 job = m_uploads->uploadData(data, name, mime,
+                    [this, filePath, unwatched](const QString &url, const QString &del, const QString &err) {
                         if (!err.isEmpty()) {
-                            showToast(tr("Upload failed: %1").arg(err), true);
+                            if (!unwatched())
+                                showToast(tr("Upload failed: %1").arg(err), true);
                             return;
                         }
                         // The link belongs to the tile of the file it came
@@ -5302,21 +5319,27 @@ void AppContext::uploadFromHistory(const QString &filePath)
                         m_history->setUrl(filePath, url, del);
                         afterUploadActions(url);
                     });
+                if (!watchedDir.isEmpty())
+                    noteWatchJob(job);
             }, upFmt);
             return;
         }
         // Unreadable as an image (a format Qt has no reader for): fall through
         // and send the file as it is rather than refusing the upload outright.
     }
-    m_uploads->uploadFile(filePath, [this, filePath](const QString &url, const QString &del,
-                                                     const QString &err) {
+    const quint64 job = m_uploads->uploadFile(filePath, [this, filePath, unwatched](const QString &url,
+                                                                                const QString &del,
+                                                                                const QString &err) {
         if (!err.isEmpty()) {
-            showToast(tr("Upload failed: %1").arg(err), true);
+            if (!unwatched())
+                showToast(tr("Upload failed: %1").arg(err), true);
             return;
         }
         m_history->setUrl(filePath, url, del);
         afterUploadActions(url);
-    });
+    }, {}, watchedDir);
+    if (!watchedDir.isEmpty())
+        noteWatchJob(job);
 }
 
 void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId)

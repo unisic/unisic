@@ -114,9 +114,10 @@ GifRecorder::~GifRecorder()
         m_replaySnapshotDir.clear();
     }
     abort();
-    // A session export still running at quit: its half-written file and its
-    // segments go with it (minutes of a long session take seconds to copy, so
-    // this is a quit within those seconds).
+    // A session export still running at quit: its half-written file goes, but
+    // its segments are the only copy of the session, so they are moved out of
+    // the name the next ring start sweeps, as a failed export does. An export
+    // that had already ended well keeps its file and drops the segments.
     for (QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
         const QString dir = p->property("sessionDir").toString();
         if (dir.isEmpty())
@@ -125,8 +126,15 @@ GifRecorder::~GifRecorder()
         p->disconnect(this);
         p->kill();
         p->waitForFinished(3000);
+        if (p->exitStatus() == QProcess::NormalExit && p->exitCode() == 0) {
+            QDir(dir).removeRecursively();
+            continue;
+        }
         QFile::remove(out);
-        QDir(dir).removeRecursively();
+        const QString kept = QFileInfo(dir).path() + QLatin1Char('/') + QCoreApplication::applicationName()
+                             + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        qWarning() << "Session export interrupted by quit, its segments are kept in"
+                   << (QDir().rename(dir, kept) ? kept : dir);
     }
 }
 

@@ -21,6 +21,7 @@ private slots:
     // void gitHubPagesSupport();
     void uploadChain();
     void regularFileOnly();
+    void curlCopyOffThread();
     void liveBuzzheavierUpload();
     void liveVgyMeUpload();
 };
@@ -433,6 +434,14 @@ void UploadUrlTest::regularFileOnly()
     QVERIFY(!folder.isOpen());
     QFile missing;
     QVERIFY(!openRegularFile(dir.filePath("none"), missing));
+    // Held to a folder: only a file that really sits in it opens.
+    const QString canon = QFileInfo(dir.path()).canonicalFilePath();
+    QFile inside;
+    QVERIFY(openRegularFile(plain, inside, canon));
+    QTemporaryDir other;
+    QFile outside;
+    QVERIFY(!openRegularFile(plain, outside, QFileInfo(other.path()).canonicalFilePath()));
+    QVERIFY(!outside.isOpen());
 
 #ifdef Q_OS_WIN
     QSKIP("QFile::link makes a .lnk shortcut on Windows, not a symbolic link");
@@ -447,7 +456,61 @@ void UploadUrlTest::regularFileOnly()
     QCOMPARE(::mkfifo(QFile::encodeName(fifo).constData(), 0600), 0);
     QFile viaFifo;
     QVERIFY(!openRegularFile(fifo, viaFifo));
+    // The watched folder replaced by a link to another one: the entry opens
+    // through it, but the file is not in the folder the watch started on.
+    const QString elsewhere = other.filePath("b.txt");
+    {
+        QFile w(elsewhere);
+        QVERIFY(w.open(QIODevice::WriteOnly));
+    }
+    const QString swapped = dir.filePath("swapped");
+    QVERIFY(QFile::link(other.path(), swapped));
+    QFile viaSwapped;
+    QVERIFY(!openRegularFile(swapped + "/b.txt", viaSwapped, canon));
+    QFile viaSwappedUnchecked;
+    QVERIFY(openRegularFile(swapped + "/b.txt", viaSwappedUnchecked));
 #endif
+}
+
+// curl's private copy is written off the GUI thread: the call returns before
+// it is done, the copy is gone once curl is, and a job canceled while it is
+// being written never starts curl. Port 1 refuses, so nothing leaves the
+// machine (and a machine without curl fails the same way).
+void UploadUrlTest::curlCopyOffThread()
+{
+    QTemporaryDir home;
+    QVERIFY(home.isValid());
+    qputenv("XDG_CONFIG_HOME", home.filePath("config").toUtf8());
+    qputenv("XDG_CACHE_HOME", home.filePath("cache").toUtf8());
+    Settings settings;
+    UploadManager uploads(&settings);
+    uploads.saveDestination({{"name", "ftp"}, {"type", "curl"}, {"requestUrl", "ftp://127.0.0.1:1/%file%"}});
+    const QString path = home.filePath("big.bin");
+    {
+        QFile w(path);
+        QVERIFY(w.open(QIODevice::WriteOnly));
+        w.write(QByteArray(3 << 20, 'x')); // several 1 MiB chunks
+    }
+    int calls = 0;
+    QString err;
+    const auto cb = [&](const QString &, const QString &, const QString &e) { ++calls; err = e; };
+    const quint64 job = uploads.uploadFileTo({"ftp"}, path, cb);
+    QCOMPARE(calls, 0);
+    QVERIFY(uploads.pending(job));
+    QTRY_COMPARE_WITH_TIMEOUT(calls, 1, 30000);
+    QVERIFY(!err.isEmpty());
+    QVERIFY(!uploads.pending(job));
+    QVERIFY(!uploads.busy());
+    const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+    QTRY_VERIFY(cache.entryList({"upload-*"}, QDir::Files).isEmpty());
+
+    const quint64 canceled = uploads.uploadFileTo({"ftp", "ftp"}, path, cb);
+    uploads.cancel(canceled);
+    QTRY_COMPARE_WITH_TIMEOUT(calls, 2, 30000);
+    QCOMPARE(err, QString("Upload canceled"));
+    QVERIFY(!uploads.pending(canceled));
+    QVERIFY(!uploads.busy());
+    QTRY_VERIFY(cache.entryList({"upload-*"}, QDir::Files).isEmpty());
 }
 
 QTEST_MAIN(UploadUrlTest)

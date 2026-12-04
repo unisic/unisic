@@ -1562,8 +1562,10 @@ void AnnotationCanvas::setRedactionCovered(int group, bool covered)
     updateImgRect(dirty);
 }
 
-void AnnotationCanvas::setGlyphBoxes(const QVector<OcrWord> &words)
+void AnnotationCanvas::setGlyphBoxes(const QVector<OcrWord> &words, qint64 baseKey)
 {
+    if (baseKey != 0 && baseKey != m_base.cacheKey())
+        return; // the reset in replaceBaseFlattened already re-armed the request
     m_glyphBoxes = words;
     m_glyphBoxesReady = true;
     m_glyphBoxesBaseKey = m_base.cacheKey();

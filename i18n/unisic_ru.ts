@@ -9,25 +9,25 @@
         <translation>Кодирование…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="390"/>
+        <location filename="../src/AppContext.cpp" line="396"/>
         <source>Recording failed: %1</source>
         <translation>Не удалось записать: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="403"/>
+        <location filename="../src/AppContext.cpp" line="409"/>
         <source>Could not move %1 to trash; the file is still on disk</source>
         <translation>Не удалось переместить %1 в корзину; файл остался на диске</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3984"/>
-        <location filename="../src/AppContext.cpp" line="5982"/>
-        <location filename="../src/AppContext.cpp" line="6002"/>
+        <location filename="../src/AppContext.cpp" line="4042"/>
+        <location filename="../src/AppContext.cpp" line="6070"/>
+        <location filename="../src/AppContext.cpp" line="6090"/>
         <source>Copied to clipboard</source>
         <translation>Скопировано в буфер обмена</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="957"/>
-        <location filename="../src/AppContext.cpp" line="982"/>
+        <location filename="../src/AppContext.cpp" line="963"/>
+        <location filename="../src/AppContext.cpp" line="988"/>
         <source>Nothing to recognize</source>
         <translation>Нечего распознавать</translation>
     </message>
@@ -37,79 +37,79 @@
         <translation>Unisic %1 установлен - он запустится при следующем старте</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="960"/>
+        <location filename="../src/AppContext.cpp" line="966"/>
         <source>Recognizing text…</source>
         <translation>Распознавание текста…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="965"/>
+        <location filename="../src/AppContext.cpp" line="971"/>
         <source>No text found</source>
         <translation>Текст не найден</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="968"/>
+        <location filename="../src/AppContext.cpp" line="974"/>
         <source>Text copied</source>
         <translation>Текст скопирован</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1203"/>
+        <location filename="../src/AppContext.cpp" line="1209"/>
         <source>Capture failed: %1</source>
         <translation>Не удалось сделать снимок: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1210"/>
+        <location filename="../src/AppContext.cpp" line="1216"/>
         <source>. Install Unisic (sudo cmake --install build) and launch it from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.</source>
         <translation>. Установите Unisic (sudo cmake --install build) и запустите его из меню приложений, чтобы KDE выдал ему права, и проверьте, что xdg-desktop-portal-kde работает.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1223"/>
+        <location filename="../src/AppContext.cpp" line="1229"/>
         <source>. Install &apos;grim&apos; (works on sway/niri/Hyprland-style compositors) or an xdg-desktop-portal backend for your desktop.</source>
         <translation>. Установите «grim» (работает в композиторах вроде sway/niri/Hyprland) или бэкенд xdg-desktop-portal для вашего рабочего стола.</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="725"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="726"/>
         <source>Dev: text render: %1</source>
         <translation>Dev: отрисовка текста: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="737"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="738"/>
         <source>Dev: keystroke badge: %1; input access: %2</source>
         <translation>Dev: плашка клавиш: %1; доступ к устройствам ввода: %2</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2031"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2050"/>
         <source>Dev: shape edit: %1</source>
         <translation>Dev: правка фигуры: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6919"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="2849"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6468"/>
+        <location filename="../src/AppContext.cpp" line="7007"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2884"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6513"/>
         <source>Quit</source>
         <translation>Выход</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2861"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2896"/>
         <source>Dev: language: %1</source>
         <translation>Dev: язык: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2937"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2972"/>
         <source>Dev: OCR boxes: FAIL (%1)</source>
         <translation>Dev: рамки OCR: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2939"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2974"/>
         <source>Dev: OCR boxes: %1 (%2 glyphs)</source>
         <translation>Dev: рамки OCR: %1 (глифов: %2)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3079"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3114"/>
         <source>Dev: played capture sound &apos;%1&apos;</source>
         <translation>Dev: воспроизведён звук снимка «%1»</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2074"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2093"/>
         <source>Dev: capture on release: %1</source>
         <translation>Dev: снимок при отпускании: %1</translation>
     </message>
@@ -124,46 +124,46 @@
         <translation>Не удалось запустить обновление: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1290"/>
+        <location filename="../src/AppContext.cpp" line="1296"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>Для чтения нажатий клавиш нужен доступ к устройствам ввода. Выполните «%1», затем выйдите из системы и войдите снова.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1645"/>
-        <location filename="../src/AppContext.cpp" line="1647"/>
-        <location filename="../src/AppContext.cpp" line="1734"/>
-        <location filename="../src/AppContext.cpp" line="1736"/>
-        <location filename="../src/AppContext.cpp" line="1746"/>
+        <location filename="../src/AppContext.cpp" line="1651"/>
+        <location filename="../src/AppContext.cpp" line="1653"/>
+        <location filename="../src/AppContext.cpp" line="1740"/>
+        <location filename="../src/AppContext.cpp" line="1742"/>
+        <location filename="../src/AppContext.cpp" line="1752"/>
         <source>Empty capture</source>
         <translation>Пустой снимок</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1704"/>
+        <location filename="../src/AppContext.cpp" line="1710"/>
         <source>No region to re-capture</source>
         <translation>Нет области для повторного снимка</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1705"/>
+        <location filename="../src/AppContext.cpp" line="1711"/>
         <source>No region to re-capture yet - take a region screenshot first</source>
         <translation>Области для повторного снимка ещё нет - сначала сделайте снимок области</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1714"/>
+        <location filename="../src/AppContext.cpp" line="1720"/>
         <source>Region&apos;s screen is no longer connected</source>
         <translation>Экран этой области больше не подключён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1715"/>
+        <location filename="../src/AppContext.cpp" line="1721"/>
         <source>The screen that region was on is no longer connected</source>
         <translation>Экран, на котором была эта область, больше не подключён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1747"/>
+        <location filename="../src/AppContext.cpp" line="1753"/>
         <source>The stored region no longer fits that screen</source>
         <translation>Сохранённая область больше не помещается на этом экране</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1872"/>
+        <location filename="../src/AppContext.cpp" line="1878"/>
         <source>Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.</source>
         <translation>Для записи отдельного окна нужен выбор окна, которого этот рабочий стол не предоставляет - запишите экран или область.</translation>
     </message>
@@ -180,7 +180,7 @@
         <translation type="vanished">нет активного окна</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3228"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3263"/>
         <source>no screen</source>
         <translation>нет экрана</translation>
     </message>
@@ -189,7 +189,7 @@
         <translation type="vanished">Активное окно за пределами экрана - записывать нечего.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2460"/>
+        <location filename="../src/AppContext.cpp" line="2512"/>
         <source>No log file was opened for this run</source>
         <translation>Для этого запуска файл журнала не открывался</translation>
     </message>
@@ -218,27 +218,27 @@
         <translation type="vanished">Необязательно. Установите «wl-clipboard» для самого надёжного копирования в буфер обмена в Wayland.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2511"/>
+        <location filename="../src/AppContext.cpp" line="2563"/>
         <source>OCR language pack</source>
         <translation>Языковой пакет OCR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2512"/>
+        <location filename="../src/AppContext.cpp" line="2564"/>
         <source>Found - text recognition (OCR) is ready.</source>
         <translation>Найден - распознавание текста (OCR) готово.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2513"/>
+        <location filename="../src/AppContext.cpp" line="2565"/>
         <source>Missing. OCR is built in but no Tesseract language pack is installed. Install one, e.g. &quot;tesseract-langpack-eng&quot;.</source>
         <translation>Отсутствует. OCR встроен, но не установлен ни один языковой пакет Tesseract. Установите какой-нибудь, например «tesseract-langpack-eng».</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2516"/>
+        <location filename="../src/AppContext.cpp" line="2568"/>
         <source>OCR auto-language (osd)</source>
         <translation>Автоопределение языка OCR (osd)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2517"/>
+        <location filename="../src/AppContext.cpp" line="2569"/>
         <source>Found - OCR detects the script of each capture automatically.</source>
         <translation>Найден - OCR сам определяет письменность каждого снимка.</translation>
     </message>
@@ -251,12 +251,12 @@
         <translation type="vanished">Dev: значок нажатия клавиш: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="748"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="749"/>
         <source>Dev: custom theme: %1</source>
         <translation>Dev: своя тема: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1215"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1234"/>
         <source>Dev: diagnostics copied (%1 chars)</source>
         <translation>Dev: диагностика скопирована (символов: %1)</translation>
     </message>
@@ -265,37 +265,37 @@
         <translation type="vanished">Dev: проверка системы: проверок %1, отсутствует %2 (из них основных %3)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3010"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3045"/>
         <source>Dev: OCR auto language: %1 (installed: %2; %3; map: %4)</source>
         <translation>Dev: автоязык OCR: %1 (установлено: %2; %3; карта: %4)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3043"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3078"/>
         <source>Dev: OCR engine: %1</source>
         <translation>Dev: движок OCR: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3087"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3122"/>
         <source>Dev: played recording sound &apos;%1&apos;</source>
         <translation>Dev: воспроизведён звук записи «%1»</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3159"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3194"/>
         <source>Dev: full-screen countdown finished - recording would start now</source>
         <translation>Dev: полноэкранный отсчёт закончился - запись началась бы сейчас</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3160"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3195"/>
         <source>Dev: full-screen countdown fell back to a toast (no record-border support)</source>
         <translation>Dev: полноэкранный отсчёт заменён всплывающим сообщением (нет поддержки рамки записи)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3206"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3241"/>
         <source>Dev: active-window geometry needs KWin on the session bus</source>
         <translation>Dev: геометрия активного окна требует KWin на шине сеанса</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3216"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3251"/>
         <source>Dev: active-window geometry FAILED - %1</source>
         <translation>Dev: геометрия активного окна НЕ УДАЛАСЬ - %1</translation>
     </message>
@@ -304,83 +304,83 @@
         <translation type="vanished">Dev: активное окно %1x%2 в %3,%4 (логические) на %5, DPR %6</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3261"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3296"/>
         <source>Dev: ALL notifications are disabled in Settings (Preferences → Show notifications)</source>
         <translation>Dev: ВСЕ уведомления отключены в настройках (Параметры → Показывать уведомления)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3266"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3301"/>
         <source>Dev: stylized cards are off - falling back to a native desktop notification</source>
         <translation>Dev: стилизованные карточки выключены - используется системное уведомление рабочего стола</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3270"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3305"/>
         <source>Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)</source>
         <translation>Dev: карточки сейчас заглушены (действует запрет полноэкранного режима или режима «Не беспокоить»)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4907"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4952"/>
         <source>Dev: added a test history entry</source>
         <translation>Dev: добавлена тестовая запись в историю</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4916"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4961"/>
         <source>Dev: added a STARRED history entry; try Clear all / delete on it</source>
         <translation>Dev: добавлена ИЗБРАННАЯ запись в историю; попробуйте на ней «Очистить всё» и удаление</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4927"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="5160"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4972"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5205"/>
         <source>Dev: couldn&apos;t save the test image</source>
         <translation>Dev: не удалось сохранить тестовое изображение</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5854"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5899"/>
         <source>Dev: template variables: %1</source>
         <translation>Dev: переменные шаблона: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6016"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6061"/>
         <source>Dev: vgy.me support: %1</source>
         <translation>Dev: поддержка vgy.me: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6039"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6084"/>
         <source>Dev: settings round-trip: %1</source>
         <translation>Dev: экспорт и импорт настроек: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6080"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6125"/>
         <source>Dev: uploading a test image to &apos;%1&apos;…</source>
         <translation>Dev: отправка тестового изображения на «%1»…</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6083"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6128"/>
         <source>Dev: upload OK: %1</source>
         <translation>Dev: отправка успешна: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6085"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6130"/>
         <source>Dev: upload failed: %1</source>
         <translation>Dev: не удалось отправить: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6505"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6550"/>
         <source>Alternate hotkey test</source>
         <translation>Проверка запасных горячих клавиш</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6531"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6576"/>
         <source>Dev: alternate hotkeys - %1</source>
         <translation>Dev: запасные горячие клавиши - %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6539"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6584"/>
         <source>Dev: KGlobalAccel not available (backend: %1)</source>
         <translation>Dev: KGlobalAccel недоступен (бэкенд: %1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6540"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6585"/>
         <source>none</source>
         <translation>нет</translation>
     </message>
@@ -389,86 +389,86 @@
         <translation type="vanished">Горячая клавиша занята другим приложением: %1. Выберите другую клавишу в «Настройки → Горячие клавиши» или освободите её в «Параметры системы → Комбинации клавиш».</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6551"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6596"/>
         <source>Hotkeys: all %1 bound in the daemon</source>
         <translation>Горячие клавиши: все %1 зарегистрированы в службе</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6553"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6598"/>
         <source>Hotkeys: %1 of %2 were unbound and have been re-asserted (details in the log)</source>
         <translation>Горячие клавиши: %1 из %2 были потеряны и зарегистрированы заново (подробности в журнале)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3722"/>
-        <location filename="../src/AppContext.cpp" line="3942"/>
-        <location filename="../src/AppContext.cpp" line="5574"/>
+        <location filename="../src/AppContext.cpp" line="3773"/>
+        <location filename="../src/AppContext.cpp" line="4000"/>
+        <location filename="../src/AppContext.cpp" line="5662"/>
         <source>Saved %1</source>
         <translation>Сохранено: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3751"/>
-        <location filename="../src/AppContext.cpp" line="3928"/>
-        <location filename="../src/AppContext.cpp" line="5168"/>
-        <location filename="../src/AppContext.cpp" line="5185"/>
-        <location filename="../src/AppContext.cpp" line="5373"/>
-        <location filename="../src/upload/UploadSources.cpp" line="130"/>
+        <location filename="../src/AppContext.cpp" line="3805"/>
+        <location filename="../src/AppContext.cpp" line="3984"/>
+        <location filename="../src/AppContext.cpp" line="5255"/>
+        <location filename="../src/AppContext.cpp" line="5272"/>
+        <location filename="../src/AppContext.cpp" line="5460"/>
+        <location filename="../src/upload/UploadSources.cpp" line="137"/>
         <source>Upload failed: %1</source>
         <translation>Не удалось отправить: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3872"/>
+        <location filename="../src/AppContext.cpp" line="3928"/>
         <source>Could not save to %1. Check the save folder in Settings</source>
         <translation>Не удалось сохранить в %1. Проверьте папку сохранения в настройках</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4179"/>
+        <location filename="../src/AppContext.cpp" line="4238"/>
         <source>Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif)</source>
         <translation>Изображения (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4180"/>
+        <location filename="../src/AppContext.cpp" line="4239"/>
         <source>Recordings (*.mp4 *.webm *.gif *.mkv *.mov)</source>
         <translation>Записи (*.mp4 *.webm *.gif *.mkv *.mov)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4181"/>
+        <location filename="../src/AppContext.cpp" line="4240"/>
         <source>Images and recordings (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif *.mp4 *.webm *.gif *.mkv *.mov)</source>
         <translation>Изображения и записи (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif *.mp4 *.webm *.gif *.mkv *.mov)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4183"/>
+        <location filename="../src/AppContext.cpp" line="4242"/>
         <location filename="../src/upload/UploadSources.cpp" line="51"/>
         <source>All files (*)</source>
         <translation>Все файлы (*)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4188"/>
+        <location filename="../src/AppContext.cpp" line="4247"/>
         <source>Open an image to edit</source>
         <translation>Открыть изображение для правки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4191"/>
+        <location filename="../src/AppContext.cpp" line="4250"/>
         <source>Open a recording to trim</source>
         <translation>Открыть запись для обрезки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6131"/>
-        <location filename="../src/AppContext.cpp" line="6165"/>
+        <location filename="../src/AppContext.cpp" line="6219"/>
+        <location filename="../src/AppContext.cpp" line="6253"/>
         <source>None of the selected captures are saved on disk.</source>
         <translation>Ни один из выбранных снимков не сохранён на диске.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6135"/>
+        <location filename="../src/AppContext.cpp" line="6223"/>
         <source>Export captures to ZIP</source>
         <translation>Экспорт снимков в ZIP</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6137"/>
+        <location filename="../src/AppContext.cpp" line="6225"/>
         <source>ZIP archive (*.zip)</source>
         <translation>Архив ZIP (*.zip)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6140"/>
+        <location filename="../src/AppContext.cpp" line="6228"/>
         <source>Exporting %1 captures…</source>
         <translation>Экспорт снимков (%1)…</translation>
     </message>
@@ -483,7 +483,7 @@
         <translation>Не удалось создать временную папку: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6194"/>
+        <location filename="../src/AppContext.cpp" line="6282"/>
         <source>Exported %1 captures to %2</source>
         <translation>Экспортировано снимков: %1 в %2</translation>
     </message>
@@ -504,14 +504,14 @@
         <translation>Не удалось запустить программу «zip».</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6325"/>
-        <location filename="../src/AppContext.cpp" line="6623"/>
-        <location filename="../src/AppContext.cpp" line="6914"/>
+        <location filename="../src/AppContext.cpp" line="6413"/>
+        <location filename="../src/AppContext.cpp" line="6711"/>
+        <location filename="../src/AppContext.cpp" line="7002"/>
         <source>Copy last capture</source>
         <translation>Копировать последний снимок</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4029"/>
+        <location filename="../src/AppContext.cpp" line="4088"/>
         <source>Uploaded, link copied</source>
         <translation>Отправлено, ссылка скопирована</translation>
     </message>
@@ -537,390 +537,390 @@
         <translation>Обновите его тем же способом, каким устанавливали Unisic. Нажмите, чтобы открыть.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="371"/>
-        <location filename="../src/AppContext.cpp" line="397"/>
+        <location filename="../src/AppContext.cpp" line="376"/>
+        <location filename="../src/AppContext.cpp" line="403"/>
         <source>Instant replay failed: %1</source>
         <translation>Не удалось сохранить мгновенный повтор: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="411"/>
+        <location filename="../src/AppContext.cpp" line="417"/>
         <source>Your settings file was damaged. It was kept as %1 and the defaults were loaded.</source>
         <translation>Файл настроек был повреждён. Он сохранён как %1, загружены настройки по умолчанию.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1099"/>
+        <location filename="../src/AppContext.cpp" line="1105"/>
         <source>A Unisic window failed to open. Please report this - Settings › General › Activity log has the details.</source>
         <translation>Не удалось открыть окно Unisic. Пожалуйста, сообщите об этом - подробности в «Настройки › Общие › Журнал работы».</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1181"/>
-        <location filename="../src/AppContext.cpp" line="1186"/>
+        <location filename="../src/AppContext.cpp" line="1187"/>
+        <location filename="../src/AppContext.cpp" line="1192"/>
         <source>Capture in %1…</source>
         <translation>Снимок через %1…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1217"/>
+        <location filename="../src/AppContext.cpp" line="1223"/>
         <source>. GNOME is blocking silent screenshots for Unisic - run &quot;flatpak permission-reset screenshot&quot; and retry, and check that xdg-desktop-portal-gnome is running.</source>
         <translation>. GNOME блокирует тихие снимки экрана для Unisic - выполните «flatpak permission-reset screenshot», повторите попытку и проверьте, что xdg-desktop-portal-gnome работает.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1278"/>
+        <location filename="../src/AppContext.cpp" line="1284"/>
         <source>Reading mouse clicks needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>Для чтения щелчков мыши нужен доступ к устройствам ввода. Выполните «%1», затем выйдите из системы и войдите снова.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1433"/>
-        <location filename="../src/AppContext.cpp" line="1446"/>
-        <location filename="../src/AppContext.cpp" line="1478"/>
-        <location filename="../src/AppContext.cpp" line="1488"/>
-        <location filename="../src/AppContext.cpp" line="1573"/>
-        <location filename="../src/AppContext.cpp" line="1584"/>
-        <location filename="../src/AppContext.cpp" line="1626"/>
-        <location filename="../src/AppContext.cpp" line="1637"/>
-        <location filename="../src/AppContext.cpp" line="1682"/>
-        <location filename="../src/AppContext.cpp" line="1726"/>
-        <location filename="../src/AppContext.cpp" line="1782"/>
-        <location filename="../src/AppContext.cpp" line="1793"/>
+        <location filename="../src/AppContext.cpp" line="1439"/>
+        <location filename="../src/AppContext.cpp" line="1452"/>
+        <location filename="../src/AppContext.cpp" line="1484"/>
+        <location filename="../src/AppContext.cpp" line="1494"/>
+        <location filename="../src/AppContext.cpp" line="1579"/>
+        <location filename="../src/AppContext.cpp" line="1590"/>
+        <location filename="../src/AppContext.cpp" line="1632"/>
+        <location filename="../src/AppContext.cpp" line="1643"/>
+        <location filename="../src/AppContext.cpp" line="1688"/>
+        <location filename="../src/AppContext.cpp" line="1732"/>
+        <location filename="../src/AppContext.cpp" line="1788"/>
+        <location filename="../src/AppContext.cpp" line="1799"/>
         <location filename="../src/main.cpp" line="358"/>
         <source>Another capture is already active</source>
         <translation>Другой снимок уже выполняется</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1509"/>
-        <location filename="../src/AppContext.cpp" line="1540"/>
-        <location filename="../src/AppContext.cpp" line="1604"/>
+        <location filename="../src/AppContext.cpp" line="1515"/>
+        <location filename="../src/AppContext.cpp" line="1546"/>
+        <location filename="../src/AppContext.cpp" line="1610"/>
         <source>Capture canceled</source>
         <translation>Снимок отменён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1975"/>
+        <location filename="../src/AppContext.cpp" line="1989"/>
         <source>Start instant replay first</source>
         <translation>Сначала запустите мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1983"/>
+        <location filename="../src/AppContext.cpp" line="1997"/>
         <source>Saving instant replay…</source>
         <translation>Сохранение мгновенного повтора…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2221"/>
-        <location filename="../src/AppContext.cpp" line="2231"/>
+        <location filename="../src/AppContext.cpp" line="2262"/>
+        <location filename="../src/AppContext.cpp" line="2282"/>
         <source>Recording in %1…</source>
         <translation>Запись через %1…</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="755"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="756"/>
         <source>Dev: clipboard paste: %1</source>
         <translation>Dev: вставка из буфера обмена: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="766"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="767"/>
         <source>Dev: capture delay: %1</source>
         <translation>Dev: задержка снимка: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="785"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="786"/>
         <source>Dev: copy as: %1</source>
         <translation>Dev: копировать как: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="794"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="795"/>
         <source>Dev: watermark: %1</source>
         <translation>Dev: водяной знак: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="838"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="839"/>
         <source>Dev: watermark preview: %1</source>
         <translation>Dev: предпросмотр водяного знака: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="845"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="846"/>
         <source>Dev: callout: %1</source>
         <translation>Dev: выноска: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="852"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="853"/>
         <source>Dev: Shift snap: %1</source>
         <translation>Dev: привязка по Shift: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="860"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="861"/>
         <source>Dev: pen line click: %1</source>
         <translation>Dev: линия пером по щелчку: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1228"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1247"/>
         <source>Dev: system check: %1 checks, %2 missing</source>
         <translation>Dev: проверка системы: проверок %1, отсутствует %2</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1244"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1263"/>
         <source>Dev: do not disturb: unsupported on this desktop</source>
         <translation>Dev: «Не беспокоить»: не поддерживается этим рабочим столом</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1251"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1270"/>
         <source>Dev: do not disturb: %1</source>
         <translation>Dev: «Не беспокоить»: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1268"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1287"/>
         <source>Dev: external action: %1</source>
         <translation>Dev: внешнее действие: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1276"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1295"/>
         <source>Dev: external action timeout: %1</source>
         <translation>Dev: тайм-аут внешнего действия: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1287"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1306"/>
         <source>Dev: task preset: %1</source>
         <translation>Dev: набор задач: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1304"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1323"/>
         <source>Dev: CLI output: %1</source>
         <translation>Dev: вывод из командной строки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1312"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1331"/>
         <source>Dev: measure tools: %1</source>
         <translation>Dev: инструменты измерения: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1351"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1370"/>
         <source>Dev: per-app audio: %1</source>
         <translation>Dev: звук по приложениям: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1360"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1379"/>
         <source>Dev: instant replay: recording unavailable</source>
         <translation>Dev: мгновенный повтор: запись недоступна</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1393"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1412"/>
         <source>Dev: trim recording: ffmpeg unavailable</source>
         <translation>Dev: обрезка записи: ffmpeg недоступен</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1404"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="1412"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1423"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1431"/>
         <source>Dev: trim recording: FAIL</source>
         <translation>Dev: обрезка записи: FAIL</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1429"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1448"/>
         <source>Dev: trim cut: %1</source>
         <translation>Dev: вырезка при обрезке: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1511"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1530"/>
         <source>Dev: pause excise: %1</source>
         <translation>Dev: вырезание пауз: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1712"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1731"/>
         <source>Dev: audio capture: %1</source>
         <translation>Dev: захват звука: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1913"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1932"/>
         <source>Dev: screenshot cursor: %1</source>
         <translation>Dev: курсор на снимке: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2116"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2135"/>
         <source>Dev: overlay mode badge: %1</source>
         <translation>Dev: значок режима оверлея: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2287"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2306"/>
         <source>Dev: overlay preview: %1</source>
         <translation>Dev: предпросмотр слоя: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2336"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2355"/>
         <source>Dev: magnifier: %1</source>
         <translation>Dev: лупа: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2568"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2587"/>
         <source>Dev: eyedropper: %1</source>
         <translation>Dev: пипетка: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2636"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2655"/>
         <source>Dev: pixel loupe: %1</source>
         <translation>Dev: пиксельная лупа: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2870"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2905"/>
         <source>Dev: update check: %1</source>
         <translation>Dev: проверка обновлений: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2897"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2932"/>
         <source>Dev: auto-restart gate: idle - an installed update would restart now</source>
         <translation>Dev: условие автоперезапуска: простой - установленное обновление перезапустилось бы сейчас</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2898"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2933"/>
         <source>Dev: auto-restart gate: deferred (%1)</source>
         <translation>Dev: условие автоперезапуска: отложено (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2925"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2960"/>
         <source>Dev: staged update: PASS (%1)</source>
         <translation>Dev: подготовленное обновление: PASS (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2926"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2961"/>
         <source>Dev: staged update: FAIL (%1)</source>
         <translation>Dev: подготовленное обновление: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2975"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3010"/>
         <source>Dev: auto-redact: FAIL (%1)</source>
         <translation>Dev: автоскрытие: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2976"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3011"/>
         <source>Dev: auto-redact: %1</source>
         <translation>Dev: автоскрытие: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3668"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3703"/>
         <source>Dev: editor layouts %1</source>
         <translation>Dev: компоновки редактора %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3819"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3854"/>
         <source>Dev: editor chrome %1</source>
         <translation>Dev: элементы редактора %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4465"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4504"/>
         <source>Dev: auto-redact review %1</source>
         <translation>Dev: проверка автоскрытия %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4484"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4523"/>
         <source>Dev: sticker library %1</source>
         <translation>Dev: библиотека стикеров %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4503"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4542"/>
         <source>Dev: shape menu %1</source>
         <translation>Dev: меню фигуры %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4522"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4561"/>
         <source>Dev: shape groups %1</source>
         <translation>Dev: группы фигур %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4884"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4929"/>
         <source>Dev: header search %1</source>
         <translation>Dev: поиск в заголовке %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4892"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4937"/>
         <source>Dev: capture page layout %1</source>
         <translation>Dev: компоновка страницы «Снимок» %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5013"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5058"/>
         <source>Dev: copy recording file: %1</source>
         <translation>Dev: копировать файл записи: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5199"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5244"/>
         <source>Dev: preview screen hop: %1</source>
         <translation>Dev: перенос предпросмотра на другой экран: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6002"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6047"/>
         <source>Dev: screenshot statistics: %1</source>
         <translation>Dev: статистика снимков: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6024"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6069"/>
         <source>Dev: GitHub Pages support: %1</source>
         <translation>Dev: поддержка GitHub Pages: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6032"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6077"/>
         <source>Dev: Failure Chain: %1</source>
         <translation>Dev: Цепочка отказов: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6484"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6529"/>
         <source>Dev: tray menu: %1</source>
         <translation>Dev: меню в трее: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6548"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6593"/>
         <source>Dev: %1 hotkey conflicts, %2 rows marked on the Hotkeys pane (details in the log)</source>
         <translation>Dev: конфликтов горячих клавиш: %1, отмечено строк в разделе «Горячие клавиши»: %2 (подробности в журнале)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6680"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6725"/>
         <source>Dev: native hotkeys: %1</source>
         <translation>Dev: системные горячие клавиши: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="8130"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="8190"/>
         <source>Dev: scrolling hand-off: %1</source>
         <translation>Dev: передача прокрутки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="8137"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="8197"/>
         <source>Dev: scrolling stitch: %1</source>
         <translation>Dev: объединение при прокрутке: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2642"/>
+        <location filename="../src/AppContext.cpp" line="2694"/>
         <source>recording</source>
         <translation>идёт запись</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2644"/>
+        <location filename="../src/AppContext.cpp" line="2696"/>
         <source>capture in progress</source>
         <translation>выполняется снимок</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2646"/>
+        <location filename="../src/AppContext.cpp" line="2698"/>
         <source>selection overlay open</source>
         <translation>открыт слой выделения</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2648"/>
+        <location filename="../src/AppContext.cpp" line="2700"/>
         <source>editor windows open</source>
         <translation>открыты окна редактора</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2650"/>
+        <location filename="../src/AppContext.cpp" line="2702"/>
         <source>main window visible</source>
         <translation>главное окно на экране</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2950"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2985"/>
         <source>Dev: OCR highlight + redact: FAIL (%1)</source>
         <translation>Dev: подсветка и скрытие через OCR: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2951"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2986"/>
         <source>Dev: OCR highlight + redact: %1</source>
         <translation>Dev: подсветка и скрытие через OCR: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2960"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2995"/>
         <source>Dev: cursor overlay: %1</source>
         <translation>Dev: слой курсора: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2967"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3002"/>
         <source>Dev: style presets: %1</source>
         <translation>Dev: наборы стилей: %1</translation>
     </message>
@@ -933,279 +933,279 @@
         <translation type="vanished">Dev: шаблон автоскрытия: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3051"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3086"/>
         <source>Dev: ZIP export: SKIP (zip not installed)</source>
         <translation>Dev: экспорт в ZIP: SKIP (zip не установлен)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3065"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3100"/>
         <source>Dev: ZIP export: %1</source>
         <translation>Dev: экспорт в ZIP: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3066"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3101"/>
         <source>PASS (%1)</source>
         <translation>PASS (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3066"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3101"/>
         <source>FAIL (%1)</source>
         <translation>FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3095"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3130"/>
         <source>Dev: played record-start sound &apos;%1&apos;</source>
         <translation>Dev: воспроизведён звук начала записи «%1»</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3103"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3138"/>
         <source>Dev: played the fixed trash sound</source>
         <translation>Dev: воспроизведён стандартный звук удаления</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3111"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="3143"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3146"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3178"/>
         <source>Dev: countdown is 0s (off) - set it in Recording settings</source>
         <translation>Dev: обратный отсчёт равен 0 с (выключен) - задайте его в настройках записи</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3134"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3169"/>
         <source>Dev: countdown finished - recording would start now</source>
         <translation>Dev: обратный отсчёт закончился - запись началась бы сейчас</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3172"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3207"/>
         <source>Save capture (dev test)</source>
         <translation>Сохранить снимок (тест разработчика)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3860"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="3174"/>
+        <location filename="../src/AppContext.cpp" line="3916"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3209"/>
         <source>Images (*.png *.jpg *.jpeg *.webp)</source>
         <translation>Изображения (*.png *.jpg *.jpeg *.webp)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3176"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3211"/>
         <source>Dev: save dialog canceled</source>
         <translation>Dev: диалог сохранения отменён</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3181"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3216"/>
         <source>Dev: save FAILED</source>
         <translation>Dev: сохранить НЕ УДАЛОСЬ</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3182"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3217"/>
         <source>Dev: saved to %1</source>
         <translation>Dev: сохранено в %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3194"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3229"/>
         <source>Dev: next file = %1/%2 (counter=%3, subfolders=%4, stripMeta=%5)</source>
         <translation>Dev: следующий файл = %1/%2 (счётчик=%3, подпапки=%4, stripMeta=%5)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3197"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="3198"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3232"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3233"/>
         <source>on</source>
         <translation>вкл</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3197"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="3198"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3232"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3233"/>
         <source>off</source>
         <translation>выкл</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3226"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3261"/>
         <source>Dev: active window %1x%2 at %3,%4 (logical) on %5, DPR %6; overlay selects %7x%8 at %9,%10</source>
         <translation>Dev: активное окно %1x%2 в %3,%4 (логические) на %5, DPR %6; наложение выделяет %7x%8 в %9,%10</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3240"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3275"/>
         <source>Dev: card preview needs the stylized card enabled (Preferences → Show notifications / capture card)</source>
         <translation>Dev: для предпросмотра карточки нужна включённая стилизованная карточка (Параметры → Показывать уведомления / карточку снимка)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3246"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3281"/>
         <source>Dev: card preview FAILED (no card was created)</source>
         <translation>Dev: предпросмотр карточки НЕ УДАЛСЯ (карточка не создана)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3249"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3284"/>
         <source>Dev: card preview - withdrawing in 3 s</source>
         <translation>Dev: предпросмотр карточки - закроется через 3 с</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="3443"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="3478"/>
         <source>Dev: editor zoom %1</source>
         <translation>Dev: масштаб редактора: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4669"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4708"/>
         <source>Dev: leave filename field %1</source>
         <translation>Dev: выход из поля имени файла: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4944"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="4989"/>
         <source>Dev: history drag payload: %1</source>
         <translation>Dev: содержимое перетаскивания из истории: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4969"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5014"/>
         <source>Dev: notification drag payload: %1</source>
         <translation>Dev: содержимое перетаскивания из уведомления: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="4987"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5032"/>
         <source>Dev: copy last capture: %1</source>
         <translation>Dev: копировать последний снимок: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5025"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5070"/>
         <source>Dev: Klipper clipboard history: %1</source>
         <translation>Dev: история буфера обмена Klipper: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5132"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5177"/>
         <source>Dev: record border: unsupported on this compositor</source>
         <translation>Dev: рамка записи: не поддерживается этим композитором</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5145"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5190"/>
         <source>Dev: record border shown for 4 s</source>
         <translation>Dev: рамка записи показана на 4 с</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5146"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5191"/>
         <source>Dev: record border FAILED to show</source>
         <translation>Dev: рамку записи показать НЕ УДАЛОСЬ</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5995"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6040"/>
         <source>Dev: history search + filters: %1</source>
         <translation>Dev: поиск и фильтры в истории: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6009"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6054"/>
         <source>Dev: Imgur Client-ID guard: %1</source>
         <translation>Dev: защита от встроенного Imgur Client-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3858"/>
+        <location filename="../src/AppContext.cpp" line="3914"/>
         <source>Save capture</source>
         <translation>Сохранить снимок</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3845"/>
-        <location filename="../src/AppContext.cpp" line="3864"/>
+        <location filename="../src/AppContext.cpp" line="3901"/>
+        <location filename="../src/AppContext.cpp" line="3920"/>
         <source>Could not save to %1</source>
         <translation>Не удалось сохранить в %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1261"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1280"/>
         <source>Dev: hide while capturing: %1</source>
         <translation>Dev: скрывать во время снимка: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3980"/>
+        <location filename="../src/AppContext.cpp" line="4038"/>
         <source>No capture to copy yet</source>
         <translation>Пока нечего копировать</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4020"/>
+        <location filename="../src/AppContext.cpp" line="4079"/>
         <source>%1 failed, uploaded to %2. %3</source>
         <translation>Ошибка на %1, отправлено на %2. %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4031"/>
+        <location filename="../src/AppContext.cpp" line="4090"/>
         <source>%1 failed, uploaded to %2, link copied. %3</source>
         <translation>Ошибка на %1, отправлено на %2, ссылка скопирована. %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4033"/>
+        <location filename="../src/AppContext.cpp" line="4092"/>
         <source>Uploaded: %1</source>
         <translation>Отправлено: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4035"/>
+        <location filename="../src/AppContext.cpp" line="4094"/>
         <source>%1 failed, uploaded to %2: %3. %4</source>
         <translation>Ошибка на %1, отправлено на %2: %3. %4</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4850"/>
+        <location filename="../src/AppContext.cpp" line="4924"/>
         <source>Can&apos;t open %1 for editing</source>
         <translation>Не удалось открыть %1 для правки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4860"/>
+        <location filename="../src/AppContext.cpp" line="4934"/>
         <source>Can&apos;t open %1 for preview</source>
         <translation>Не удалось открыть %1 для предпросмотра</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5030"/>
+        <location filename="../src/AppContext.cpp" line="5104"/>
         <source>Sounds (*.wav *.ogg *.oga)</source>
         <translation>Звуки (*.wav *.ogg *.oga)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5031"/>
+        <location filename="../src/AppContext.cpp" line="5105"/>
         <source>Sounds (*.wav)</source>
         <translation>Звуки (*.wav)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5033"/>
+        <location filename="../src/AppContext.cpp" line="5107"/>
         <source>Add capture sound</source>
         <translation>Добавить звук снимка</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5040"/>
+        <location filename="../src/AppContext.cpp" line="5114"/>
         <source>Unsupported sound format (use WAV or OGG)</source>
         <translation>Неподдерживаемый формат звука (нужен WAV или OGG)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5049"/>
+        <location filename="../src/AppContext.cpp" line="5123"/>
         <source>Could not copy the sound file</source>
         <translation>Не удалось скопировать звуковой файл</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5053"/>
+        <location filename="../src/AppContext.cpp" line="5127"/>
         <source>Added capture sound &quot;%1&quot;</source>
         <translation>Добавлен звук снимка «%1»</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5061"/>
+        <location filename="../src/AppContext.cpp" line="5135"/>
         <source>Can&apos;t open %1 to copy</source>
         <translation>Не удалось открыть %1 для копирования</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5065"/>
+        <location filename="../src/AppContext.cpp" line="5139"/>
         <source>Image copied</source>
         <translation>Изображение скопировано</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5072"/>
-        <location filename="../src/AppContext.cpp" line="5994"/>
+        <location filename="../src/AppContext.cpp" line="5146"/>
+        <location filename="../src/AppContext.cpp" line="6082"/>
         <source>Save the capture first to copy its file path</source>
         <translation>Сначала сохраните снимок, чтобы скопировать путь к файлу</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5143"/>
+        <location filename="../src/AppContext.cpp" line="5228"/>
         <source>Uploading %1…</source>
         <translation>Отправка %1…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4018"/>
+        <location filename="../src/AppContext.cpp" line="4077"/>
         <source>Uploaded</source>
         <translation>Отправлено</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5311"/>
+        <location filename="../src/AppContext.cpp" line="5398"/>
         <source>Couldn&apos;t open preview</source>
         <translation>Не удалось открыть предпросмотр</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5729"/>
-        <location filename="../src/AppContext.cpp" line="5815"/>
+        <location filename="../src/AppContext.cpp" line="5817"/>
+        <location filename="../src/AppContext.cpp" line="5903"/>
         <source>Saved as PNG to keep transparency</source>
         <translation>Сохранено в PNG, чтобы сохранить прозрачность</translation>
     </message>
@@ -1214,22 +1214,22 @@
         <translation type="vanished">Нет подходящей ссылки для QR-кода</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5970"/>
+        <location filename="../src/AppContext.cpp" line="6058"/>
         <source>Could not create QR code</source>
         <translation>Не удалось создать QR-код</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5974"/>
+        <location filename="../src/AppContext.cpp" line="6062"/>
         <source>QR code preview</source>
         <translation>Предпросмотр QR-кода</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6014"/>
+        <location filename="../src/AppContext.cpp" line="6102"/>
         <source>Save or upload the capture first to copy it as a link</source>
         <translation>Сначала сохраните или отправьте снимок, чтобы скопировать ссылку на него</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3952"/>
+        <location filename="../src/AppContext.cpp" line="4010"/>
         <source>Could not encode the capture</source>
         <translation>Не удалось закодировать снимок</translation>
     </message>
@@ -1239,14 +1239,14 @@
         <translation>Обновление установится в фоне. Нажмите, чтобы открыть Unisic.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="236"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="240"/>
         <location filename="../src/AppContext.cpp" line="314"/>
         <source>%1 s</source>
         <translation>%1 с</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="61"/>
-        <location filename="../qml/pages/ClipsPage.qml" line="237"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="241"/>
         <location filename="../src/AppContext.cpp" line="314"/>
         <source>%1 min</source>
         <translation>%1 мин</translation>
@@ -1274,234 +1274,234 @@
         <translation>Мгновенный повтор выключен</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="372"/>
+        <location filename="../src/AppContext.cpp" line="377"/>
         <source>Clip not saved</source>
         <translation>Клип не сохранён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1520"/>
-        <location filename="../src/AppContext.cpp" line="1521"/>
+        <location filename="../src/AppContext.cpp" line="1526"/>
+        <location filename="../src/AppContext.cpp" line="1527"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>Область слишком мала для захвата с прокруткой</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1926"/>
+        <location filename="../src/AppContext.cpp" line="1940"/>
         <source>No window to record. Click the window first, then start the recording.</source>
         <translation>Нет окна для записи. Сначала щёлкните по окну, затем начните запись.</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="69"/>
-        <location filename="../src/AppContext.cpp" line="1981"/>
+        <location filename="../src/AppContext.cpp" line="1995"/>
         <source>Saving clip…</source>
         <translation>Сохранение клипа…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2495"/>
-        <location filename="../src/AppContext.cpp" line="2506"/>
+        <location filename="../src/AppContext.cpp" line="2547"/>
+        <location filename="../src/AppContext.cpp" line="2558"/>
         <source>Found.</source>
         <translation>Найдено.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2496"/>
-        <location filename="../src/AppContext.cpp" line="2507"/>
+        <location filename="../src/AppContext.cpp" line="2548"/>
+        <location filename="../src/AppContext.cpp" line="2559"/>
         <source>Missing from this install: %1.</source>
         <translation>Отсутствует в этой установке: %1.</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="79"/>
-        <location filename="../src/AppContext.cpp" line="3727"/>
+        <location filename="../src/AppContext.cpp" line="3778"/>
         <source>Clip saved</source>
         <translation>Клип сохранён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3731"/>
+        <location filename="../src/AppContext.cpp" line="3782"/>
         <source>Session saved</source>
         <translation>Сеанс сохранён</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4115"/>
+        <location filename="../src/AppContext.cpp" line="4174"/>
         <source>Choose watermark image</source>
         <translation>Выберите изображение водяного знака</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4116"/>
+        <location filename="../src/AppContext.cpp" line="4175"/>
         <source>Images (*.png *.svg *.svgz *.jpg *.jpeg *.webp)</source>
         <translation>Изображения (*.png *.svg *.svgz *.jpg *.jpeg *.webp)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4124"/>
+        <location filename="../src/AppContext.cpp" line="4183"/>
         <source>The watermark image is invalid or too large</source>
         <translation>Изображение водяного знака повреждено или слишком велико</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4129"/>
+        <location filename="../src/AppContext.cpp" line="4188"/>
         <source>Could not load the watermark image</source>
         <translation>Не удалось загрузить изображение водяного знака</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4195"/>
+        <location filename="../src/AppContext.cpp" line="4254"/>
         <source>Open image or recording</source>
         <translation>Открыть изображение или запись</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4229"/>
-        <location filename="../src/AppContext.cpp" line="4272"/>
+        <location filename="../src/AppContext.cpp" line="4288"/>
+        <location filename="../src/AppContext.cpp" line="4331"/>
         <source>Unisic cannot edit this file type</source>
         <translation>Unisic не умеет править файлы этого типа</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4365"/>
+        <location filename="../src/AppContext.cpp" line="4424"/>
         <source>Recording file not found</source>
         <translation>Файл записи не найден</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4370"/>
-        <location filename="../src/AppContext.cpp" line="4426"/>
+        <location filename="../src/AppContext.cpp" line="4429"/>
+        <location filename="../src/AppContext.cpp" line="4485"/>
         <source>Trimming requires ffprobe from the ffmpeg package</source>
         <translation>Для обрезки нужен ffprobe из пакета ffmpeg</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4415"/>
+        <location filename="../src/AppContext.cpp" line="4474"/>
         <source>Could not read the recording duration</source>
         <translation>Не удалось определить длительность записи</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4614"/>
+        <location filename="../src/AppContext.cpp" line="4678"/>
         <source>Invalid trim range</source>
         <translation>Неверный диапазон обрезки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4474"/>
-        <location filename="../src/AppContext.cpp" line="4520"/>
-        <location filename="../src/AppContext.cpp" line="4618"/>
+        <location filename="../src/AppContext.cpp" line="4533"/>
+        <location filename="../src/AppContext.cpp" line="4579"/>
+        <location filename="../src/AppContext.cpp" line="4682"/>
         <source>Trimming requires ffmpeg</source>
         <translation>Для обрезки нужен ffmpeg</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1326"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1345"/>
         <source>Dev: hardware encoder: %1 (auto→%2, nvenc=%3, vaapi=%4, av1-nvenc=%5)</source>
         <translation>Dev: аппаратный кодировщик: %1 (auto→%2, nvenc=%3, vaapi=%4, av1-nvenc=%5)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1343"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1362"/>
         <source>Dev: recording encoder frozen (SIGSTOP) - press Stop to exercise the watchdog</source>
         <translation>Dev: кодировщик записи заморожен (SIGSTOP) - нажмите «Стоп», чтобы проверить сторожевой таймер</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1344"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1363"/>
         <source>Dev: no live recording encoder to freeze - start a recording first</source>
         <translation>Dev: нет работающего кодировщика записи для заморозки - сначала начните запись</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1590"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1609"/>
         <source>Dev: video quality scale: %1</source>
         <translation>Dev: шкала качества видео: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1597"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1616"/>
         <source>Dev: separate audio tracks: %1</source>
         <translation>Dev: раздельные звуковые дорожки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1610"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1629"/>
         <source>System audio</source>
         <translation>Системный звук</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1610"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1629"/>
         <source>Microphone</source>
         <translation>Микрофон</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4665"/>
-        <location filename="../src/AppContext.cpp" line="4785"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="1610"/>
+        <location filename="../src/AppContext.cpp" line="4731"/>
+        <location filename="../src/AppContext.cpp" line="4854"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1629"/>
         <source>Mix</source>
         <translation>Микс</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1695"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="1702"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1714"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1721"/>
         <source>Dev: audio inputs: %1</source>
         <translation>Dev: аудиовходы: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1814"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1833"/>
         <source>Dev: trim audio edit: %1</source>
         <translation>Dev: правка звука в обрезке: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2909"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2944"/>
         <source>Dev: installer update: checking…</source>
         <translation>Dev: обновление через установщик: проверка…</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2911"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2946"/>
         <source>Dev: installer update: PASS (%1)</source>
         <translation>Dev: обновление через установщик: PASS (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2912"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2947"/>
         <source>Dev: installer update: FAIL (%1)</source>
         <translation>Dev: обновление через установщик: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5042"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5087"/>
         <source>memory only</source>
         <translation>только в памяти</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5044"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5089"/>
         <source>Dev: log FAILED to redact a secret</source>
         <translation>Dev: журнал НЕ скрыл секрет</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5045"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5090"/>
         <source>Dev: log OK (%1 lines) - %2</source>
         <translation>Dev: журнал в порядке (строк: %1) - %2</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5061"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5106"/>
         <source>Dev: crash report: could not open a temp file</source>
         <translation>Dev: отчёт о сбое: не удалось открыть временный файл</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5073"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5118"/>
         <source>Dev: crash report renders - opened it in the file manager</source>
         <translation>Dev: отчёт о сбое формируется - открыт в файловом менеджере</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5074"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5119"/>
         <source>Dev: crash report is malformed</source>
         <translation>Dev: отчёт о сбое повреждён</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5097"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5142"/>
         <source>Dev: show in folder: check the file is selected in the file manager</source>
         <translation>Dev: показать в папке: проверьте, что файл выделен в файловом менеджере</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5105"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5150"/>
         <source>Dev: KWin record: interface not granted (desktop file / not KWin)</source>
         <translation>Dev: запись через KWin: интерфейс не выдан (файл .desktop или это не KWin)</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5114"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5159"/>
         <source>Dev: KWin record: stream request failed</source>
         <translation>Dev: запись через KWin: не удалось запросить поток</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5118"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5163"/>
         <source>Dev: KWin record OK - PipeWire node %1, no portal dialog</source>
         <translation>Dev: запись через KWin в порядке - узел PipeWire %1, без диалога портала</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5122"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5167"/>
         <source>Dev: KWin record failed: %1</source>
         <translation>Dev: запись через KWin не удалась: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5739"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5784"/>
         <source>Dev: curl destination: %1</source>
         <translation>Dev: назначение curl: %1</translation>
     </message>
@@ -1510,42 +1510,42 @@
         <translation type="vanished">Dev: переменные загрузки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5905"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="5950"/>
         <source>Dev: still GIF: %1</source>
         <translation>Dev: статичный GIF: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="5988"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6033"/>
         <source>Dev: image conversion: %1</source>
         <translation>Dev: конвертация изображения: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6073"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6118"/>
         <source>Dev: install channel: %1</source>
         <translation>Dev: канал установки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6137"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6182"/>
         <source>Dev: server test upload: %1</source>
         <translation>Dev: тестовая отправка на сервер: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6313"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6358"/>
         <source>Dev: drop import: %1</source>
         <translation>Dev: импорт перетаскиванием: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6396"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6441"/>
         <source>Dev: paste import: %1</source>
         <translation>Dev: импорт вставкой: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6492"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6537"/>
         <source>Dev: record page mode: %1</source>
         <translation>Dev: режим страницы записи: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6672"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6717"/>
         <source>Dev: X11 record grab: %1</source>
         <translation>Dev: захват записи в X11: %1</translation>
     </message>
@@ -1554,231 +1554,231 @@
         <translation type="vanished">Dev: горячие клавиши X11: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4211"/>
-        <location filename="../src/AppContext.cpp" line="5537"/>
+        <location filename="../src/AppContext.cpp" line="4270"/>
+        <location filename="../src/AppContext.cpp" line="5625"/>
         <location filename="../src/upload/UploadSources.cpp" line="61"/>
         <source>Can&apos;t find %1</source>
         <translation>Не удалось найти %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4218"/>
-        <location filename="../src/AppContext.cpp" line="4271"/>
+        <location filename="../src/AppContext.cpp" line="4277"/>
+        <location filename="../src/AppContext.cpp" line="4330"/>
         <source>Unisic opens files, not folders</source>
         <translation>Unisic открывает файлы, а не папки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4248"/>
+        <location filename="../src/AppContext.cpp" line="4307"/>
         <source>Unisic can only open files from this computer</source>
         <translation>Unisic может открывать файлы только с этого компьютера</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4249"/>
+        <location filename="../src/AppContext.cpp" line="4308"/>
         <source>Nothing to open in that drop</source>
         <translation>В перетащенном нет ничего, что можно открыть</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4292"/>
+        <location filename="../src/AppContext.cpp" line="4351"/>
         <source>Opened %1. Drop one file at a time to open the others.</source>
         <translation>Открыт %1. Перетаскивайте по одному файлу, чтобы открыть остальные.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4294"/>
+        <location filename="../src/AppContext.cpp" line="4353"/>
         <source>Opened %1. Nothing else in that drop is a file Unisic can open.</source>
         <translation>Открыт %1. Больше в перетащенном нет файлов, которые Unisic может открыть.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4324"/>
-        <location filename="../src/upload/UploadSources.cpp" line="137"/>
+        <location filename="../src/AppContext.cpp" line="4383"/>
+        <location filename="../src/upload/UploadSources.cpp" line="144"/>
         <source>The clipboard is empty</source>
         <translation>Буфер обмена пуст</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4359"/>
+        <location filename="../src/AppContext.cpp" line="4418"/>
         <source>The clipboard holds no image to paste</source>
         <translation>В буфере обмена нет изображения для вставки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4565"/>
-        <location filename="../src/AppContext.cpp" line="4580"/>
-        <location filename="../src/AppContext.cpp" line="4676"/>
+        <location filename="../src/AppContext.cpp" line="4625"/>
+        <location filename="../src/AppContext.cpp" line="4642"/>
+        <location filename="../src/AppContext.cpp" line="4743"/>
         <source>Trim failed: %1</source>
         <translation>Не удалось обрезать: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4644"/>
+        <location filename="../src/AppContext.cpp" line="4710"/>
         <source>Trimming recording…</source>
         <translation>Обрезка записи…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4810"/>
+        <location filename="../src/AppContext.cpp" line="4884"/>
         <source>External action failed: %1</source>
         <translation>Внешнее действие не выполнено: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4816"/>
+        <location filename="../src/AppContext.cpp" line="4890"/>
         <source>External action created %1</source>
         <translation>Внешнее действие создало %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4818"/>
+        <location filename="../src/AppContext.cpp" line="4892"/>
         <source>External action finished</source>
         <translation>Внешнее действие завершено</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4836"/>
+        <location filename="../src/AppContext.cpp" line="4910"/>
         <source>Could not prepare the external action input</source>
         <translation>Не удалось подготовить данные для внешнего действия</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5159"/>
+        <location filename="../src/AppContext.cpp" line="5246"/>
         <source>Could not encode %1 for upload</source>
         <translation>Не удалось закодировать %1 для отправки</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5374"/>
+        <location filename="../src/AppContext.cpp" line="5461"/>
         <source>Upload to %1 failed: %2</source>
         <translation>Не удалось отправить на %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5541"/>
+        <location filename="../src/AppContext.cpp" line="5629"/>
         <source>Already a %1 file</source>
         <translation>Это уже файл %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5550"/>
+        <location filename="../src/AppContext.cpp" line="5638"/>
         <source>%1 is animated. Trim it instead</source>
         <translation>%1 анимирован. Обрежьте его вместо этого</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5555"/>
+        <location filename="../src/AppContext.cpp" line="5643"/>
         <source>Can&apos;t read %1</source>
         <translation>Не удалось прочитать %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5568"/>
+        <location filename="../src/AppContext.cpp" line="5656"/>
         <source>Couldn&apos;t convert %1</source>
         <translation>Не удалось преобразовать %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5663"/>
+        <location filename="../src/AppContext.cpp" line="5751"/>
         <source>Over %1 MB, so it was converted to %2 (%3 instead of %4)</source>
         <translation>Больше %1 МБ, поэтому файл сконвертирован в %2 (%3 вместо %4)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5682"/>
+        <location filename="../src/AppContext.cpp" line="5770"/>
         <source>GIF needs ffmpeg. Use Save as to write another format</source>
         <translation>Для GIF нужен ffmpeg. Используйте Сохранить как, чтобы записать другой формат</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5683"/>
+        <location filename="../src/AppContext.cpp" line="5771"/>
         <source>Can&apos;t write %1 back as %2. Use Save as</source>
         <translation>Не удаётся записать %1 обратно как %2. Используйте Сохранить как</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5693"/>
-        <location filename="../src/AppContext.cpp" line="5698"/>
-        <location filename="../src/AppContext.cpp" line="5758"/>
-        <location filename="../src/AppContext.cpp" line="5763"/>
+        <location filename="../src/AppContext.cpp" line="5781"/>
+        <location filename="../src/AppContext.cpp" line="5786"/>
+        <location filename="../src/AppContext.cpp" line="5846"/>
+        <location filename="../src/AppContext.cpp" line="5851"/>
         <source>Can&apos;t write %1</source>
         <translation>Не удаётся записать %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5731"/>
-        <location filename="../src/AppContext.cpp" line="5817"/>
+        <location filename="../src/AppContext.cpp" line="5819"/>
+        <location filename="../src/AppContext.cpp" line="5905"/>
         <source>GIF needs ffmpeg. Saved as PNG</source>
         <translation>GIF требует ffmpeg. Сохранено как PNG</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5733"/>
-        <location filename="../src/AppContext.cpp" line="5819"/>
+        <location filename="../src/AppContext.cpp" line="5821"/>
+        <location filename="../src/AppContext.cpp" line="5907"/>
         <source>%1 could not hold this image. Saved as PNG</source>
         <translation>%1 не смог вместить это изображение. Сохранено в PNG</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6024"/>
+        <location filename="../src/AppContext.cpp" line="6112"/>
         <source>Unknown copy format</source>
         <translation>Неизвестный формат копирования</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6099"/>
+        <location filename="../src/AppContext.cpp" line="6187"/>
         <source>Export Unisic settings</source>
         <translation>Экспорт настроек Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6101"/>
-        <location filename="../src/AppContext.cpp" line="6112"/>
+        <location filename="../src/AppContext.cpp" line="6189"/>
+        <location filename="../src/AppContext.cpp" line="6200"/>
         <source>Unisic settings (*.json)</source>
         <translation>Настройки Unisic (*.json)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6105"/>
+        <location filename="../src/AppContext.cpp" line="6193"/>
         <source>Settings exported</source>
         <translation>Настройки экспортированы</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6111"/>
+        <location filename="../src/AppContext.cpp" line="6199"/>
         <source>Import Unisic settings</source>
         <translation>Импорт настроек Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6116"/>
-        <location filename="../src/AppContext.cpp" line="6309"/>
+        <location filename="../src/AppContext.cpp" line="6204"/>
+        <location filename="../src/AppContext.cpp" line="6397"/>
         <source>Settings imported</source>
         <translation>Настройки импортированы</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6206"/>
+        <location filename="../src/AppContext.cpp" line="6294"/>
         <source>No file selected</source>
         <translation>Файл не выбран</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6237"/>
-        <location filename="../src/AppContext.cpp" line="6248"/>
+        <location filename="../src/AppContext.cpp" line="6325"/>
+        <location filename="../src/AppContext.cpp" line="6336"/>
         <source>Cannot write %1</source>
         <translation>Не удалось записать %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6251"/>
+        <location filename="../src/AppContext.cpp" line="6339"/>
         <source>Settings exported to %1</source>
         <translation>Настройки экспортированы в %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6260"/>
+        <location filename="../src/AppContext.cpp" line="6348"/>
         <source>Cannot read %1</source>
         <translation>Не удалось прочитать %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6263"/>
+        <location filename="../src/AppContext.cpp" line="6351"/>
         <source>Not a Unisic settings file</source>
         <translation>Это не файл настроек Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6308"/>
+        <location filename="../src/AppContext.cpp" line="6396"/>
         <source>Settings imported. The external action is off: check its command, then switch it on</source>
         <translation>Настройки импортированы. Внешнее действие выключено: проверьте его команду и включите</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6318"/>
-        <location filename="../src/AppContext.cpp" line="6893"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6467"/>
+        <location filename="../src/AppContext.cpp" line="6406"/>
+        <location filename="../src/AppContext.cpp" line="6981"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6512"/>
         <source>Capture full screen</source>
         <translation>Снимок всего экрана</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6319"/>
-        <location filename="../src/AppContext.cpp" line="6892"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6466"/>
+        <location filename="../src/AppContext.cpp" line="6407"/>
+        <location filename="../src/AppContext.cpp" line="6980"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6511"/>
         <source>Capture region</source>
         <translation>Снимок области</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6320"/>
-        <location filename="../src/AppContext.cpp" line="6898"/>
+        <location filename="../src/AppContext.cpp" line="6408"/>
+        <location filename="../src/AppContext.cpp" line="6986"/>
         <source>Capture scrolling region</source>
         <translation>Снимок прокручиваемой области</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6321"/>
+        <location filename="../src/AppContext.cpp" line="6409"/>
         <source>Capture active window</source>
         <translation>Снимок активного окна</translation>
     </message>
@@ -1787,17 +1787,17 @@
         <translation type="vanished">Запись активного окна (старт/стоп)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6380"/>
+        <location filename="../src/AppContext.cpp" line="6468"/>
         <source>This desktop can&apos;t be set up automatically - use the commands below.</source>
         <translation>Этот рабочий стол нельзя настроить автоматически - используйте команды ниже.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6385"/>
+        <location filename="../src/AppContext.cpp" line="6473"/>
         <source>Could not add shortcuts: %1</source>
         <translation>Не удалось добавить сочетания клавиш: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/AppContext.cpp" line="6389"/>
+        <location filename="../src/AppContext.cpp" line="6477"/>
         <source>Added %n shortcut(s) to %1</source>
         <translation>
             <numerusform>Добавлено %n сочетание для %1</numerusform>
@@ -1806,59 +1806,59 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6393"/>
+        <location filename="../src/AppContext.cpp" line="6481"/>
         <source>(skipped, no mappable key: %1)</source>
         <translation>(пропущено, нет подходящей клавиши: %1)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6400"/>
+        <location filename="../src/AppContext.cpp" line="6488"/>
         <source>%1 already uses these keys - change them in Hotkeys: %2</source>
         <translation>%1 уже использует эти клавиши - измените их в разделе «Горячие клавиши»: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6411"/>
+        <location filename="../src/AppContext.cpp" line="6499"/>
         <source>Could not remove shortcuts: %1</source>
         <translation>Не удалось удалить сочетания клавиш: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6414"/>
+        <location filename="../src/AppContext.cpp" line="6502"/>
         <source>Removed Unisic shortcuts from %1</source>
         <translation>Сочетания клавиш Unisic удалены из %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="7979"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="8039"/>
         <source>Dev: desktop shortcuts: %1</source>
         <translation>Dev: сочетания клавиш рабочего стола: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6636"/>
-        <location filename="../src/AppContext.cpp" line="6894"/>
+        <location filename="../src/AppContext.cpp" line="6724"/>
+        <location filename="../src/AppContext.cpp" line="6982"/>
         <source>Capture screen under cursor</source>
         <translation>Снимок экрана под курсором</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6638"/>
-        <location filename="../src/AppContext.cpp" line="6899"/>
+        <location filename="../src/AppContext.cpp" line="6726"/>
+        <location filename="../src/AppContext.cpp" line="6987"/>
         <source>Re-capture last region</source>
         <translation>Повторить снимок последней области</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6322"/>
+        <location filename="../src/AppContext.cpp" line="6410"/>
         <source>Record GIF (start/stop)</source>
         <translation>Запись GIF (старт/стоп)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6323"/>
+        <location filename="../src/AppContext.cpp" line="6411"/>
         <source>Record video (start/stop)</source>
         <translation>Запись видео (старт/стоп)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6324"/>
+        <location filename="../src/AppContext.cpp" line="6412"/>
         <source>OCR region (copy text)</source>
         <translation>OCR области (копировать текст)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6629"/>
+        <location filename="../src/AppContext.cpp" line="6717"/>
         <source>Open quick task chooser</source>
         <translation>Открыть быстрый выбор задачи</translation>
     </message>
@@ -1871,12 +1871,12 @@
         <translation type="vanished">Отсутствует в этой установке. Пакет «wl-clipboard» необходим для надёжного копирования в буфер обмена Wayland.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2518"/>
+        <location filename="../src/AppContext.cpp" line="2570"/>
         <source>Missing from this install. The Tesseract &quot;osd&quot; pack is required for OCR script detection.</source>
         <translation>Отсутствует в этой установке. Пакет Tesseract «osd» необходим для определения письменности с помощью OCR.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3776"/>
+        <location filename="../src/AppContext.cpp" line="3832"/>
         <source>Better Blur blurs the screen under Unisic&apos;s capture frame, so this capture came out blurred. Exclude Unisic in Better Blur&apos;s window list (System Settings › Desktop Effects) or turn the effect off.</source>
         <translation>Better Blur размывает экран под рамкой захвата Unisic, поэтому этот снимок получился размытым. Исключите Unisic в списке окон Better Blur (Параметры системы › Эффекты рабочего стола) или отключите эффект.</translation>
     </message>
@@ -1889,8 +1889,8 @@
         <translation type="vanished">Ошибка на %1, отправлено на %2: %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6604"/>
-        <location filename="../src/AppContext.cpp" line="6723"/>
+        <location filename="../src/AppContext.cpp" line="6692"/>
+        <location filename="../src/AppContext.cpp" line="6811"/>
         <source>Stop recording (emergency)</source>
         <translation>Остановить запись (аварийно)</translation>
     </message>
@@ -1899,7 +1899,7 @@
         <translation type="vanished">Аварийная остановка по Ctrl+Esc недоступна: клавиша занята системой (освободите её в «Параметры системы → Комбинации клавиш»)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6617"/>
+        <location filename="../src/AppContext.cpp" line="6705"/>
         <source>Developer smoke test</source>
         <translation>Проверочный тест разработчика</translation>
     </message>
@@ -1916,109 +1916,109 @@
         <translation type="vanished">Некоторые горячие клавиши назначить не удалось (клавиши заняты); показано фактическое состояние</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6897"/>
+        <location filename="../src/AppContext.cpp" line="6985"/>
         <source>Capture window</source>
         <translation>Снимок окна</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6331"/>
-        <location filename="../src/AppContext.cpp" line="6900"/>
+        <location filename="../src/AppContext.cpp" line="6419"/>
+        <location filename="../src/AppContext.cpp" line="6988"/>
         <source>Measure</source>
         <translation>Измерить</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6901"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6466"/>
+        <location filename="../src/AppContext.cpp" line="6989"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6511"/>
         <source>Select text…</source>
         <translation>Выбрать текст…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6902"/>
+        <location filename="../src/AppContext.cpp" line="6990"/>
         <source>Record video (region)</source>
         <translation>Запись видео (область)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6327"/>
-        <location filename="../src/AppContext.cpp" line="6903"/>
+        <location filename="../src/AppContext.cpp" line="6415"/>
+        <location filename="../src/AppContext.cpp" line="6991"/>
         <source>Record video (full screen)</source>
         <translation>Запись видео (весь экран)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6329"/>
-        <location filename="../src/AppContext.cpp" line="6904"/>
+        <location filename="../src/AppContext.cpp" line="6417"/>
+        <location filename="../src/AppContext.cpp" line="6992"/>
         <source>Record video (window)</source>
         <translation>Запись видео (окно)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6905"/>
+        <location filename="../src/AppContext.cpp" line="6993"/>
         <source>Record GIF (region)</source>
         <translation>Запись GIF (область)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6328"/>
-        <location filename="../src/AppContext.cpp" line="6906"/>
+        <location filename="../src/AppContext.cpp" line="6416"/>
+        <location filename="../src/AppContext.cpp" line="6994"/>
         <source>Record GIF (full screen)</source>
         <translation>Запись GIF (весь экран)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6907"/>
+        <location filename="../src/AppContext.cpp" line="6995"/>
         <source>Start instant replay</source>
         <translation>Запустить мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6908"/>
+        <location filename="../src/AppContext.cpp" line="6996"/>
         <source>Save instant replay</source>
         <translation>Сохранить мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6909"/>
+        <location filename="../src/AppContext.cpp" line="6997"/>
         <source>Stop recording</source>
         <translation>Остановить запись</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7036"/>
+        <location filename="../src/AppContext.cpp" line="7124"/>
         <source>Restart to update to Unisic %1</source>
         <translation>Перезапустить для обновления до Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7042"/>
+        <location filename="../src/AppContext.cpp" line="7130"/>
         <source>Install update to Unisic %1</source>
         <translation>Установить обновление до Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7046"/>
+        <location filename="../src/AppContext.cpp" line="7134"/>
         <source>Update available - Unisic %1</source>
         <translation>Доступно обновление - Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6918"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6468"/>
+        <location filename="../src/AppContext.cpp" line="7006"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6513"/>
         <source>Open Unisic</source>
         <translation>Открыть Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7289"/>
+        <location filename="../src/AppContext.cpp" line="7381"/>
         <source>Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</source>
         <translation>Изображения (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7288"/>
+        <location filename="../src/AppContext.cpp" line="7380"/>
         <source>Add a tray icon</source>
         <translation>Добавить значок в трей</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7294"/>
-        <location filename="../src/AppContext.cpp" line="7333"/>
+        <location filename="../src/AppContext.cpp" line="7386"/>
+        <location filename="../src/AppContext.cpp" line="7425"/>
         <source>Could not load that image as an icon</source>
         <translation>Не удалось загрузить это изображение как значок</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7314"/>
+        <location filename="../src/AppContext.cpp" line="7406"/>
         <source>Could not copy the icon into %1</source>
         <translation>Не удалось скопировать значок в %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7320"/>
+        <location filename="../src/AppContext.cpp" line="7412"/>
         <source>Icon added to your tray icons</source>
         <translation>Значок добавлен к вашим значкам в трее</translation>
     </message>
@@ -2055,52 +2055,52 @@
         <translation>Файл %1 изменился во время архивации</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="926"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="927"/>
         <source>Dev: share sources: %1</source>
         <translation>Dev: источники отправки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="965"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="966"/>
         <source>Dev: link shortener: %1</source>
         <translation>Dev: сокращение ссылки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1019"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1020"/>
         <source>Dev: print: %1</source>
         <translation>Dev: печать: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1084"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1094"/>
         <source>Dev: trash after upload: %1</source>
         <translation>Dev: корзина после загрузки: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1206"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1225"/>
         <source>Dev: watched folder: %1</source>
         <translation>Dev: отслеживаемая папка: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2378"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2397"/>
         <source>Dev: spotlight: %1</source>
         <translation>Dev: прожектор: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2417"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2436"/>
         <source>Dev: rotate and resize: %1</source>
         <translation>Dev: поворот и размер: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2463"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2482"/>
         <source>Dev: cut out: %1</source>
         <translation>Dev: вырезание полосы: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="2533"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="2552"/>
         <source>Dev: stickers: %1</source>
         <translation>Dev: стикеры: %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="6216"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6261"/>
         <source>Dev: S3 signing: %1</source>
         <translation>Dev: подпись S3: %1</translation>
     </message>
@@ -2109,91 +2109,91 @@
         <translation type="vanished">Отправлено, но is.gd не смог сократить ссылку (%1). Используется полная ссылка.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="1671"/>
+        <location filename="../src/AppContext.cpp" line="1677"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>Нет монитора с именем %1. Подключены: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2110"/>
+        <location filename="../src/AppContext.cpp" line="2139"/>
         <source>No game window found: recording the whole screen</source>
         <translation>Окно игры не найдено: записывается весь экран</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3997"/>
+        <location filename="../src/AppContext.cpp" line="4056"/>
         <source>Uploaded, but %1 could not be moved to the trash</source>
         <translation>Загружено, но не удалось переместить %1 в корзину</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4061"/>
+        <location filename="../src/AppContext.cpp" line="4120"/>
         <source>Uploaded, but %1 could not shorten the link (%2). The full link is used.</source>
         <translation>Отправлено, но %1 не смог сократить ссылку (%2). Используется полная ссылка.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5082"/>
+        <location filename="../src/AppContext.cpp" line="5156"/>
         <source>Can&apos;t open %1 to print</source>
         <translation>Не удаётся открыть %1 для печати</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5959"/>
+        <location filename="../src/AppContext.cpp" line="6047"/>
         <source>Nothing to turn into a QR code</source>
         <translation>Нечего превратить в QR-код</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5963"/>
+        <location filename="../src/AppContext.cpp" line="6051"/>
         <source>Too long for a QR code: %1 bytes, at most %2</source>
         <translation>Слишком длинно для QR-кода (байт: %1, максимум: %2)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6326"/>
+        <location filename="../src/AppContext.cpp" line="6414"/>
         <source>Save clip (instant replay)</source>
         <translation>Сохранить клип (мгновенный повтор)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6330"/>
+        <location filename="../src/AppContext.cpp" line="6418"/>
         <source>Pause/resume recording</source>
         <translation>Пауза/продолжение записи</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6332"/>
+        <location filename="../src/AppContext.cpp" line="6420"/>
         <source>Edit an image</source>
         <translation>Изменить изображение</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6333"/>
+        <location filename="../src/AppContext.cpp" line="6421"/>
         <source>Trim a video</source>
         <translation>Обрезать видео</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6337"/>
+        <location filename="../src/AppContext.cpp" line="6425"/>
         <source>Instant replay on/off</source>
         <translation>Мгновенный повтор вкл./выкл.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6459"/>
+        <location filename="../src/AppContext.cpp" line="6547"/>
         <source>Couldn&apos;t restore the Unisic shortcuts in %1: %2</source>
         <translation>Не удалось восстановить сочетания клавиш Unisic в %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6896"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="6437"/>
+        <location filename="../src/AppContext.cpp" line="6984"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="6482"/>
         <source>Capture monitor</source>
         <translation>Снимок монитора</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6334"/>
-        <location filename="../src/AppContext.cpp" line="6915"/>
+        <location filename="../src/AppContext.cpp" line="6422"/>
+        <location filename="../src/AppContext.cpp" line="7003"/>
         <source>Upload a file…</source>
         <translation>Отправить файл…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6335"/>
-        <location filename="../src/AppContext.cpp" line="6916"/>
+        <location filename="../src/AppContext.cpp" line="6423"/>
+        <location filename="../src/AppContext.cpp" line="7004"/>
         <source>Upload clipboard</source>
         <translation>Отправить буфер обмена</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6336"/>
-        <location filename="../src/AppContext.cpp" line="6917"/>
+        <location filename="../src/AppContext.cpp" line="6424"/>
+        <location filename="../src/AppContext.cpp" line="7005"/>
         <source>QR code of copied text</source>
         <translation>QR-код скопированного текста</translation>
     </message>
@@ -2225,22 +2225,22 @@
         <translation>Unisic отправляет файлы, а не папки</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="118"/>
+        <location filename="../src/upload/UploadSources.cpp" line="125"/>
         <source>Uploading the copied image…</source>
         <translation>Отправка скопированного изображения…</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="126"/>
+        <location filename="../src/upload/UploadSources.cpp" line="133"/>
         <source>Uploading the copied text…</source>
         <translation>Отправка скопированного текста…</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="145"/>
+        <location filename="../src/upload/UploadSources.cpp" line="152"/>
         <source>Copy some text first, then make its QR code</source>
         <translation>Сначала скопируйте текст, затем сделайте из него QR-код</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="1157"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="1167"/>
         <source>Dev: background removal: %1</source>
         <translation>Dev: удаление фона: %1</translation>
     </message>
@@ -2286,65 +2286,70 @@
 <context>
     <name>BackgroundRemover</name>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="517"/>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="529"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="534"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="559"/>
         <source>ONNX Runtime %1 is too old, %2 or newer is needed</source>
         <translation>ONNX Runtime %1 слишком старый, нужна версия %2 или новее</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="528"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="552"/>
         <source>ONNX Runtime %1</source>
         <translation>ONNX Runtime %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="597"/>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="621"/>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="659"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="626"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="650"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="688"/>
         <source>Cannot write %1: %2</source>
         <translation>Не удаётся записать %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="619"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="648"/>
         <source>The download is larger than expected, so it was not kept</source>
         <translation>Загруженный файл больше ожидаемого, поэтому он не сохранён</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="646"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="675"/>
         <source>Download failed: %1</source>
         <translation>Ошибка загрузки: %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="648"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="677"/>
         <source>Download stopped: nothing arrived for a minute</source>
         <translation>Загрузка остановлена: за минуту ничего не пришло</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="655"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="684"/>
         <source>The download does not match the expected file, so it was not kept</source>
         <translation>Загруженный файл не совпадает с ожидаемым, поэтому он не сохранён</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="682"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="731"/>
         <source>Cannot unpack ONNX Runtime: %1</source>
         <translation>Не удаётся распаковать ONNX Runtime: %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="753"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="754"/>
+        <source>tar exited with code %1</source>
+        <translation>tar завершился с кодом %1</translation>
+    </message>
+    <message>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="810"/>
         <source>Background removal is already running</source>
         <translation>Удаление фона уже выполняется</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="757"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="814"/>
         <source>Background removal needs ONNX Runtime and its model - see Settings &gt; Editor</source>
         <translation>Для удаления фона нужны ONNX Runtime и модель - см. Настройки &gt; Редактор</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="763"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="820"/>
         <source>Background removal needs about %1 GB of free memory and %2 GB is free - close something and try again</source>
         <translation>Для удаления фона нужно около %1 ГБ свободной памяти, а свободно %2 ГБ - закройте что-нибудь и попробуйте снова</translation>
     </message>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="791"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="848"/>
         <source>Background removal failed: %1</source>
         <translation>Не удалось удалить фон: %1</translation>
     </message>
@@ -2352,27 +2357,27 @@
 <context>
     <name>CaptureNotification</name>
     <message>
-        <location filename="../src/notify/CaptureNotification.cpp" line="148"/>
+        <location filename="../src/notify/CaptureNotification.cpp" line="155"/>
         <source>Copied to clipboard</source>
         <translation>Скопировано в буфер обмена</translation>
     </message>
     <message>
-        <location filename="../src/notify/CaptureNotification.cpp" line="166"/>
+        <location filename="../src/notify/CaptureNotification.cpp" line="173"/>
         <source>Link copied</source>
         <translation>Ссылка скопирована</translation>
     </message>
     <message>
-        <location filename="../src/notify/CaptureNotification.cpp" line="193"/>
+        <location filename="../src/notify/CaptureNotification.cpp" line="200"/>
         <source>Saved %1</source>
         <translation>Сохранено: %1</translation>
     </message>
     <message>
-        <location filename="../src/notify/CaptureNotification.cpp" line="196"/>
+        <location filename="../src/notify/CaptureNotification.cpp" line="203"/>
         <source>Could not save the capture. Check the save folder in Settings</source>
         <translation>Не удалось сохранить снимок. Проверьте папку сохранения в настройках</translation>
     </message>
     <message>
-        <location filename="../src/notify/CaptureNotification.cpp" line="241"/>
+        <location filename="../src/notify/CaptureNotification.cpp" line="252"/>
         <source>Not deleted: this capture is starred in History (unstar it first)</source>
         <translation>Не удалено: этот снимок отмечен звёздочкой в истории (сначала снимите отметку)</translation>
     </message>
@@ -2491,7 +2496,7 @@
         <translation>%1 ч назад</translation>
     </message>
     <message>
-        <location filename="../qml/components/RecentStrip.qml" line="59"/>
+        <location filename="../qml/components/RecentStrip.qml" line="60"/>
         <source>Yesterday</source>
         <translation>Вчера</translation>
     </message>
@@ -2526,6 +2531,11 @@
         <location filename="../qml/pages/CapturePage.qml" line="213"/>
         <source>Every monitor at once</source>
         <translation>Все мониторы сразу</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/CapturePage.qml" line="213"/>
+        <source>The monitor under the cursor</source>
+        <translation>Монитор под указателем</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="214"/>
@@ -2568,7 +2578,7 @@
         <translation>Недавние</translation>
     </message>
     <message>
-        <location filename="../qml/components/RecentStrip.qml" line="78"/>
+        <location filename="../qml/components/RecentStrip.qml" line="79"/>
         <source>Open History</source>
         <translation>Открыть историю</translation>
     </message>
@@ -2579,7 +2589,7 @@
         <translation>Последние снимки</translation>
     </message>
     <message>
-        <location filename="../qml/components/RecentStrip.qml" line="140"/>
+        <location filename="../qml/components/RecentStrip.qml" line="141"/>
         <source>(not saved)</source>
         <translation>(не сохранено)</translation>
     </message>
@@ -2657,7 +2667,7 @@
         <translation>Область, %1</translation>
     </message>
     <message>
-        <location filename="../qml/components/RecentStrip.qml" line="149"/>
+        <location filename="../qml/components/RecentStrip.qml" line="150"/>
         <source>Uploaded</source>
         <translation>Отправлено</translation>
     </message>
@@ -2792,147 +2802,153 @@
 <context>
     <name>ClipsPage</name>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="89"/>
-        <location filename="../qml/pages/ClipsPage.qml" line="222"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="91"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="227"/>
         <source>Clips</source>
         <translation>Клипы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="95"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="97"/>
         <source>Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.</source>
         <translation>Мгновенный повтор недоступен: у этого рабочего стола нет бэкенда портала ScreenCast, поэтому ничто не может передать Unisic экран.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="97"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="100"/>
+        <source>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</source>
+        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.</extracomment>
+        <translation>Мгновенный повтор работает и хранит последние %1 (%2 со следующего запуска). Сохраните клип, когда произойдёт что-то стоящее.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/ClipsPage.qml" line="102"/>
         <source>Instant replay is running and keeps the last %1. Save a clip when something worth keeping happens.</source>
         <translation>Мгновенный повтор работает и хранит последние %1. Сохраните клип, когда случится что-то стоящее.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="98"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="103"/>
         <source>Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.</source>
         <translation>Мгновенный повтор хранит в фоне последние моменты экрана. Запустите его, а после нужного момента сохраните клип.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="108"/>
-        <location filename="../qml/pages/ClipsPage.qml" line="256"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="113"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="266"/>
         <source>Instant replay</source>
         <translation>Мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="125"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="130"/>
         <source>Stop replay</source>
         <translation>Остановить повтор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="125"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="130"/>
         <source>Start replay</source>
         <translation>Запустить повтор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="126"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="131"/>
         <source>Running</source>
         <translation>Работает</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="126"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="131"/>
         <source>Off</source>
         <translation>Выключен</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="135"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="140"/>
         <source>Save clip</source>
         <translation>Сохранить клип</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="137"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="142"/>
         <source>The last %1</source>
         <extracomment>%1 is the replay length, e.g. &quot;30 s&quot; or &quot;2 min&quot;.</extracomment>
         <translation>Последние %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="146"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="151"/>
         <source>Edit a clip</source>
         <translation>Редактировать клип</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="147"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="152"/>
         <source>Cut any recording</source>
         <translation>Нарезать любую запись</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="158"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="163"/>
         <source>Recently played</source>
         <translation>Недавно в игре</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="165"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="170"/>
         <source>Playing now: %1. Clips and sessions are named after it.</source>
         <extracomment>%1 is the game&apos;s name.</extracomment>
         <translation>Сейчас в игре: %1. Клипы и сеансы называются по ней.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="167"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="172"/>
         <source>No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.</source>
         <translation>Игр пока не замечено. Здесь появятся игры из Steam, лаунчеров с Proton, GameMode и приложений облачного гейминга.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="168"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="173"/>
         <source>Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.</source>
         <translation>Игры ищутся, пока работает мгновенный повтор, или всегда, если для «Запускать автоматически» выбрано «Пока запущена игра».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="193"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="198"/>
         <source>Last played %1</source>
         <extracomment>%1 is a date and time.</extracomment>
         <translation>Последний раз %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="205"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="210"/>
         <source>Recordings</source>
         <translation>Записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="208"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="213"/>
         <source>Session recordings</source>
         <translation>Записи сеансов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="210"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="215"/>
         <source>Every instant replay session is saved here when it stops. Click one to cut clips from it.</source>
         <translation>Каждый сеанс мгновенного повтора сохраняется здесь после остановки. Щёлкните сеанс, чтобы нарезать из него клипы.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="211"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="216"/>
         <source>Turn on Keep the whole session to save every instant replay session here and cut clips from it later.</source>
         <translation>Включите «Сохранять весь сеанс», чтобы каждый сеанс мгновенного повтора сохранялся здесь и из него можно было потом нарезать клипы.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="224"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="229"/>
         <source>Recent clips</source>
         <translation>Последние клипы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="225"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="230"/>
         <source>Saved clips show up here. Click one to cut it.</source>
         <translation>Здесь появятся сохранённые клипы. Нажмите на клип, чтобы нарезать его.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="246"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="256"/>
         <source>Clip options</source>
         <translation>Параметры клипов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="290"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="300"/>
         <source>Start automatically</source>
         <translation>Запускать автоматически</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="372"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="382"/>
         <source>Open saved clips in the editor</source>
         <translation>Открывать сохранённые клипы в редакторе</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="411"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="421"/>
         <source>All clip settings</source>
         <translation>Все настройки клипов</translation>
     </message>
@@ -2989,9 +3005,8 @@
         <translation>Импортировано «%1»</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="223"/>
         <source>Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. After every upload the link is copied to your clipboard.</source>
-        <translation>Модульные загрузчики: свои HTTP API плюс FTP/SFTP через curl. После каждой отправки ссылка копируется в буфер обмена.</translation>
+        <translation type="vanished">Модульные загрузчики: свои HTTP API плюс FTP/SFTP через curl. После каждой отправки ссылка копируется в буфер обмена.</translation>
     </message>
     <message>
         <source>Use</source>
@@ -3041,6 +3056,11 @@
         <translation>Добавить свой сервер</translation>
     </message>
     <message>
+        <location filename="../qml/pages/DestinationsPage.qml" line="223"/>
+        <source>Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard.</source>
+        <translation>Модульные загрузчики: свои HTTP API плюс FTP/SFTP через curl. Если загрузка возвращает ссылку, она копируется в буфер обмена.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="224"/>
         <source>Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl.</source>
         <translation>Модульные загрузчики: собственные HTTP API, а также FTP/SFTP через curl.</translation>
@@ -3056,47 +3076,52 @@
         <translation>Нужен ключ пользователя</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="892"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="766"/>
+        <source>An S3 address must start with https://</source>
+        <translation>Адрес S3 должен начинаться с https://</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/DestinationsPage.qml" line="901"/>
         <source>Edit server</source>
         <translation>Изменить сервер</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="892"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="901"/>
         <source>New server</source>
         <translation>Новый сервер</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="958"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="967"/>
         <source>Testing the upload…</source>
         <translation>Проверка отправки…</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="961"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="970"/>
         <source>Upload worked. The server answered with:</source>
         <translation>Отправка удалась. Ответ сервера:</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="962"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="971"/>
         <source>Upload worked, but no link came back. Set a public URL base so the copied link points at the uploaded file.</source>
         <translation>Отправка удалась, но ссылка не вернулась. Задайте публичный базовый URL, чтобы скопированная ссылка вела на отправленный файл.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="963"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="972"/>
         <source>Upload failed</source>
         <translation>Отправка не удалась</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="999"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1008"/>
         <source>Name</source>
         <translation>Название</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1004"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1013"/>
         <source>e.g. my-server</source>
         <translation>например, my-server</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1008"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1017"/>
         <source>Type</source>
         <translation>Тип</translation>
     </message>
@@ -3105,12 +3130,12 @@
         <translation type="vanished">http для веб-API и публичных хостингов, curl для FTP/SFTP.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1097"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1106"/>
         <source>Request URL</source>
         <translation>URL запроса</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1106"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1115"/>
         <source>https://host/api/upload  or  https://host/put/%file%</source>
         <translation>https://host/api/upload  или  https://host/put/%file%</translation>
     </message>
@@ -3119,22 +3144,22 @@
         <translation type="vanished">sftp://host/path/  или  ftp://host/path/</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1114"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1123"/>
         <source>Multipart form-data (upload the file)</source>
         <translation>Multipart form-data (отправить файл)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1114"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1123"/>
         <source>Custom JSON body</source>
         <translation>Своё тело JSON</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1129"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1138"/>
         <source>$base64$ is the file itself, $filename$ its name, $mime$ its type.</source>
         <translation>$base64$ - сам файл, $filename$ его имя, $mime$ его тип.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1133"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1142"/>
         <source>e.g. {&quot;image&quot;:&quot;$base64$&quot;,&quot;name&quot;:&quot;$filename$&quot;}</source>
         <translation>напр. {&quot;image&quot;:&quot;$base64$&quot;,&quot;name&quot;:&quot;$filename$&quot;}</translation>
     </message>
@@ -3143,7 +3168,7 @@
         <translation type="vanished">Ключ пользователя vgy.me (необязательно)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1150"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1159"/>
         <source>e.g. your-user-key</source>
         <translation>например, vash-klyuch</translation>
     </message>
@@ -3152,38 +3177,38 @@
         <translation type="vanished">Необязательный ключ пользователя с https://vgy.me/account/details#userkeys. Связывает загрузки с вашей учётной записью vgy.me (требуется, если анонимные загрузки отключены).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1180"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1189"/>
         <source>Imgur Client-ID</source>
         <translation>Imgur Client-ID</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1190"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1199"/>
         <source>Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery.</source>
-        <translation>Unisic не поставляется с Client-ID: он определяет приложение, поэтому один общий означал бы единый суточный лимит для всех пользователей. Зарегистрируйте бесплатное приложение на https://api.imgur.com/oauth2/addclient - выберите «Anonymous usage without user authorisation» - и вставьте сюда его Client-ID. Отправки остаются анонимными; они никогда не появляются в вашей галерее Imgur.</translation>
+        <translation>Unisic не поставляется с Client-ID: он определяет приложение, поэтому один общий означал бы единый суточный лимит для всех пользователей. Зарегистрируйте бесплатное приложение на https://api.imgur.com/oauth2/addclient - выберите «Anonymous usage without user authorization» - и вставьте сюда его Client-ID. Отправки остаются анонимными; они никогда не появляются в вашей галерее Imgur.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1210"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1219"/>
         <source>user:password (curl -u)</source>
         <translation>пользователь:пароль (curl -u)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1225"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1234"/>
         <source>Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied.</source>
         <translation>Адрес, по которому доступен загруженный файл. Без него и без извлечения ссылки загрузка curl удастся, но копировать будет нечего.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1307"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1316"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1326"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1335"/>
         <source>Save</source>
         <translation>Сохранить</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="720"/>
-        <location filename="../qml/pages/DestinationsPage.qml" line="771"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="780"/>
         <source>Headers are not valid JSON. Fix or clear the field</source>
         <translation>Заголовки не являются корректным JSON. Исправьте или очистите поле</translation>
     </message>
@@ -3228,7 +3253,7 @@
         <translation>Дополнительные поля формы не являются корректным JSON. Исправьте или очистите поле</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="983"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="992"/>
         <source>Upload test result</source>
         <translation>Результат проверки отправки</translation>
     </message>
@@ -3297,17 +3322,17 @@
         <translation type="vanished">Pages публикует новый коммит примерно в течение минуты, поэтому ссылка, скопированная сразу после загрузки, поначалу может показывать 404. Имя файла, которое уже есть в репозитории, отклоняется; имена файлов Unisic содержат дату и время, так что само по себе это не случается.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1099"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1108"/>
         <source>%file% is replaced by the file name. Without it the name is added at the end, which is what FTP and SFTP folders want.</source>
         <translation>%file% заменяется именем файла. Без него имя добавляется в конец, как и нужно папкам FTP и SFTP.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1100"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1109"/>
         <source>%file% is replaced by the file name. Without it the address is sent exactly as typed.</source>
         <translation>%file% заменяется именем файла. Без него адрес отправляется точно так, как введён.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1105"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1114"/>
         <source>sftp://host/path/  or  https://host/upload/%file%</source>
         <translation>sftp://host/path/  или  https://host/upload/%file%</translation>
     </message>
@@ -3316,22 +3341,22 @@
         <translation type="vanished">https://…</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1111"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1120"/>
         <source>Request body</source>
         <translation>Тело запроса</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1120"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1129"/>
         <source>File form field name</source>
         <translation>Имя поля формы для файла</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1123"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1132"/>
         <source>file</source>
         <translation>file</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1128"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1137"/>
         <source>JSON body</source>
         <translation>Тело JSON</translation>
     </message>
@@ -3340,62 +3365,62 @@
         <translation type="vanished">Подстановки: $base64$, $filename$, $mime$</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1138"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1147"/>
         <source>Extra form fields (JSON)</source>
         <translation>Дополнительные поля формы (JSON)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1141"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1150"/>
         <source>e.g. {&quot;reqtype&quot;:&quot;fileupload&quot;}</source>
         <translation>например, {&quot;reqtype&quot;:&quot;fileupload&quot;}</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1147"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1156"/>
         <source>vgy.me user key</source>
         <translation>Ключ пользователя vgy.me</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1157"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1166"/>
         <source>User key from https://vgy.me/account/details#userkeys. Required because vgy.me does not allow anonymous uploads.</source>
         <translation>Ключ пользователя с https://vgy.me/account/details#userkeys. Обязателен, так как vgy.me не разрешает анонимные загрузки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1163"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1172"/>
         <source>URL extractor</source>
         <translation>Извлечение URL</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1165"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1174"/>
         <source>Reads the link out of what the server answers. Leave it empty for a plain file server that answers nothing, and fill in the public URL base below instead.</source>
         <translation>Извлекает ссылку из ответа сервера. Оставьте пустым для обычного файлового сервера, который ничего не отвечает, и заполните базовый публичный адрес ниже.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1170"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1179"/>
         <source>$text$, $json:files[0].url$ or $regex:…$</source>
         <translation>$text$, $json:files[0].url$ или $regex:…$</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1183"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1192"/>
         <source>e.g. 1a2b3c4d5e6f7g8</source>
         <translation>например, 1a2b3c4d5e6f7g8</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1199"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1208"/>
         <source>Headers (JSON)</source>
         <translation>Заголовки (JSON)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1202"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1211"/>
         <source>e.g. {&quot;Authorization&quot;:&quot;Bearer x&quot;}</source>
         <translation>например, {&quot;Authorization&quot;:&quot;Bearer x&quot;}</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1207"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1216"/>
         <source>Credentials</source>
         <translation>Учётные данные</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1224"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1233"/>
         <source>Public URL base (optional)</source>
         <translation>Публичный базовый URL (необязательно)</translation>
     </message>
@@ -3404,47 +3429,47 @@
         <translation type="vanished">Откуда доступен отправленный файл. Без него отправка через curl проходит, но ссылку скопировать не из чего.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1228"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1237"/>
         <source>https://host/dir/</source>
         <translation>https://host/dir/</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1270"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1279"/>
         <source>A test upload really writes unisic-test.png to this server. Unisic cannot remove it again.</source>
         <translation>Тестовая отправка действительно записывает unisic-test.png на этот сервер. Unisic не сможет удалить его обратно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1284"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1293"/>
         <source>Testing…</source>
         <translation>Проверка…</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1284"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1293"/>
         <source>Test upload</source>
         <translation>Проверить отправку</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1344"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1353"/>
         <source>A server with this name already exists</source>
         <translation>Сервер с таким названием уже есть</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1012"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1021"/>
         <source>http for web APIs and public hosts, curl for FTP/SFTP and S3.</source>
         <translation>http для веб-API и публичных хостингов, curl для FTP/SFTP и S3.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1215"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1224"/>
         <source>S3 region (optional)</source>
         <translation>Регион S3 (необязательно)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1216"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1225"/>
         <source>Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object&apos;s address unless a public URL base is set. A public object needs the store&apos;s own policy or an x-amz-acl header.</source>
         <translation>Укажите для Amazon S3 или S3-совместимого хранилища (Cloudflare R2: auto, MinIO: us-east-1): тогда загрузка подписывается Учётными данными в виде access-key:secret-key, URL запроса - адрес бакета, оканчивающийся на /%file%, а ссылка - адрес объекта, если не задан публичный базовый URL. Для публичного объекта нужна собственная политика хранилища или заголовок x-amz-acl.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/DestinationsPage.qml" line="1219"/>
+        <location filename="../qml/pages/DestinationsPage.qml" line="1228"/>
         <source>e.g. eu-central-1</source>
         <translation>например, eu-central-1</translation>
     </message>
@@ -3550,101 +3575,101 @@
 <context>
     <name>EditorSession</name>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="124"/>
+        <location filename="../src/editor/EditorSession.cpp" line="128"/>
         <source>Saved (overwrote %1)</source>
         <translation>Сохранено (перезаписан %1)</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="111"/>
-        <location filename="../src/editor/EditorSession.cpp" line="127"/>
-        <location filename="../src/editor/EditorSession.cpp" line="146"/>
-        <location filename="../src/editor/EditorSession.cpp" line="159"/>
-        <location filename="../src/editor/EditorSession.cpp" line="207"/>
+        <location filename="../src/editor/EditorSession.cpp" line="113"/>
+        <location filename="../src/editor/EditorSession.cpp" line="131"/>
+        <location filename="../src/editor/EditorSession.cpp" line="151"/>
+        <location filename="../src/editor/EditorSession.cpp" line="164"/>
+        <location filename="../src/editor/EditorSession.cpp" line="213"/>
         <source>Save failed</source>
         <translation>Не удалось сохранить</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="116"/>
+        <location filename="../src/editor/EditorSession.cpp" line="119"/>
         <source>Saved as %1</source>
         <translation>Сохранено как %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="144"/>
-        <location filename="../src/editor/EditorSession.cpp" line="172"/>
-        <location filename="../src/editor/EditorSession.cpp" line="218"/>
+        <location filename="../src/editor/EditorSession.cpp" line="149"/>
+        <location filename="../src/editor/EditorSession.cpp" line="178"/>
+        <location filename="../src/editor/EditorSession.cpp" line="225"/>
         <source>Saved to %1</source>
         <translation>Сохранено в %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="198"/>
+        <location filename="../src/editor/EditorSession.cpp" line="204"/>
         <source>Images (*.png *.jpg *.jpeg *.webp);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;WebP image (*.webp);;All files (*)</source>
         <translation>Изображения (*.png *.jpg *.jpeg *.webp);;Изображение PNG (*.png);;Изображение JPEG (*.jpg *.jpeg);;Изображение WebP (*.webp);;Все файлы (*)</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="201"/>
+        <location filename="../src/editor/EditorSession.cpp" line="207"/>
         <source>Save capture as…</source>
         <translation>Сохранить снимок как…</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="225"/>
+        <location filename="../src/editor/EditorSession.cpp" line="232"/>
         <source>Copied to clipboard</source>
         <translation>Скопировано в буфер обмена</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="236"/>
+        <location filename="../src/editor/EditorSession.cpp" line="243"/>
         <source>Uploading…</source>
         <translation>Отправка…</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="242"/>
+        <location filename="../src/editor/EditorSession.cpp" line="251"/>
         <source>Uploaded, link copied: %1</source>
         <translation>Отправлено, ссылка скопирована: %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="243"/>
+        <location filename="../src/editor/EditorSession.cpp" line="252"/>
         <source>Upload failed: %1</source>
         <translation>Не удалось отправить: %1</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="267"/>
+        <location filename="../src/editor/EditorSession.cpp" line="276"/>
         <source>Recognizing text…</source>
         <translation>Распознавание текста…</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="295"/>
+        <location filename="../src/editor/EditorSession.cpp" line="304"/>
         <source>No text found</source>
         <translation>Текст не найден</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="263"/>
-        <location filename="../src/editor/EditorSession.cpp" line="297"/>
+        <location filename="../src/editor/EditorSession.cpp" line="272"/>
+        <location filename="../src/editor/EditorSession.cpp" line="306"/>
         <source>Text recognized - click a line, double-click a word, or drag for letters · Ctrl+A all · Ctrl+C copy</source>
         <translation>Текст распознан - щёлкните по строке, дважды по слову или потяните для букв · Ctrl+A всё · Ctrl+C копировать</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="308"/>
-        <location filename="../src/editor/EditorSession.cpp" line="318"/>
+        <location filename="../src/editor/EditorSession.cpp" line="317"/>
         <location filename="../src/editor/EditorSession.cpp" line="327"/>
+        <location filename="../src/editor/EditorSession.cpp" line="336"/>
         <source>No text selected</source>
         <translation>Текст не выделен</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="312"/>
+        <location filename="../src/editor/EditorSession.cpp" line="321"/>
         <source>Copied selected text</source>
         <translation>Выделенный текст скопирован</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="321"/>
+        <location filename="../src/editor/EditorSession.cpp" line="330"/>
         <source>Highlighted selected text</source>
         <translation>Выделенный текст подсвечен</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="330"/>
+        <location filename="../src/editor/EditorSession.cpp" line="339"/>
         <source>Redacted selected text</source>
         <translation>Выделенный текст скрыт</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/editor/EditorSession.cpp" line="365"/>
+        <location filename="../src/editor/EditorSession.cpp" line="375"/>
         <source>Found %n item(s) to cover</source>
         <translation>
             <numerusform>Найден %n элемент для скрытия</numerusform>
@@ -3653,7 +3678,7 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="367"/>
+        <location filename="../src/editor/EditorSession.cpp" line="377"/>
         <source>Nothing sensitive found</source>
         <translation>Конфиденциальных данных не найдено</translation>
     </message>
@@ -3674,17 +3699,17 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="379"/>
+        <location filename="../src/editor/EditorSession.cpp" line="389"/>
         <source>Insert a picture</source>
         <translation>Вставить изображение</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="380"/>
+        <location filename="../src/editor/EditorSession.cpp" line="390"/>
         <source>Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)</source>
         <translation>Изображения (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)</translation>
     </message>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="384"/>
+        <location filename="../src/editor/EditorSession.cpp" line="394"/>
         <source>Could not open %1 as a picture</source>
         <translation>Не удалось открыть %1 как изображение</translation>
     </message>
@@ -3717,57 +3742,57 @@
         <translation>Редактор Unisic</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="285"/>
+        <location filename="../qml/EditorWindow.qml" line="288"/>
         <source>Overwrite file?</source>
         <translation>Перезаписать файл?</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="286"/>
+        <location filename="../qml/EditorWindow.qml" line="289"/>
         <source>This replaces the original saved image with your edited version. This can&apos;t be undone.</source>
         <translation>Это заменит исходное сохранённое изображение вашей изменённой версией. Отменить это нельзя.</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="469"/>
+        <location filename="../qml/EditorWindow.qml" line="499"/>
         <source>Discard annotations?</source>
         <translation>Отбросить разметку?</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="470"/>
+        <location filename="../qml/EditorWindow.qml" line="500"/>
         <source>You have unsaved annotations. Close the editor and discard them?</source>
         <translation>У вас есть несохранённая разметка. Закрыть редактор и отбросить её?</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="471"/>
+        <location filename="../qml/EditorWindow.qml" line="501"/>
         <source>Discard</source>
         <translation>Отбросить</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1036"/>
+        <location filename="../qml/EditorWindow.qml" line="1070"/>
         <source>Opens these tools in the options bar: %1. The group itself has no shortcut.</source>
         <translation>Открывает эти инструменты на панели параметров: %1. У самой группы нет сочетания клавиш.</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1632"/>
+        <location filename="../qml/EditorWindow.qml" line="1666"/>
         <source>Minimize</source>
         <translation>Свернуть</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1637"/>
+        <location filename="../qml/EditorWindow.qml" line="1671"/>
         <source>Maximize</source>
         <translation>Развернуть</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1643"/>
+        <location filename="../qml/EditorWindow.qml" line="1677"/>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="951"/>
+        <location filename="../qml/EditorWindow.qml" line="985"/>
         <source>Annotation tools</source>
         <translation>Инструменты разметки</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1035"/>
+        <location filename="../qml/EditorWindow.qml" line="1069"/>
         <source>%1 tool group</source>
         <translation>Группа инструментов «%1»</translation>
     </message>
@@ -3776,67 +3801,67 @@
         <translation type="vanished">Открывает эти инструменты на панели ниже: %1. У самой группы нет сочетания клавиш.</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1497"/>
+        <location filename="../qml/EditorWindow.qml" line="1531"/>
         <source>Undo</source>
         <translation>Отменить</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1509"/>
+        <location filename="../qml/EditorWindow.qml" line="1543"/>
         <source>Redo</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1245"/>
+        <location filename="../qml/EditorWindow.qml" line="1279"/>
         <source>Tool options</source>
         <translation>Параметры инструмента</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1347"/>
+        <location filename="../qml/EditorWindow.qml" line="1381"/>
         <source>Apply crop</source>
         <translation>Применить обрезку</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1457"/>
-        <location filename="../qml/EditorWindow.qml" line="2424"/>
+        <location filename="../qml/EditorWindow.qml" line="1491"/>
+        <location filename="../qml/EditorWindow.qml" line="2487"/>
         <source>Delete shape</source>
         <translation>Удалить фигуру</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1742"/>
-        <location filename="../qml/EditorWindow.qml" line="1844"/>
+        <location filename="../qml/EditorWindow.qml" line="1795"/>
+        <location filename="../qml/EditorWindow.qml" line="1897"/>
         <source>Pick a tool to see its options here.</source>
         <translation>Выберите инструмент, чтобы увидеть здесь его параметры.</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1914"/>
-        <location filename="../qml/EditorWindow.qml" line="1934"/>
+        <location filename="../qml/EditorWindow.qml" line="1967"/>
+        <location filename="../qml/EditorWindow.qml" line="1987"/>
         <source>Shapes</source>
         <translation>Фигуры</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2096"/>
-        <location filename="../qml/EditorWindow.qml" line="2097"/>
-        <location filename="../qml/EditorWindow.qml" line="2295"/>
+        <location filename="../qml/EditorWindow.qml" line="2159"/>
+        <location filename="../qml/EditorWindow.qml" line="2160"/>
+        <location filename="../qml/EditorWindow.qml" line="2358"/>
         <source>Annotation canvas</source>
         <translation>Холст разметки</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2296"/>
+        <location filename="../qml/EditorWindow.qml" line="2359"/>
         <source>%1 by %2 pixels</source>
         <translation>%1 на %2 пикселей</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2491"/>
+        <location filename="../qml/EditorWindow.qml" line="2554"/>
         <source>Annotation text</source>
         <translation>Текст разметки</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2492"/>
+        <location filename="../qml/EditorWindow.qml" line="2555"/>
         <source>Ctrl+Enter finishes, Escape discards</source>
         <translation>Ctrl+Enter завершает, Escape отменяет</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2549"/>
+        <location filename="../qml/EditorWindow.qml" line="2612"/>
         <source>Text… (Ctrl+Enter finishes)</source>
         <translation>Текст… (Ctrl+Enter завершает)</translation>
     </message>
@@ -3845,12 +3870,12 @@
         <translation type="vanished">Щелчок по строке · двойной щелчок по слову · протягивание для букв</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2607"/>
+        <location filename="../qml/EditorWindow.qml" line="2670"/>
         <source>Zoom</source>
         <translation>Масштаб</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1525"/>
+        <location filename="../qml/EditorWindow.qml" line="1559"/>
         <source>Editor actions</source>
         <translation>Действия редактора</translation>
     </message>
@@ -3859,73 +3884,73 @@
         <translation type="vanished"> (вписать)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1534"/>
-        <location filename="../qml/EditorWindow.qml" line="1545"/>
+        <location filename="../qml/EditorWindow.qml" line="1568"/>
+        <location filename="../qml/EditorWindow.qml" line="1579"/>
         <source>Copy</source>
         <translation>Копировать</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1557"/>
-        <location filename="../qml/EditorWindow.qml" line="1571"/>
+        <location filename="../qml/EditorWindow.qml" line="1591"/>
+        <location filename="../qml/EditorWindow.qml" line="1605"/>
         <source>Overwrite</source>
         <translation>Перезаписать</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1557"/>
-        <location filename="../qml/EditorWindow.qml" line="1571"/>
+        <location filename="../qml/EditorWindow.qml" line="1591"/>
+        <location filename="../qml/EditorWindow.qml" line="1605"/>
         <source>Save</source>
         <translation>Сохранить</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1558"/>
+        <location filename="../qml/EditorWindow.qml" line="1592"/>
         <source>Overwrite (Ctrl+S)</source>
         <translation>Перезаписать (Ctrl+S)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1558"/>
+        <location filename="../qml/EditorWindow.qml" line="1592"/>
         <source>Save (Ctrl+S)</source>
         <translation>Сохранить (Ctrl+S)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1559"/>
+        <location filename="../qml/EditorWindow.qml" line="1593"/>
         <source>More save options</source>
         <translation>Другие варианты сохранения</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="127"/>
+        <location filename="../qml/EditorWindow.qml" line="130"/>
         <source>Save as PNG</source>
         <translation>Сохранить как PNG</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="129"/>
-        <location filename="../qml/EditorWindow.qml" line="135"/>
-        <location filename="../qml/EditorWindow.qml" line="141"/>
-        <location filename="../qml/EditorWindow.qml" line="149"/>
+        <location filename="../qml/EditorWindow.qml" line="132"/>
+        <location filename="../qml/EditorWindow.qml" line="138"/>
+        <location filename="../qml/EditorWindow.qml" line="144"/>
+        <location filename="../qml/EditorWindow.qml" line="152"/>
         <source>Default</source>
         <translation>По умолчанию</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="134"/>
+        <location filename="../qml/EditorWindow.qml" line="137"/>
         <source>Save as JPEG</source>
         <translation>Сохранить как JPEG</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="140"/>
+        <location filename="../qml/EditorWindow.qml" line="143"/>
         <source>Save as WebP</source>
         <translation>Сохранить как WebP</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1581"/>
+        <location filename="../qml/EditorWindow.qml" line="1615"/>
         <source>Uploading…</source>
         <translation>Отправка…</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1581"/>
+        <location filename="../qml/EditorWindow.qml" line="1615"/>
         <source>Upload</source>
         <translation>Отправить</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1594"/>
+        <location filename="../qml/EditorWindow.qml" line="1628"/>
         <source>More</source>
         <translation>Ещё</translation>
     </message>
@@ -3934,17 +3959,17 @@
         <translation type="vanished">Копировать весь текст</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1597"/>
+        <location filename="../qml/EditorWindow.qml" line="1631"/>
         <source>Select text…</source>
         <translation>Выбрать текст…</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="122"/>
+        <location filename="../qml/EditorWindow.qml" line="125"/>
         <source>Save as…</source>
         <translation>Сохранить как…</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/EditorWindow.qml" line="2591"/>
+        <location filename="../qml/EditorWindow.qml" line="2654"/>
         <source>%n shape(s)</source>
         <translation>
             <numerusform>%n фигура</numerusform>
@@ -3953,41 +3978,41 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2615"/>
+        <location filename="../qml/EditorWindow.qml" line="2678"/>
         <source>Zoom out (Ctrl+-)</source>
         <translation>Уменьшить (Ctrl+-)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2650"/>
-        <location filename="../qml/EditorWindow.qml" line="2659"/>
-        <location filename="../qml/EditorWindow.qml" line="2684"/>
+        <location filename="../qml/EditorWindow.qml" line="2713"/>
+        <location filename="../qml/EditorWindow.qml" line="2722"/>
+        <location filename="../qml/EditorWindow.qml" line="2747"/>
         <source>Fit to window (Ctrl+0)</source>
         <translation>По размеру окна (Ctrl+0)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2650"/>
-        <location filename="../qml/EditorWindow.qml" line="2659"/>
-        <location filename="../qml/EditorWindow.qml" line="2693"/>
+        <location filename="../qml/EditorWindow.qml" line="2713"/>
+        <location filename="../qml/EditorWindow.qml" line="2722"/>
+        <location filename="../qml/EditorWindow.qml" line="2756"/>
         <source>Actual size (100%)</source>
         <translation>Реальный размер (100%)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2658"/>
+        <location filename="../qml/EditorWindow.qml" line="2721"/>
         <source>Zoom %1%</source>
         <translation>Масштаб %1%</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2670"/>
+        <location filename="../qml/EditorWindow.qml" line="2733"/>
         <source>Zoom in (Ctrl++)</source>
         <translation>Увеличить (Ctrl++)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="146"/>
+        <location filename="../qml/EditorWindow.qml" line="149"/>
         <source>Save as GIF</source>
         <translation>Сохранить как GIF</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="148"/>
+        <location filename="../qml/EditorWindow.qml" line="151"/>
         <source>Needs ffmpeg</source>
         <translation>Требуется ffmpeg</translation>
     </message>
@@ -3996,30 +4021,30 @@
         <translation type="vanished">Закрыть (Esc)</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="104"/>
-        <location filename="../qml/EditorWindow.qml" line="1358"/>
+        <location filename="../qml/EditorWindow.qml" line="107"/>
+        <location filename="../qml/EditorWindow.qml" line="1392"/>
         <source>Recognizing…</source>
         <translation>Распознавание…</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1358"/>
+        <location filename="../qml/EditorWindow.qml" line="1392"/>
         <source>Copy selection</source>
         <translation>Копировать выделенное</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1366"/>
+        <location filename="../qml/EditorWindow.qml" line="1400"/>
         <source>Highlight selection</source>
         <translation>Подсветить выделенное</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1377"/>
+        <location filename="../qml/EditorWindow.qml" line="1411"/>
         <source>Redact selection</source>
         <translation>Скрыть выделенное</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1337"/>
-        <location filename="../qml/EditorWindow.qml" line="1693"/>
-        <location filename="../qml/EditorWindow.qml" line="1883"/>
+        <location filename="../qml/EditorWindow.qml" line="1371"/>
+        <location filename="../qml/EditorWindow.qml" line="1727"/>
+        <location filename="../qml/EditorWindow.qml" line="1936"/>
         <source>Auto-redact</source>
         <translation>Автоскрытие</translation>
     </message>
@@ -4036,38 +4061,38 @@
         <translation type="vanished">Длинные числа</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1384"/>
+        <location filename="../qml/EditorWindow.qml" line="1418"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1391"/>
+        <location filename="../qml/EditorWindow.qml" line="1425"/>
         <source>Done</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="525"/>
-        <location filename="../qml/EditorWindow.qml" line="529"/>
+        <location filename="../qml/EditorWindow.qml" line="559"/>
+        <location filename="../qml/EditorWindow.qml" line="563"/>
         <source>Resize image</source>
         <translation>Изменить размер изображения</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="95"/>
+        <location filename="../qml/EditorWindow.qml" line="98"/>
         <source>Untitled</source>
         <translation>Без названия</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="103"/>
+        <location filename="../qml/EditorWindow.qml" line="106"/>
         <source>Select text</source>
         <translation>Выделите текст</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="104"/>
+        <location filename="../qml/EditorWindow.qml" line="107"/>
         <source>Text recognition</source>
         <translation>Распознавание текста</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/EditorWindow.qml" line="107"/>
+        <location filename="../qml/EditorWindow.qml" line="110"/>
         <source>%n shape(s) selected</source>
         <translation>
             <numerusform>Выбрана %n фигура</numerusform>
@@ -4076,139 +4101,139 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="108"/>
+        <location filename="../qml/EditorWindow.qml" line="111"/>
         <source>Selected shapes</source>
         <translation>Выбранные фигуры</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="110"/>
-        <location filename="../qml/EditorWindow.qml" line="380"/>
+        <location filename="../qml/EditorWindow.qml" line="113"/>
+        <location filename="../qml/EditorWindow.qml" line="410"/>
         <source>Image</source>
         <translation>Изображение</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="110"/>
+        <location filename="../qml/EditorWindow.qml" line="113"/>
         <source>Selected shape</source>
         <translation>Выбранная фигура</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="115"/>
+        <location filename="../qml/EditorWindow.qml" line="118"/>
         <source>Active tool</source>
         <translation>Активный инструмент</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="116"/>
+        <location filename="../qml/EditorWindow.qml" line="119"/>
         <source>No tool</source>
         <translation>Инструмент не выбран</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="116"/>
+        <location filename="../qml/EditorWindow.qml" line="119"/>
         <source>Pick a tool on the left</source>
         <translation>Выберите инструмент слева</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="116"/>
+        <location filename="../qml/EditorWindow.qml" line="119"/>
         <source>Pick a tool below the image</source>
         <translation>Выберите инструмент под изображением</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="377"/>
+        <location filename="../qml/EditorWindow.qml" line="407"/>
         <source>Step %1</source>
         <translation>Шаг %1</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="379"/>
+        <location filename="../qml/EditorWindow.qml" line="409"/>
         <source>Redaction</source>
         <translation>Скрытие</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="539"/>
+        <location filename="../qml/EditorWindow.qml" line="573"/>
         <source>Width in pixels</source>
         <translation>Ширина в пикселях</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="553"/>
+        <location filename="../qml/EditorWindow.qml" line="587"/>
         <source>Height in pixels</source>
         <translation>Высота в пикселях</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="576"/>
+        <location filename="../qml/EditorWindow.qml" line="610"/>
         <source>Keep aspect ratio</source>
         <translation>Сохранять пропорции</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="584"/>
+        <location filename="../qml/EditorWindow.qml" line="618"/>
         <source>Up to 16384 px a side and 64 megapixels in total.</source>
         <translation>Не больше 16384 пикс. по стороне и 64 мегапикселей всего.</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="593"/>
+        <location filename="../qml/EditorWindow.qml" line="627"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="599"/>
+        <location filename="../qml/EditorWindow.qml" line="633"/>
         <source>Resize</source>
         <translation>Изменить размер</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1086"/>
+        <location filename="../qml/EditorWindow.qml" line="1120"/>
         <source>Editor</source>
         <translation>Редактор</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1124"/>
+        <location filename="../qml/EditorWindow.qml" line="1158"/>
         <source>Edited</source>
         <translation>Изменено</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1159"/>
+        <location filename="../qml/EditorWindow.qml" line="1193"/>
         <source>Back to Unisic</source>
         <translation>Назад в Unisic</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1194"/>
+        <location filename="../qml/EditorWindow.qml" line="1228"/>
         <source>Unsaved changes</source>
         <translation>Несохранённые изменения</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1425"/>
-        <location filename="../qml/EditorWindow.qml" line="2413"/>
+        <location filename="../qml/EditorWindow.qml" line="1459"/>
+        <location filename="../qml/EditorWindow.qml" line="2476"/>
         <source>Duplicate</source>
         <translation>Дублировать</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1437"/>
+        <location filename="../qml/EditorWindow.qml" line="1471"/>
         <source>Arrange</source>
         <translation>Порядок</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1440"/>
-        <location filename="../qml/EditorWindow.qml" line="2415"/>
+        <location filename="../qml/EditorWindow.qml" line="1474"/>
+        <location filename="../qml/EditorWindow.qml" line="2478"/>
         <source>Bring to front</source>
         <translation>На передний план</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1442"/>
-        <location filename="../qml/EditorWindow.qml" line="2417"/>
+        <location filename="../qml/EditorWindow.qml" line="1476"/>
+        <location filename="../qml/EditorWindow.qml" line="2480"/>
         <source>Bring forward</source>
         <translation>Переместить вперёд</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1444"/>
-        <location filename="../qml/EditorWindow.qml" line="2419"/>
+        <location filename="../qml/EditorWindow.qml" line="1478"/>
+        <location filename="../qml/EditorWindow.qml" line="2482"/>
         <source>Send backward</source>
         <translation>Переместить назад</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1446"/>
-        <location filename="../qml/EditorWindow.qml" line="2421"/>
+        <location filename="../qml/EditorWindow.qml" line="1480"/>
+        <location filename="../qml/EditorWindow.qml" line="2484"/>
         <source>Send to back</source>
         <translation>На задний план</translation>
     </message>
     <message numerus="yes">
-        <location filename="../qml/EditorWindow.qml" line="1456"/>
-        <location filename="../qml/EditorWindow.qml" line="2423"/>
+        <location filename="../qml/EditorWindow.qml" line="1490"/>
+        <location filename="../qml/EditorWindow.qml" line="2486"/>
         <source>Delete %n shape(s)</source>
         <translation>
             <numerusform>Удалить %n фигуру</numerusform>
@@ -4217,66 +4242,66 @@
         </translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1600"/>
+        <location filename="../qml/EditorWindow.qml" line="1634"/>
         <source>Rotate left</source>
         <translation>Повернуть влево</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1602"/>
+        <location filename="../qml/EditorWindow.qml" line="1636"/>
         <source>Rotate right</source>
         <translation>Повернуть вправо</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1604"/>
+        <location filename="../qml/EditorWindow.qml" line="1638"/>
         <source>Flip horizontally</source>
         <translation>Отразить по горизонтали</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1606"/>
+        <location filename="../qml/EditorWindow.qml" line="1640"/>
         <source>Flip vertically</source>
         <translation>Отразить по вертикали</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1608"/>
+        <location filename="../qml/EditorWindow.qml" line="1642"/>
         <source>Resize…</source>
         <translation>Изменить размер…</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1610"/>
+        <location filename="../qml/EditorWindow.qml" line="1644"/>
         <source>Print…</source>
         <translation>Печать…</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1670"/>
-        <location filename="../qml/EditorWindow.qml" line="1865"/>
+        <location filename="../qml/EditorWindow.qml" line="1704"/>
+        <location filename="../qml/EditorWindow.qml" line="1918"/>
         <source>On the whole image</source>
         <translation>На всём изображении</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1684"/>
-        <location filename="../qml/EditorWindow.qml" line="1875"/>
+        <location filename="../qml/EditorWindow.qml" line="1718"/>
+        <location filename="../qml/EditorWindow.qml" line="1928"/>
         <source>Copy text</source>
         <translation>Копировать текст</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1703"/>
-        <location filename="../qml/EditorWindow.qml" line="1891"/>
+        <location filename="../qml/EditorWindow.qml" line="1737"/>
+        <location filename="../qml/EditorWindow.qml" line="1944"/>
         <source>Remove background</source>
         <translation>Удалить фон</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="1992"/>
+        <location filename="../qml/EditorWindow.qml" line="2052"/>
         <source>Delete %1</source>
         <extracomment>Tooltip and spoken name of a shape&apos;s delete button in the editor&apos;s list. %1 is the shape&apos;s name.</extracomment>
         <translation>Удалить: %1</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2683"/>
+        <location filename="../qml/EditorWindow.qml" line="2746"/>
         <source>Fit</source>
         <translation>Вписать</translation>
     </message>
     <message>
-        <location filename="../qml/EditorWindow.qml" line="2692"/>
+        <location filename="../qml/EditorWindow.qml" line="2755"/>
         <source>1:1</source>
         <translation>1:1</translation>
     </message>
@@ -4380,63 +4405,63 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="606"/>
-        <location filename="../src/record/GifRecorder.cpp" line="659"/>
+        <location filename="../src/record/GifRecorder.cpp" line="609"/>
+        <location filename="../src/record/GifRecorder.cpp" line="662"/>
         <source>Screen sharing was stopped</source>
         <translation>Демонстрация экрана остановлена</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="631"/>
+        <location filename="../src/record/GifRecorder.cpp" line="634"/>
         <source>No window was picked</source>
         <translation>Окно не выбрано</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="637"/>
+        <location filename="../src/record/GifRecorder.cpp" line="640"/>
         <source>Failed to start the window recording</source>
         <translation>Не удалось начать запись окна</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="725"/>
+        <location filename="../src/record/GifRecorder.cpp" line="728"/>
         <source>The shared screen doesn&apos;t match the one the region was selected on - pick &quot;%1&quot; in the sharing dialog</source>
         <translation>Общий экран не совпадает с тем, на котором была выбрана область - выберите «%1» в диалоге доступа</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="770"/>
+        <location filename="../src/record/GifRecorder.cpp" line="773"/>
         <source>Failed to connect to the PipeWire stream</source>
         <translation>Не удалось подключиться к потоку PipeWire</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="783"/>
+        <location filename="../src/record/GifRecorder.cpp" line="786"/>
         <source>No screen is available to record</source>
         <translation>Нет экрана, доступного для записи</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="802"/>
+        <location filename="../src/record/GifRecorder.cpp" line="805"/>
         <source>Failed to start X11 screen capture</source>
         <translation>Не удалось начать захват экрана в X11</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="831"/>
+        <location filename="../src/record/GifRecorder.cpp" line="834"/>
         <source>PipeWire returned an invalid stream size</source>
         <translation>PipeWire вернул неверный размер потока</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="869"/>
+        <location filename="../src/record/GifRecorder.cpp" line="872"/>
         <source>Selected recording region is outside the chosen screen stream</source>
         <translation>Выбранная область записи вне выбранного потока экрана</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="870"/>
+        <location filename="../src/record/GifRecorder.cpp" line="873"/>
         <source>Recording stream is too small</source>
         <translation>Поток записи слишком мал</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="990"/>
+        <location filename="../src/record/GifRecorder.cpp" line="996"/>
         <source>System audio</source>
         <translation>Системный звук</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="993"/>
+        <location filename="../src/record/GifRecorder.cpp" line="999"/>
         <source>Microphone</source>
         <translation>Микрофон</translation>
     </message>
@@ -4445,89 +4470,89 @@
         <translation type="vanished">Звук приложения</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1060"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1066"/>
         <source>Recording without the sound of %1: %2</source>
         <translation>Запись без звука %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1214"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1220"/>
         <source>Mix</source>
         <translation>Микс</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1322"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2239"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2290"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2332"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2487"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1332"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2284"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2335"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2377"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2532"/>
         <source>ffmpeg could not be started. Is it installed?</source>
         <translation>Не удалось запустить ffmpeg. Он установлен?</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1339"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1349"/>
         <source>Recording encoder crashed</source>
         <translation>Кодировщик записи аварийно завершился</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1340"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1350"/>
         <source>Recording encoder stopped unexpectedly (code %1)</source>
         <translation>Кодировщик записи неожиданно остановился (код %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1357"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1367"/>
         <source>Recording encoder failed (code %1)</source>
         <translation>Кодировщик записи дал сбой (код %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1424"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1423"/>
         <source>pw-record could not capture the selected application audio</source>
         <translation>pw-record не смог записать звук выбранного приложения</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1616"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1615"/>
         <source>Recording encoder is not running</source>
         <translation>Кодировщик записи не запущен</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1693"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1692"/>
         <source>Recording encoder hung and nothing could be salvaged</source>
         <translation>Кодировщик записи завис, и спасти ничего не удалось</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1746"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1781"/>
         <source>Instant replay needs at least one completed segment</source>
         <translation>Мгновенному повтору нужен хотя бы один завершённый отрезок</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1925"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1968"/>
         <source>Could not snapshot the replay segments</source>
         <translation>Не удалось сохранить отрезки повтора</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1931"/>
-        <location filename="../src/record/GifRecorder.cpp" line="1941"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1974"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1986"/>
         <source>Could not prepare the replay export</source>
         <translation>Не удалось подготовить экспорт повтора</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1979"/>
-        <location filename="../src/record/GifRecorder.cpp" line="1999"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2024"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2044"/>
         <source>Instant replay export failed</source>
         <translation>Не удалось экспортировать мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2223"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2268"/>
         <source>Removing the paused sections failed</source>
         <translation>Не удалось вырезать участки с паузой</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2279"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2318"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2324"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2363"/>
         <source>GIF conversion failed</source>
         <translation>Не удалось преобразовать в GIF</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2474"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2519"/>
         <source>Video conversion failed</source>
         <translation>Не удалось преобразовать видео</translation>
     </message>
@@ -4544,7 +4569,7 @@
         <location filename="../qml/components/HeaderSearch.qml" line="38"/>
         <location filename="../qml/components/HeaderSearch.qml" line="39"/>
         <location filename="../qml/components/HeaderSearch.qml" line="40"/>
-        <location filename="../qml/components/HeaderSearch.qml" line="354"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="372"/>
         <source>Screenshot</source>
         <translation>Снимок экрана</translation>
     </message>
@@ -4659,7 +4684,7 @@
     <message>
         <location filename="../qml/components/HeaderSearch.qml" line="53"/>
         <location filename="../qml/components/HeaderSearch.qml" line="87"/>
-        <location filename="../qml/components/HeaderSearch.qml" line="90"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="92"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
@@ -4729,22 +4754,22 @@
         <translation>Разработчик</translation>
     </message>
     <message>
-        <location filename="../qml/components/HeaderSearch.qml" line="90"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="92"/>
         <source>Search settings for &quot;%1&quot;</source>
         <translation>Искать «%1» в настройках</translation>
     </message>
     <message>
-        <location filename="../qml/components/HeaderSearch.qml" line="219"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="231"/>
         <source>Search actions, settings and captures</source>
         <translation>Поиск действий, настроек и снимков</translation>
     </message>
     <message>
-        <location filename="../qml/components/HeaderSearch.qml" line="321"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="334"/>
         <source>Captures</source>
         <translation>Снимки</translation>
     </message>
     <message>
-        <location filename="../qml/components/HeaderSearch.qml" line="354"/>
+        <location filename="../qml/components/HeaderSearch.qml" line="372"/>
         <source>Video</source>
         <translation>Видео</translation>
     </message>
@@ -4917,9 +4942,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Копировать пути</translation>
     </message>
     <message>
-        <location filename="../qml/pages/HistoryPage.qml" line="398"/>
         <source>Nothing to copy: the selected captures were never saved</source>
-        <translation>Копировать нечего: выбранные снимки не сохранялись</translation>
+        <translation type="vanished">Копировать нечего: выбранные снимки не сохранялись</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="402"/>
@@ -4927,9 +4951,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Скопировано путей: %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/HistoryPage.qml" line="415"/>
         <source>Nothing to upload: the selected captures were never saved</source>
-        <translation>Отправлять нечего: выбранные снимки не сохранялись</translation>
+        <translation type="vanished">Отправлять нечего: выбранные снимки не сохранялись</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="420"/>
@@ -5017,6 +5040,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Копировать ссылку</translation>
     </message>
     <message>
+        <location filename="../qml/components/HeaderSearch.qml" line="361"/>
         <location filename="../qml/pages/HistoryPage.qml" line="942"/>
         <source>Link copied</source>
         <translation>Ссылка скопирована</translation>
@@ -5031,6 +5055,16 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/HistoryPage.qml" line="988"/>
         <source>Upload</source>
         <translation>Отправить</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/HistoryPage.qml" line="398"/>
+        <source>Nothing to copy: none of the selected captures has a local file</source>
+        <translation>Копировать нечего: ни у одного из выбранных снимков нет локального файла</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/HistoryPage.qml" line="415"/>
+        <source>Nothing to upload: none of the selected captures has a local file</source>
+        <translation>Отправлять нечего: ни у одного из выбранных снимков нет локального файла</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="947"/>
@@ -5334,17 +5368,17 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>MicMonitor</name>
     <message>
-        <location filename="../src/record/MicMonitor.cpp" line="64"/>
+        <location filename="../src/record/MicMonitor.cpp" line="65"/>
         <source>ffmpeg could not be found</source>
         <translation>Не удалось найти ffmpeg</translation>
     </message>
     <message>
-        <location filename="../src/record/MicMonitor.cpp" line="85"/>
+        <location filename="../src/record/MicMonitor.cpp" line="86"/>
         <source>The microphone stopped</source>
         <translation>Микрофон перестал работать</translation>
     </message>
     <message>
-        <location filename="../src/record/MicMonitor.cpp" line="88"/>
+        <location filename="../src/record/MicMonitor.cpp" line="89"/>
         <source>ffmpeg could not be started</source>
         <translation>Не удалось запустить ffmpeg</translation>
     </message>
@@ -5415,72 +5449,72 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Удалить</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="272"/>
+        <location filename="../qml/NotificationPopup.qml" line="274"/>
         <source>Capture thumbnail</source>
         <translation>Миниатюра снимка</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="274"/>
+        <location filename="../qml/NotificationPopup.qml" line="276"/>
         <source>Opens the floating preview. Drag it to another app to hand over the file.</source>
         <translation>Открывает плавающий предпросмотр. Перетащите его в другое приложение, чтобы передать файл.</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="275"/>
+        <location filename="../qml/NotificationPopup.qml" line="277"/>
         <source>Drag it to another app to hand over the file.</source>
         <translation>Перетащите его в другое приложение, чтобы передать файл.</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="316"/>
+        <location filename="../qml/NotificationPopup.qml" line="318"/>
         <source>Uploading… %1%</source>
         <extracomment>%1 is the percentage of the upload already sent.</extracomment>
         <translation>Загрузка… %1%</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="317"/>
+        <location filename="../qml/NotificationPopup.qml" line="319"/>
         <source>Uploading…</source>
         <translation>Отправка…</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="319"/>
-        <location filename="../qml/NotificationPopup.qml" line="341"/>
+        <location filename="../qml/NotificationPopup.qml" line="321"/>
+        <location filename="../qml/NotificationPopup.qml" line="343"/>
         <source>Upload failed: %1</source>
         <translation>Не удалось отправить: %1</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="321"/>
+        <location filename="../qml/NotificationPopup.qml" line="323"/>
         <source>Not saved</source>
         <translation>Не сохранено</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="339"/>
+        <location filename="../qml/NotificationPopup.qml" line="341"/>
         <source>Uploading a capture</source>
         <translation>Отправка снимка</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="340"/>
+        <location filename="../qml/NotificationPopup.qml" line="342"/>
         <source>Capture uploaded: %1</source>
         <translation>Снимок отправлен: %1</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="342"/>
+        <location filename="../qml/NotificationPopup.qml" line="344"/>
         <source>Capture ready: %1</source>
         <translation>Снимок готов: %1</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="343"/>
-        <location filename="../qml/NotificationPopup.qml" line="435"/>
+        <location filename="../qml/NotificationPopup.qml" line="345"/>
+        <location filename="../qml/NotificationPopup.qml" line="437"/>
         <source>Capture ready</source>
         <translation>Снимок готов</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="506"/>
-        <location filename="../qml/NotificationPopup.qml" line="546"/>
-        <location filename="../qml/NotificationPopup.qml" line="627"/>
+        <location filename="../qml/NotificationPopup.qml" line="508"/>
+        <location filename="../qml/NotificationPopup.qml" line="548"/>
+        <location filename="../qml/NotificationPopup.qml" line="629"/>
         <source>Dismiss</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../qml/NotificationPopup.qml" line="566"/>
+        <location filename="../qml/NotificationPopup.qml" line="568"/>
         <source>Open the floating preview</source>
         <translation>Открыть плавающий предпросмотр</translation>
     </message>
@@ -5775,14 +5809,14 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Не удалось распознать текст (%1: %2). Пожалуйста, сообщите об этом - подробности в «Настройки › Общие › Журнал работы».</translation>
     </message>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="273"/>
-        <location filename="../src/ocr/OcrEngine.cpp" line="377"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="276"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="385"/>
         <source>No image to recognize</source>
         <translation>Нет изображения для распознавания</translation>
     </message>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="309"/>
-        <location filename="../src/ocr/OcrEngine.cpp" line="434"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="312"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="442"/>
         <source>OCR language data for &quot;%1&quot; not found. Install the Tesseract language packs</source>
         <translation>Языковые данные OCR для «%1» не найдены. Установите языковые пакеты Tesseract</translation>
     </message>
@@ -6095,7 +6129,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Оставляет каждый источник на своей именованной дорожке для монтажа. Нужно не меньше двух источников, иначе в записи всё равно будет одна дорожка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="262"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="272"/>
         <location filename="../qml/pages/RecordPage.qml" line="510"/>
         <source>Replay length</source>
         <translation>Длина повтора</translation>
@@ -6147,13 +6181,13 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>0 = без ограничения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="308"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="318"/>
         <location filename="../qml/pages/RecordPage.qml" line="461"/>
         <source>Record system audio</source>
         <translation>Записывать системный звук</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="317"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="327"/>
         <location filename="../qml/pages/RecordPage.qml" line="470"/>
         <source>Record microphone</source>
         <translation>Записывать микрофон</translation>
@@ -6280,8 +6314,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>ScrollCaptureController</name>
     <message>
-        <location filename="../src/capture/ScrollCaptureController.cpp" line="278"/>
-        <location filename="../src/capture/ScrollCaptureController.cpp" line="313"/>
+        <location filename="../src/capture/ScrollCaptureController.cpp" line="283"/>
+        <location filename="../src/capture/ScrollCaptureController.cpp" line="318"/>
         <source>Scrolling capture failed: %1</source>
         <translation>Захват с прокруткой не удался: %1</translation>
     </message>
@@ -6310,7 +6344,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/ScrollCaptureOverlay.qml" line="151"/>
-        <location filename="../src/capture/ScrollCaptureController.cpp" line="550"/>
+        <location filename="../src/capture/ScrollCaptureController.cpp" line="555"/>
         <source>Finish</source>
         <translation>Завершить</translation>
     </message>
@@ -6345,7 +6379,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="364"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4108"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4115"/>
         <source>Appearance</source>
         <translation>Оформление</translation>
     </message>
@@ -6357,7 +6391,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="363"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2185"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4652"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4659"/>
         <source>Recording</source>
         <translation>Запись</translation>
     </message>
@@ -6368,7 +6402,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="366"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4993"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5000"/>
         <source>Developer</source>
         <translation>Разработчик</translation>
     </message>
@@ -6396,7 +6430,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="398"/>
         <location filename="../qml/pages/SettingsPage.qml" line="403"/>
         <location filename="../qml/pages/SettingsPage.qml" line="409"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2930"/>
         <source>Top left</source>
         <translation>Сверху слева</translation>
     </message>
@@ -6411,7 +6445,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="398"/>
         <location filename="../qml/pages/SettingsPage.qml" line="403"/>
         <location filename="../qml/pages/SettingsPage.qml" line="409"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2930"/>
         <source>Top right</source>
         <translation>Сверху справа</translation>
     </message>
@@ -6434,7 +6468,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="400"/>
         <location filename="../qml/pages/SettingsPage.qml" line="404"/>
         <location filename="../qml/pages/SettingsPage.qml" line="410"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2930"/>
         <source>Bottom left</source>
         <translation>Снизу слева</translation>
     </message>
@@ -6449,7 +6483,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="400"/>
         <location filename="../qml/pages/SettingsPage.qml" line="404"/>
         <location filename="../qml/pages/SettingsPage.qml" line="410"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2930"/>
         <source>Bottom right</source>
         <translation>Снизу справа</translation>
     </message>
@@ -6487,7 +6521,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1385"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5255"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5262"/>
         <source>Language</source>
         <translation>Язык</translation>
     </message>
@@ -6508,32 +6542,32 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="364"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3788"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3795"/>
         <source>Notifications</source>
         <translation>Уведомления</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3813"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3820"/>
         <source>Show notifications</source>
         <translation>Показывать уведомления</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3820"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3827"/>
         <source>Master switch for all app notifications.</source>
         <translation>Общий выключатель всех уведомлений приложения.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3866"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3873"/>
         <source>Notification position</source>
         <translation>Положение уведомлений</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3868"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3875"/>
         <source>Screen corner where the capture card appears.</source>
         <translation>Угол экрана, в котором появляется карточка снимка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3899"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3906"/>
         <source>After this many seconds the card disappears on its own. Set 0 to keep it open until you dismiss it manually.</source>
         <translation>После стольких секунд карточка исчезает сама. Задайте 0, чтобы она оставалась, пока вы не закроете её вручную.</translation>
     </message>
@@ -6542,12 +6576,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Скрывать в полноэкранном режиме и при «Не беспокоить»</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3914"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3921"/>
         <source>Mutes capture cards while a fullscreen app or DND is active.</source>
         <translation>Заглушает карточки снимков, пока активны полноэкранное приложение или режим «Не беспокоить».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3915"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3922"/>
         <source>Uses the notification server&apos;s inhibition state (fullscreen application, Do Not Disturb, screen sharing). Inhibitors that were already stuck when Unisic started are ignored, so a misbehaving third-party app can&apos;t silence your capture feedback forever.</source>
         <translation>Использует состояние запрета от сервера уведомлений (полноэкранное приложение, «Не беспокоить», демонстрация экрана). Запреты, уже висевшие на момент запуска Unisic, игнорируются, поэтому сбойное стороннее приложение не сможет навсегда заглушить отклик о снимках.</translation>
     </message>
@@ -6597,23 +6631,23 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Создаёт запись автозапуска XDG, которая стартует приложение скрытым в трее, чтобы горячие клавиши работали сразу, без видимого окна.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3619"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3622"/>
         <source>Open file after saving</source>
         <translation>Открывать файл после сохранения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3621"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3624"/>
         <source>Opens each capture in your image viewer after saving.</source>
         <translation>Открывает каждый снимок в вашей программе просмотра изображений после сохранения.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3622"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3625"/>
         <source>Uses the system default application for the file type. Independent from the editor; this only opens the saved file.</source>
         <translation>Использует системное приложение по умолчанию для этого типа файлов. Не связано с редактором; открывается только сохранённый файл.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1741"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5194"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5201"/>
         <source>Capture delay</source>
         <translation>Задержка снимка</translation>
     </message>
@@ -6638,82 +6672,82 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Отрисовывает указатель мыши на снимке.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3928"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5186"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3935"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5193"/>
         <source>Capture sound</source>
         <translation>Звук снимка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3930"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3937"/>
         <source>Plays a short sound when a screenshot is taken.</source>
         <translation>Проигрывает короткий звук при создании снимка экрана.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3931"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3938"/>
         <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (add them there or with the + button). The sound plays through the system audio (pw-play/paplay/aplay).</source>
         <translation>У полноэкранного снимка нет отклика на экране, поэтому бывает трудно понять, произошёл ли он. Выберите встроенный сигнал - Затвор, Щелчок, Сигнал, Динь или Хлопок - свой звук или «Выкл.». Свои звуки - это файлы .wav/.ogg в ~/.config/unisic/sounds (добавьте их туда или кнопкой +). Звук идёт через системный аудиовыход (pw-play/paplay/aplay).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="300"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="310"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2655"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3940"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3947"/>
         <source>Off</source>
         <translation>Выкл.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3941"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3948"/>
         <source>Shutter</source>
         <translation>Затвор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3942"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3949"/>
         <source>Click</source>
         <translation>Щелчок</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3943"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3950"/>
         <source>Beep</source>
         <translation>Сигнал</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3944"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3951"/>
         <source>Ding</source>
         <translation>Динь</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3945"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3952"/>
         <source>Pop</source>
         <translation>Хлопок</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3960"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4000"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4040"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3967"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4007"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4047"/>
         <source>Preview</source>
         <translation>Прослушать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3968"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4008"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4048"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3975"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4015"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4055"/>
         <source>Add custom sound</source>
         <translation>Добавить свой звук</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3477"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3480"/>
         <source>Storage &amp; file naming</source>
         <translation>Хранение и имена файлов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2823"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2879"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3503"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3524"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2826"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2882"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3506"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3527"/>
         <source>Open</source>
         <translation>Открыть</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3530"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3533"/>
         <source>Image format</source>
         <translation>Формат изображения</translation>
     </message>
@@ -6730,7 +6764,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Качество (JPEG/WebP): %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3544"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3547"/>
         <source>Compression quality for lossy formats.</source>
         <translation>Качество сжатия для форматов с потерями.</translation>
     </message>
@@ -6739,7 +6773,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Больше - лучше точность и больше файл. PNG эту настройку не учитывает, так как он всегда без потерь.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3611"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3614"/>
         <source>Preview: %1</source>
         <translation>Предпросмотр: %1</translation>
     </message>
@@ -6758,42 +6792,42 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>После снимка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3320"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3323"/>
         <source>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</source>
         <translation>Каждое включённое действие выполняется сразу, как только область отпущена. Редактор открывается вместе с остальными, не блокируя их.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3332"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3335"/>
         <source>Copy image to clipboard</source>
         <translation>Копировать изображение в буфер обмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3334"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3337"/>
         <source>Puts every capture on the clipboard automatically.</source>
         <translation>Автоматически кладёт каждый снимок в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3335"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3338"/>
         <source>On Wayland the copy is mirrored through wl-copy (when installed), which keeps the clipboard content alive reliably even when no Unisic window has focus.</source>
         <translation>В Wayland копия дублируется через wl-copy (если он установлен), что надёжно сохраняет содержимое буфера обмена даже без фокуса на окне Unisic.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3325"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3328"/>
         <source>Save to disk automatically</source>
         <translation>Сохранять на диск автоматически</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3327"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3330"/>
         <source>Saves every capture into your save folder without asking.</source>
         <translation>Сохраняет каждый снимок в вашу папку без вопросов.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3328"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3331"/>
         <source>Files are named from the filename template. When off, a capture exists only in the notification/editor until you save it explicitly.</source>
         <translation>Файлы именуются по шаблону имени. Когда выключено, снимок существует только в уведомлении или редакторе, пока вы не сохраните его явно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3341"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3344"/>
         <source>Uploads every capture immediately after taking it.</source>
         <translation>Отправляет каждый снимок сразу после создания.</translation>
     </message>
@@ -6803,7 +6837,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="363"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4715"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4722"/>
         <source>Clips</source>
         <translation>Клипы</translation>
     </message>
@@ -6900,7 +6934,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1543"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3180"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3183"/>
         <source>Downloading… %1%</source>
         <translation>Загрузка… %1%</translation>
     </message>
@@ -6937,7 +6971,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Показать дополнительные параметры</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3425"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3428"/>
         <source>Separate from uploading: when off, the link is still shown after the upload and kept in History, and your clipboard keeps what it had.</source>
         <translation>Не зависит от загрузки: если выключено, ссылка всё равно показывается после загрузки и сохраняется в истории, а буфер обмена сохраняет своё содержимое.</translation>
     </message>
@@ -6989,7 +7023,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2634"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2777"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2780"/>
         <source>Stop</source>
         <translation>Остановить</translation>
     </message>
@@ -7001,51 +7035,51 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2641"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2682"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4717"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4724"/>
         <source>Save clip</source>
         <translation>Сохранить клип</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2684"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4719"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
         <source>Hotkey: save the last moments as a clip. Starts instant replay when it is off.</source>
         <translation>Сочетание: сохранить последние моменты как клип. Запускает мгновенный повтор, если он выключен.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2691"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4733"/>
         <source>Instant replay on/off</source>
         <translation>Мгновенный повтор вкл./выкл.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2693"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4728"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4735"/>
         <source>Hotkey: start instant replay, or stop it.</source>
         <translation>Сочетание: запустить или остановить мгновенный повтор.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="326"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2894"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="336"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2897"/>
         <source>On-screen indicator</source>
         <translation>Индикатор на экране</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2896"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2899"/>
         <source>A small sign at the top of the screen when instant replay starts or stops, and when a clip is saving or saved.</source>
         <translation>Небольшой знак вверху экрана, когда мгновенный повтор запускается или останавливается, а также когда клип сохраняется или сохранён.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2897"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2900"/>
         <source>Shown over fullscreen games too, and never takes a click. Instant replay records the screen, so a clip that covers the moment the sign was up shows it.</source>
         <translation>Показывается и поверх полноэкранных игр и никогда не перехватывает щелчки. Мгновенный повтор записывает экран, поэтому клип, охватывающий момент показа знака, покажет его.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2808"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2811"/>
         <source>Clips folder</source>
         <translation>Папка клипов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2818"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2821"/>
         <source>Same as recordings: %1</source>
         <translation>Как у записей: %1</translation>
     </message>
@@ -7072,62 +7106,62 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Записывать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="273"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="283"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2668"/>
         <source>What to record</source>
         <translation>Что записывать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="280"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="290"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2675"/>
         <source>Whole screen</source>
         <translation>Весь экран</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="280"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="290"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2675"/>
         <source>Game window</source>
         <translation>Окно игры</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="300"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="310"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2655"/>
         <source>When Unisic starts</source>
         <translation>При запуске Unisic</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="301"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="311"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2655"/>
         <source>While a game is running</source>
         <translation>Пока запущена игра</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="335"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2902"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="345"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2905"/>
         <source>Indicator style</source>
         <translation>Стиль индикатора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="343"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2908"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="353"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2911"/>
         <source>Pill</source>
         <translation>Капсула</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="344"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2908"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="354"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2911"/>
         <source>Dot</source>
         <translation>Точка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="344"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2908"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="354"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2911"/>
         <source>Tinted</source>
         <translation>Цветной</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="351"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2838"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="361"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2841"/>
         <source>Keep the whole session</source>
         <translation>Сохранять весь сеанс</translation>
     </message>
@@ -7152,78 +7186,78 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Положение водяного знака повтора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="369"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2945"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="379"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2948"/>
         <source>Clip editor</source>
         <translation>Редактор клипов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2947"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2950"/>
         <source>Open saved replays in the clip editor</source>
         <translation>Открывать сохранённые повторы в редакторе клипов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2949"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2952"/>
         <source>A saved instant replay opens in the trim window, ready to cut and share.</source>
         <translation>Сохранённый мгновенный повтор открывается в окне обрезки, готовый к нарезке и отправке.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="381"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2953"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="391"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2956"/>
         <source>Default frame</source>
         <translation>Кадр по умолчанию</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2955"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2958"/>
         <source>The frame the trim window starts with. Vertical fits TikTok, Shorts and Reels.</source>
         <translation>Кадр, с которым открывается окно обрезки. Вертикальный подходит для TikTok, Shorts и Reels.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="388"/>
-        <location filename="../qml/pages/ClipsPage.qml" line="402"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2959"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2971"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="398"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="412"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2974"/>
         <source>As recorded</source>
         <translation>Как записано</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2959"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
         <source>Landscape 16:9</source>
         <translation>Горизонтальный 16:9</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2959"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
         <source>Vertical 9:16</source>
         <translation>Вертикальный 9:16</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2959"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
         <source>Square 1:1</source>
         <translation>Квадрат 1:1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="395"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2965"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="405"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2968"/>
         <source>Default clip size</source>
         <translation>Размер клипа по умолчанию</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2967"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2970"/>
         <source>Scales a saved clip so its shorter side has this many pixels. Never enlarges.</source>
         <translation>Масштабирует сохранённый клип так, чтобы короткая сторона имела столько пикселей. Никогда не увеличивает.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3152"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3155"/>
         <source>%1; a newer one is downloaded with the model</source>
         <translation>%1; более новая версия будет загружена вместе с моделью</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3635"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3638"/>
         <source>Organizes saved screenshots and recordings into per-month subfolders (yyyy-MM).</source>
         <translation>Раскладывает сохранённые снимки и записи по подпапкам месяцев (yyyy-MM).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3636"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3639"/>
         <source>Keeps busy capture folders tidy. The subfolder is created under both the screenshots and the recordings folder above.</source>
         <translation>Держит загруженные папки снимков в порядке. Подпапка создаётся и в папке снимков, и в папке записей выше.</translation>
     </message>
@@ -7243,12 +7277,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Угол, середина края или центр изображения для водяного знака.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3819"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3826"/>
         <source>No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification.</source>
         <translation>На этом рабочем столе не найдено поддержки уведомлений: нет сервера уведомлений, а у композитора нет layer-shell, поэтому Unisic не может показать ни одного уведомления.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3821"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3828"/>
         <source>Covers toasts and capture notifications alike. When off, Unisic stays completely silent: captures, uploads and errors produce no visual feedback outside the main window.</source>
         <translation>Охватывает и всплывающие сообщения, и уведомления о снимках. Когда выключено, Unisic полностью молчит: снимки, отправки и ошибки не дают никакого отклика вне главного окна.</translation>
     </message>
@@ -7257,29 +7291,29 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Показывать уведомления приложения (стилизованные)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3831"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3838"/>
         <source>This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead.</source>
         <translation>У этого композитора нет поддержки layer-shell, поэтому Unisic не может рисовать свою стилизованную карточку. Вместо неё используются системные уведомления.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3832"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3839"/>
         <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
         <translation>Рисует уведомления о снимках как собственную оформленную карточку Unisic.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3833"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3840"/>
         <source>On: the capture notification is Unisic&apos;s stylized always-on-top card (layer-shell), with the position, style and auto-hide options below.
 Off or unsupported: a native desktop notification is shown instead - the capture feedback itself never disappears; use the master switch above to silence everything.</source>
         <translation>Включено: уведомление о снимке - это собственная стилизованная карточка Unisic поверх всех окон (layer-shell), с параметрами положения, стиля и автоскрытия ниже.
 Выключено или не поддерживается: показывается системное уведомление рабочего стола - сам отклик о снимке никогда не пропадает; чтобы отключить всё, используйте общий выключатель выше.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3865"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3872"/>
         <source>The system notification server decides the position here, because this compositor has no card for Unisic to place.</source>
         <translation>Положение здесь определяет системный сервер уведомлений, потому что у этого композитора нет карточки, которую Unisic мог бы разместить.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3869"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3876"/>
         <source>Applies to the card Unisic draws itself (the layer-shell card or the GNOME XWayland card). Native desktop notifications are placed by the system notification server and ignore this.</source>
         <translation>Относится к карточке, которую Unisic рисует сам (карточка layer-shell или карточка GNOME XWayland). Системные уведомления размещает сервер уведомлений, и он это значение не учитывает.</translation>
     </message>
@@ -7288,41 +7322,40 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation type="vanished">Автоскрытие уведомления</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3898"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3905"/>
         <source>How long the capture card stays on screen. 0 keeps it open.</source>
         <translation>Сколько карточка снимка остаётся на экране. 0 оставляет её открытой.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3905"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3912"/>
         <source>0 = keep open</source>
         <translation>0 = не закрывать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3981"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5187"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3988"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5194"/>
         <source>Recording sound</source>
         <translation>Звук записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3983"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3990"/>
         <source>Plays a short sound when a recording or GIF is finished.</source>
         <translation>Проигрывает короткий звук, когда запись или GIF готовы.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3984"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3991"/>
         <source>Encoding can take a while after you stop a recording, so this cue tells you the file is actually ready. It is separate from the screenshot sound: pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (shared with the capture sound).</source>
         <translation>После остановки записи кодирование может занять время, поэтому этот сигнал говорит, что файл действительно готов. Он отдельный от звука снимка: выберите встроенный сигнал - Затвор, Щелчок, Сигнал, Динь или Хлопок - свой звук или «Выкл.». Свои звуки - это файлы .wav/.ogg в ~/.config/unisic/sounds (общие со звуком снимка).</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="125"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4751"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4758"/>
         <source>Edit an image</source>
         <translation>Изменить изображение</translation>
     </message>
     <message>
-        <location filename="../qml/pages/EditPage.qml" line="136"/>
         <source>Trim a video</source>
-        <translation>Обрезать видео</translation>
+        <translation type="vanished">Обрезать видео</translation>
     </message>
     <message>
         <source>Options on top</source>
@@ -7330,35 +7363,35 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="318"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3071"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3074"/>
         <source>Always start with the default colors</source>
         <translation>Всегда начинать с цветов по умолчанию</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="322"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3073"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3076"/>
         <source>Color picks made while annotating last for that session only.</source>
         <translation>Выбранные при разметке цвета действуют только в этом сеансе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3074"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3077"/>
         <source>With this on, changing the stroke, fill, text outline or text background color in the editor or on the capture overlay does not overwrite your saved defaults - the next session starts again from the colors configured in Settings → Editor.</source>
         <translation>Когда включено, смена цвета линии, заливки, обводки текста или фона текста в редакторе или на слое снимка не перезаписывает сохранённые значения по умолчанию - следующий сеанс снова начинается с цветов, заданных в «Настройки → Редактор».</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="329"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3078"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3081"/>
         <source>Always start with the default tool options</source>
         <translation>Всегда начинать с параметров инструментов по умолчанию</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="333"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3080"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3083"/>
         <source>Stroke width, text style and fill toggles last for that session only.</source>
         <translation>Толщина линии, стиль текста и переключатели заливки действуют только в этом сеансе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3081"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3084"/>
         <source>Covers everything except colors: stroke width, font family and size, bold/italic/underline, the text outline and background toggles, and shape fill. With this on the next session starts again from the defaults configured in Settings → Editor.</source>
         <translation>Охватывает всё, кроме цветов: толщину линии, шрифт и его размер, полужирный/курсив/подчёркивание, обводку и фон текста, заливку фигур. Когда включено, следующий сеанс снова начинается со значений, заданных в «Настройки → Редактор».</translation>
     </message>
@@ -7367,32 +7400,32 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation type="vanished">Использует сервер, выбранный на странице «Серверы». Полученную ссылку можно автоматически скопировать или открыть с помощью параметров ниже.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3346"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3349"/>
         <source>Open the editor</source>
         <translation>Открывать редактор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3348"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3351"/>
         <source>Opens every capture in the annotation editor.</source>
         <translation>Открывает каждый снимок в редакторе разметки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3349"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3352"/>
         <source>The editor never blocks other after-capture actions: saving, copying and uploading run independently at the same time.</source>
         <translation>Редактор никогда не блокирует остальные действия после снимка: сохранение, копирование и отправка идут независимо и одновременно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3418"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3421"/>
         <source>After upload</source>
         <translation>После отправки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3422"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3425"/>
         <source>Copy link to clipboard</source>
         <translation>Копировать ссылку в буфер обмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3424"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3427"/>
         <source>Copies the upload URL once the upload finishes.</source>
         <translation>Копирует URL отправки, как только отправка завершится.</translation>
     </message>
@@ -7401,42 +7434,42 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation type="vanished">Готово к вставке в любом месте. Вместе с автоотправкой даёт путь от снимка до ссылки без лишних действий.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3429"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3432"/>
         <source>Open link in browser</source>
         <translation>Открывать ссылку в браузере</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3431"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3434"/>
         <source>Opens the uploaded file&apos;s URL in your browser.</source>
         <translation>Открывает URL отправленного файла в вашем браузере.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3432"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3435"/>
         <source>Runs after every successful upload, using the system default browser.</source>
         <translation>Выполняется после каждой успешной отправки, в системном браузере по умолчанию.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3844"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3851"/>
         <source>The style only applies to the card Unisic draws itself; a native notification is drawn by the system server.</source>
         <translation>Стиль относится только к карточке, которую Unisic рисует сам; системное уведомление рисует сервер уведомлений.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4110"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4117"/>
         <source>Theme</source>
         <translation>Тема</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4112"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4119"/>
         <source>Color theme for the whole app.</source>
         <translation>Цветовая тема всего приложения.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4113"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4120"/>
         <source>“System” follows your desktop&apos;s light/dark scheme live; the other entries are fixed palettes. Windows, cards and the editor all re-theme instantly.</source>
         <translation>«Система» вживую следует за светлой или тёмной схемой вашего рабочего стола; остальные пункты - фиксированные палитры. Окна, карточки и редактор перекрашиваются сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3845"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
         <source>Notification style</source>
         <translation>Стиль уведомления</translation>
     </message>
@@ -7445,7 +7478,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation type="vanished">«Автоматически» использует VAAPI или NVENC, если они действительно кодируют на этой машине, иначе переходит на программное кодирование: аппаратный кодировщик, который только числится, но не работает, пропускается. Аппаратное кодирование ускоряет MP4 (H.264); WebM использует AV1 на видеокартах NVIDIA с кодировщиком AV1 (серия RTX 40 и новее) и программный VP9 во всех остальных случаях.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3847"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3854"/>
         <source>How the capture card looks, from full card to tiny pill.</source>
         <translation>Как выглядит карточка снимка: от полной карточки до маленькой плашки.</translation>
     </message>
@@ -7466,34 +7499,34 @@ Applies to the next capture.</source>
 Применяется к следующему снимку.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3859"/>
         <source>Casual</source>
         <translation>Обычная</translation>
     </message>
     <message>
-        <location filename="../qml/pages/ClipsPage.qml" line="343"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2908"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
+        <location filename="../qml/pages/ClipsPage.qml" line="353"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2911"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3859"/>
         <source>Compact</source>
         <translation>Компактная</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3859"/>
         <source>Small</source>
         <translation>Маленькая</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3859"/>
         <source>Minimal</source>
         <translation>Минимальная</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3852"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3859"/>
         <source>Thumbnail</source>
         <translation>Миниатюра</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4124"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4131"/>
         <source>The System theme follows your desktop&apos;s light/dark mode and accent color.</source>
         <translation>Тема «Система» следует за светлым или тёмным режимом вашего рабочего стола и его цветом акцента.</translation>
     </message>
@@ -7511,133 +7544,133 @@ Applies to the next capture.</source>
         <translation type="vanished">«Панели» размещает инструменты на полосе слева, а параметры активного инструмента в колонке справа. «Верхняя панель» оставляет полосу инструментов, а параметры выносит в панель сверху, как в Photoshop. «Нижняя панель» оставляет панель инструментов, а параметры показывает поверх нижней части изображения. «Плавающий» отдаёт изображению всё окно, а те же элементы управления показывает в плашках поверх его краёв. Открытые редакторы переключаются сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4155"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4162"/>
         <source>Window decoration</source>
         <translation>Оформление окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4157"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4164"/>
         <source>Use system window decoration</source>
         <translation>Использовать системное оформление окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4159"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4166"/>
         <source>Uses the desktop&apos;s normal title bar and borders.</source>
         <translation>Использует обычные заголовок и рамки рабочего стола.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4160"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4167"/>
         <source>When off, Unisic draws its own frameless chrome. Turn this on if window dragging/snapping misbehaves on your compositor.</source>
         <translation>Когда выключено, Unisic рисует своё безрамочное оформление. Включите, если перетаскивание или прилипание окон работает неправильно в вашем композиторе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4166"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4173"/>
         <source>Off = Unisic draws its own title bar with themed minimize/maximize/close buttons.</source>
         <translation>Выключено = Unisic рисует свой заголовок с оформленными кнопками свернуть, развернуть и закрыть.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4178"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4185"/>
         <source>System tray icon</source>
         <translation>Значок в системном трее</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4182"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4189"/>
         <source>Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.</source>
         <translation>Щёлкните по значку, чтобы использовать его в системном трее. Положите свои файлы .png/.svg в папку значков, и они появятся здесь автоматически.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4229"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4236"/>
         <source>Tray icon %1</source>
         <translation>Значок в трее %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4258"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4265"/>
         <source>Default</source>
         <translation>По умолчанию</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4320"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4327"/>
         <source>Add an icon</source>
         <translation>Добавить значок</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4326"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4333"/>
         <source>Add an icon (copies it here)</source>
         <translation>Добавить значок (копирует его сюда)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4334"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4341"/>
         <source>Open folder with icons</source>
         <translation>Открыть папку со значками</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4336"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4343"/>
         <source>Reset</source>
         <translation>Сбросить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3208"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3211"/>
         <source>Editor tool icons</source>
         <translation>Значки инструментов редактора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3212"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3215"/>
         <source>Choose the icon set for the drawing tools only; the main app icons stay fixed.</source>
         <translation>Выберите набор значков только для инструментов рисования; основные значки приложения остаются прежними.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3217"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3220"/>
         <source>Icon style</source>
         <translation>Стиль значков</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3219"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3222"/>
         <source>Icon set used by the editor toolbars.</source>
         <translation>Набор значков для панелей редактора.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3220"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3223"/>
         <source>“System” takes icons from your desktop icon theme (with Breeze as fallback); “custom” uses the bundled monochrome set that follows the app theme.</source>
         <translation>«Система» берёт значки из темы значков вашего рабочего стола (с Breeze как запасным вариантом); «свои» - это встроенный монохромный набор, следующий за темой приложения.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3223"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3226"/>
         <source>Custom (bundled)</source>
         <translation>Свои (встроенные)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3223"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3226"/>
         <source>System (desktop theme)</source>
         <translation>Системные (тема ОС)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3232"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3235"/>
         <source>Optional: override individual tools with a freedesktop icon name.</source>
         <translation>Необязательно: замените отдельные инструменты именем значка freedesktop.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4895"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4902"/>
         <source>This desktop offers neither KGlobalAccel nor a working GlobalShortcuts portal, so Unisic cannot register global shortcuts itself. Instead each capture action can be bound to a command in your desktop&apos;s own shortcut settings; a running Unisic instance then picks it up.</source>
         <translation>Этот рабочий стол не предлагает ни KGlobalAccel, ни работающего портала GlobalShortcuts, поэтому Unisic не может сам зарегистрировать глобальные сочетания клавиш. Вместо этого каждое действие снимка можно привязать к команде в настройках сочетаний клавиш самого рабочего стола; запущенный экземпляр Unisic её подхватит.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4549"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4915"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4556"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4922"/>
         <source>Add shortcuts to %1</source>
         <translation>Добавить сочетания клавиш в %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4919"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4926"/>
         <source>Remove</source>
         <translation>Удалить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4945"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4952"/>
         <source>Bind these commands in your desktop:</source>
         <translation>Привяжите эти команды в своём рабочем столе:</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4511"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4518"/>
         <source>Record the key you want for each action, then use “Add shortcuts to %1” below - Unisic binds each one as a command in %1&apos;s keyboard settings.</source>
         <translation>Запишите нужную клавишу для каждого действия, затем нажмите «Добавить сочетания клавиш в %1» ниже - Unisic привяжет каждое как команду в настройках клавиатуры %1.</translation>
     </message>
@@ -7658,37 +7691,37 @@ Applies to the next capture.</source>
         <translation>«Значок вверху» подписывает режим в плашке над экраном - этого не пропустить, но это полоса интерфейса поверх рабочего стола, который вы собираетесь снять. «Иконка по центру» вместо этого рисует иконку режима крупно и приглушённо в центре экрана, вырезая в ней ваше выделение: часть поверх кадрируемой области не рисуется, а остальное продолжает называть съёмку. Цветная рамка экрана и маркеры выделения остаются в обоих вариантах.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4349"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4356"/>
         <source>System tray menu</source>
         <translation>Меню в системном трее</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4353"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4360"/>
         <source>Choose which entries the tray menu shows. Open Unisic and Quit always stay.</source>
         <translation>Выберите, какие пункты показывает меню в трее. «Открыть Unisic» и «Выход» остаются всегда.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4586"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4593"/>
         <source>Grabs the entire workspace silently (KWin path) or via the portal elsewhere, then runs the normal after-capture pipeline. The “Full screen captures” preference in Capture can narrow it to the screen under the cursor.</source>
         <translation>Снимает всё рабочее пространство тихо (путь KWin) или через портал в остальных случаях, затем запускает обычный конвейер после снимка. Параметр «Снимки всего экрана» в разделе «Снимок» может сузить это до экрана под курсором.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4601"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4608"/>
         <source>Scrolling region</source>
         <translation>Прокручиваемая область</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4603"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4610"/>
         <source>Hotkey: capture a scrolling region (long screenshot).</source>
         <translation>Горячая клавиша: захват прокручиваемой области (длинный скриншот).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4604"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4611"/>
         <source>Select a region, then scroll content in the window beneath it. Unisic continuously stitches the frames together.</source>
         <translation>Выберите область, затем прокручивайте содержимое окна под ней. Unisic непрерывно сшивает кадры вместе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5018"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5025"/>
         <source>Drawn as a click-through overlay surface just outside the recorded area, so the frame never appears inside the recording itself. Hosted on layer-shell (KWin, wlroots, COSMIC), a KWin fullscreen fallback, or an XWayland helper on GNOME.</source>
         <translation>Рисуется как прозрачная для щелчков поверхность сразу за пределами записываемой области, поэтому рамка никогда не попадает в саму запись. Работает на layer-shell (KWin, wlroots, COSMIC), через полноэкранный запасной вариант KWin или через помощник XWayland в GNOME.</translation>
     </message>
@@ -7705,12 +7738,12 @@ Applies to the next capture.</source>
         <translation type="vanished">Нужен сеанс X11 (платформа xcb). В X11 кадры берутся из XShm, а не из портала ScreenCast, поэтому запись работает и на рабочих столах, где бэкенда портала нет совсем - Cinnamon, MATE и XFCE на Xorg. Записи отдельного окна по-прежнему нужен выбор окна из портала, и там она недоступна.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5129"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5136"/>
         <source>KWin native record probe</source>
         <translation>Проверка встроенной записи KWin</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5130"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5137"/>
         <source>X11 record grab</source>
         <translation>Захват записи в X11</translation>
     </message>
@@ -7719,33 +7752,33 @@ Applies to the next capture.</source>
         <translation type="vanished">Проверка горячих клавиш X11</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4637"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5223"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4644"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5230"/>
         <source>Measure</source>
         <translation>Измерить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5229"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5236"/>
         <source>Trim cut (exact + lossless)</source>
         <translation>Обрезка (точная и без потерь)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5230"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5237"/>
         <source>Recording pause excise</source>
         <translation>Вырезание пауз в записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5238"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5245"/>
         <source>Magnifier</source>
         <translation>Лупа</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5243"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5250"/>
         <source>Eyedropper</source>
         <translation>Пипетка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5244"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5251"/>
         <source>Pixel loupe</source>
         <translation>Пиксельная лупа</translation>
     </message>
@@ -7754,100 +7787,100 @@ Applies to the next capture.</source>
         <translation type="vanished">Шаблон автозачернения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5251"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5258"/>
         <source>Style presets</source>
         <translation>Наборы стилей</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5252"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5259"/>
         <source>Cursor overlay</source>
         <translation>Наложение курсора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5253"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5260"/>
         <source>OCR auto language</source>
         <translation>Автоопределение языка OCR</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2093"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5254"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5261"/>
         <source>OCR engine</source>
         <translation>Движок OCR</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5256"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5263"/>
         <source>Update check</source>
         <translation>Проверка обновлений</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5257"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5264"/>
         <source>Simulate update</source>
         <translation>Имитация обновления</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="214"/>
         <location filename="../qml/pages/EditPage.qml" line="237"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3010"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3013"/>
         <source>Editor defaults</source>
         <translation>Значения редактора по умолчанию</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="260"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3019"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3022"/>
         <source>Top bar</source>
         <translation>Верхняя панель</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="261"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3019"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3022"/>
         <source>Bottom bar</source>
         <translation>Нижняя панель</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="269"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3025"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3028"/>
         <source>Stroke color</source>
         <translation>Цвет линии</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3027"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3030"/>
         <source>Default color for new annotations.</source>
         <translation>Цвет по умолчанию для новой разметки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3028"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3031"/>
         <source>Used by pen, shapes, arrows and text until you pick another color in the editor. Recent colors are remembered.</source>
         <translation>Используется пером, фигурами, стрелками и текстом, пока вы не выберете в редакторе другой цвет. Недавние цвета запоминаются.</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="290"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3043"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3046"/>
         <source>Stroke width</source>
         <translation>Толщина линии</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3045"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3048"/>
         <source>Default line thickness for annotations.</source>
         <translation>Толщина линии по умолчанию для разметки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3046"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3049"/>
         <source>Also scales arrow heads and the pixelate block size. Adjustable per-annotation in the editor toolbar.</source>
         <translation>Также масштабирует наконечники стрелок и размер блока пикселизации. Настраивается для каждой пометки на панели редактора.</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="304"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3057"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3060"/>
         <source>Text size</source>
         <translation>Размер текста</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3059"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3062"/>
         <source>Default font size for the text tool.</source>
         <translation>Размер шрифта по умолчанию для инструмента «Текст».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3060"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3063"/>
         <source>Measured in image pixels, so it stays consistent regardless of display scaling.</source>
         <translation>Измеряется в пикселях изображения, поэтому не зависит от масштабирования экрана.</translation>
     </message>
@@ -7892,12 +7925,12 @@ Applies to the next capture.</source>
         <translation>Показываются при выборе области (и для снимков, и для записей), чтобы выровнять выделение по элементам на экране. Только визуально, в изображение никогда не попадает.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3092"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3095"/>
         <source>Editor tools</source>
         <translation>Инструменты редактора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3096"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3099"/>
         <source>Hide tools you don&apos;t use; they disappear from the editor and the capture overlay.</source>
         <translation>Скройте инструменты, которыми не пользуетесь; они исчезнут из редактора и со слоя снимка.</translation>
     </message>
@@ -7917,18 +7950,18 @@ Applies to the next capture.</source>
         <translation>Больше - плавнее, но файл быстро растёт. Для показа интерфейса обычно хватает 10-15 кадр/с.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3489"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3492"/>
         <source>Screenshots folder</source>
         <translation>Папка снимков</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3510"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3513"/>
         <source>Recordings folder (GIF and video)</source>
         <translation>Папка записей (GIF и видео)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1782"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5245"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5252"/>
         <source>Capture on release</source>
         <translation>Снимок при отпускании</translation>
     </message>
@@ -7963,7 +7996,7 @@ Applies to the next capture.</source>
         <translation>Активный сервер</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2805"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2808"/>
         <source>Saving</source>
         <translation>Сохранение</translation>
     </message>
@@ -8083,7 +8116,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1646"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5115"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5122"/>
         <source>Welcome screen</source>
         <translation>Экран приветствия</translation>
     </message>
@@ -8114,7 +8147,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1666"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5209"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5216"/>
         <source>Copy diagnostics</source>
         <translation>Копировать диагностику</translation>
     </message>
@@ -8233,6 +8266,16 @@ Applies to the next capture.</source>
         <translation>«Автоматически» использует VAAPI или NVENC, если они действительно кодируют на этой машине, иначе переходит на программное кодирование: аппаратный кодировщик, который только числится, но не работает, пропускается. Аппаратное кодирование ускоряет MP4 (H.264); WebM использует AV1 на видеокартах NVIDIA с кодировщиком AV1 (серия RTX 40 и новее) и программный VP9 во всех остальных случаях. Клипы мгновенного повтора кодируются так же, а если ни один не работает, пробуют ещё AMD AMF и Intel Quick Sync.</translation>
     </message>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="2256"/>
+        <source>VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 on the Record page for fast, hardware-accelerated saves.</source>
+        <translation>У VP9 (WebM) здесь нет аппаратного кодировщика, и он занимает в несколько раз больше времени, чем MP4. Переключите формат на MP4 на странице «Запись», чтобы сохранять быстро, с аппаратным ускорением.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="2670"/>
+        <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
+        <translation>Весь экран: монитор под указателем. Окно игры: игра, отдельно там, где это позволяет рабочий стол.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2727"/>
         <source>System audio volume: %1 %</source>
         <translation>Громкость системного звука: %1 %</translation>
@@ -8288,22 +8331,22 @@ Applies to the next capture.</source>
         <translation>Недоступно в этой системе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2777"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2780"/>
         <source>Listen</source>
         <translation>Слушать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2831"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2834"/>
         <source>Upload clips right away</source>
         <translation>Сразу отправлять клипы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2833"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2836"/>
         <source>Sends every saved clip to your upload server, even when uploading after capture is off.</source>
         <translation>Отправляет каждый сохранённый клип на ваш сервер, даже когда отправка после захвата выключена.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2834"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2837"/>
         <source>Uses the server chosen on the Servers page, and the link is handled like any other upload. Session recordings are never uploaded on their own.</source>
         <translation>Использует сервер, выбранный на странице «Серверы», а ссылка обрабатывается как при любой другой отправке. Записи сеансов никогда не отправляются сами.</translation>
     </message>
@@ -8372,7 +8415,7 @@ Applies to the next capture.</source>
         <translation>Увеличитель у курсора показывает точный пиксель, на котором вы находитесь.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5217"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5224"/>
         <source>External action</source>
         <translation>Внешнее действие</translation>
     </message>
@@ -8407,7 +8450,7 @@ Applies to the next capture.</source>
         <translation>Для монтажа: микрофон остаётся отдельно от системного звука, поэтому позже можно приглушить один относительно другого. Нужно не меньше двух источников - с одним разделять нечего, и запись сохраняет единственную дорожку. Первая дорожка содержит готовый микс всего, поэтому файл везде воспроизводится с полным звуком; отдельные дорожки источников идут за ней.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3848"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3855"/>
         <source>Casual: the full card with a large thumbnail, title and a row of action buttons.
 Compact: a tighter card with a medium thumbnail, filename and the same actions.
 Small: one slim row with tiny inline action icons.
@@ -8424,57 +8467,57 @@ Applies to the next capture.</source>
 Применяется к следующему снимку.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5181"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5188"/>
         <source>Template variables</source>
         <translation>Переменные шаблона</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5218"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5225"/>
         <source>External action timeout</source>
         <translation>Тайм-аут внешнего действия</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3364"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3367"/>
         <source>Run one program after each capture. Use $input for the capture file and $output for an optional result file. Commands are launched directly, without a shell.</source>
         <translation>Запускайте одну программу после каждого снимка. Используйте $input для файла снимка и $output для необязательного файла результата. Команды запускаются напрямую, без оболочки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3369"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3372"/>
         <source>Command</source>
         <translation>Команда</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3371"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3374"/>
         <source>Example: oxipng -o 4 $input --out $output</source>
         <translation>Пример: oxipng -o 4 $input --out $output</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3372"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3375"/>
         <source>If the program is missing or exits with an error, the other save/copy/upload/editor actions still continue.</source>
         <translation>Если программы нет или она завершается с ошибкой, остальные действия (сохранение, копирование, отправка, редактор) всё равно продолжаются.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3379"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3382"/>
         <source>program $input $output</source>
         <translation>программа $input $output</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3402"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3405"/>
         <source>Run after capture</source>
         <translation>Запускать после снимка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3384"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3387"/>
         <source>Give up after</source>
         <translation>Прекращать через</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3386"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3389"/>
         <source>How long the program may run before Unisic stops it.</source>
         <translation>Сколько программе разрешено работать, прежде чем Unisic её остановит.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3387"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3390"/>
         <source>A program that never finishes would otherwise hold the capture&apos;s temporary file for the rest of the session. Raise this if your command does real work, such as uploading a large file.</source>
         <translation>Программа, которая никогда не завершается, иначе удерживала бы временный файл снимка до конца сеанса. Увеличьте это значение, если ваша команда делает настоящую работу, например отправляет большой файл.</translation>
     </message>
@@ -8844,12 +8887,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="255"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3012"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3015"/>
         <source>Layout</source>
         <translation>Компоновка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3014"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3017"/>
         <source>How the editor arranges its tools around the image.</source>
         <translation>Как редактор располагает инструменты вокруг изображения.</translation>
     </message>
@@ -8859,68 +8902,68 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="260"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3019"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3022"/>
         <source>Panels</source>
         <translation>Панели</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="261"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="3019"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3022"/>
         <source>Floating</source>
         <translation>Плавающий</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3141"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3144"/>
         <source>&quot;Remove background&quot; in the editor&apos;s More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory.</source>
         <translation>«Удалить фон» в меню «Ещё» редактора вырезает объект моделью BiRefNet lite. Всё выполняется на этом компьютере, ничего не загружается. Один запуск занимает несколько секунд и около 2 ГБ памяти.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3270"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3273"/>
         <source>Icon name for %1</source>
         <translation>Имя значка для %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3559"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3562"/>
         <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)</source>
         <translation>Шаблон имени файла. Доступные подстановки: %date%, %time%, %datetime%, %unix%, %rand%, %i% (счётчик)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3575"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3578"/>
         <source>Filename template</source>
         <translation>Шаблон имени файла</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3626"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3629"/>
         <source>Ask where to save</source>
         <translation>Спрашивать, куда сохранять</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3628"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3631"/>
         <source>Prompts for a location for each capture instead of saving straight to the folder.</source>
         <translation>Спрашивает место для каждого снимка вместо сохранения прямо в папку.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3629"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3632"/>
         <source>Requires saving to be enabled. Canceling the dialog skips the save - the capture still lands in history and on the clipboard. The screenshots folder above is the starting location.</source>
         <translation>Требует включённого сохранения. Отмена диалога пропускает сохранение - снимок всё равно попадает в историю и в буфер обмена. Папка снимков выше служит начальным местом.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3633"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3636"/>
         <source>Date subfolders</source>
         <translation>Подпапки по датам</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3640"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3643"/>
         <source>Strip image metadata</source>
         <translation>Удалять метаданные изображения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3642"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3645"/>
         <source>Removes text, DPI and description metadata from saved files.</source>
         <translation>Убирает из сохранённых файлов текст, DPI и метаданные описания.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3643"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3646"/>
         <source>Captures normally carry no metadata; this guarantees a clean PNG/JPEG/WebP even when the editor or a loaded source added some.</source>
         <translation>Обычно снимки метаданных не несут; это гарантирует чистый PNG/JPEG/WebP даже тогда, когда их добавил редактор или загруженный источник.</translation>
     </message>
@@ -9001,22 +9044,22 @@ Applies to the next capture.</source>
         <translation>Насколько сильно водяной знак проступает поверх снимка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3880"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3887"/>
         <source>Distance from the screen edge</source>
         <translation>Отступ от края экрана</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3889"/>
         <source>Gap between the capture card and the edge of the screen.</source>
         <translation>Зазор между карточкой снимка и краем экрана.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3883"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3890"/>
         <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way - Wayland gives an app no way to see where those are, so this is the manual knob.</source>
         <translation>Unisic и так держит карточку в стороне от панелей, которые резервируют себе место. Увеличьте это значение, если док или панель всё равно мешают: Wayland не даёт приложению никакой возможности узнать, где они, поэтому здесь остаётся ручная регулировка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3807"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3814"/>
         <source>Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.</source>
         <translation>Скройте кнопки, которые никогда не нажимаете; остальные разойдутся по освободившемуся месту. Кнопка всё равно появляется только тогда, когда снимок может её обеспечить: ссылка отправки, поддержка OCR, сохранённый файл.</translation>
     </message>
@@ -9025,92 +9068,92 @@ Applies to the next capture.</source>
         <translation type="vanished">На этой странице</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3926"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3933"/>
         <source>Sounds</source>
         <translation>Звуки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3946"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3953"/>
         <source>Chime</source>
         <translation>Колокольчик</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3947"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3954"/>
         <source>Blip</source>
         <translation>Писк</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3948"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3955"/>
         <source>Snap</source>
         <translation>Щёлк</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3949"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3956"/>
         <source>Knock</source>
         <translation>Стук</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4021"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4028"/>
         <source>Recording start sound</source>
         <translation>Звук начала записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4023"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4030"/>
         <source>Plays a short sound the moment recording begins (after the countdown).</source>
         <translation>Проигрывает короткий звук в момент начала записи (после обратного отсчёта).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4024"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4031"/>
         <source>Separate from the finished-recording cue: this fires when capture actually starts. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
         <translation>Отдельно от сигнала о готовой записи: этот звучит, когда захват действительно начинается. Выберите встроенный сигнал - Затвор, Щелчок, Сигнал, Динь или Хлопок - свой звук или «Выкл.».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4062"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4069"/>
         <source>Sound volume: %1 %</source>
         <translation>Громкость звука: %1 %</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4064"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4071"/>
         <source>Playback volume for the capture and recording sound cues.</source>
         <translation>Громкость воспроизведения звуковых сигналов снимка и записи.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4065"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4072"/>
         <source>0 is muted. Applied via the player (pw-play/paplay); aplay has no volume flag and plays at the sample level.</source>
         <translation>0 - без звука. Применяется через проигрыватель (pw-play/paplay); у aplay нет параметра громкости, и он играет на уровне самого файла.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4515"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4522"/>
         <source>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>Регистрируются напрямую в X-сервере (XGrabKey) для этого сеанса X11. У каждого действия может быть несколько сочетаний: запишите одно, затем маленькой плашкой добавьте запасные (до 4). Убрать сочетание можно его крестиком.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4517"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4524"/>
         <source>Registered directly with Windows (RegisterHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>Регистрируются напрямую в Windows (RegisterHotKey). У каждого действия может быть несколько сочетаний: запишите одно, затем маленькой плашкой добавьте запасные (до 4). Убрать сочетание можно его крестиком.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4539"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4546"/>
         <source>The emergency stop %1 is held by the release build of Unisic and cannot be changed here. Only one Unisic build can hold it at a time.</source>
         <translation>Аварийная остановка %1 занята релизной сборкой Unisic, и её нельзя изменить здесь. Одновременно её может занимать только одна сборка Unisic.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4541"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4548"/>
         <source>The emergency stop %1 is held by the dev build of Unisic and cannot be changed here. Only one Unisic build can hold it at a time.</source>
         <translation>Аварийная остановка %1 занята сборкой Unisic для разработки, и её нельзя изменить здесь. Одновременно её может занимать только одна сборка Unisic.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4543"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4550"/>
         <source>The emergency stop %1 is taken by %2 and cannot be changed here. Free it on the Shortcuts page of System Settings.</source>
         <translation>Аварийная остановка %1 занята приложением %2, и её нельзя изменить здесь. Освободите её в «Параметры системы → Комбинации клавиш».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4544"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4551"/>
         <source>The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application.</source>
         <translation>Аварийная остановка %1 занята другим приложением, и её нельзя изменить здесь. Освободите её в том приложении.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4658"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4665"/>
         <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Alt+Esc is the always-on emergency stop (Windows keeps Ctrl+Esc for the Start menu).</source>
         <translation>Первое нажатие открывает подготовку записи области; повторное нажатие во время записи останавливает её и завершает файл. Ctrl+Alt+Esc - всегда доступная аварийная остановка (Windows оставляет Ctrl+Esc за меню «Пуск»).</translation>
     </message>
@@ -9119,42 +9162,42 @@ Applies to the next capture.</source>
         <translation type="vanished">OCR области, Копировать последний снимок, Мгновенный повтор, другие записи, Измерение, Правка и Отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4886"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4893"/>
         <source>Global hotkeys unavailable on this desktop</source>
         <translation>Глобальные горячие клавиши на этом рабочем столе недоступны</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4937"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4944"/>
         <source>Hide commands</source>
         <translation>Скрыть команды</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4937"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4944"/>
         <source>Show commands</source>
         <translation>Показать команды</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4506"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4513"/>
         <source>Global hotkeys</source>
         <translation>Глобальные горячие клавиши</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2914"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2917"/>
         <source>Recording dot</source>
         <translation>Точка записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2916"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2919"/>
         <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
         <translation>Маленькая красная точка остаётся в углу экрана, пока идёт запись мгновенного повтора.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2917"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2920"/>
         <source>It never takes a click. Instant replay records what is on the screen, so with Whole screen the dot is in your clips too; Game window on KDE Plasma leaves it out.</source>
         <translation>Она никогда не перехватывает щелчки. Мгновенный повтор записывает то, что на экране, поэтому при «Весь экран» точка попадает и в клипы; «Окно игры» в KDE Plasma её не включает.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2922"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2925"/>
         <source>Dot corner</source>
         <translation>Угол точки</translation>
     </message>
@@ -9183,7 +9226,7 @@ Applies to the next capture.</source>
         <translation type="vanished">Плашка с клавишами из записей, теперь и в клипах. По умолчанию выключена: игровому клипу она редко нужна.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2841"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2844"/>
         <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
         <translation>До последних 4 часов сеанса, которые пока он идёт пишутся в папку записей сеансов: примерно от 2 до 15 ГБ в час в зависимости от экрана и качества. «Сохранить клип» по-прежнему сохраняет только длину повтора. Изменение применяется при следующем запуске мгновенного повтора.</translation>
     </message>
@@ -9192,113 +9235,117 @@ Applies to the next capture.</source>
         <translation type="vanished">«Панели» размещает инструменты на полосе слева, а параметры активного инструмента в колонке справа. «Верхняя панель» оставляет полосу инструментов, а параметры выносит в панель сверху, как в Photoshop. «Плавающий» отдаёт изображению всё окно, а те же элементы управления показывает в плашках поверх его краёв. Открытые редакторы переключаются сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3532"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3535"/>
         <source>File format for saved captures: PNG, JPEG, WebP or GIF.</source>
         <translation>Формат файла для сохранённых снимков: PNG, JPEG, WebP или GIF.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3533"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3536"/>
         <source>PNG is lossless and largest; JPEG and WebP are smaller with adjustable quality. GIF makes every capture a single-frame GIF, needs ffmpeg, and is limited to 256 colors - pick it for a site that takes nothing else. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
         <translation>PNG без потерь и самый большой; JPEG и WebP меньше, с настраиваемым качеством. GIF превращает каждый снимок в однокадровый GIF, требует ffmpeg и ограничен 256 цветами - выберите его для сайта, который не принимает ничего другого. Формат также применяется к загрузкам и к изображению, кодируемому в буфер обмена, где это уместно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3542"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3545"/>
         <source>Quality (JPEG/WebP/GIF): %1</source>
         <translation>Качество (JPEG/WebP/GIF): %1</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3545"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3548"/>
         <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless. For GIF it buys palette entries instead: 64 colors below 40, 128 below 75, the full 256 above.</source>
         <translation>Выше означает лучшую точность и большие файлы. PNG игнорирует эту настройку, так как всегда без потерь. Для GIF она покупает записи палитры: 64 цвета ниже 40, 128 ниже 75, полные 256 выше.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5183"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3663"/>
+        <source>Each file goes to the active server once it has stopped changing for a second, then the after-upload actions run. Files already in the folder, hidden files and partial downloads are left alone, and captures Unisic saves there follow &quot;Upload to the server&quot; instead.</source>
+        <translation>Файл уходит на активный сервер, когда он секунду не меняется, затем выполняются действия после отправки. Файлы, которые уже были в папке, скрытые файлы и недокачанные загрузки не трогаются, а снимки, которые Unisic сохраняет туда, подчиняются настройке «Загрузить на сервер».</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="3695"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5190"/>
         <source>Image conversion</source>
         <translation>Конвертация изображений</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3692"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3699"/>
         <source>Re-encodes pictures into another format on the way in, on the way out, or when one turns out too big. The quality slider above applies to every conversion.</source>
         <translation>Перекодирует изображения в другой формат на входе, на выходе или когда файл оказывается слишком большим. Ползунок качества выше действует на каждую конвертацию.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3697"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3704"/>
         <source>Convert files I bring in</source>
         <translation>Конвертировать открываемые файлы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3699"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3706"/>
         <source>A picture dropped, pasted or opened here is saved in the format above instead of the one it arrived in.</source>
         <translation>Изображение, перетащенное, вставленное или открытое здесь, сохраняется в формате выше, а не в том, в котором пришло.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3700"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3707"/>
         <source>The converted picture is a new file beside the original, which stays untouched: an in-place rewrite would leave the name disagreeing with the bytes, and a lossy re-encode over someone&apos;s only copy is not something a Save button should do quietly. Files already in the chosen format are saved normally.</source>
         <translation>Сконвертированное изображение - это новый файл рядом с оригиналом, который остаётся нетронутым: перезапись на месте оставила бы имя, расходящееся с содержимым, а перекодирование с потерями поверх единственной чьей-то копии - не то, что кнопка Сохранить может делать молча. Файлы, уже в выбранном формате, сохраняются как обычно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3704"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3711"/>
         <source>Convert files over a size</source>
         <translation>Конвертировать файлы больше размера</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3706"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3713"/>
         <source>A saved capture larger than the limit below is re-encoded into a lighter format.</source>
         <translation>Сохранённый снимок больше указанного ниже предела перекодируется в более лёгкий формат.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3707"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3714"/>
         <source>Runs right after the save, so history, the notification and the clipboard all point at the converted file. If the re-encode does not actually come out smaller, the original is kept and nothing is said - the rule can never make a file worse. It leaves manual choices alone: Save as GIF and the history Convert to entries are never overridden.</source>
         <translation>Срабатывает сразу после сохранения, поэтому история, уведомление и буфер обмена указывают на сконвертированный файл. Если перекодирование не выходит меньше, оригинал остаётся и ничего не сообщается - правило никогда не ухудшит файл. Ручной выбор оно не трогает: Сохранить как GIF и пункты Конвертировать в в Истории никогда не перекрываются.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3712"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3719"/>
         <source>Convert over: %1 MB</source>
         <translation>Конвертировать больше: %1 МБ</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3714"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3721"/>
         <source>Size at which a saved capture is converted.</source>
         <translation>Размер, при котором сохранённый снимок конвертируется.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3724"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3731"/>
         <source>Convert into</source>
         <translation>Конвертировать в</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3726"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3733"/>
         <source>Format for the over-size conversion.</source>
         <translation>Формат конвертации по размеру.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3727"/>
         <source>WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any goes to PNG instead and says so.</source>
-        <translation>WebP обычно и есть ответ: сохраняет прозрачность и намного меньше PNG. JPEG ещё меньше, но теряет прозрачность, поэтому снимок с прозрачностью уходит в PNG и об этом сообщается.</translation>
+        <translation type="vanished">WebP обычно и есть ответ: сохраняет прозрачность и намного меньше PNG. JPEG ещё меньше, но теряет прозрачность, поэтому снимок с прозрачностью уходит в PNG и об этом сообщается.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3736"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3743"/>
         <source>Upload format</source>
         <translation>Формат отправки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3738"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3745"/>
         <source>Format for uploaded pictures, independent of what lands on disk.</source>
         <translation>Формат отправляемых изображений, независимый от того, что попадает на диск.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3739"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3746"/>
         <source>Lets you keep lossless PNG files locally while sending something lighter, or the other way round. The file on disk and the one in history are never touched - the conversion happens on the bytes being sent. Recordings and animated GIFs upload as they are.</source>
         <translation>Позволяет держать локально файлы PNG без потерь, а отправлять что-то полегче, или наоборот. Файл на диске и файл в истории не трогаются - конвертация касается отправляемых байтов. Записи и анимированные GIF отправляются как есть.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3745"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3752"/>
         <source>Same as the saved file</source>
         <translation>Как у сохранённого файла</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5197"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5204"/>
         <source>Watermark preview</source>
         <translation>Предпросмотр водяного знака</translation>
     </message>
@@ -9370,67 +9417,67 @@ Applies to the next capture.</source>
         <translation type="vanished">Вернуть 100%</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4513"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4520"/>
         <source>Registered through the system GlobalShortcuts portal. Your desktop may show a one-time confirmation dialog; the binding it decides on is final (on Hyprland bind the ids in hyprland.conf).</source>
         <translation>Регистрируются через системный портал GlobalShortcuts. Ваш рабочий стол может один раз показать диалог подтверждения; выбранная им привязка окончательна (в Hyprland привяжите идентификаторы в hyprland.conf).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4518"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4525"/>
         <source>Registered through KDE global shortcuts (KGlobalAccel). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>Регистрируются через глобальные сочетания клавиш KDE (KGlobalAccel). У каждого действия может быть несколько сочетаний: запишите одно, затем маленькой плашкой добавьте запасные (до 4). Убрать сочетание можно его крестиком.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4583"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4590"/>
         <source>Full screen</source>
         <translation>Весь экран</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4585"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4592"/>
         <source>Hotkey: capture all monitors at once.</source>
         <translation>Горячая клавиша: снять все мониторы сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4592"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4599"/>
         <source>Region</source>
         <translation>Область</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4594"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4601"/>
         <source>Hotkey: capture a selected region.</source>
         <translation>Горячая клавиша: снять выбранную область.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4595"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4602"/>
         <source>Opens the selection overlay with annotation tools, so you can draw on the frozen screen before the capture is finalized.</source>
         <translation>Открывает слой выделения с инструментами разметки, чтобы вы могли рисовать по застывшему экрану до того, как снимок будет окончательно сделан.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4610"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4617"/>
         <source>Window</source>
         <translation>Окно</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4612"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4619"/>
         <source>Hotkey: capture a single window.</source>
         <translation>Горячая клавиша: снять одно окно.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4613"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4620"/>
         <source>Uses the desktop&apos;s window picker where available, so you get exactly one window without manual cropping.</source>
         <translation>Использует выбор окна рабочего стола, где он есть, так что вы получаете ровно одно окно без ручной обрезки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4654"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4661"/>
         <source>Video start/stop</source>
         <translation>Начать или остановить видео</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4656"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4663"/>
         <source>Hotkey: toggle video recording.</source>
         <translation>Горячая клавиша: включить или выключить запись видео.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4659"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4666"/>
         <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Esc is the always-on emergency stop.</source>
         <translation>Первое нажатие открывает подготовку записи области; повторное нажатие во время записи останавливает её и завершает файл. Ctrl+Esc - всегда доступная аварийная остановка.</translation>
     </message>
@@ -9451,17 +9498,17 @@ Applies to the next capture.</source>
         <translation type="vanished">Запрашивает у KWin прямоугольник активного окна и записывает именно эту область как регион - без выбора окна и без диалога портала. Запись сохраняет прямоугольник, с которым началась, поэтому если потом переместить окно, оно выйдет за кадр.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4665"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4672"/>
         <source>GIF start/stop</source>
         <translation>Начать или остановить GIF</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4667"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4674"/>
         <source>Hotkey: toggle GIF recording.</source>
         <translation>Горячая клавиша: включить или выключить запись GIF.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4668"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4675"/>
         <source>Same flow as video recording, but the result is converted into an optimized GIF (two-pass palette) when you stop.</source>
         <translation>Тот же порядок, что и у записи видео, но результат при остановке преобразуется в оптимизированный GIF (двухпроходная палитра).</translation>
     </message>
@@ -9470,39 +9517,39 @@ Applies to the next capture.</source>
         <translation type="vanished">OCR области, Копировать последний снимок, Мгновенный повтор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4619"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4626"/>
         <source>OCR region (copy text)</source>
         <translation>OCR области (копировать текст)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4621"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4628"/>
         <source>Hotkey: select a region, its text lands in the clipboard.</source>
         <translation>Горячая клавиша: выделить область, её текст попадёт в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4622"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4629"/>
         <source>Opens the region selector and runs OCR on the crop. Nothing is saved and no notification is shown; the recognized text is simply copied. QR and bar codes are read too: a code in the region copies its content instead.</source>
         <translation>Открывает выбор области и выполняет OCR по вырезанному фрагменту. Ничего не сохраняется и уведомление не показывается; распознанный текст просто копируется. QR- и штрихкоды тоже читаются: код в области копирует вместо текста своё содержимое.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4628"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5162"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4635"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5169"/>
         <source>Copy last capture</source>
         <translation>Копировать последний снимок</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4630"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4637"/>
         <source>Hotkey: puts the most recent screenshot back on the clipboard.</source>
         <translation>Горячая клавиша: возвращает последний снимок в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4631"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4638"/>
         <source>Copies the last screenshot taken in this session, whenever you press it. A dedicated shortcut never collides with the normal Ctrl+C - this replaces the old 2-second Ctrl+C grab, which could steal an ordinary copy right after a capture.</source>
         <translation>Копирует последний снимок, сделанный в этом сеансе, в любой момент по нажатию. Отдельное сочетание никогда не конфликтует с обычным Ctrl+C - это заменило прежний двухсекундный перехват Ctrl+C, который мог украсть обычное копирование сразу после снимка.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2621"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5227"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5234"/>
         <source>Instant replay</source>
         <translation>Мгновенный повтор</translation>
     </message>
@@ -9511,82 +9558,81 @@ Applies to the next capture.</source>
         <translation type="vanished">Запускает кольцо повтора; следующие нажатия сохраняют окно последних отрезков.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4720"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4727"/>
         <source>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</source>
         <translation>Первое нажатие открывает портал демонстрации экрана и запускает ограниченное кольцо с кодированием. Пока оно активно, каждое нажатие сохраняет последнюю заданную длительность, не останавливая захват.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4676"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4683"/>
         <source>Hotkey: start or stop a video of the whole screen.</source>
         <translation>Горячая клавиша: начать или остановить видео всего экрана.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4684"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4691"/>
         <source>Hotkey: start or stop a GIF of the whole screen.</source>
         <translation>Горячая клавиша: начать или остановить GIF всего экрана.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4692"/>
         <source>Hotkey: start or stop a video of one window you pick.</source>
-        <translation>Горячая клавиша: начать или остановить видео выбранного окна.</translation>
+        <translation type="vanished">Горячая клавиша: начать или остановить видео выбранного окна.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4694"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4701"/>
         <source>Recording one window needs the desktop&apos;s window picker, which this session does not have.</source>
         <translation>Для записи одного окна нужен выбор окна от рабочего стола, которого в этом сеансе нет.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4700"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4707"/>
         <source>Pause or resume recording</source>
         <translation>Приостановить или продолжить запись</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4702"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4709"/>
         <source>Hotkey: pause the running recording, or resume it.</source>
         <translation>Горячая клавиша: приостановить идущую запись или продолжить её.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4548"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4555"/>
         <source>Apply hotkeys</source>
         <translation>Применить горячие клавиши</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4552"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4559"/>
         <source>Hotkeys re-registered</source>
         <translation>Горячие клавиши перерегистрированы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4639"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4646"/>
         <source>Hotkey: select a region and measure distances and angles in it.</source>
         <translation>Горячая клавиша: выделить область и измерить в ней расстояния и углы.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4560"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4567"/>
         <source>Changing a key here updates the stored shortcut; press “Add shortcuts to %1” to write it into the desktop.</source>
         <translation>Смена клавиши здесь обновляет сохранённое сочетание; нажмите «Добавить сочетания клавиш в %1», чтобы записать его в рабочий стол.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4562"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4569"/>
         <source>Keys recorded here are suggestions passed to the portal; the system dialog confirms or adjusts them.</source>
         <translation>Записанные здесь клавиши - это предложения, передаваемые порталу; системный диалог подтверждает или правит их.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4564"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4571"/>
         <source>Shortcuts apply immediately on this X11 session (grabbed straight from the X server).</source>
         <translation>Сочетания применяются в этом сеансе X11 сразу (перехватываются прямо у X-сервера).</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4753"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4760"/>
         <source>Hotkey: pick an image file and open it in the editor.</source>
         <translation>Горячая клавиша: выбрать файл изображения и открыть его в редакторе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4566"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4573"/>
         <source>Shortcuts apply immediately. A key another app already registered is reported as taken.</source>
         <translation>Сочетания применяются сразу. Клавиша, которую уже зарегистрировало другое приложение, отмечается как занятая.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4567"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4574"/>
         <source>Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.</source>
         <translation>Сочетания применяются сразу и остаются синхронными с системными настройками KDE; правка, сделанная там, появится и здесь.</translation>
     </message>
@@ -9595,109 +9641,108 @@ Applies to the next capture.</source>
         <translation type="vanished">Горячая клавиша: выбрать запись и открыть её в окне обрезки.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4792"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
         <source>Use global actions</source>
         <translation>Общие действия</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4792"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
         <source>Copy only</source>
         <translation>Только копия</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4792"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
         <source>Edit only</source>
         <translation>Только правка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4792"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
         <source>Save only</source>
         <translation>Только сохранение</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4792"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
         <source>Upload only</source>
         <translation>Только отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4759"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4766"/>
         <source>Upload a file</source>
         <translation>Отправить файл</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4793"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4800"/>
         <source>Copy + save</source>
         <translation>Копия + сохранение</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4793"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4800"/>
         <source>Copy + edit</source>
         <translation>Копия + правка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4793"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4800"/>
         <source>Copy + upload</source>
         <translation>Копия + отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4793"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4800"/>
         <source>Save + upload</source>
         <translation>Сохранение + отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4761"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4768"/>
         <source>Hotkey: pick any file and upload it.</source>
         <translation>Горячая клавиша: выбрать любой файл и отправить его.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4794"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4801"/>
         <source>Copy + save + upload</source>
         <translation>Копия + сохранение + отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4794"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4801"/>
         <source>All actions</source>
         <translation>Все действия</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4799"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4806"/>
         <source>Per-hotkey task presets</source>
         <translation>Наборы действий для каждой горячей клавиши</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4767"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4774"/>
         <source>Upload clipboard</source>
         <translation>Отправить буфер обмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4769"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4776"/>
         <source>Hotkey: upload the copied file, image or text.</source>
         <translation>Горячая клавиша: отправить скопированный файл, изображение или текст.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4803"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4810"/>
         <source>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</source>
         <translation>Каждая горячая клавиша снимка может выполнять свой набор действий, не меняя общих переключателей «После снимка».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4808"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4815"/>
         <source>Full screen hotkey</source>
         <translation>Горячая клавиша всего экрана</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4775"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4782"/>
         <source>QR code of copied text</source>
         <translation>QR-код скопированного текста</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2904"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2907"/>
         <source>Pill: icon, title and the file name. Compact: icon and title. Dot: the icon alone. Tinted: the pill with its edge and title in the colour of what happened.</source>
         <translation>Капсула: значок, заголовок и имя файла. Компактный: значок и заголовок. Точка: только значок. Цветной: капсула с рамкой и заголовком цвета события.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2670"/>
         <source>Whole screen: the monitor under the pointer. Game window: only the game, even when something covers it.</source>
-        <translation>Весь экран: монитор под указателем. Окно игры: только игра, даже если её что-то закрывает.</translation>
+        <translation type="vanished">Весь экран: монитор под указателем. Окно игры: только игра, даже если её что-то закрывает.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2671"/>
@@ -9705,7 +9750,7 @@ Applies to the next capture.</source>
         <translation>«Окно игры» находит окно запущенной игры, а если игра не обнаружена, берёт окно на переднем плане. В KDE Plasma запись следует за этим окном; в Windows записывается его область; в остальных случаях весь экран. Изменение применяется при следующем запуске мгновенного повтора.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2840"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2843"/>
         <source>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</source>
         <translation>Остановка мгновенного повтора сохраняет всё записанное как одну запись сеанса, из которой потом можно нарезать клипы на странице «Клипы».</translation>
     </message>
@@ -9714,17 +9759,17 @@ Applies to the next capture.</source>
         <translation type="vanished">До последних 4 часов сеанса, на диске в кэше, пока он идёт: примерно от 2 до 15 ГБ в час в зависимости от экрана и качества. «Сохранить клип» по-прежнему сохраняет только длину повтора. Изменение применяется при следующем запуске мгновенного повтора.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2850"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2853"/>
         <source>Session recordings folder</source>
         <translation>Папка записей сеансов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2857"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2860"/>
         <source>Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.</source>
         <translation>Выберите здесь большой второй диск: сеанс и во время записи пишется в эту папку, а не на системный диск.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2872"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2875"/>
         <source>Same as clips: %1</source>
         <translation>Как у клипов: %1</translation>
     </message>
@@ -9773,7 +9818,7 @@ Applies to the next capture.</source>
         <translation>Ваш голос.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2786"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2789"/>
         <source>The key badge, as in recordings. Off by default: a game clip rarely needs it.</source>
         <translation>Плашка с клавишами, как в записях. По умолчанию выключена: игровому клипу она редко нужна.</translation>
     </message>
@@ -9798,7 +9843,7 @@ Applies to the next capture.</source>
         <translation type="vanished">Насколько велик текст или логотип относительно размера по умолчанию.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2892"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2895"/>
         <source>On screen</source>
         <translation>На экране</translation>
     </message>
@@ -9812,7 +9857,7 @@ Applies to the next capture.</source>
         <translation type="vanished">Сохранение и отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3339"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3342"/>
         <source>Upload to the server</source>
         <translation>Загрузить на сервер</translation>
     </message>
@@ -9850,259 +9895,259 @@ Applies to the next capture.</source>
         <translation type="vanished">«Панели» размещает инструменты на полосе слева, а параметры активного инструмента в колонке справа. «Параметры сверху» оставляет полосу инструментов, а параметры выносит в панель сверху, как в Photoshop. «Плавающий» отдаёт изображению всё окно, а те же элементы управления показывает в плашках поверх его краёв. Открытые редакторы переключаются сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3316"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3319"/>
         <source>Each capture</source>
         <translation>Каждый снимок</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3342"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3345"/>
         <source>Uses the server selected on the Servers page. What happens with the link afterwards is set under After upload below.</source>
         <translation>Используется сервер, выбранный на странице «Серверы». Что делать со ссылкой потом, задаётся ниже, в разделе «После отправки».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3360"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3363"/>
         <source>Run a program</source>
         <translation>Запуск программы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3825"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3832"/>
         <source>Show Unisic&apos;s own card</source>
         <translation>Показывать собственную карточку Unisic</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3896"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3903"/>
         <source>Hide after</source>
         <translation>Скрывать через</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3912"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3919"/>
         <source>Hide during fullscreen and Do Not Disturb</source>
         <translation>Скрывать в полноэкранном режиме и в режиме «Не беспокоить»</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4581"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4588"/>
         <source>Screenshots</source>
         <translation>Скриншоты</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4734"/>
+        <location filename="../qml/pages/EditPage.qml" line="136"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4741"/>
         <source>Open in the clip editor</source>
         <translation>Открыть в редакторе клипов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4736"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4743"/>
         <source>Hotkey: pick a recording and cut it in the clip editor.</source>
         <translation>Сочетание: выбрать запись и нарезать её в редакторе клипов.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4749"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4756"/>
         <source>Files and sharing</source>
         <translation>Файлы и отправка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4777"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4784"/>
         <source>Hotkey: show the copied text as a QR code.</source>
         <translation>Горячая клавиша: показать скопированный текст как QR-код.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4825"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4844"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4863"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4832"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4851"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4870"/>
         <source>Upload destination</source>
         <translation>Сервер отправки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4834"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4841"/>
         <source>Region hotkey</source>
         <translation>Горячая клавиша области</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4853"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4860"/>
         <source>Window hotkey</source>
         <translation>Горячая клавиша окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4908"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4915"/>
         <source>Unisic can add these to %1 for you, using the keys above - they stay editable in %1&apos;s own keyboard settings.</source>
         <translation>Unisic может добавить их в %1 за вас, используя клавиши выше, - они останутся доступными для правки в собственных настройках клавиатуры %1.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4997"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5004"/>
         <source>Dev build. Compositor capabilities detected on this system. F8 (or the button) runs the full smoke test.</source>
         <translation>Сборка для разработки. Возможности композитора, найденные в этой системе. F8 (или кнопка) запускает полный проверочный тест.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5002"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5009"/>
         <source>Native notifications</source>
         <translation>Системные уведомления</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5003"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5010"/>
         <source>Whether a desktop notification server is available.</source>
         <translation>Есть ли на рабочем столе сервер уведомлений.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5004"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5011"/>
         <source>Detected from org.freedesktop.Notifications on the session bus. Without it (e.g. bare Sway) capture cards need the layer-shell path instead.</source>
         <translation>Определяется по org.freedesktop.Notifications на шине сеанса. Без него (например, в чистом Sway) карточкам снимка нужен путь layer-shell.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5009"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5016"/>
         <source>Custom card (layer-shell)</source>
         <translation>Своя карточка (layer-shell)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5010"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5017"/>
         <source>Whether the compositor supports wlr-layer-shell surfaces.</source>
         <translation>Поддерживает ли композитор поверхности wlr-layer-shell.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5011"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5018"/>
         <source>Layer-shell powers the always-on-top capture card, the selection overlay above fullscreen apps and the pinned preview. KWin, wlroots and COSMIC have it; GNOME does not.</source>
         <translation>На layer-shell держатся карточка снимка поверх всех окон, слой выделения над полноэкранными приложениями и закреплённый предпросмотр. У KWin, wlroots и COSMIC он есть; у GNOME нет.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5016"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5023"/>
         <source>Recording border</source>
         <translation>Рамка записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5017"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5024"/>
         <source>Whether a border can be drawn around the recorded region.</source>
         <translation>Можно ли нарисовать рамку вокруг записываемой области.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5023"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5030"/>
         <source>KWin native recording</source>
         <translation>Встроенная запись KWin</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5024"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5031"/>
         <source>Whether recordings can start without the portal share dialog.</source>
         <translation>Может ли запись начинаться без портального диалога демонстрации.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5025"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5032"/>
         <source>KWin&apos;s zkde_screencast protocol (the Spectacle path): the app names the screen, region or window itself, so no system dialog and no restore tokens are involved. Needs the X-KDE-Wayland-Interfaces grant in the installed desktop file; elsewhere recording falls back to the portal.</source>
         <translation>Протокол KWin zkde_screencast (путь Spectacle): приложение само называет экран, область или окно, поэтому ни системный диалог, ни токены восстановления не участвуют. Требуется разрешение X-KDE-Wayland-Interfaces в установленном desktop-файле; в остальных случаях запись переходит к порталу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5030"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5037"/>
         <source>ScreenCast portal</source>
         <translation>Портал ScreenCast</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5031"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5038"/>
         <source>Whether this desktop has a ScreenCast portal backend.</source>
         <translation>Есть ли у этого рабочего стола бэкенд портала ScreenCast.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5032"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5039"/>
         <source>Probed at startup by reading the version property of org.freedesktop.portal.ScreenCast. The backend is what asks for permission and opens the PipeWire stream; a running pipewire daemon does not imply one. KDE, GNOME, wlroots and COSMIC have it - the -xapp backend (Cinnamon, MATE, XFCE) and -lxqt do not.</source>
         <translation>Проверяется при запуске чтением свойства version у org.freedesktop.portal.ScreenCast. Именно бэкенд спрашивает разрешение и открывает поток PipeWire; запущенная служба pipewire его наличия не означает. У KDE, GNOME, wlroots и COSMIC он есть, у бэкенда -xapp (Cinnamon, MATE, XFCE) и у -lxqt нет.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5037"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5044"/>
         <source>Direct screen capture</source>
         <translation>Прямой захват экрана</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5038"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5045"/>
         <source>Whether recording can grab frames straight from the screen, without the ScreenCast portal.</source>
         <translation>Может ли запись брать кадры прямо с экрана, без портала ScreenCast.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5039"/>
         <source>On an X11 session (xcb platform) the frames come from XShm, on Windows from DXGI Desktop Duplication, so recording works without any ScreenCast portal backend - which is also how Cinnamon, MATE and XFCE on Xorg record. Recording a single window still needs the portal&apos;s window picker and stays unavailable there.</source>
-        <translation>В сеансе X11 (платформа xcb) кадры берутся из XShm, в Windows - из DXGI Desktop Duplication, поэтому запись работает без бэкенда портала ScreenCast - так же записывают Cinnamon, MATE и XFCE на Xorg. Для записи отдельного окна по-прежнему нужен выбор окна из портала, и там она недоступна.</translation>
+        <translation type="vanished">В сеансе X11 (платформа xcb) кадры берутся из XShm, в Windows - из DXGI Desktop Duplication, поэтому запись работает без бэкенда портала ScreenCast - так же записывают Cinnamon, MATE и XFCE на Xorg. Для записи отдельного окна по-прежнему нужен выбор окна из портала, и там она недоступна.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5044"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5051"/>
         <source>Video preview</source>
         <translation>Предпросмотр видео</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5045"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5052"/>
         <source>Whether the trim editor can show a live video preview.</source>
         <translation>Может ли окно обрезки показывать живой предпросмотр видео.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5046"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5053"/>
         <source>Needs the QtMultimedia QML module (qt6-qtmultimedia). Without it the trim editor falls back to a slider-only range picker.</source>
         <translation>Требуется модуль QML QtMultimedia (qt6-qtmultimedia). Без него окно обрезки переходит к выбору диапазона одними ползунками.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5061"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5068"/>
         <source>Copy log</source>
         <translation>Копировать журнал</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5063"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5070"/>
         <source>Smoke test log copied</source>
         <translation>Журнал проверочного теста скопирован</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5133"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5140"/>
         <source>Card preview (3 s)</source>
         <translation>Предпросмотр карточки (3 с)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5137"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5144"/>
         <source>Editor layouts</source>
         <translation>Компоновки редактора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5138"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5145"/>
         <source>Editor chrome</source>
         <translation>Элементы редактора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5139"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5146"/>
         <source>Shape groups</source>
         <translation>Группы фигур</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5140"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5147"/>
         <source>Shape menu</source>
         <translation>Меню фигуры</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5141"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5148"/>
         <source>Sticker library</source>
         <translation>Библиотека стикеров</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5142"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5149"/>
         <source>Auto-redact review</source>
         <translation>Проверка автоскрытия</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5144"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5151"/>
         <source>Capture page layout</source>
         <translation>Компоновка страницы «Снимок»</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5145"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5152"/>
         <source>Header search</source>
         <translation>Поиск в заголовке</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5168"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5175"/>
         <source>Move preview to the next screen</source>
         <translation>Перенести предпросмотр на следующий экран</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5171"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5178"/>
         <source>History drag payload</source>
         <translation>Перетаскивание из истории</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5179"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5186"/>
         <source>Failure Chain</source>
         <translation>Цепочка отказов</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5180"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5187"/>
         <source>curl destination</source>
         <translation>назначение curl</translation>
     </message>
@@ -10111,99 +10156,114 @@ Applies to the next capture.</source>
         <translation type="vanished">Переменные загрузки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5182"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5189"/>
         <source>Still GIF</source>
         <translation>Статичный GIF</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5184"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5191"/>
         <source>Notification drag payload</source>
         <translation>Перетаскивание из уведомления</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5193"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5200"/>
         <source>Paste clipboard</source>
         <translation>Вставить из буфера обмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5195"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5202"/>
         <source>Copy as</source>
         <translation>Копировать как</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1945"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2495"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5196"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5203"/>
         <source>Watermark</source>
         <translation>Водяной знак</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3015"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3018"/>
         <source>“Panels” puts the tools in a rail on the left and the active tool&apos;s options in a column on the right. “Top bar” keeps the rail and puts the options in a bar across the top, like Photoshop. “Bottom bar” keeps the options column and floats the tools in a bar over the bottom of the image. “Floating” gives the image the whole window, with the same controls in pills over its edges. Open editors switch at once.</source>
         <translation>«Панели» размещает инструменты на полосе слева, а параметры активного инструмента в колонке справа. «Верхняя панель» оставляет полосу инструментов, а параметры выносит в панель сверху, как в Photoshop. «Нижняя панель» оставляет колонку параметров, а инструменты показывает на панели поверх нижней части изображения. «Плавающий» отдаёт изображению всё окно, а те же элементы управления показывает в плашках поверх его краёв. Открытые редакторы переключаются сразу.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5198"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3734"/>
+        <source>WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any keeps its original file.</source>
+        <translation>Обычно лучше всего WebP: он сохраняет прозрачность и намного меньше PNG. JPEG ещё меньше, но теряет прозрачность, поэтому снимок с прозрачностью остаётся в исходном файле.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="4699"/>
+        <source>Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.</source>
+        <translation>Горячая клавиша: начать или остановить видео одного окна: выбранного вами, а в Windows области окна на переднем плане.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="5046"/>
+        <source>On an X11 session (xcb platform) the frames come from XShm, on Windows from DXGI Desktop Duplication, so recording works without any ScreenCast portal backend - which is also how Cinnamon, MATE and XFCE on Xorg record. Recording a single window still needs the portal&apos;s window picker, so it stays unavailable on X11; on Windows it records the area of the window in front.</source>
+        <translation>В сеансе X11 (платформа xcb) кадры берутся из XShm, в Windows из DXGI Desktop Duplication, поэтому запись работает без бэкенда портала ScreenCast - так же записывают Cinnamon, MATE и XFCE на Xorg. Запись одного окна по-прежнему требует выбора окна через портал, поэтому в X11 она недоступна; в Windows записывается область окна на переднем плане.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="5205"/>
         <source>Callout</source>
         <translation>Выноска</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5199"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5206"/>
         <source>Shift snap</source>
         <translation>Привязка по Shift</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5201"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5208"/>
         <source>QR preview</source>
         <translation>Предпросмотр QR</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5249"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5256"/>
         <source>OCR highlight + redact</source>
         <translation>Подсветка и зачернение OCR</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5259"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5266"/>
         <source>Installer update (dry-run)</source>
         <translation>Обновление установщика (вхолостую)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5260"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5267"/>
         <source>Staged update (dry-run)</source>
         <translation>Подготовленное обновление (вхолостую)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5261"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5268"/>
         <source>Filename + save routing</source>
         <translation>Имя файла и маршрут сохранения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5262"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5269"/>
         <source>Save-as dialog</source>
         <translation>Диалог «Сохранить как»</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5263"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5270"/>
         <source>Active window geometry</source>
         <translation>Геометрия активного окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5264"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5271"/>
         <source>Record countdown</source>
         <translation>Обратный отсчёт записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5265"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5272"/>
         <source>Full-screen countdown</source>
         <translation>Обратный отсчёт для всего экрана</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5266"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5273"/>
         <source>Toggle autostart</source>
         <translation>Переключить автозапуск</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5055"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5062"/>
         <source>Running…</source>
         <translation>Выполняется…</translation>
     </message>
@@ -10229,7 +10289,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2465"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="2784"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="2787"/>
         <source>Show pressed keys</source>
         <translation>Показывать нажатые клавиши</translation>
     </message>
@@ -10263,32 +10323,31 @@ Applies to the next capture.</source>
         <translation>WebM сохраняется медленно</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2256"/>
         <source>VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 above for fast, hardware-accelerated saves.</source>
-        <translation>У VP9 (WebM) здесь нет аппаратного кодировщика, и он занимает в несколько раз больше времени, чем MP4. Переключите формат выше на MP4, чтобы сохранять быстро, с аппаратным ускорением.</translation>
+        <translation type="vanished">У VP9 (WebM) здесь нет аппаратного кодировщика, и он занимает в несколько раз больше времени, чем MP4. Переключите формат выше на MP4, чтобы сохранять быстро, с аппаратным ускорением.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4129"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4136"/>
         <source>Custom themes</source>
         <translation>Свои темы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4131"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4138"/>
         <source>Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.</source>
         <translation>Положите файлы тем .json в папку тем - они появятся в списке выше и будут перезагружаться вживую, пока вы их правите.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4132"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4139"/>
         <source>Opening the folder for the first time creates a commented example theme (8 colors are enough; everything else is derived, and any derived color can be overridden). Share the file to share the theme. A broken file is skipped and its reason is listed here.</source>
         <translation>При первом открытии папки создаётся пример темы с комментариями (8 цветов достаточно; всё остальное выводится из них, и любой выведенный цвет можно переопределить). Поделитесь файлом, чтобы поделиться темой. Испорченный файл пропускается, а причина указывается здесь.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4135"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4142"/>
         <source>Open themes folder</source>
         <translation>Открыть папку тем</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4136"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4143"/>
         <source>Reload</source>
         <translation>Перезагрузить</translation>
     </message>
@@ -10298,12 +10357,12 @@ Applies to the next capture.</source>
         <translation>Экран под курсором</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5121"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5128"/>
         <source>Re-capture last region</source>
         <translation>Повторить снимок последней области</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5055"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5062"/>
         <source>Run full smoke test (F8)</source>
         <translation>Запустить полный проверочный тест (F8)</translation>
     </message>
@@ -10324,7 +10383,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2362"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5232"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5239"/>
         <source>Separate audio tracks</source>
         <translation>Раздельные звуковые дорожки</translation>
     </message>
@@ -10394,232 +10453,232 @@ Applies to the next capture.</source>
         <translation type="vanished">Запрашивает у KWin прямоугольник активного окна и записывает именно эту область как регион - без выбора окна и без диалога портала. Запись сохраняет прямоугольник, с которым началась, поэтому если потом переместить окно, оно выйдет за кадр. Тот же прямоугольник в выборе области находится в одном нажатии W.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5104"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5111"/>
         <source>Run a single action</source>
         <translation>Запустить одно действие</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5108"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5115"/>
         <source>Trigger each path on its own to verify it by hand. Every new feature must add its trigger here and to the smoke test.</source>
         <translation>Запустите каждый путь по отдельности, чтобы проверить его вручную. Каждая новая возможность обязана добавить сюда свой запуск и войти в проверочный тест.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5116"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5123"/>
         <source>Capture fullscreen</source>
         <translation>Снимок всего экрана</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5117"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5124"/>
         <source>Capture region</source>
         <translation>Снимок области</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5118"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5125"/>
         <source>Capture window</source>
         <translation>Снимок окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5119"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5126"/>
         <source>Capture screen at cursor</source>
         <translation>Снимок экрана под курсором</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5122"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5129"/>
         <source>Rec GIF (screen)</source>
         <translation>Запись GIF (экран)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5123"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5130"/>
         <source>Rec GIF (region)</source>
         <translation>Запись GIF (область)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5124"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5131"/>
         <source>Rec MP4 (screen)</source>
         <translation>Запись MP4 (экран)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5125"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5132"/>
         <source>Rec MP4 (region)</source>
         <translation>Запись MP4 (область)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5126"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5133"/>
         <source>Rec MP4 (window)</source>
         <translation>Запись MP4 (окно)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5127"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5134"/>
         <source>Stop recording</source>
         <translation>Остановить запись</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5128"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5135"/>
         <source>Record border (4 s)</source>
         <translation>Рамка записи (4 с)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5131"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5138"/>
         <source>Native hotkeys probe</source>
         <translation>Проверка системных горячих клавиш</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5132"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5139"/>
         <source>Test notification</source>
         <translation>Тестовое уведомление</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5134"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5141"/>
         <source>Notification action order</source>
         <translation>Порядок действий в уведомлении</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5135"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5142"/>
         <source>Open editor</source>
         <translation>Открыть редактор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5136"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5143"/>
         <source>Editor zoom</source>
         <translation>Масштаб редактора</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5143"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5150"/>
         <source>Leave filename field</source>
         <translation>Выход из поля имени файла</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5146"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5153"/>
         <source>Tool shortcuts (editor)</source>
         <translation>Горячие клавиши инструментов (редактор)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5147"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5154"/>
         <source>Tool shortcuts (overlay)</source>
         <translation>Горячие клавиши инструментов (слой)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5148"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5155"/>
         <source>Edit from history</source>
         <translation>Правка из истории</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5149"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5156"/>
         <source>Open a file…</source>
         <translation>Открыть файл…</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5150"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5157"/>
         <source>Drop import routing</source>
         <translation>Маршрут импорта перетаскиванием</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5151"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5158"/>
         <source>Paste import (Ctrl+V)</source>
         <translation>Импорт вставкой (Ctrl+V)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5152"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5159"/>
         <source>Verify hotkey binds</source>
         <translation>Проверить привязки горячих клавиш</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5153"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5160"/>
         <source>Alternate hotkeys</source>
         <translation>Запасные горячие клавиши</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5154"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5161"/>
         <source>Desktop shortcuts (bind commands)</source>
         <translation>Сочетания рабочего стола (привязка команд)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5155"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5162"/>
         <source>Upload test image</source>
         <translation>Отправить тестовое изображение</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5156"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5163"/>
         <source>Server test upload</source>
         <translation>Тестовая отправка на сервер</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5158"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5165"/>
         <source>Settings round-trip</source>
         <translation>Круговой прогон настроек</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5159"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5166"/>
         <source>Install channel</source>
         <translation>Канал установки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5160"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5167"/>
         <source>Record page mode</source>
         <translation>Режим страницы записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5161"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5168"/>
         <source>Tray menu entries</source>
         <translation>Пункты меню в трее</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5163"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5170"/>
         <source>Copy recording file</source>
         <translation>Копировать файл записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5164"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5171"/>
         <source>Klipper clipboard history</source>
         <translation>История буфера обмена Klipper</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5165"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5172"/>
         <source>Show capture in folder</source>
         <translation>Показать снимок в папке</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5166"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5173"/>
         <source>Open preview window</source>
         <translation>Открыть окно предпросмотра</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5167"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5174"/>
         <source>Pin preview from history</source>
         <translation>Закрепить предпросмотр из истории</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5169"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5176"/>
         <source>Add history entry</source>
         <translation>Добавить запись в историю</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5170"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5177"/>
         <source>Add starred history entry</source>
         <translation>Добавить избранную запись в историю</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5172"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5179"/>
         <source>History search + filters</source>
         <translation>Поиск и фильтры в истории</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5173"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5180"/>
         <source>Screenshot statistics</source>
         <translation>Статистика снимков</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5174"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5181"/>
         <source>Export ZIP</source>
         <translation>Экспорт в ZIP</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5175"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5182"/>
         <source>Imgur Client-ID guard</source>
         <translation>Защита от Client-ID Imgur</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5176"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5183"/>
         <source>vgy.me support</source>
         <translation>Поддержка vgy.me</translation>
     </message>
@@ -10628,217 +10687,217 @@ Applies to the next capture.</source>
         <translation type="vanished">Поддержка GitHub Pages</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5185"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5192"/>
         <source>OCR region</source>
         <translation>OCR области</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5188"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5195"/>
         <source>Record start sound</source>
         <translation>Звук начала записи</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5189"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5196"/>
         <source>Trash sound</source>
         <translation>Звук корзины</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5190"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5197"/>
         <source>Text render</source>
         <translation>Отрисовка текста</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5191"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5198"/>
         <source>Keystroke badge</source>
         <translation>Плашка нажатий клавиш</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5192"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5199"/>
         <source>Custom theme</source>
         <translation>Своя тема</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5200"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5207"/>
         <source>Pen line click</source>
         <translation>Линия пером по щелчку</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5210"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5217"/>
         <source>Diagnostic log</source>
         <translation>Диагностический журнал</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5211"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5218"/>
         <source>Log viewer</source>
         <translation>Просмотр журнала</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5212"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5219"/>
         <source>Crash report</source>
         <translation>Отчёт о сбое</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5213"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5220"/>
         <source>Dependency report</source>
         <translation>Отчёт о зависимостях</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5214"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5221"/>
         <source>System check dialog</source>
         <translation>Диалог проверки системы</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5215"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5222"/>
         <source>Do not disturb</source>
         <translation>Не беспокоить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5216"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5223"/>
         <source>Hide while capturing</source>
         <translation>Скрывать во время снимка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5219"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5226"/>
         <source>Task preset</source>
         <translation>Набор действий</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5220"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5227"/>
         <source>CLI output</source>
         <translation>Вывод CLI</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5221"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5228"/>
         <source>Scrolling stitch</source>
         <translation>Объединение при прокрутке</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5222"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5229"/>
         <source>Scrolling hand-off</source>
         <translation>Передача прокрутки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5224"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5231"/>
         <source>Hardware encoder</source>
         <translation>Аппаратный кодировщик</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5225"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5232"/>
         <source>Freeze recorder (watchdog)</source>
         <translation>Зависание записи (сторожевой таймер)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5226"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5233"/>
         <source>Per-app audio</source>
         <translation>Звук отдельного приложения</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5228"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5235"/>
         <source>Trim recording</source>
         <translation>Обрезать запись</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5231"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5238"/>
         <source>Video quality scale</source>
         <translation>Шкала качества видео</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5233"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5240"/>
         <source>Audio input devices</source>
         <translation>Устройства ввода звука</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5234"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5241"/>
         <source>Live audio capture</source>
         <translation>Захват звука в реальном времени</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5235"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5242"/>
         <source>Trim audio edit</source>
         <translation>Правка звука в обрезке</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5236"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5243"/>
         <source>Screenshot cursor</source>
         <translation>Курсор на снимке</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5237"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5244"/>
         <source>Shape edit</source>
         <translation>Правка фигуры</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5246"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5253"/>
         <source>Overlay mode badge</source>
         <translation>Значок режима оверлея</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5247"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5254"/>
         <source>Overlay preview</source>
         <translation>Предпросмотр слоя</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5248"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5255"/>
         <source>OCR boxes</source>
         <translation>Рамки OCR</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5250"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5257"/>
         <source>Auto-redact</source>
         <translation>Автоскрытие</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5258"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5265"/>
         <source>Auto-restart gate</source>
         <translation>Защита от автоперезапуска</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3438"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3441"/>
         <source>Swaps the link for a short one before it is copied or opened.</source>
         <translation>Заменяет ссылку на короткую перед копированием или открытием.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3439"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3442"/>
         <source>Off by default because the shortener, a free public service, gets every link you upload. When it fails or takes longer than 15 seconds, the full link is used.</source>
         <translation>По умолчанию выключено, потому что сокращатель, бесплатный публичный сервис, получает каждую ссылку на ваши файлы. Если он не справится или ответит дольше 15 секунд, используется полная ссылка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3443"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3446"/>
         <source>Shortener</source>
         <translation>Сокращатель</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3449"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3452"/>
         <source>TinyURL also shortens Catbox links.</source>
         <translation>TinyURL сокращает и ссылки Catbox.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3450"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3453"/>
         <source>is.gd refuses links to catbox.moe, so Catbox and Litterbox links stay long.</source>
         <translation>is.gd отклоняет ссылки на catbox.moe, поэтому ссылки Catbox и Litterbox остаются длинными.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3451"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3454"/>
         <source>is.gd also refuses links to other shorteners and to addresses on its blacklist. A refused link is used in full, and a message says why.</source>
         <translation>is.gd также отклоняет ссылки на другие сокращатели и на адреса из своего чёрного списка. Отклонённая ссылка используется целиком, а сообщение объясняет причину.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3463"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3466"/>
         <source>Move the file to the trash</source>
         <translation>Перемещать файл в корзину</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3465"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3468"/>
         <source>After a capture or recording uploads on its own, its local file goes to the trash.</source>
         <translation>Когда снимок или запись загружается автоматически, локальный файл отправляется в корзину.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3466"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3469"/>
         <source>History keeps the entry and its link. Uploads you start by hand keep their file, and so does every capture while an after-capture program is set, because that program may still be reading it.</source>
         <translation>История сохраняет запись и её ссылку. Файлы, загруженные вручную, остаются на месте, как и любой снимок, пока задана программа после захвата: она может ещё читать файл.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3436"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3439"/>
         <source>Shorten the link</source>
         <translation>Сокращать ссылку</translation>
     </message>
@@ -10851,88 +10910,87 @@ Applies to the next capture.</source>
         <translation type="vanished">По умолчанию выключено, потому что is.gd, бесплатный публичный сокращатель, получает каждую ссылку на ваши файлы. Если он не справится или ответит дольше 15 секунд, используется полная ссылка.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3654"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3657"/>
         <source>Upload from a folder</source>
         <translation>Отправка из папки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3657"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5208"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3660"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5215"/>
         <source>Watched folder</source>
         <translation>Отслеживаемая папка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3659"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3662"/>
         <source>Uploads every new file that lands in this folder. Empty is off.</source>
         <translation>Отправляет каждый новый файл, появившийся в этой папке. Пустое поле отключает.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3660"/>
         <source>Each file goes to the active server once it has stopped changing for a second, then the after-upload actions run. Files already in the folder, hidden files and partial downloads are left alone, and captures Unisic saves there follow &quot;Upload to the active server&quot; instead.</source>
-        <translation>Файл уходит на активный сервер, когда он секунду не меняется, затем выполняются действия после отправки. Файлы, которые уже были в папке, скрытые файлы и недокачанные загрузки не трогаются, а снимки, которые Unisic сохраняет туда, подчиняются настройке «Отправлять на активный сервер».</translation>
+        <translation type="vanished">Файл уходит на активный сервер, когда он секунду не меняется, затем выполняются действия после отправки. Файлы, которые уже были в папке, скрытые файлы и недокачанные загрузки не трогаются, а снимки, которые Unisic сохраняет туда, подчиняются настройке «Загрузить на сервер».</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3663"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3666"/>
         <source>No folder</source>
         <translation>Нет папки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3677"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3684"/>
         <source>This is not a folder, so nothing is watched.</source>
         <translation>Это не папка, поэтому ничего не отслеживается.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5120"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5127"/>
         <source>Capture first monitor by name</source>
         <translation>Снимок первого монитора по имени</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5157"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5164"/>
         <source>S3 signing</source>
         <translation>Подпись S3</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5202"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5209"/>
         <source>QR of text</source>
         <translation>QR из текста</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5203"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5210"/>
         <source>Share sources</source>
         <translation>Источники отправки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5204"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5211"/>
         <source>Link shortener</source>
         <translation>Сокращение ссылки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5205"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5212"/>
         <source>Print</source>
         <translation>Печать</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5206"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5213"/>
         <source>Trash after upload</source>
         <translation>Корзина после загрузки</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5239"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5246"/>
         <source>Spotlight</source>
         <translation>Прожектор</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5240"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5247"/>
         <source>Rotate and resize</source>
         <translation>Поворот и размер</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5241"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5248"/>
         <source>Cut out a strip</source>
         <translation>Вырезать полосу</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5242"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5249"/>
         <source>Stickers</source>
         <translation>Стикеры</translation>
     </message>
@@ -10952,43 +11010,43 @@ Applies to the next capture.</source>
         <translation>Удалить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3137"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="5207"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3140"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="5214"/>
         <source>Background removal</source>
         <translation>Удаление фона</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3153"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3156"/>
         <source>ONNX Runtime: not installed, it is downloaded with the model</source>
         <translation>ONNX Runtime: не установлен, будет загружен вместе с моделью</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3156"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3159"/>
         <source>ONNX Runtime: not installed - install the onnxruntime package from your distribution</source>
         <translation>ONNX Runtime: не установлен - установите пакет onnxruntime из вашего дистрибутива</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3158"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3161"/>
         <source>Model: downloaded</source>
         <translation>Модель: загружена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3158"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3161"/>
         <source>Model: not downloaded</source>
         <translation>Модель: не загружена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3181"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3184"/>
         <source>Download (%1)</source>
         <translation>Загрузить (%1)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3188"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3191"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3196"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="3199"/>
         <source>Delete downloaded files</source>
         <translation>Удалить загруженные файлы</translation>
     </message>
@@ -11050,19 +11108,19 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="167"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4682"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4689"/>
         <source>GIF of the full screen</source>
         <translation>GIF всего экрана</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="168"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4674"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4681"/>
         <source>Video of the full screen</source>
         <translation>Видео всего экрана</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="199"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="4690"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="4697"/>
         <source>Video of a window</source>
         <translation>Видео окна</translation>
     </message>
@@ -11070,102 +11128,102 @@ Applies to the next capture.</source>
 <context>
     <name>StickerPopup</name>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="78"/>
+        <location filename="../qml/components/StickerPopup.qml" line="81"/>
         <source>Smileys</source>
         <translation>Смайлики</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="79"/>
+        <location filename="../qml/components/StickerPopup.qml" line="82"/>
         <source>People</source>
         <translation>Люди</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="80"/>
+        <location filename="../qml/components/StickerPopup.qml" line="83"/>
         <source>Nature</source>
         <translation>Природа</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="81"/>
+        <location filename="../qml/components/StickerPopup.qml" line="84"/>
         <source>Food</source>
         <translation>Еда</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="82"/>
+        <location filename="../qml/components/StickerPopup.qml" line="85"/>
         <source>Travel</source>
         <translation>Путешествия</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="83"/>
+        <location filename="../qml/components/StickerPopup.qml" line="86"/>
         <source>Activities</source>
         <translation>Занятия</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="84"/>
+        <location filename="../qml/components/StickerPopup.qml" line="87"/>
         <source>Objects</source>
         <translation>Предметы</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="85"/>
+        <location filename="../qml/components/StickerPopup.qml" line="88"/>
         <source>Symbols</source>
         <translation>Символы</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="86"/>
+        <location filename="../qml/components/StickerPopup.qml" line="89"/>
         <source>Flags</source>
         <translation>Флаги</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="89"/>
+        <location filename="../qml/components/StickerPopup.qml" line="92"/>
         <source>No skin tone</source>
         <translation>Без тона кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="89"/>
+        <location filename="../qml/components/StickerPopup.qml" line="92"/>
         <source>Light skin tone</source>
         <translation>Очень светлый тон кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="90"/>
+        <location filename="../qml/components/StickerPopup.qml" line="93"/>
         <source>Medium-light skin tone</source>
         <translation>Светлый тон кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="90"/>
+        <location filename="../qml/components/StickerPopup.qml" line="93"/>
         <source>Medium skin tone</source>
         <translation>Средний тон кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="91"/>
+        <location filename="../qml/components/StickerPopup.qml" line="94"/>
         <source>Medium-dark skin tone</source>
         <translation>Тёмный тон кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="91"/>
+        <location filename="../qml/components/StickerPopup.qml" line="94"/>
         <source>Dark skin tone</source>
         <translation>Очень тёмный тон кожи</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="140"/>
+        <location filename="../qml/components/StickerPopup.qml" line="143"/>
         <source>Stickers</source>
         <translation>Стикеры</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="148"/>
+        <location filename="../qml/components/StickerPopup.qml" line="151"/>
         <source>Search stickers…</source>
         <translation>Поиск стикеров…</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="194"/>
+        <location filename="../qml/components/StickerPopup.qml" line="197"/>
         <source>Arrow keys move between the stickers, Space picks one</source>
         <translation>Стрелки переключают стикеры, Пробел выбирает</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="229"/>
+        <location filename="../qml/components/StickerPopup.qml" line="232"/>
         <source>No sticker matches &quot;%1&quot;</source>
         <translation>Нет стикеров по запросу «%1»</translation>
     </message>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="241"/>
+        <location filename="../qml/components/StickerPopup.qml" line="244"/>
         <source>Skin tone</source>
         <translation>Тон кожи</translation>
     </message>
@@ -11320,28 +11378,28 @@ Applies to the next capture.</source>
         <translation>Больше цветов</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="974"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="988"/>
         <source>Stroke</source>
         <translation>Толщина</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1003"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1017"/>
         <source>Filled head</source>
         <translation>Закрашенный</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1003"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1017"/>
         <source>Open head</source>
         <translation>Открытый</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1003"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1017"/>
         <source>Double head</source>
         <translation>Двойной</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="607"/>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1025"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1039"/>
         <source>Size</source>
         <translation>Размер</translation>
     </message>
@@ -11391,147 +11449,147 @@ Applies to the next capture.</source>
         <translation>%1 px</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="914"/>
-        <location filename="../qml/components/ToolPropsBar.qml" line="943"/>
-        <location filename="../qml/components/ToolPropsBar.qml" line="983"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="928"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="957"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="997"/>
         <source>Stroke width</source>
         <translation>Толщина линии</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="920"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="934"/>
         <source>Arrowhead</source>
         <translation>Наконечник</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="925"/>
-        <location filename="../qml/components/ToolPropsBar.qml" line="955"/>
-        <location filename="../qml/components/ToolPropsBar.qml" line="996"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="939"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="969"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1010"/>
         <source>Arrow head</source>
         <translation>Наконечник стрелки</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="934"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="948"/>
         <source>Open</source>
         <translation>Открытый</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="935"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="949"/>
         <source>Filled</source>
         <translation>Залитый</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="936"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="950"/>
         <source>Both</source>
         <translation>Оба</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="945"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="959"/>
         <source>Thin</source>
         <translation>Тонкая</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="946"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="960"/>
         <source>Medium</source>
         <translation>Средняя</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="947"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="961"/>
         <source>Thick</source>
         <translation>Толстая</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1034"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1048"/>
         <source>Step marker size</source>
         <translation>Размер номера шага</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1053"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1067"/>
         <source>Fill shapes</source>
         <translation>Заливать фигуры</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1060"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1074"/>
         <source>Shape fill color %1</source>
         <translation>Цвет заливки фигуры %1</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1078"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1092"/>
         <source>Font</source>
         <translation>Шрифт</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1084"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1098"/>
         <source>Default font</source>
         <translation>Шрифт по умолчанию</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1095"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1109"/>
         <source>Font size</source>
         <translation>Размер шрифта</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1111"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1125"/>
         <source>Bold</source>
         <translation>Полужирный</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1119"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1133"/>
         <source>Italic</source>
         <translation>Курсив</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1127"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1141"/>
         <source>Underline</source>
         <translation>Подчёркнутый</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1142"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1156"/>
         <source>Text outline</source>
         <translation>Обводка текста</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1149"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1163"/>
         <source>Text outline color %1</source>
         <translation>Цвет обводки текста %1</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1160"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1174"/>
         <source>Text background</source>
         <translation>Фон текста</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1167"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1181"/>
         <source>Text background color %1</source>
         <translation>Цвет фона текста %1</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1182"/>
         <location filename="../qml/components/ToolPropsBar.qml" line="1196"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1210"/>
         <source>Style presets</source>
         <translation>Наборы стилей</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1197"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1211"/>
         <source>Left and right arrows move between the presets, Space applies one</source>
         <translation>Стрелки влево и вправо переключают наборы, Пробел применяет</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1214"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1228"/>
         <source>Style preset %1, %2 px</source>
         <translation>Набор стилей %1, %2 px</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1218"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1232"/>
         <source>Middle-click to delete this preset</source>
         <translation>Средний щелчок удаляет этот набор</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1233"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1247"/>
         <source>%1 px - middle-click to delete</source>
         <translation>%1 px - средний щелчок удаляет</translation>
     </message>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="1253"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="1267"/>
         <source>Save current style as a preset</source>
         <translation>Сохранить текущий стиль как набор</translation>
     </message>
@@ -11564,7 +11622,7 @@ Applies to the next capture.</source>
 <context>
     <name>TrimController</name>
     <message>
-        <location filename="../src/record/TrimController.cpp" line="287"/>
+        <location filename="../src/record/TrimController.cpp" line="289"/>
         <source>Track %1</source>
         <translation>Дорожка %1</translation>
     </message>
@@ -11573,98 +11631,98 @@ Applies to the next capture.</source>
     <name>TrimWindow</name>
     <message>
         <location filename="../qml/TrimWindow.qml" line="12"/>
-        <location filename="../qml/TrimWindow.qml" line="680"/>
+        <location filename="../qml/TrimWindow.qml" line="740"/>
         <source>Trim recording</source>
         <translation>Обрезать запись</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="757"/>
+        <location filename="../qml/TrimWindow.qml" line="817"/>
         <source>Ctrl+S</source>
         <translation>Ctrl+S</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="772"/>
+        <location filename="../qml/TrimWindow.qml" line="833"/>
         <source>Minimize</source>
         <translation>Свернуть</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="777"/>
+        <location filename="../qml/TrimWindow.qml" line="838"/>
         <source>Maximize</source>
         <translation>Развернуть</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="532"/>
-        <location filename="../qml/TrimWindow.qml" line="783"/>
+        <location filename="../qml/TrimWindow.qml" line="592"/>
+        <location filename="../qml/TrimWindow.qml" line="844"/>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="993"/>
+        <location filename="../qml/TrimWindow.qml" line="1054"/>
         <source>Zoom out (-)</source>
         <translation>Отдалить (-)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1002"/>
+        <location filename="../qml/TrimWindow.qml" line="1063"/>
         <source>Zoom in on the timeline (+, mouse wheel)</source>
         <translation>Приблизить шкалу времени (+, колесо мыши)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1013"/>
+        <location filename="../qml/TrimWindow.qml" line="1074"/>
         <source>Split at the playhead (S)</source>
         <translation>Разделить по курсору (S)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1025"/>
+        <location filename="../qml/TrimWindow.qml" line="1086"/>
         <source>Restore this part (Del)</source>
         <translation>Вернуть этот фрагмент (Del)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1025"/>
+        <location filename="../qml/TrimWindow.qml" line="1086"/>
         <source>Remove this part (Del)</source>
         <translation>Убрать этот фрагмент (Del)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1123"/>
+        <location filename="../qml/TrimWindow.qml" line="1184"/>
         <source>No thumbnails for this file</source>
         <translation>Для этого файла нет миниатюр</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1124"/>
+        <location filename="../qml/TrimWindow.qml" line="1185"/>
         <source>Loading thumbnails…</source>
         <translation>Загрузка миниатюр…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1304"/>
+        <location filename="../qml/TrimWindow.qml" line="1365"/>
         <source>Playhead</source>
         <translation>Позиция воспроизведения</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1305"/>
+        <location filename="../qml/TrimWindow.qml" line="1366"/>
         <source>%1 of %2 seconds. Arrow keys scrub, Home and End jump.</source>
         <translation>%1 из %2 секунд. Стрелки перематывают, Home и End прыгают.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1376"/>
+        <location filename="../qml/TrimWindow.qml" line="1437"/>
         <source>Trim start</source>
         <translation>Начало обрезки</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1376"/>
+        <location filename="../qml/TrimWindow.qml" line="1437"/>
         <source>Trim end</source>
         <translation>Конец обрезки</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1378"/>
+        <location filename="../qml/TrimWindow.qml" line="1439"/>
         <source>%1 seconds. Press I to move it to the playhead.</source>
         <translation>%1 секунд. Нажмите I, чтобы перенести это к позиции воспроизведения.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1380"/>
+        <location filename="../qml/TrimWindow.qml" line="1441"/>
         <source>%1 seconds. Press O to move it to the playhead.</source>
         <translation>%1 секунд. Нажмите O, чтобы перенести это к позиции воспроизведения.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="966"/>
+        <location filename="../qml/TrimWindow.qml" line="1027"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -11681,12 +11739,12 @@ Applies to the next capture.</source>
         <translation type="vanished">Зациклить выделенное (L)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1037"/>
+        <location filename="../qml/TrimWindow.qml" line="1098"/>
         <source>Set start (I)</source>
         <translation>Задать начало (I)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1046"/>
+        <location filename="../qml/TrimWindow.qml" line="1107"/>
         <source>Set end (O)</source>
         <translation>Задать конец (O)</translation>
     </message>
@@ -11699,8 +11757,8 @@ Applies to the next capture.</source>
         <translation type="vanished">Начало: %1 с</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1540"/>
-        <location filename="../qml/TrimWindow.qml" line="1547"/>
+        <location filename="../qml/TrimWindow.qml" line="1601"/>
+        <location filename="../qml/TrimWindow.qml" line="1608"/>
         <source>Start</source>
         <translation>Начать</translation>
     </message>
@@ -11709,344 +11767,349 @@ Applies to the next capture.</source>
         <translation type="vanished">Конец: %1 с</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1557"/>
-        <location filename="../qml/TrimWindow.qml" line="1562"/>
+        <location filename="../qml/TrimWindow.qml" line="1618"/>
+        <location filename="../qml/TrimWindow.qml" line="1623"/>
         <source>End</source>
         <translation>Конец</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1603"/>
+        <location filename="../qml/TrimWindow.qml" line="1664"/>
         <source>Audio tracks</source>
         <translation>Звуковые дорожки</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1608"/>
+        <location filename="../qml/TrimWindow.qml" line="1669"/>
         <source>(the mix track is rebuilt from the tracks below)</source>
         <translation>(дорожка микса собирается заново из дорожек ниже)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1628"/>
+        <location filename="../qml/TrimWindow.qml" line="1689"/>
         <source>Keep track %1</source>
         <translation>Оставить дорожку %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1644"/>
+        <location filename="../qml/TrimWindow.qml" line="1705"/>
         <source>Volume of %1</source>
         <translation>Громкость %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1653"/>
+        <location filename="../qml/TrimWindow.qml" line="1714"/>
         <source>off</source>
         <translation>выкл.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1576"/>
+        <location filename="../qml/TrimWindow.qml" line="1637"/>
         <source>Fast lossless cut</source>
         <translation>Быстрая обрезка без потерь</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="215"/>
+        <location filename="../qml/TrimWindow.qml" line="236"/>
         <source>Discard your changes?</source>
         <translation>Отменить изменения?</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="216"/>
+        <location filename="../qml/TrimWindow.qml" line="237"/>
         <source>The cut, crop and audio changes are not saved. Close the trim window and discard them?</source>
         <translation>Разрезы, кадрирование и изменения звука не сохранены. Закрыть окно обрезки и отменить их?</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="217"/>
+        <location filename="../qml/TrimWindow.qml" line="238"/>
         <source>Discard</source>
         <translation>Отменить</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="398"/>
-        <location filename="../qml/TrimWindow.qml" line="400"/>
+        <location filename="../qml/TrimWindow.qml" line="296"/>
+        <source>Can&apos;t join the parts: ffprobe could not read this file&apos;s audio tracks. Keep one part, or check that ffprobe is installed</source>
+        <translation>Не удаётся соединить части: ffprobe не смог прочитать звуковые дорожки этого файла. Оставьте одну часть или проверьте, установлен ли ffprobe</translation>
+    </message>
+    <message>
+        <location filename="../qml/TrimWindow.qml" line="449"/>
+        <location filename="../qml/TrimWindow.qml" line="451"/>
         <source>Could not read this frame</source>
         <translation>Не удалось прочитать этот кадр</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="508"/>
-        <location filename="../qml/TrimWindow.qml" line="509"/>
+        <location filename="../qml/TrimWindow.qml" line="568"/>
+        <location filename="../qml/TrimWindow.qml" line="569"/>
         <source>Play or pause</source>
         <translation>Воспроизвести или приостановить</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="510"/>
+        <location filename="../qml/TrimWindow.qml" line="570"/>
         <source>Back 10 seconds</source>
         <translation>Назад на 10 секунд</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="511"/>
+        <location filename="../qml/TrimWindow.qml" line="571"/>
         <source>Forward 10 seconds</source>
         <translation>Вперёд на 10 секунд</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="512"/>
+        <location filename="../qml/TrimWindow.qml" line="572"/>
         <source>Back 5 seconds</source>
         <translation>Назад на 5 секунд</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="513"/>
+        <location filename="../qml/TrimWindow.qml" line="573"/>
         <source>Forward 5 seconds</source>
         <translation>Вперёд на 5 секунд</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="514"/>
+        <location filename="../qml/TrimWindow.qml" line="574"/>
         <source>Previous frame</source>
         <translation>Предыдущий кадр</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="515"/>
+        <location filename="../qml/TrimWindow.qml" line="575"/>
         <source>Next frame</source>
         <translation>Следующий кадр</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="516"/>
+        <location filename="../qml/TrimWindow.qml" line="576"/>
         <source>Slower preview</source>
         <translation>Медленнее</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="517"/>
+        <location filename="../qml/TrimWindow.qml" line="577"/>
         <source>Faster preview</source>
         <translation>Быстрее</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="518"/>
+        <location filename="../qml/TrimWindow.qml" line="578"/>
         <source>Jump to the start of the selection</source>
         <translation>К началу выделенного</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="519"/>
+        <location filename="../qml/TrimWindow.qml" line="579"/>
         <source>Jump to the end of the selection</source>
         <translation>К концу выделенного</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="520"/>
+        <location filename="../qml/TrimWindow.qml" line="580"/>
         <source>Set start at the playhead</source>
         <translation>Задать начало по курсору</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="521"/>
+        <location filename="../qml/TrimWindow.qml" line="581"/>
         <source>Set end at the playhead</source>
         <translation>Задать конец по курсору</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="522"/>
+        <location filename="../qml/TrimWindow.qml" line="582"/>
         <source>Split at the playhead</source>
         <translation>Разделить по курсору</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="523"/>
+        <location filename="../qml/TrimWindow.qml" line="583"/>
         <source>Remove or restore the part under the playhead</source>
         <translation>Удалить или вернуть часть под курсором</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="524"/>
+        <location filename="../qml/TrimWindow.qml" line="584"/>
         <source>Loop the selection</source>
         <translation>Зациклить выделенное</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="525"/>
+        <location filename="../qml/TrimWindow.qml" line="585"/>
         <source>Open this frame in the editor</source>
         <translation>Открыть этот кадр в редакторе</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="526"/>
+        <location filename="../qml/TrimWindow.qml" line="586"/>
         <source>Zoom in on the timeline</source>
         <translation>Приблизить шкалу времени</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="527"/>
+        <location filename="../qml/TrimWindow.qml" line="587"/>
         <source>Zoom out</source>
         <translation>Отдалить</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="528"/>
+        <location filename="../qml/TrimWindow.qml" line="588"/>
         <source>Show the whole timeline</source>
         <translation>Показать всю шкалу времени</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="529"/>
+        <location filename="../qml/TrimWindow.qml" line="589"/>
         <source>Undo</source>
         <translation>Отменить</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="530"/>
+        <location filename="../qml/TrimWindow.qml" line="590"/>
         <source>Redo</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="533"/>
+        <location filename="../qml/TrimWindow.qml" line="593"/>
         <source>Show / hide this list</source>
         <translation>Показать или скрыть этот список</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="721"/>
+        <location filename="../qml/TrimWindow.qml" line="781"/>
         <source>Undo (Ctrl+Z)</source>
         <translation>Отменить (Ctrl+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="730"/>
+        <location filename="../qml/TrimWindow.qml" line="790"/>
         <source>Redo (Ctrl+Shift+Z)</source>
         <translation>Повторить (Ctrl+Shift+Z)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="738"/>
+        <location filename="../qml/TrimWindow.qml" line="798"/>
         <source>Keyboard shortcuts (?)</source>
         <translation>Сочетания клавиш (?)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="747"/>
+        <location filename="../qml/TrimWindow.qml" line="807"/>
         <source>Open this frame in the editor (F)</source>
         <translation>Открыть этот кадр в редакторе (F)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="950"/>
+        <location filename="../qml/TrimWindow.qml" line="1011"/>
         <source>Play the selection (Space, K)</source>
         <translation>Воспроизвести выделенное (Пробел, K)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="960"/>
+        <location filename="../qml/TrimWindow.qml" line="1021"/>
         <source>Loop the selection (R)</source>
         <translation>Зациклить выделенное (R)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="978"/>
+        <location filename="../qml/TrimWindow.qml" line="1039"/>
         <source>Playback speed</source>
         <translation>Скорость воспроизведения</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="979"/>
+        <location filename="../qml/TrimWindow.qml" line="1040"/>
         <source>&lt; slower, &gt; faster. The saved clip keeps its speed.</source>
         <translation>&lt; медленнее, &gt; быстрее. Сохранённый клип сохраняет свою скорость.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1434"/>
+        <location filename="../qml/TrimWindow.qml" line="1495"/>
         <source>Trim options</source>
         <translation>Параметры обрезки</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1466"/>
+        <location filename="../qml/TrimWindow.qml" line="1527"/>
         <source>Selection</source>
         <translation>Выделение</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1475"/>
+        <location filename="../qml/TrimWindow.qml" line="1536"/>
         <source>%1 of %2</source>
         <extracomment>Trim window: length of the selection, then of the whole recording.</extracomment>
         <translation>%1 из %2</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1484"/>
+        <location filename="../qml/TrimWindow.qml" line="1545"/>
         <source>Clip</source>
         <translation>Клип</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1488"/>
+        <location filename="../qml/TrimWindow.qml" line="1549"/>
         <source>Name (optional)</source>
         <translation>Название (необязательно)</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1489"/>
+        <location filename="../qml/TrimWindow.qml" line="1550"/>
         <source>Clip name</source>
         <translation>Название клипа</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1490"/>
+        <location filename="../qml/TrimWindow.qml" line="1551"/>
         <source>Becomes the file name, next to the recording.</source>
         <translation>Станет именем файла рядом с записью.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1499"/>
+        <location filename="../qml/TrimWindow.qml" line="1560"/>
         <source>Frame</source>
         <translation>Кадр</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1501"/>
-        <location filename="../qml/TrimWindow.qml" line="1507"/>
+        <location filename="../qml/TrimWindow.qml" line="1562"/>
+        <location filename="../qml/TrimWindow.qml" line="1568"/>
         <source>Aspect</source>
         <translation>Пропорции</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1505"/>
-        <location filename="../qml/TrimWindow.qml" line="1529"/>
+        <location filename="../qml/TrimWindow.qml" line="1566"/>
+        <location filename="../qml/TrimWindow.qml" line="1590"/>
         <source>As recorded</source>
         <translation>Как записано</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1505"/>
+        <location filename="../qml/TrimWindow.qml" line="1566"/>
         <source>Landscape 16:9</source>
         <translation>Горизонтальный 16:9</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1505"/>
+        <location filename="../qml/TrimWindow.qml" line="1566"/>
         <source>Vertical 9:16</source>
         <translation>Вертикальный 9:16</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1505"/>
+        <location filename="../qml/TrimWindow.qml" line="1566"/>
         <source>Square 1:1</source>
         <translation>Квадрат 1:1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1513"/>
+        <location filename="../qml/TrimWindow.qml" line="1574"/>
         <source>Position</source>
         <translation>Положение</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1519"/>
+        <location filename="../qml/TrimWindow.qml" line="1580"/>
         <source>Frame position, left to right</source>
         <translation>Положение кадра слева направо</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1520"/>
+        <location filename="../qml/TrimWindow.qml" line="1581"/>
         <source>Frame position, top to bottom</source>
         <translation>Положение кадра сверху вниз</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1525"/>
-        <location filename="../qml/TrimWindow.qml" line="1530"/>
+        <location filename="../qml/TrimWindow.qml" line="1586"/>
+        <location filename="../qml/TrimWindow.qml" line="1591"/>
         <source>Size</source>
         <translation>Размер</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1538"/>
+        <location filename="../qml/TrimWindow.qml" line="1599"/>
         <source>Range</source>
         <translation>Диапазон</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1573"/>
+        <location filename="../qml/TrimWindow.qml" line="1634"/>
         <source>Saving</source>
         <translation>Сохранение</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1581"/>
+        <location filename="../qml/TrimWindow.qml" line="1642"/>
         <source>Removed parts, a frame or a size are re-encoded, so this is off.</source>
         <translation>Убранные фрагменты, кадр или размер требуют перекодирования, поэтому это отключено.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1583"/>
+        <location filename="../qml/TrimWindow.qml" line="1644"/>
         <source>Off: the selection is re-encoded and starts on the exact frame.</source>
         <translation>Выключено: выделенное перекодируется и начинается точно с нужного кадра.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1585"/>
+        <location filename="../qml/TrimWindow.qml" line="1646"/>
         <source>Reading keyframes…</source>
         <translation>Чтение ключевых кадров…</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1587"/>
+        <location filename="../qml/TrimWindow.qml" line="1648"/>
         <source>On: copies the streams, so the start snaps to a keyframe (ticks).</source>
         <translation>Включено: потоки копируются, поэтому начало прилипает к ключевому кадру (засечки).</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1588"/>
+        <location filename="../qml/TrimWindow.qml" line="1649"/>
         <source>No keyframes found - saving will re-encode instead.</source>
         <translation>Ключевые кадры не найдены - при сохранении будет перекодирование.</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="1579"/>
+        <location filename="../qml/TrimWindow.qml" line="1640"/>
         <source>A GIF is always re-rendered, so the cut lands on the exact frame.</source>
         <translation>GIF всегда собирается заново, поэтому рез приходится точно на нужный кадр.</translation>
     </message>
@@ -12055,23 +12118,23 @@ Applies to the next capture.</source>
         <translation type="vanished">Отмена</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="531"/>
-        <location filename="../qml/TrimWindow.qml" line="756"/>
+        <location filename="../qml/TrimWindow.qml" line="591"/>
+        <location filename="../qml/TrimWindow.qml" line="816"/>
         <source>Save trimmed copy</source>
         <translation>Сохранить обрезанную копию</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="902"/>
+        <location filename="../qml/TrimWindow.qml" line="963"/>
         <source>First frame · %1</source>
         <translation>Первый кадр · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="903"/>
+        <location filename="../qml/TrimWindow.qml" line="964"/>
         <source>Last frame · %1</source>
         <translation>Последний кадр · %1</translation>
     </message>
     <message>
-        <location filename="../qml/TrimWindow.qml" line="914"/>
+        <location filename="../qml/TrimWindow.qml" line="975"/>
         <source>No video preview available.</source>
         <translation>Предпросмотр видео недоступен.</translation>
     </message>
@@ -13124,202 +13187,211 @@ Applies to the next capture.</source>
 <context>
     <name>UploadManager</name>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="746"/>
-        <location filename="../src/upload/UploadManager.cpp" line="755"/>
+        <location filename="../src/upload/UploadManager.cpp" line="747"/>
+        <location filename="../src/upload/UploadManager.cpp" line="756"/>
         <source>File name</source>
         <translation>Имя файла</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="747"/>
+        <location filename="../src/upload/UploadManager.cpp" line="748"/>
         <source>The name of the uploaded file. Without it the name is added at the end of the address, which is what FTP and SFTP folders want.</source>
         <translation>Имя загружаемого файла. Без него имя добавляется в конец адреса, что и нужно папкам FTP и SFTP.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="749"/>
+        <location filename="../src/upload/UploadManager.cpp" line="750"/>
         <source>The name of the uploaded file, put right into the address.</source>
         <translation>Имя загружаемого файла, подставленное прямо в адрес.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="753"/>
+        <location filename="../src/upload/UploadManager.cpp" line="754"/>
         <source>File as base64</source>
         <translation>Файл в base64</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="754"/>
+        <location filename="../src/upload/UploadManager.cpp" line="755"/>
         <source>The whole file, base64-encoded, inline in the body.</source>
         <translation>Весь файл в кодировке base64, прямо в теле запроса.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="756"/>
+        <location filename="../src/upload/UploadManager.cpp" line="757"/>
         <source>The name of the uploaded file.</source>
         <translation>Имя загружаемого файла.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="757"/>
+        <location filename="../src/upload/UploadManager.cpp" line="758"/>
         <source>File type</source>
         <translation>Тип файла</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="758"/>
+        <location filename="../src/upload/UploadManager.cpp" line="759"/>
         <source>The file&apos;s MIME type, for example image/png.</source>
         <translation>MIME-тип файла, например image/png.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="763"/>
+        <location filename="../src/upload/UploadManager.cpp" line="764"/>
         <source>Whole answer</source>
         <translation>Весь ответ</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="764"/>
+        <location filename="../src/upload/UploadManager.cpp" line="765"/>
         <source>Everything the server answered, used as the link.</source>
         <translation>Всё, что ответил сервер, использованное как ссылка.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="765"/>
+        <location filename="../src/upload/UploadManager.cpp" line="766"/>
         <source>Value from JSON</source>
         <translation>Значение из JSON</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="766"/>
+        <location filename="../src/upload/UploadManager.cpp" line="767"/>
         <source>A field of a JSON answer, by path: $json:data.link$ or $json:files[0].url$.</source>
         <translation>Поле JSON-ответа по пути: $json:data.link$ или $json:files[0].url$.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="769"/>
+        <location filename="../src/upload/UploadManager.cpp" line="770"/>
         <source>Match by pattern</source>
         <translation>Совпадение по шаблону</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="770"/>
+        <location filename="../src/upload/UploadManager.cpp" line="771"/>
         <source>The first group a regular expression matches in the answer.</source>
         <translation>Первая группа, найденная регулярным выражением в ответе.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="786"/>
+        <location filename="../src/upload/UploadManager.cpp" line="787"/>
         <source>Cannot open %1</source>
         <translation>Не удаётся открыть %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="792"/>
+        <location filename="../src/upload/UploadManager.cpp" line="793"/>
         <source>Not a valid .sxcu file: %1</source>
         <translation>Это не корректный файл .sxcu: %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="800"/>
+        <location filename="../src/upload/UploadManager.cpp" line="801"/>
         <source>The .sxcu file has no RequestURL</source>
         <translation>В файле .sxcu нет RequestURL</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="810"/>
+        <location filename="../src/upload/UploadManager.cpp" line="811"/>
         <source>This .sxcu uses ShareX RegexList response parsing, which Unisic can&apos;t import yet. Edit the destination&apos;s URL extractor to a $json:…$ or $text$ token after importing.</source>
         <translation>Этот .sxcu использует разбор ответа через RegexList из ShareX, который Unisic пока не умеет импортировать. После импорта поправьте извлечение URL у сервера на подстановку $json:…$ или $text$.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="888"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1273"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1329"/>
+        <location filename="../src/upload/UploadManager.cpp" line="892"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1284"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1340"/>
         <source>Cannot read %1</source>
         <translation>Не удалось прочитать %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="986"/>
+        <location filename="../src/upload/UploadManager.cpp" line="993"/>
         <source>Upload server &quot;%1&quot; no longer exists</source>
         <translation>Сервера отправки «%1» больше нет</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="955"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1014"/>
+        <source>Imgur needs your own Client-ID. Register a free application at https://api.imgur.com/oauth2/addclient (&quot;Anonymous usage without user authorization&quot;), then paste the Client-ID into Servers → %1 → Edit.</source>
+        <translation>Imgur нужен ваш собственный Client-ID. Зарегистрируйте бесплатное приложение на https://api.imgur.com/oauth2/addclient («Anonymous usage without user authorization»), затем вставьте Client-ID в «Серверы → %1 → Изменить».</translation>
+    </message>
+    <message>
+        <location filename="../src/upload/UploadManager.cpp" line="962"/>
         <source>%1: %2</source>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="352"/>
+        <location filename="../src/upload/UploadManager.cpp" line="353"/>
         <source>The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded.</source>
         <translation>Файл серверов загрузки был повреждён. Он сохранён как %1, загружены только встроенные серверы.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="372"/>
-        <location filename="../src/upload/UploadManager.cpp" line="374"/>
+        <location filename="../src/upload/UploadManager.cpp" line="373"/>
+        <location filename="../src/upload/UploadManager.cpp" line="375"/>
         <source>Couldn&apos;t save the upload servers: %1</source>
         <translation>Не удалось сохранить серверы загрузки: %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="940"/>
-        <location filename="../src/upload/UploadManager.cpp" line="996"/>
+        <location filename="../src/upload/UploadManager.cpp" line="945"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1007"/>
         <source>No upload server configured</source>
         <translation>Сервер отправки не настроен</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1003"/>
         <source>Imgur needs your own Client-ID. Register a free application at https://api.imgur.com/oauth2/addclient (&quot;Anonymous usage without user authorization&quot;), then paste the Client-ID into Destinations → %1 → Edit.</source>
-        <translation>Imgur нужен ваш собственный Client-ID. Зарегистрируйте бесплатное приложение на https://api.imgur.com/oauth2/addclient («Anonymous usage without user authorisation»), затем вставьте Client-ID в «Серверы → %1 → Изменить».</translation>
+        <translation type="vanished">Imgur нужен ваш собственный Client-ID. Зарегистрируйте бесплатное приложение на https://api.imgur.com/oauth2/addclient («Anonymous usage without user authorization»), затем вставьте Client-ID в «Серверы → %1 → Изменить».</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1010"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1021"/>
         <source>vgy.me requires a user key. Log in to https://vgy.me/account/details#userkeys to find your key, then paste it into Destinations → %1 → Edit.</source>
         <translation>Для vgy.me требуется ключ пользователя. Войдите на https://vgy.me/account/details#userkeys, чтобы найти ключ, затем вставьте его в «Серверы → %1 → Изменить».</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1017"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1028"/>
         <source>GitHub Pages needs a repository and a token. Open Destinations → %1 → Edit, enter the repository (owner/name) and paste a personal access token that can write its contents.</source>
         <translation>Для GitHub Pages нужны репозиторий и токен. Откройте «Серверы → %1 → Изменить», введите репозиторий (владелец/имя) и вставьте персональный токен доступа с правом записи в его содержимое.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1066"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1077"/>
         <source>Enter a request URL first.</source>
         <translation>Сначала введите URL запроса.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1072"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1083"/>
         <source>Imgur needs your own Client-ID. Paste it into the field above, then test again.</source>
         <translation>Imgur нужен ваш собственный Client-ID. Вставьте его в поле выше, затем проверьте снова.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1077"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1088"/>
         <source>vgy.me requires a user key. Paste it into the field above, then test again.</source>
         <translation>Для vgy.me требуется ключ пользователя. Вставьте его в поле выше, затем проверьте снова.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1083"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1094"/>
         <source>GitHub Pages needs a repository and a token. Fill in the fields above, then test again.</source>
         <translation>Для GitHub Pages нужны репозиторий и токен. Заполните поля выше и повторите проверку.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1367"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1378"/>
         <source>GitHub did not accept the token (%1)</source>
         <translation>GitHub не принял токен (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1369"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1380"/>
         <source>GitHub found no such repository, or the token cannot write to it (%1)</source>
         <translation>GitHub не нашёл такой репозиторий, или токен не может в него писать (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1371"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1382"/>
         <source>GitHub reports a conflict; check that the branch exists (%1)</source>
         <translation>GitHub сообщает о конфликте; проверьте, что ветка существует (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1373"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1384"/>
         <source>GitHub rejected the commit; a file with this name is probably already in the repository (%1)</source>
         <translation>GitHub отклонил коммит; файл с таким именем, вероятно, уже есть в репозитории (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1393"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1404"/>
         <source>Server reported error: %1</source>
         <translation>Сервер сообщил об ошибке: %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1484"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1495"/>
         <source>Cannot create temp file</source>
         <translation>Не удаётся создать временный файл</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1491"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1502"/>
         <source>Cannot write temp file</source>
         <translation>Не удаётся записать временный файл</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1633"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1577"/>
+        <source>An S3 address must start with https://</source>
+        <translation>Адрес S3 должен начинаться с https://</translation>
+    </message>
+    <message>
+        <location filename="../src/upload/UploadManager.cpp" line="1663"/>
         <source>Could not run curl. Is it installed? (needed for FTP/SFTP uploads)</source>
         <translation>Не удалось запустить curl. Он установлен? (нужен для отправки по FTP/SFTP)</translation>
     </message>

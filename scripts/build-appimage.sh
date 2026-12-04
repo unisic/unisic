@@ -223,8 +223,13 @@ done
 # (same steps as .github/workflows/appimage.yml). dlopen()ed, so linuxdeploy
 # cannot find it; BackgroundRemover::probe() looks in <bin>/../lib.
 ORT=1.31.1
-[ -s "$TOOLS/onnxruntime-$ORT.tgz" ] || curl -fL -o "$TOOLS/onnxruntime-$ORT.tgz" \
-    "https://github.com/unisic/unisic-models/releases/download/onnxruntime-$ORT/onnxruntime-linux-x64-$ORT.tgz"
+# Through a .part file, so an interrupted download is never mistaken for the
+# cached archive on the next run.
+if [ ! -s "$TOOLS/onnxruntime-$ORT.tgz" ]; then
+    curl -fL -o "$TOOLS/onnxruntime-$ORT.tgz.part" \
+        "https://github.com/unisic/unisic-models/releases/download/onnxruntime-$ORT/onnxruntime-linux-x64-$ORT.tgz"
+    mv "$TOOLS/onnxruntime-$ORT.tgz.part" "$TOOLS/onnxruntime-$ORT.tgz"
+fi
 echo "8b5b171ec86280789101de7ad7c762b65054aa24790a057d7950b41c1d01a490  $TOOLS/onnxruntime-$ORT.tgz" | sha256sum -c -
 tar -xzf "$TOOLS/onnxruntime-$ORT.tgz" -C "$TOOLS"
 install -Dm755 "$TOOLS/onnxruntime-linux-x64-$ORT/lib/libonnxruntime.so.$ORT" "$APPDIR/usr/lib/libonnxruntime.so.$ORT"

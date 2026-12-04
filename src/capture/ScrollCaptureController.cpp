@@ -83,6 +83,11 @@ void ScrollCaptureController::start(const QRect &cropPhysical, QScreen *screen, 
     const int capBottom = std::min(bottom, screenH);
     m_coveredRows = (top < kBadgeRoom && screenH - capBottom < kBadgeRoom)
                     ? capBottom - (screenH - kBadgeRoom) : 0;
+    // The helper (GNOME, X11) draws its "inside" badge 36 px tall, 8 px above
+    // the region's bottom edge (RecordBorderHelper), not from the screen edge
+    // like the QML badge, so its rows are left out too.
+    if (m_coveredRows > 0 && m_app && m_app->recordBorderViaHelper())
+        m_coveredRows = std::max(m_coveredRows, 36 + 8 + 2);
 
     m_regionX = left;
     m_regionY = top;

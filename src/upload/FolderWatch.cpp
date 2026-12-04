@@ -9,7 +9,12 @@ FolderWatch::FolderWatch(QObject *parent)
     m_settle.setSingleShot(true);
     m_settle.setInterval(kSettleMs);
     connect(&m_settle, &QTimer::timeout, this, &FolderWatch::scan);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_settle.start(); });
+    // Not restarted while running: a steady stream of events would otherwise
+    // postpone every scan, and scan() reads each file's own stamp anyway.
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
+        if (!m_settle.isActive())
+            m_settle.start();
+    });
 }
 
 bool FolderWatch::setPath(const QString &path)
@@ -27,12 +32,13 @@ bool FolderWatch::setPath(const QString &path)
         return false;
     const QString abs = info.absoluteFilePath();
     // Listed before the watch starts: a file landing in between is not in the
-    // snapshot, so the next change event picks it up instead of losing it.
+    // snapshot and raised no event, so one scan runs once the watch is on.
     const QStringList existing = QDir(abs).entryList(QDir::Files);
     if (!m_watcher.addPath(abs))
         return false;
     m_path = abs;
     m_known = QSet<QString>(existing.cbegin(), existing.cend());
+    m_settle.start();
     return true;
 }
 
@@ -48,8 +54,9 @@ void FolderWatch::scan()
 {
     if (m_path.isEmpty())
         return;
-    // Without QDir::Hidden dotfiles are not listed at all.
-    const QFileInfoList files = QDir(m_path).entryInfoList(QDir::Files);
+    // Without QDir::Hidden dotfiles are not listed at all. A symbolic link is
+    // skipped: it would hand over a file from outside the chosen folder.
+    const QFileInfoList files = QDir(m_path).entryInfoList(QDir::Files | QDir::NoSymLinks);
     QSet<QString> present;
     QStringList ready;
     bool recheck = false;
@@ -58,15 +65,15 @@ void FolderWatch::scan()
         present.insert(name);
         if (m_known.contains(name) || isPartialDownload(name))
             continue;
-        const Stamp now{fi.size(), fi.lastModified()};
+        Stamp now{fi.size(), fi.lastModified()};
         const auto it = m_pending.constFind(name);
         if (it == m_pending.cend() || !(*it == now) || now.size == 0 || ready.size() == kPerTick) {
+            // Writes into an existing file raise no folder event, so an empty
+            // file is polled for kEmptyPolls ticks, then waits for the folder's
+            // next create, delete or rename.
+            now.emptyPolls = (now.size == 0 && it != m_pending.cend()) ? it->emptyPolls + 1 : 0;
             m_pending.insert(name, now);
-            // ponytail: an empty file does not keep the timer alive, it is
-            // looked at again on the folder's next create, delete or rename.
-            // A writer that creates a file and fills it seconds later in one
-            // go waits for that event; poll if anyone hits it.
-            recheck = recheck || now.size > 0;
+            recheck = recheck || now.size > 0 || now.emptyPolls < kEmptyPolls;
             continue;
         }
         m_pending.remove(name);

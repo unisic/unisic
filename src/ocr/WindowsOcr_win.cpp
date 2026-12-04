@@ -1,6 +1,7 @@
 #include "WindowsOcr.h"
 #include <QImage>
 #include <QRectF>
+#include <QTransform>
 #include <QStringList>
 #include <roapi.h>
 #include <winrt/Windows.Foundation.h>
@@ -148,6 +149,15 @@ bool WindowsOcr::recognize(const QImage &src, const std::atomic_bool &cancelled,
             return fail(QStringLiteral("cancelled"));
         const wmo::OcrResult result = op.GetResults(); // throws the error of a failed run
 
+        // Word boxes of tilted text are in the deskewed picture; the text is
+        // rotated TextAngle degrees clockwise about the picture's center back
+        // onto the capture (Microsoft's own overlay sample does the same).
+        QTransform deskew;
+        if (const wf::IReference<double> angle = result.TextAngle()) {
+            deskew.translate(img.width() / 2.0, img.height() / 2.0);
+            deskew.rotate(angle.Value());
+            deskew.translate(-img.width() / 2.0, -img.height() / 2.0);
+        }
         QStringList lines;
         int lineNo = 0;
         for (const wmo::OcrLine &line : result.Lines()) {
@@ -156,7 +166,9 @@ bool WindowsOcr::recognize(const QImage &src, const std::atomic_bool &cancelled,
                 bool firstWord = true;
                 for (const wmo::OcrWord &word : line.Words()) {
                     const wf::Rect r = word.BoundingRect();
-                    const QRect box = QRectF(r.X * sx, r.Y * sy, r.Width * sx, r.Height * sy)
+                    const QRectF onImg = deskew.mapRect(QRectF(r.X, r.Y, r.Width, r.Height));
+                    const QRect box = QRectF(onImg.x() * sx, onImg.y() * sy, onImg.width() * sx,
+                                             onImg.height() * sy)
                                           .toAlignedRect();
                     appendWordGlyphs(*glyphs, box, fromHstring(word.Text()), lineNo, !firstWord);
                     firstWord = false;

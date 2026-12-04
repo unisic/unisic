@@ -244,14 +244,18 @@ public:
         // EXCEPT hotkeys, which are seeded unbound: the stable component
         // still owns its keys daemon-side, so copied bindings would lose
         // every press and come up as conflicts on each launch. Assign
-        // dev-specific keys in Settings → Hotkeys when needed.
+        // dev-specific keys in Settings → Hotkeys when needed. The watched
+        // upload folder starts empty too: both apps watching it would upload
+        // every new file twice.
         const QString stableConf = UnisicConfig::stableConfigDir() + QStringLiteral("/unisic.conf");
         if (m_s.allKeys().isEmpty() && QFile::exists(stableConf)) {
             QSettings stable(stableConf, QSettings::IniFormat);
             const QStringList keys = stable.allKeys();
             for (const QString &k : keys)
-                m_s.setValue(k, k.startsWith(QLatin1String("hotkeys/")) ? QString()
-                                                                        : stable.value(k));
+                m_s.setValue(k, k.startsWith(QLatin1String("hotkeys/"))
+                                        || k == QLatin1String("upload/watchFolder")
+                                    ? QVariant(QString())
+                                    : stable.value(k));
             // MUST list EVERY hotkey: the loop above only blanks hotkeys/* keys
             // physically present in stable's file, but a hotkey left at its code
             // default is never written there, so it would ship BOUND on a fresh

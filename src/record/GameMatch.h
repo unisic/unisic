@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <initializer_list>
 
 // What a running process says about a game, from its /proc comm and cmdline
@@ -69,18 +70,25 @@ inline bool isBrowser(const QByteArray &comm)
 // an app window (--app=) is seen. Upgrade: a compositor window list (KWin).
 inline QString cloudPage(const QByteArray &cmdline)
 {
-    QByteArray c = cmdline.toLower();
-    c.replace('\0', ' ');
-    if (!c.contains("--app="))
-        return {};
-    if (c.contains("play.geforcenow.com"))
+    // The host and path of the --app= URL only: a service named in its query
+    // or in another argument is not that service.
+    QUrl url;
+    for (const QByteArray &arg : cmdline.split('\0')) {
+        if (arg.toLower().startsWith("--app=")) {
+            url = QUrl(QString::fromUtf8(arg.mid(6)).toLower());
+            break;
+        }
+    }
+    const QString host = url.host();
+    if (host == QLatin1String("play.geforcenow.com"))
         return QStringLiteral("GeForce NOW");
-    static const QRegularExpression xbox(QStringLiteral("xbox\\.com/([a-z]{2}-[a-z]{2}/)?play"));
-    if (xbox.match(QString::fromUtf8(c)).hasMatch())
+    static const QRegularExpression xbox(QStringLiteral("^/([a-z]{2}-[a-z]{2}/)?play(/|$)"));
+    if ((host == QLatin1String("www.xbox.com") || host == QLatin1String("xbox.com"))
+        && xbox.match(url.path()).hasMatch())
         return QStringLiteral("Xbox Cloud Gaming");
-    if (c.contains("luna.amazon."))
+    if (host.startsWith(QLatin1String("luna.amazon.")))
         return QStringLiteral("Amazon Luna");
-    if (c.contains("cloud.boosteroid.com"))
+    if (host == QLatin1String("cloud.boosteroid.com"))
         return QStringLiteral("Boosteroid");
     return {};
 }
@@ -90,6 +98,27 @@ inline QString manifestName(const QByteArray &acf)
 {
     static const QRegularExpression name(QStringLiteral("\"name\"\\s+\"([^\"]*)\""));
     return name.match(QString::fromUtf8(acf)).captured(1);
+}
+
+// The folder under steamapps/common that a game's appmanifest installs to.
+inline QString manifestInstallDir(const QByteArray &acf)
+{
+    static const QRegularExpression dir(QStringLiteral("\"installdir\"\\s+\"([^\"]*)\""));
+    return dir.match(QString::fromUtf8(acf)).captured(1);
+}
+
+// Is the exe at `exePath` inside `dir`? Windows paths: either separator, any
+// case, and "C:\Games\Foo" does not contain "C:\Games\Foobar\x.exe".
+inline bool insideDir(const QString &exePath, const QString &dir)
+{
+    if (exePath.isEmpty() || dir.isEmpty())
+        return false;
+    // Not QDir::fromNativeSeparators: that is a no-op off Windows, and the test runs on Linux.
+    const auto slashes = [](QString p) { return QDir::cleanPath(p.replace(QLatin1Char('\\'), QLatin1Char('/'))); };
+    QString d = slashes(dir);
+    if (!d.endsWith(QLatin1Char('/')))
+        d += QLatin1Char('/');
+    return slashes(exePath).startsWith(d, Qt::CaseInsensitive);
 }
 
 // Every library "path" in Steam's libraryfolders.vdf (backslashes doubled).

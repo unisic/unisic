@@ -17,6 +17,17 @@ bool KWinWindowGeometry::isAvailable()
     return QGuiApplication::platformName() == QLatin1String("windows");
 }
 
+namespace {
+bool cloaked(HWND wnd)
+{
+    DWORD c = 0;
+    return SUCCEEDED(DwmGetWindowAttribute(wnd, DWMWA_CLOAKED, &c, sizeof(c))) && c;
+}
+
+// A window's on-screen rect in Qt's logical coordinates, or an error.
+void windowRect(HWND wnd, const KWinWindowGeometry::Callback &cb);
+} // namespace
+
 void KWinWindowGeometry::queryActiveWindow(Callback cb)
 {
     if (!cb)
@@ -26,12 +37,15 @@ void KWinWindowGeometry::queryActiveWindow(Callback cb)
         cb({}, QStringLiteral("no active window"));
         return;
     }
+    windowRect(wnd, cb);
+}
+
+namespace {
+void windowRect(HWND wnd, const KWinWindowGeometry::Callback &cb)
+{
     // Cloaked: a suspended UWP app or one on another virtual desktop, which
     // Win32 still reports as visible.
-    DWORD cloaked = 0;
-    if (IsIconic(wnd)
-        || (SUCCEEDED(DwmGetWindowAttribute(wnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)))
-            && cloaked)) {
+    if (IsIconic(wnd) || cloaked(wnd)) {
         cb({}, QStringLiteral("active window is not on screen"));
         return;
     }
@@ -77,13 +91,55 @@ void KWinWindowGeometry::queryActiveWindow(Callback cb)
     cb(rect, QString());
 }
 
-// shortcut: the active window, whatever pids says; a process-tree window
-// search (EnumWindows) would find a game that is not in front.
-void KWinWindowGeometry::queryWindow(const QList<qint64> &, WindowCallback cb)
+struct GameSearch
+{
+    const QList<qint64> *pids;
+    HWND best = nullptr;
+    qint64 bestArea = 0;
+};
+
+// Like the KWin script: the largest normal window one of the game's processes
+// owns. Top-level, shown, not minimized or cloaked, not a tool window.
+BOOL CALLBACK considerWindow(HWND wnd, LPARAM param)
+{
+    auto *search = reinterpret_cast<GameSearch *>(param);
+    if (!IsWindowVisible(wnd) || IsIconic(wnd) || GetWindow(wnd, GW_OWNER)
+        || (GetWindowLongPtrW(wnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) || cloaked(wnd))
+        return TRUE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(wnd, &pid);
+    if (!search->pids->contains(qint64(pid)))
+        return TRUE;
+    RECT r = {};
+    if (!GetWindowRect(wnd, &r))
+        return TRUE;
+    const qint64 area = qint64(r.right - r.left) * (r.bottom - r.top);
+    if (area > search->bestArea) {
+        search->best = wnd;
+        search->bestArea = area;
+    }
+    return TRUE;
+}
+} // namespace
+
+// The game's window wherever it is, in front or not; its AREA is recorded, so
+// covering it afterwards shows in the clip (no window stream on Windows).
+void KWinWindowGeometry::queryWindow(const QList<qint64> &pids, WindowCallback cb)
 {
     if (!cb)
         return;
-    queryActiveWindow([cb](const QRect &rect, const QString &error) { cb(rect, {}, error); });
+    const auto toWindow = [cb](const QRect &rect, const QString &error) { cb(rect, {}, error); };
+    if (pids.isEmpty()) {
+        queryActiveWindow(toWindow);
+        return;
+    }
+    GameSearch search{&pids};
+    EnumWindows(considerWindow, reinterpret_cast<LPARAM>(&search));
+    if (!search.best) {
+        toWindow({}, QStringLiteral("no window of the game yet"));
+        return;
+    }
+    windowRect(search.best, toWindow);
 }
 
 // Only the KWin script calls this, over D-Bus; moc still needs a definition.

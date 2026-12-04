@@ -25,13 +25,13 @@ Item {
         id: recentModel
         sourceModel: App.history
         kindFilter: "replay"
-        searchText: page.gameFilter
+        gameTag: page.gameFilter
     }
     HistoryFilterModel {
         id: sessionModel
         sourceModel: App.history
         kindFilter: "session"
-        searchText: page.gameFilter
+        gameTag: page.gameFilter
     }
 
     // Settings::recentGames, "<epoch seconds>\t<name>[\t<cover path>]" newest first.
@@ -52,9 +52,11 @@ Item {
         return Math.max(least, Math.ceil(m) + 50)
     }
 
+    // The game name keeps a trailing "-64": it may be the name's own, not a
+    // collision suffix the file name cannot tell apart.
     function tileName(path) {
         var file = path.split("/").pop()
-        var m = /^Unisic_(?:Replay|Session)_\d{4}-\d\d-\d\d_(\d\d)-(\d\d)-\d\d(?:-\d+)?(?:_(.+?))?(?:-\d+)?\.\w+$/.exec(file)
+        var m = /^Unisic_(?:Replay|Session)_\d{4}-\d\d-\d\d_(\d\d)-(\d\d)-\d\d(?:-\d+)?(?:_(.+))?\.\w+$/.exec(file)
         return m && m[3] ? m[3] + " · " + m[1] + ":" + m[2] : file
     }
     function fileTag(name) {
@@ -93,6 +95,9 @@ Item {
                     wrapMode: Text.WordWrap
                     text: !App.recordingAvailable
                           ? qsTr("Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")
+                          : App.instantReplayActive && page.lengthPending
+                          //: %1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.
+                          ? qsTr("Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.").arg(page.lengthText).arg(page.lengthLabel(App.settings.instantReplaySeconds))
                           : App.instantReplayActive
                           ? qsTr("Instant replay is running and keeps the last %1. Save a clip when something worth keeping happens.").arg(page.lengthText)
                           : qsTr("Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.")
@@ -231,11 +236,16 @@ Item {
         }
     }
 
-    readonly property string lengthText: {
-        var s = App.settings.instantReplaySeconds
+    function lengthLabel(s) {
         return s < 60 ? qsTranslate("AppContext", "%1 s").arg(s)
                       : qsTranslate("AppContext", "%1 min").arg(Math.round(s / 60))
     }
+    // A running short ring keeps the length it started with: a longer
+    // setting applies from its next start.
+    readonly property bool lengthPending: App.replayRingSeconds > 0
+                                          && App.settings.instantReplaySeconds > App.replayRingSeconds
+    readonly property string lengthText: lengthLabel(lengthPending ? App.replayRingSeconds
+                                                                   : App.settings.instantReplaySeconds)
 
     Inspector {
         id: aside

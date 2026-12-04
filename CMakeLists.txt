@@ -551,6 +551,8 @@ if(NOT WIN32)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic/models)
     install(FILES third_party/paddleocr/LICENSE
         DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic RENAME LICENSE.paddleocr)
+    install(FILES third_party/paddleocr/NOTICE
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/unisic RENAME NOTICE.paddleocr)
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/share/unisic)
     file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/third_party/paddleocr
         ${CMAKE_BINARY_DIR}/share/unisic/models SYMBOLIC)

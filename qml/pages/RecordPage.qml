@@ -247,7 +247,7 @@ Item {
                         iconColor: App.instantReplayActive ? Theme.recDot : Theme.accent
                         title: App.instantReplayActive ? qsTr("Save replay") : qsTr("Start replay")
                         //: Instant replay tile; %1 is the replay length in seconds.
-                        sub: qsTr("Last %1 s, always a video").arg(App.settings.instantReplaySeconds)
+                        sub: qsTr("Last %1 s, always a video").arg(App.replayRingSeconds > 0 ? Math.min(App.settings.instantReplaySeconds, App.replayRingSeconds) : App.settings.instantReplaySeconds)
                         hotkey: App.settings.hotkeyInstantReplay
                         accessibleDescription: qsTr("Instant replay always saves a video, never a GIF")
                         enabled: App.recordingAvailable

@@ -69,6 +69,9 @@ Window {
     // bar over the canvas.
     readonly property int optionsRowHeight: 52
     readonly property int belowHeader: topBar.rowHeight + (topOptions ? optionsRowHeight : 0)
+    // Wrapped, the options sit right of the rail: their lower rows would cover
+    // its first chip. The narrower slot never unwraps them: no oscillation.
+    readonly property bool optionsWrapped: topOptions && ctxPanel.height + 8 > optionsRowHeight
     readonly property int inspectorWidth: 320
     // Floating: a pill holds one row of 44 px chips, keeps pillEdge from the
     // window's edges and pillGap from the next pill.
@@ -369,7 +372,34 @@ Window {
             out.push({ index: i, tool: a.tool, color: a.color, selected: a.selected,
                        name: shapeName(a) })
         }
+        // A new array rebuilds every row: hand the keyboard focus to the
+        // new row of the same shape, or Space on a row would drop it.
+        var keep = -1
+        for (var j = 0; j < shapeRepeater.count; ++j) {
+            const row = shapeRepeater.itemAt(j)
+            if (row && row.activeFocus) { keep = row.modelData.index; break }
+        }
         shapes = out
+        for (var k = 0; keep >= 0 && k < shapeRepeater.count; ++k) {
+            const row = shapeRepeater.itemAt(k)
+            if (row && row.modelData.index === keep) { row.forceActiveFocus(Qt.TabFocusReason); break }
+        }
+    }
+    // A row action while a text edit is open: finish the edit first (it writes
+    // into the SELECTED shape, which the row is about to change), then return
+    // the row's index again, since an emptied Text shape is removed by that
+    // commit. -1 when the row was that shape.
+    function commitBeforeRow(index) {
+        if (!editorTextInput.visible)
+            return index
+        var edited = -1
+        for (var i = 0; i < shapes.length; ++i)
+            if (shapes[i].selected) { edited = shapes[i].index; break }
+        const before = canvas.annotationList().length
+        commitPendingText()
+        if (edited < 0 || canvas.annotationList().length >= before)
+            return index
+        return index === edited ? -1 : index > edited ? index - 1 : index
     }
     function shapeName(a) {
         const t = ToolCatalog.toolByEnum(a.tool)
@@ -489,6 +519,9 @@ Window {
             refused = false
             open()
         }
+        // Plain ASCII digits only (validator below), so parseInt reads exactly
+        // what the field accepted; IntValidator also takes "1,200", which
+        // parseInt reads as 1.
         function follow(fromWidth) {
             if (!keepAspect) return
             const v = parseInt(fromWidth ? widthField.text : heightField.text)
@@ -497,7 +530,8 @@ Window {
             else widthField.text = String(Math.max(1, Math.round(v * start.width / start.height)))
         }
         function apply() {
-            if (canvas.scaleImage(parseInt(widthField.text), parseInt(heightField.text))) close()
+            const w = parseInt(widthField.text), h = parseInt(heightField.text)
+            if (w > 0 && h > 0 && canvas.scaleImage(w, h)) close()
             else refused = true
         }
 
@@ -537,7 +571,7 @@ Window {
                     id: widthField
                     width: 110
                     accessibleName: qsTr("Width in pixels")
-                    validator: IntValidator { bottom: 1; top: 16384 }
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]{1,5}/ }
                     onEdited: resizeDialog.follow(true)
                     onAccepted: resizeDialog.apply()
                 }
@@ -551,7 +585,7 @@ Window {
                     id: heightField
                     width: 110
                     accessibleName: qsTr("Height in pixels")
-                    validator: IntValidator { bottom: 1; top: 16384 }
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]{1,5}/ }
                     onEdited: resizeDialog.follow(false)
                     onAccepted: resizeDialog.apply()
                 }
@@ -1716,20 +1750,40 @@ Window {
             visible: editorWindow.topOptions
             y: topBar.height
             width: parent.width
-            height: Math.max(editorWindow.optionsRowHeight, ctxPanel.height + 8)
+            height: editorWindow.optionsRowHeight
             color: Theme.surface
             z: 30
             DragArea { anchors.fill: parent }
             Rectangle {
                 y: parent.height - 1
-                width: parent.width; height: 1
+                width: editorWindow.optionsWrapped ? toolRail.width : parent.width; height: 1
                 color: editorWindow.hairline
+            }
+            // The wrapped rows' background: over the canvas, never the rail.
+            Rectangle {
+                objectName: "editorOptionsRows"
+                visible: editorWindow.optionsWrapped
+                x: toolRail.width
+                width: parent.width - x
+                height: ctxPanel.height + 8
+                color: Theme.surface
+                DragArea { anchors.fill: parent }
+                Rectangle {
+                    y: parent.height - 1
+                    width: parent.width; height: 1
+                    color: editorWindow.hairline
+                }
+                Rectangle {
+                    y: optionsBar.height
+                    width: 1; height: parent.height - y
+                    color: editorWindow.hairline
+                }
             }
             Item {
                 id: optionsSlot
-                x: 12
+                x: 12 + (editorWindow.optionsWrapped ? toolRail.width : 0)
                 y: Math.max(4, Math.round((editorWindow.optionsRowHeight - ctxPanel.height) / 2))
-                width: parent.width - 2 * 12
+                width: parent.width - 2 * 12 - (editorWindow.optionsWrapped ? toolRail.width : 0)
                 height: ctxPanel.height
             }
             Text {
@@ -1933,11 +1987,16 @@ Window {
                                 Accessible.role: Accessible.List
                                 Accessible.name: qsTr("Shapes")
                                 Repeater {
+                                    id: shapeRepeater
                                     model: editorWindow.shapes
                                     delegate: Rectangle {
                                         id: shapeRow
                                         required property var modelData
-                                        function _activate(toggle) { canvas.selectAnnotIndex(modelData.index, toggle) }
+                                        function _activate(toggle) {
+                                            const at = editorWindow.commitBeforeRow(modelData.index)
+                                            if (at >= 0)
+                                                canvas.selectAnnotIndex(at, toggle)
+                                        }
                                         width: parent.width
                                         height: 34
                                         radius: 7
@@ -1958,6 +2017,8 @@ Window {
                                             width: shapeChip.x - 10 - x
                                             anchors.verticalCenter: parent.verticalCenter
                                             elide: Text.ElideRight
+                                            // Pasted text lands here: no rich text, no remote <img>.
+                                            textFormat: Text.PlainText
                                             text: shapeRow.modelData.name
                                             color: Theme.textPrimary
                                             font.pixelSize: 13
@@ -1991,7 +2052,10 @@ Window {
                                             //: Tooltip and spoken name of a shape's delete button in the editor's list. %1 is the shape's name.
                                             tooltip: qsTr("Delete %1").arg(shapeRow.modelData.name)
                                             onClicked: {
-                                                canvas.selectAnnotIndex(shapeRow.modelData.index, false)
+                                                const at = editorWindow.commitBeforeRow(shapeRow.modelData.index)
+                                                if (at < 0)
+                                                    return
+                                                canvas.selectAnnotIndex(at, false)
                                                 canvas.removeSelectedAnnot()
                                             }
                                         }

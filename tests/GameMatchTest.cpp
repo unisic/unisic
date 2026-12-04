@@ -42,6 +42,8 @@ private slots:
         // A page open in an ordinary window is not an app window.
         QCOMPARE(GameMatch::cloudPage(raw("chromium\0https://www.xbox.com/play\0")), QString());
         QCOMPARE(GameMatch::cloudPage(raw("chromium\0--app=https://www.xbox.com/pl-PL/games\0")), QString());
+        // A service named only in the query is not that service.
+        QCOMPARE(GameMatch::cloudPage(raw("chromium\0--app=https://example.com/?next=play.geforcenow.com\0")), QString());
     }
     void steamFiles()
     {
@@ -50,6 +52,16 @@ private slots:
         QCOMPARE(GameMatch::manifestName("garbage"), QString());
         QCOMPARE(GameMatch::libraryPaths("\"0\"\n{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n}\n\"1\"\n{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n}"),
                  QStringList({QStringLiteral("/home/u/.local/share/Steam"), QStringLiteral("D:\\SteamLibrary")}));
+        QCOMPARE(GameMatch::manifestInstallDir("\"AppState\"\n{\n\t\"name\"\t\t\"Hades II\"\n\t\"installdir\"\t\t\"Hades II\"\n"),
+                 QStringLiteral("Hades II"));
+        QCOMPARE(GameMatch::manifestInstallDir("garbage"), QString());
+        const QString dir = QStringLiteral("D:\\SteamLibrary\\steamapps\\common\\Foo");
+        QVERIFY(GameMatch::insideDir(QStringLiteral("d:\\steamlibrary\\STEAMAPPS\\common\\foo\\bin\\Foo.exe"), dir));
+        QVERIFY(GameMatch::insideDir(QStringLiteral("D:/SteamLibrary/steamapps/common/Foo/Foo.exe"), dir + QLatin1Char('\\')));
+        QVERIFY(!GameMatch::insideDir(QStringLiteral("D:\\SteamLibrary\\steamapps\\common\\Foobar\\Foo.exe"), dir));
+        QVERIFY(!GameMatch::insideDir(QStringLiteral("D:\\SteamLibrary\\steamapps\\common\\Foo"), dir));
+        QVERIFY(!GameMatch::insideDir(QString(), dir));
+        QVERIFY(!GameMatch::insideDir(QStringLiteral("C:\\x.exe"), QString()));
     }
     void geforceNowLog()
     {

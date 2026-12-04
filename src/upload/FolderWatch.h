@@ -27,6 +27,8 @@ public:
     // a folder of a thousand files moved in at once must not start a thousand
     // uploads in the same second.
     static constexpr int kPerTick = 4;
+    // An empty new file is re-checked this many settle ticks (a minute).
+    static constexpr int kEmptyPolls = 60;
 
 signals:
     void fileReady(const QString &absolutePath);
@@ -35,6 +37,7 @@ private:
     struct Stamp {
         qint64 size = -1;
         QDateTime modified;
+        int emptyPolls = 0; // not part of the comparison
         bool operator==(const Stamp &o) const { return size == o.size && modified == o.modified; }
     };
     void scan();

@@ -35,6 +35,9 @@ private slots:
                  QStringLiteral("Unisic"));
         QCOMPARE(FilenameTemplate::expandStamp(QStringLiteral("https://twitch.tv/me - %game%"), QString(), d),
                  QStringLiteral("https://twitch.tv/me"));
+        // Only the separator beside the missing game goes, not the text's own.
+        QCOMPARE(FilenameTemplate::expandStamp(QStringLiteral("--LIVE-- %game% - %date%"), QString(), d),
+                 QStringLiteral("--LIVE-- 2026-07-18"));
     }
 
     void tokensExpand()

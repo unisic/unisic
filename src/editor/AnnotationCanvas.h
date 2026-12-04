@@ -121,6 +121,8 @@ class AnnotationCanvas : public QQuickPaintedItem
     // rendered()/renderedSelection().
     Q_PROPERTY(bool pixelLoupe READ pixelLoupe WRITE setPixelLoupe NOTIFY pixelLoupeChanged)
     Q_PROPERTY(int pixelLoupeZoom READ pixelLoupeZoom WRITE setPixelLoupeZoom NOTIFY pixelLoupeZoomChanged)
+    // Scrolled out past the minimum zoom: the loupe is hidden and C has no color to copy.
+    Q_PROPERTY(bool loupeCollapsed READ loupeCollapsed NOTIFY loupeCollapsedChanged)
 
 public:
     enum Tool {
@@ -362,14 +364,16 @@ public:
     // step. false, and nothing changes, when it does not decode.
     Q_INVOKABLE bool insertImageFile(const QString &path, qreal imgX, qreal imgY);
     // The picture becomes `img` with the annotations baked in, as one undo
-    // step - what every whole-picture transform above ends in.
-    void replaceBaseFlattened(const QImage &img);
+    // step - what every whole-picture transform above ends in. False (and
+    // nothing changed) for a null `img`.
+    bool replaceBaseFlattened(const QImage &img);
     Q_INVOKABLE QPointF toImage(qreal itemX, qreal itemY) const;
 
     bool pixelLoupe() const { return m_pixelLoupe; }
     void setPixelLoupe(bool on);
     int pixelLoupeZoom() const { return m_pixelLoupeZoom; }
     void setPixelLoupeZoom(int z);
+    bool loupeCollapsed() const { return m_loupeCollapsed; }
     // The loupe panel's item-space rect for the current hover point (empty when
     // the loupe is inactive) — public so placement/flip logic is testable.
     QRectF pixelLoupeRect() const;
@@ -440,6 +444,7 @@ signals:
     void stickerChanged();
     void pixelLoupeChanged();
     void pixelLoupeZoomChanged();
+    void loupeCollapsedChanged();
 
 protected:
     void mousePressEvent(QMouseEvent *e) override;
@@ -536,7 +541,7 @@ private:
     // Click (no drag) with the Callout tool: a default bubble whose tail points
     // at the click, sized by its text from then on.
     void placeCalloutAt(const QPointF &at);
-    void insertImageAnnot(QImage image, const QPointF &centre);
+    bool insertImageAnnot(QImage image, const QPointF &centre); // false: nothing inserted
     QImage stickerImage() const;
     void stampSticker(const QPointF &at);
     // `chrome`: the editor's own paint, which also outlines the uncovered

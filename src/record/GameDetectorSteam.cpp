@@ -101,7 +101,8 @@ GameDetector::Probe GameDetector::probe()
     Probe found;
     QString cloud;
     qint64 cloudPid = 0;
-    bool nativeClient = false; // cloud came from a client's comm, not a browser page
+    bool gfnChecked = false;
+    QString gfnGame; // what the GeForce NOW log says streams, read once per scan
     const QStringList pids = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString &pid : pids) {
         if (!pid.front().isDigit())
@@ -119,20 +120,23 @@ GameDetector::Probe GameDetector::probe()
                 found = {true, exe, pid.toLongLong()};
         } else if (cloud.isEmpty()) {
             cloud = GameMatch::cloudClient(comm);
-            nativeClient = !cloud.isEmpty();
-            if (cloud.isEmpty() && GameMatch::isBrowser(comm))
+            // Only the native client writes the log; a browser tab on the
+            // service must not inherit what an earlier client run left in it.
+            // Checked here, so an idle client does not hide a streaming one.
+            if (cloud == QLatin1String("GeForce NOW")) {
+                if (!gfnChecked) {
+                    gfnChecked = true;
+                    bool known = false;
+                    gfnGame = gfnStreaming(known);
+                    if (!known)
+                        gfnGame = cloud;
+                }
+                cloud = gfnGame; // "" while it only shows its library or the queue
+            } else if (cloud.isEmpty() && GameMatch::isBrowser(comm))
                 cloud = GameMatch::cloudPage(readSmall(QStringLiteral("/proc/%1/cmdline").arg(pid)));
             if (!cloud.isEmpty())
                 cloudPid = pid.toLongLong();
         }
-    }
-    // Only the native client writes the log; a browser tab on the service
-    // must not inherit what an earlier client run left in it.
-    if (nativeClient && cloud == QLatin1String("GeForce NOW")) {
-        bool known = false;
-        const QString streamed = gfnStreaming(known);
-        if (known)
-            cloud = streamed; // "" while it only shows its library or the queue
     }
     if (!found.running && !cloud.isEmpty())
         found = {true, cloud, cloudPid};

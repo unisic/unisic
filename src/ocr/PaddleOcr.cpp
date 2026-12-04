@@ -52,6 +52,8 @@ QImage resizeLinear(const QImage &src, int w, int h)
     if (src.width() == w && src.height() == h)
         return src;
     QImage dst(w, h, QImage::Format_RGB888);
+    if (dst.isNull()) // out of memory: callers check, a null scanline is not written
+        return dst;
     const int sw = src.width(), sh = src.height();
     auto axis = [](int n, int sn, std::vector<int> &idx, std::vector<float> &frac) {
         idx.resize(n);
@@ -109,6 +111,8 @@ void toBgrPlanes(const QImage &img, float *out, int stride)
 QImage rotateCcw(const QImage &src)
 {
     QImage dst(src.height(), src.width(), QImage::Format_RGB888);
+    if (dst.isNull())
+        return dst;
     for (int y = 0; y < dst.height(); ++y) {
         uchar *o = dst.scanLine(y);
         for (int x = 0; x < dst.width(); ++x)
@@ -357,9 +361,9 @@ QVector<DetBox> boxesFromMap(const float *prob, int w, int h, int destW, int des
             };
             DetBox b;
             b.x0 = scale(ux0, w, destW, destW - 1);
-            b.x1 = scale(ux1, w, destW, destW - 1);
+            b.x1 = scale(ux1, w, destW, destW); // exclusive end: may reach the edge
             b.y0 = scale(uy0, h, destH, destH - 1);
-            b.y1 = scale(uy1, h, destH, destH - 1);
+            b.y1 = scale(uy1, h, destH, destH);
             if (b.x1 - b.x0 <= 3 || b.y1 - b.y0 <= 3)
                 continue;
             b.score = score;
@@ -417,7 +421,8 @@ void appendGlyphs(QVector<OcrWord> &out, const Line &line, const QRect &box, dou
             const double left = k == i ? c - pitch / 2 : (line.cols[k - 1] + 0.5 + c) / 2;
             const double right = k == j - 1 ? c + pitch / 2 : (c + line.cols[k + 1] + 0.5) / 2;
             OcrWord g;
-            const int x0 = toX(left), x1 = toX(right);
+            // Clamped to the last pixel, so a box at the far edge stays inside.
+            const int x0 = std::min(toX(left), box.left() + box.width() - 1), x1 = toX(right);
             g.rect = QRect(x0, box.top(), std::max(1, x1 - x0), box.height());
             g.text = line.chars[k];
             g.line = row;
@@ -470,6 +475,7 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
     }
     const QImage src = img.convertToFormat(QImage::Format_RGB888);
     const int W = src.width(), H = src.height();
+    const QString noMemory = QStringLiteral("out of memory");
     if (W < 1 || H < 1) {
         *why = QStringLiteral("empty image");
         return false;
@@ -487,12 +493,20 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
         const double r = double(kMinSide) / std::min(pre.width(), pre.height());
         pre = resizeLinear(pre, round32(int(pre.width() * r)), round32(int(pre.height() * r)));
     }
+    if (pre.isNull()) {
+        *why = noMemory;
+        return false;
+    }
     const double rw = double(W) / pre.width(), rh = double(H) / pre.height();
     int padTop = 0;
     if (pre.height() <= kMinHeight || double(pre.width()) / pre.height() > kWideRatio) {
         const int newH = std::max(int(pre.width() / kWideRatio), kMinHeight) * 2;
         padTop = std::abs(newH - pre.height()) / 2;
         QImage padded(pre.width(), pre.height() + 2 * padTop, QImage::Format_RGB888);
+        if (padded.isNull()) {
+            *why = noMemory;
+            return false;
+        }
         padded.fill(Qt::black);
         for (int y = 0; y < pre.height(); ++y)
             std::copy_n(pre.constScanLine(y), pre.width() * 3, padded.scanLine(y + padTop));
@@ -512,6 +526,10 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
     QVector<DetBox> boxes;
     {
         const QImage det = resizeLinear(pre, dw, dh);
+        if (det.isNull()) {
+            *why = noMemory;
+            return false;
+        }
         std::vector<float> input(size_t(3) * dw * dh);
         toBgrPlanes(det, input.data(), dw);
         Output map;
@@ -553,6 +571,10 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
             crops[i] = rotateCcw(crops[i]);
             reads[i].rotated = true;
         }
+        if (crops[i].isNull()) {
+            *why = noMemory;
+            return false;
+        }
         ratio[i] = double(crops[i].width()) / crops[i].height();
     }
     std::vector<int> order(reads.size());
@@ -571,8 +593,12 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
         for (int k = 0; k < n; ++k) {
             const int i = order[beg + k];
             const int rwid = std::min(iw, int(std::ceil(kRecHeight * ratio[i])));
-            toBgrPlanes(resizeLinear(crops[i], rwid, kRecHeight),
-                        input.data() + size_t(k) * 3 * kRecHeight * iw, iw);
+            const QImage line = resizeLinear(crops[i], rwid, kRecHeight);
+            if (line.isNull()) {
+                *why = noMemory;
+                return false;
+            }
+            toBgrPlanes(line, input.data() + size_t(k) * 3 * kRecHeight * iw, iw);
         }
         Output out;
         if (!runner.run(false, input, {n, 3, kRecHeight, iw}, out))
@@ -621,12 +647,12 @@ bool recognize(const Setup &s, const QImage &img, const std::atomic_bool &cancel
                 // the inner part and adjacent lines do not overlap.
                 const int inset = std::min(int(r.pad / 2), (r.box.height() - 1) / 2);
                 if (r.rotated) {
-                    // Read bottom to top: one box per glyph stacked upwards.
+                    // rotateCcw puts source row y in rotated column y, so
+                    // the glyphs read top to bottom: one box per glyph.
                     QVector<OcrWord> flat;
                     appendGlyphs(flat, r.line, QRect(0, 0, r.box.height(), r.box.width()), r.steps, ri, k > 0);
                     for (OcrWord &g : flat) {
-                        g.rect = QRect(r.box.left(), r.box.bottom() + 1 - (g.rect.left() + g.rect.width()),
-                                       r.box.width(), g.rect.width());
+                        g.rect = QRect(r.box.left(), r.box.top() + g.rect.left(), r.box.width(), g.rect.width());
                         glyphs->append(g);
                     }
                 } else {

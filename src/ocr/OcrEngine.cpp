@@ -218,6 +218,9 @@ QImage normalizePolarity(const QImage &src)
     const QImage g = src.convertToFormat(QImage::Format_Grayscale8);
     const int w = g.width(), h = g.height();
     QImage out(w, h, QImage::Format_Grayscale8);
+    // Out of memory: the plain grey copy (null too if that failed) is read as it is.
+    if (out.isNull())
+        return g;
     std::vector<quint16> ring(size_t(win) * w);
     std::vector<quint32> col(w, 0);
     // Row y's sums over [x-r, x+r] (49 * 255 fits 16 bits) into its ring slot,
@@ -315,6 +318,11 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
     // and the column beside it into garbled lines. Sparse mode alone loses
     // light text on dark cards, hence the polarity pass.
     const QImage grey = normalizePolarity(img);
+    if (grey.isNull()) {
+        api.End();
+        r.error = !failed.isEmpty() ? failed : engineFailed("Tesseract", QStringLiteral("out of memory"));
+        return r;
+    }
     api.SetImage(grey.constBits(), grey.width(), grey.height(), 1,
                  static_cast<int>(grey.bytesPerLine()));
     api.SetSourceResolution(96);

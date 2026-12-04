@@ -392,7 +392,9 @@ modules:
   # links it, and the sandbox cannot borrow the host's, so it is bundled. The
   # upstream release build, not a source build: ORT's own build pulls dozens of
   # sources over the network at configure time, which flatpak-builder forbids.
-  # The release ships one x86_64 tarball, matching the one arch built here.
+  # x86_64 only: the mirror carries the linux-x64 tarball alone, and
+  # flathub.json limits the Flathub build to x86_64 so no aarch64 build ships
+  # without it.
   - name: onnxruntime
     only-arches:
       - x86_64

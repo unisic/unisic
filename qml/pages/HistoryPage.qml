@@ -395,7 +395,7 @@ Item {
                                 if (e.filePath) paths.push(e.filePath)
                             }
                             if (paths.length === 0) {
-                                App.showToast(qsTr("Nothing to copy: the selected captures were never saved"))
+                                App.showToast(qsTr("Nothing to copy: none of the selected captures has a local file"))
                                 return
                             }
                             App.copyText(paths.join("\n"))
@@ -412,7 +412,7 @@ Item {
                                 if (e.filePath) { App.uploadFromHistory(e.filePath); ++n }
                             }
                             if (n === 0)
-                                App.showToast(qsTr("Nothing to upload: the selected captures were never saved"))
+                                App.showToast(qsTr("Nothing to upload: none of the selected captures has a local file"))
                         }
                     }
                     UIconButton {

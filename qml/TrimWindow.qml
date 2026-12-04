@@ -85,7 +85,8 @@ Window {
     // Cuts inside the selection: split points (seconds, ascending) divide it
     // into parts, and a part can be dropped from the clip. A dropped part is
     // keyed by the split it starts at, or -1 for the first part, so it stays
-    // dropped while the in-point moves.
+    // dropped while the in-point moves - also past a split: the first part
+    // then keeps the key of the part the in-point sits in.
     property var splits: []
     property var dropped: []
     readonly property var parts: {
@@ -93,7 +94,11 @@ Window {
         let from = trimStart, key = -1
         for (let i = 0; i < splits.length; ++i) {
             const t = splits[i]
-            if (t <= trimStart + 0.05 || t >= trimEnd - 0.05)
+            if (t <= trimStart + 0.05) {
+                key = t
+                continue
+            }
+            if (t >= trimEnd - 0.05)
                 continue
             out.push({ start: from, end: t, key: key, kept: dropped.indexOf(key) < 0 })
             from = t
@@ -149,14 +154,30 @@ Window {
                                 cp: cropPos, ss: shortSide, g: trackGains, m: trackMuted })
     }
     // What loading fills in (the player's own length, the audio tracks) is the
-    // starting point, not an edit - as long as nothing was edited yet.
+    // starting point, not an edit: written into the origin and every step, so
+    // undo keeps it and an edit made before it arrived stays an edit.
     function resetHistory() {
-        if (historyIndex <= 0) {
+        if (historyIndex < 0) {
             history = [snapshot()]
             historyOrigin = history[0]
             historyIndex = 0
-            historyTimer.stop()     // the load's own changes are the origin, not an undo step
+            historyTimer.stop()
+            return
         }
+        const fill = function(json) {
+            const o = JSON.parse(json)
+            if (duration > 0)
+                o.e = Math.min(o.e, duration)
+            if (o.g.length !== trackGains.length) {
+                o.g = trackGains
+                o.m = trackMuted
+            }
+            return JSON.stringify(o)
+        }
+        history = history.map(fill)
+        historyOrigin = fill(historyOrigin)
+        if (snapshot() === history[historyIndex])
+            historyTimer.stop()     // the load's own changes are the origin, not an undo step
     }
     function recordHistory() {
         if (activeHandle !== 0) {
@@ -263,15 +284,27 @@ Window {
     readonly property bool plainCut: keptParts.length === 1 && cropRect === null
                                      && (shortSide <= 0 || Math.min(srcW, srcH) <= shortSide)
     property string clipName: ""
+    // The file an export started by Save is writing; "" while none runs. The
+    // window closes only once it succeeded, so a failed encode keeps the edits.
+    property string exportingTo: ""
 
     function save() {
-        if (keptLength < 0.1 || (keptParts.length > 1 && !trimController.audioReady))
+        if (keptLength < 0.1 || exportingTo !== "")
             return
+        if (keptParts.length > 1 && !trimController.audioReady) {
+            if (trimController.audioFailed)
+                App.showToast(qsTr("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed"), true)
+            return
+        }
         const titles = trimController.audioTracks.map(function(t) { return t.label })
-        App.exportClip({
+        // Refused before it started (the source moved away): keep the edits.
+        const output = App.exportClip({
             path: trimSourcePath,
             segments: keptParts.map(function(p) { return [p.start, p.end] }),
-            lossless: snapping && plainCut,
+            // Only the in-point snaps: a kept part starting at a split copies
+            // only when that split happens to sit on a keyframe.
+            lossless: snapping && plainCut
+                      && Math.abs(trimController.snapStart(keptParts[0].start) - keptParts[0].start) < 0.001,
             gains: liveGains,
             mixTrack: mixTrackIndex,
             titles: titles,
@@ -281,8 +314,20 @@ Window {
             shortSide: shortSide,
             name: clipName.trim()
         })
-        closeConfirmed = true
-        close()
+        if (output !== "")
+            exportingTo = output
+    }
+    Connections {
+        target: App
+        function onClipExportFinished(output, ok) {
+            if (output !== trimWindow.exportingTo)
+                return
+            trimWindow.exportingTo = ""
+            if (ok) {
+                trimWindow.closeConfirmed = true
+                trimWindow.close()
+            }
+        }
     }
 
     // Timeline zoom: the strip shows [viewStart, viewStart + viewLen]. The
@@ -301,9 +346,14 @@ Window {
             setView(playhead - viewLen * 0.1, viewLen)
     }
     function loopStart() { return keptParts.length > 0 ? keptParts[0].start : trimStart }
+    // Set by every pause we ask for, cleared when playback starts: a stop
+    // near the out-point is then not mistaken for the file's end.
+    property bool pauseAsked: false
     function stepFrame(n) {
-        if (previewLoader.item && previewLoader.item.playing)
+        if (previewLoader.item && previewLoader.item.playing) {
+            pauseAsked = true
             previewLoader.item.pause()
+        }
         seekTo(playhead + n * frameDur)
     }
     function seekTo(t) {
@@ -332,6 +382,7 @@ Window {
         if (!item)
             return
         if (item.playing) {
+            pauseAsked = true
             item.pause()
             // The paused picture can run a frame or two past the last position
             // tick; seek back onto it so I/O and F take the frame on screen.
@@ -436,10 +487,12 @@ Window {
                 return
             if (item.playing) {
                 wasPlaying = true
+                trimWindow.pauseAsked = false
                 return
             }
             const atEnd = item.position / 1000 >= Math.min(trimWindow.trimEnd, trimWindow.duration) - 0.25
-            if (wasPlaying && atEnd && trimWindow.loopSelection && trimWindow.activeHandle === 0)
+            if (wasPlaying && atEnd && !trimWindow.pauseAsked && trimWindow.loopSelection
+                && trimWindow.activeHandle === 0)
                 Qt.callLater(function() { trimWindow.seekTo(trimWindow.loopStart()); item.play() })
             wasPlaying = false
         }
@@ -463,7 +516,13 @@ Window {
                 Qt.callLater(function() { trimWindow.seekTo(trimWindow.loopStart()) })
             } else {
                 item.pause()
-                Qt.callLater(function() { trimWindow.seekTo(trimWindow.endPreviewTime()) })
+                // The last frame the clip keeps: a dropped tail is not in it.
+                const kept = trimWindow.keptParts
+                const last = kept.length > 0 ? kept[kept.length - 1] : null
+                Qt.callLater(function() {
+                    trimWindow.seekTo(last ? Math.max(last.start, last.end - trimWindow.frameDur / 2)
+                                           : trimWindow.endPreviewTime())
+                })
             }
         }
     }
@@ -479,6 +538,7 @@ Window {
             if (previewLoader.item)
                 previewLoader.item.resume()
         } else {
+            pauseAsked = true
             if (previewLoader.item)
                 previewLoader.item.pause()   // stop audio now; free RAM after debounce
             idleRelease.restart()
@@ -755,8 +815,9 @@ Window {
                     iconName: "line-save"
                     text: qsTr("Save trimmed copy")
                     accessibleDescription: qsTr("Ctrl+S")
-                    enabled: trimWindow.keptLength >= 0.1
-                             && (trimWindow.keptParts.length === 1 || trimController.audioReady)
+                    enabled: trimWindow.keptLength >= 0.1 && trimWindow.exportingTo === ""
+                             && (trimWindow.keptParts.length === 1 || trimController.audioReady
+                                 || trimController.audioFailed)
                     onClicked: trimWindow.save()
                 }
                 Sep {

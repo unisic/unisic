@@ -82,8 +82,15 @@ void AppContext::startWatchFolder()
     apply();
     connect(m_folderWatch, &FolderWatch::fileReady, this, [this](const QString &path) {
         // A capture saved into the watched folder is in History already, and
-        // "Upload to the active server" decides its upload: not twice.
+        // "Upload to the server" decides its upload: not twice.
         if (m_history->idForFile(path) != 0)
+            return;
+        // Checked again at upload time: an entry swapped for a symbolic link
+        // after the scan would send a file from outside the chosen folder.
+        // shortcut: the uploader reopens the path after this check, so a swap
+        // inside that window still wins; upload an O_NOFOLLOW handle instead if
+        // a watched folder shared with other users has to be safe.
+        if (QFileInfo(path).isSymLink())
             return;
         qInfo().noquote() << "watched folder: uploading" << path;
         uploadPath(path);

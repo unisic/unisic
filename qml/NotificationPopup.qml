@@ -196,7 +196,9 @@ Window {
         if (id === "qr") return notif.url !== ""
         // A recording moved to the trash after its upload has no folder left.
         if (id === "folder") return notif.kind === "image" || notif.filePath !== ""
+        // Its poster frame is not the recording: no file, nothing to upload.
         if (id === "upload") return notif.url === "" && !notif.uploading
+                                    && (notif.kind === "image" || notif.filePath !== "")
         if (id === "ocr") return notif.kind === "image"
         if (id === "trim") return notif.filePath !== ""
                                   && (notif.kind === "video" || notif.kind === "gif")

@@ -5,6 +5,7 @@
 #include <QPointF>
 #include <QRect>
 #include <QSize>
+#include <QHash>
 #include <QPointer>
 #include <QStringList>
 #include <QVariantMap>
@@ -79,6 +80,7 @@ class AppContext : public QObject
     // The running ring was started by Settings::instantReplayAuto: the record
     // controls stay usable, a recording stops it and it comes back afterwards.
     Q_PROPERTY(bool autoReplayActive READ autoReplayActive NOTIFY recordingChanged)
+    Q_PROPERTY(int replayRingSeconds READ replayRingSeconds NOTIFY recordingChanged)
     // 0..1 while a recording or a replay is written out, -1 otherwise.
     Q_PROPERTY(qreal saveProgress READ saveProgress NOTIFY saveProgressChanged)
     // Paused mid-recording; recordingCanPause gates the pause button (off for
@@ -253,6 +255,7 @@ public:
     bool converting() const;
     bool instantReplayActive() const { return m_replay->instantReplayActive(); }
     bool autoReplayActive() const { return m_replayAuto && instantReplayActive(); }
+    int replayRingSeconds() const { return m_replay->replayRingSeconds(); }
     QString currentGame() const;
     qreal saveProgress() const { return m_saveProgress; }
     bool recordingPaused() const { return m_recorder->paused(); }
@@ -654,7 +657,9 @@ public:
     // of the shorter output side, 0 = as is, never upscales) and name (the
     // output's base name, empty = "<source>-trimmed"). A stream copy is only
     // possible for one span with no crop or scale; anything else re-encodes.
-    Q_INVOKABLE void exportClip(const QVariantMap &options);
+    // The output path, or "" when it was refused before starting (the window
+    // keeps its edits). clipExportFinished(output, ok) ends every started one.
+    Q_INVOKABLE QString exportClip(const QVariantMap &options);
     Q_INVOKABLE void startGifRegion();
     Q_INVOKABLE void startGifFullScreen();
     Q_INVOKABLE void startVideoScreen();
@@ -873,6 +878,9 @@ public:
     QString captureErrorGuidance(const QString &err);
 
 signals:
+    // An exportClip() that started has ended; on failure the window that asked
+    // stays open with its edits, so the user can retry.
+    void clipExportFinished(const QString &output, bool ok);
     void audioApplicationNodesReady(const QVariantList &nodes);
     void audioInputDevicesReady(const QVariantList &devices);
     void recordingChanged();
@@ -1155,6 +1163,7 @@ private:
     // short tail (repaint settled + cue played out, so neither is recorded).
     void commitRecordingAfterCue();
     bool m_recordHoldActive = false; // a hold-for-commit recording is pending
+    QTimer *m_countdownTimer = nullptr; // the live countdown tick, none when idle
     // Instant replay started on its own (Settings::instantReplayAuto).
     GameDetector *m_gameDetector = nullptr; // only while the mode is "game"
     bool m_replayAuto = false;          // the ring was started by the setting
@@ -1162,14 +1171,16 @@ private:
     int m_replayWindowTries = 0;        // auto start waiting for the game's window
     bool m_replayStopping = false;      // the ring is closing its last segment
     qreal m_saveProgress = -1;
+    QHash<const void *, qreal> m_saveJobs; // per job; at most the two recorders + trims
     void applyInstantReplayAuto();
+    bool autoReplayWanted() const; // the setting asks for the ring right now
     // GameDetector lives while the auto mode is "game" or a replay ring runs
     // (the clips and the session are named after the game); otherwise there
     // is no 5 s poll at all.
     void updateGameDetector();
     void startReplayRing(bool hold);
     void onGameChanged(const QString &name);
-    void setSaveProgress(qreal p);
+    void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
     void showClipIndicator(const QString &title, const QString &detail, const QString &tone,
                            int ms = 2600);
@@ -1374,6 +1385,8 @@ private:
     DesktopNotifier *m_notifier = nullptr; // native desktop-notification sender
     NotificationInhibitor *m_dnd = nullptr;
     ExternalActionRunner *m_actionRunner = nullptr;
+    QStringList m_actionPaths; // saved files a running external action was given
+    QStringList m_trimOutputs; // output names of clip exports still running
     LayerShellNotifier *m_layerNotifier = nullptr; // set when layer-shell is usable, and on Windows
     ClipOsd *m_clipOsd = nullptr;                  // built on the first clip event
     bool m_layerShellAvailable = false;            // compositor exposes zwlr_layer_shell_v1

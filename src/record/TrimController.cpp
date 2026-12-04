@@ -237,6 +237,7 @@ void TrimController::loadAudioTracks()
     const QString ffprobe = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
     if (ffprobe.isEmpty()) {
         m_audioProbed = true;
+        m_audioFailed = true;
         emit audioTracksChanged();
         return;
     }
@@ -250,6 +251,7 @@ void TrimController::loadAudioTracks()
         proc->deleteLater();
         m_audioProbed = true;
         if (code != 0 || status != QProcess::NormalExit) {
+            m_audioFailed = true;
             emit audioTracksChanged();
             return;
         }
@@ -298,6 +300,7 @@ void TrimController::loadAudioTracks()
         m_audioProc = nullptr;
         proc->deleteLater();
         m_audioProbed = true;
+        m_audioFailed = true;
         emit audioTracksChanged();
     });
     proc->start(ffprobe, {QStringLiteral("-v"), QStringLiteral("error"),

@@ -80,6 +80,8 @@ void EditorSession::setStatus(const QString &s, bool exported)
 
 QString EditorSession::fileName() const
 {
+    if (!m_savedPath.isEmpty())
+        return QFileInfo(m_savedPath).fileName();
     if (!m_overwritePath.isEmpty())
         return QFileInfo(m_overwritePath).fileName();
     if (m_historyId == 0)
@@ -113,6 +115,7 @@ QString EditorSession::save()
             }
             // Its own file, so its own tile - the original keeps the one it has.
             m_app->history()->addEntry(path, img, QStringLiteral("image"));
+            m_savedPath = path;
             setStatus(tr("Saved as %1").arg(QFileInfo(path).fileName()), true);
             return path;
         }
@@ -121,6 +124,7 @@ QString EditorSession::save()
         // ffmpeg instead of failing silently.
         if (m_app->overwriteImageFile(img, m_overwritePath)) {
             m_app->history()->refreshEntry(m_overwritePath, img);
+            m_savedPath = m_overwritePath;
             setStatus(tr("Saved (overwrote %1)").arg(fi.fileName()), true);
             return m_overwritePath;
         }
@@ -141,6 +145,7 @@ QString EditorSession::save()
             m_app->history()->refreshEntry(path, img); // thumbnail of the EDITED image
         else
             m_app->history()->addEntry(path, img, QStringLiteral("image"));
+        m_savedPath = path;
         setStatus(tr("Saved to %1").arg(path), true);
     } else {
         setStatus(tr("Save failed"));
@@ -169,6 +174,7 @@ QString EditorSession::saveAs(const QString &format)
         m_app->history()->refreshEntry(path, img);
     else
         m_app->history()->addEntry(path, img, QStringLiteral("image"));
+    m_savedPath = path;
     setStatus(tr("Saved to %1").arg(path), true);
     return path;
 }
@@ -215,6 +221,7 @@ QString EditorSession::saveAsDialog()
         m_app->history()->refreshEntry(path, img);
     else
         m_app->history()->addEntry(path, img, QStringLiteral("image"));
+    m_savedPath = path;
     setStatus(tr("Saved to %1").arg(path), true);
     return path;
 }
@@ -236,12 +243,14 @@ void EditorSession::upload()
     setStatus(tr("Uploading…"));
     // The session dies with the editor window; the upload may outlive both.
     QPointer<EditorSession> self(this);
-    m_app->uploadImage(composited(), [self](const QString &url, const QString &error) {
+    const quint64 edits = m_edits;
+    m_app->uploadImage(composited(), [self, edits](const QString &url, const QString &error) {
         if (!self)
             return;
+        // An edit made while it uploaded is not in the upload: it stays unsaved.
         self->setStatus(error.isEmpty() ? tr("Uploaded, link copied: %1").arg(url)
                                         : tr("Upload failed: %1").arg(error),
-                        error.isEmpty());
+                        error.isEmpty() && edits == self->m_edits);
     }, m_historyId); // one capture, one tile: the link lands on its own entry
 }
 
@@ -342,7 +351,8 @@ void EditorSession::scanSensitive()
     if (enter)
         startOcrPick();
     m_scanPending = true;
-    m_scanLeavesOcr = enter;
+    // A second scan while the first is pending keeps the first one's claim.
+    m_scanLeavesOcr = m_scanLeavesOcr || enter;
 }
 
 void EditorSession::endSensitiveScan()

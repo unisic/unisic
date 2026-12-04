@@ -70,7 +70,7 @@ Item {
     // landed in those ~600 ms opened an editor behind a modal that was already
     // covering the window. `visible` covers the whole on-screen life, fade-out
     // included, which is the side to err on.
-    readonly property bool modalOpen: helpDialog.visible || settingsPatchNotes.visible
+    readonly property bool modalOpen: helpDialog.visible || bgDeleteConfirm.visible || settingsPatchNotes.visible
                                       || settingsSystemCheck.visible || haloColorPopup.visible
                                       || logViewer.visible
 
@@ -2253,7 +2253,7 @@ Item {
                         visible: App.settings.videoFormat === "webm"
                         label: qsTr("WebM is slow to save")
                         icon: "line-info"
-                        help: qsTr("VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 above for fast, hardware-accelerated saves.")
+                        help: qsTr("VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 on the Record page for fast, hardware-accelerated saves.")
                     }
                 }
             }
@@ -2667,7 +2667,7 @@ Item {
                     SettingRow {
                         label: qsTr("What to record")
                         icon: "line-monitor"
-                        help: qsTr("Whole screen: the monitor under the pointer. Game window: only the game, even when something covers it.")
+                        help: qsTr("Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.")
                         helpDetail: qsTr("Game window finds the running game's window, or takes the window in front when no game is detected. On KDE Plasma the recording follows that window; on Windows its area is recorded; elsewhere the whole screen is. A change applies the next time instant replay starts.")
                         UComboBox {
                             width: 220
@@ -2770,6 +2770,9 @@ Item {
                         available: micMonitor.available
                         hint: qsTr("Not available on this system.")
                         onVisibleChanged: if (!visible) micMonitor.stop()
+                        // Search and other tabs keep the pane visible but
+                        // disabled and transparent, with the Stop button gone.
+                        onEnabledChanged: if (!enabled) micMonitor.stop()
                         UButton {
                             compact: true
                             variant: micMonitor.running ? "filled" : "tonal"
@@ -3657,7 +3660,7 @@ Item {
                         label: qsTr("Watched folder")
                         icon: "line-folder"
                         help: qsTr("Uploads every new file that lands in this folder. Empty is off.")
-                        helpDetail: qsTr("Each file goes to the active server once it has stopped changing for a second, then the after-upload actions run. Files already in the folder, hidden files and partial downloads are left alone, and captures Unisic saves there follow \"Upload to the active server\" instead.")
+                        helpDetail: qsTr("Each file goes to the active server once it has stopped changing for a second, then the after-upload actions run. Files already in the folder, hidden files and partial downloads are left alone, and captures Unisic saves there follow \"Upload to the server\" instead.")
                         UTextField {
                             width: Math.min(420, page.cardWidth - 140)
                             placeholder: qsTr("No folder")
@@ -3666,7 +3669,11 @@ Item {
                             // reader never reaches on its own.
                             accessibleDescription: watchFolderError.visible ? watchFolderError.text : watchFolderRow.help
                             text: App.settings.watchFolder
-                            onEdited: (t) => App.settings.watchFolder = t
+                            // Applied on Enter or leaving the field, never per
+                            // keystroke: a pause on an existing parent folder
+                            // would start uploading what lands there.
+                            onAccepted: App.settings.watchFolder = text
+                            onInputActiveFocusChanged: if (!inputActiveFocus) App.settings.watchFolder = text
                         }
                     }
                     Text {
@@ -3724,7 +3731,7 @@ Item {
                         label: qsTr("Convert into")
                         icon: "line-image"
                         help: qsTr("Format for the over-size conversion.")
-                        helpDetail: qsTr("WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any goes to PNG instead and says so.")
+                        helpDetail: qsTr("WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any keeps its original file.")
                         UComboBox {
                             width: 150
                             model: ["png", "jpg", "webp", "gif"]
@@ -4689,7 +4696,7 @@ Item {
                     HotkeyRow {
                         label: qsTr("Video of a window")
                         icon: "line-window"
-                        help: qsTr("Hotkey: start or stop a video of one window you pick.")
+                        help: qsTr("Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.")
                         available: App.capRecordWindowSource
                         hint: qsTr("Recording one window needs the desktop's window picker, which this session does not have.")
                         actionId: "record-window"
@@ -5036,7 +5043,7 @@ Item {
                     SettingRow {
                         label: qsTr("Direct screen capture")
                         help: qsTr("Whether recording can grab frames straight from the screen, without the ScreenCast portal.")
-                        helpDetail: qsTr("On an X11 session (xcb platform) the frames come from XShm, on Windows from DXGI Desktop Duplication, so recording works without any ScreenCast portal backend - which is also how Cinnamon, MATE and XFCE on Xorg record. Recording a single window still needs the portal's window picker and stays unavailable there.")
+                        helpDetail: qsTr("On an X11 session (xcb platform) the frames come from XShm, on Windows from DXGI Desktop Duplication, so recording works without any ScreenCast portal backend - which is also how Cinnamon, MATE and XFCE on Xorg record. Recording a single window still needs the portal's window picker, so it stays unavailable on X11; on Windows it records the area of the window in front.")
                         Text { text: App.capX11Capture ? "✓" : "-"
                                color: App.capX11Capture ? Theme.accent : Theme.textTertiary; font.pixelSize: Theme.fontL }
                     }

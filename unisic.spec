@@ -232,6 +232,7 @@ appstream-util validate-relax --nonet \
 # The OCR model (PP-OCRv6 tiny, Apache-2.0), read from here by PaddleOcr.cpp.
 %{_datadir}/unisic/models/
 %license %{_datadir}/unisic/LICENSE.paddleocr
+%license %{_datadir}/unisic/NOTICE.paddleocr
 %{_datadir}/applications/app.unisic.Unisic.desktop
 %{_mandir}/man1/unisic.1*
 %{_datadir}/bash-completion/completions/unisic

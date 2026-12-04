@@ -45,6 +45,9 @@ class TrimController : public QObject
     // The audio probe has answered (with or without tracks). A clip export
     // that cuts segments names every track in its filter graph, so it waits.
     Q_PROPERTY(bool audioReady READ audioReady NOTIFY audioTracksChanged)
+    // ffprobe could not list the tracks: joining parts stays refused, and the
+    // window says why instead of a Save that silently does nothing.
+    Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioTracksChanged)
     // Source frame size from ffprobe (0 = unknown): the crop frame's aspect.
     Q_PROPERTY(int videoWidth READ videoWidth CONSTANT)
     Q_PROPERTY(int videoHeight READ videoHeight CONSTANT)
@@ -67,7 +70,10 @@ public:
     QVariantList keyframes() const { return m_keyframes; }
     int keyframeState() const { return m_keyframeState; }
     QVariantList audioTracks() const { return m_audioTracks; }
-    bool audioReady() const { return m_gif || m_audioProbed; }
+    // A failed probe is not "no audio": a multi-part cut names every track,
+    // so without the list it would drop the sound.
+    bool audioReady() const { return m_gif || (m_audioProbed && !m_audioFailed); }
+    bool audioFailed() const { return !m_gif && m_audioFailed; }
     int videoWidth() const { return m_videoSize.width(); }
     int videoHeight() const { return m_videoSize.height(); }
 
@@ -115,6 +121,7 @@ private:
 
     QVariantList m_audioTracks;
     bool m_audioProbed = false;
+    bool m_audioFailed = false; // probed, but ffprobe could not answer
     QPointer<QProcess> m_audioProc;
     QPointer<QProcess> m_frameProc;
 };

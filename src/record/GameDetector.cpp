@@ -4,6 +4,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QFile>
 #include <QGuiApplication>
@@ -28,6 +29,13 @@ GameDetector::GameDetector(QObject *parent)
         get << kGameMode << QStringLiteral("ClientCount");
         get.setAutoStartService(false);
         bus.callWithCallback(get, this, SLOT(onGameModeCount(QDBusVariant))); // no daemon: no reply
+        // A daemon that dies sends no final ClientCount=0; one that comes back
+        // is asked again (it was started by someone else, never by us).
+        auto *watcher = new QDBusServiceWatcher(kGameMode, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+        connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] { update(m_probe, 0); });
+        connect(watcher, &QDBusServiceWatcher::serviceRegistered, this, [this, get] {
+            QDBusConnection::sessionBus().callWithCallback(get, this, SLOT(onGameModeCount(QDBusVariant)));
+        });
     }
     // Neither Steam nor a cloud client announces anything, so look every 5 s:
     // a comm read per process and a cmdline read only for the few named in
@@ -68,7 +76,14 @@ void GameDetector::askGameModeGames()
     QDBusMessage list = QDBusMessage::createMethodCall(kGameMode, kGameModePath, kGameMode,
                                                        QStringLiteral("ListGames"));
     list.setAutoStartService(false);
-    QDBusConnection::sessionBus().callWithCallback(list, this, SLOT(onGameModeGames(QDBusMessage)));
+    QDBusConnection::sessionBus().callWithCallback(list, this, SLOT(onGameModeGames(QDBusMessage)),
+                                                   SLOT(onGameModeGamesFailed(QDBusError)));
+}
+
+// Running, with no pid to find its window by: a fallback, not a wait forever.
+void GameDetector::onGameModeGamesFailed(const QDBusError &)
+{
+    onGameModeGames(QDBusMessage());
 }
 
 void GameDetector::onGameModeGames(const QDBusMessage &reply)
@@ -95,10 +110,14 @@ void GameDetector::onGameModeGames(const QDBusMessage &reply)
             name.chop(4);
     }
     const QString was = game();
+    const bool wasRunning = running();
     m_gameModeName = name;
     m_gameModePid = gamePid;
+    m_gameModeListed = m_gameModeClients > 0;
     if (game() != was)
         emit gameChanged(game());
+    if (running() != wasRunning)
+        emit runningChanged(running());
 }
 
 void GameDetector::update(const Probe &probe, int gameModeClients)
@@ -111,6 +130,7 @@ void GameDetector::update(const Probe &probe, int gameModeClients)
     if (gameModeClients <= 0) {
         m_gameModeName.clear();
         m_gameModePid = 0;
+        m_gameModeListed = false;
     }
     else if (newClients)
         askGameModeGames();

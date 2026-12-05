@@ -330,6 +330,9 @@ private:
     // The window was named by Unisic (a game's), not picked: a portal fallback
     // must then show its picker, never replay the window a stored token names.
     bool m_windowNamed = false;
+    // Bumped by cleanup(): a KWin window pick still pending from a stopped
+    // attempt must not feed the next one that reached Starting meanwhile.
+    quint64 m_attempt = 0;
     // The replay watermark, rendered once per ring and cropped to its own
     // pixels so each frame blends only that rectangle.
     QImage m_replayStamp;

@@ -3831,7 +3831,9 @@ void AppContext::finishRecordingEntry(const QString &path, const QImage &thumb, 
     auto *notif = showCaptureNotification(thumb, path, kind, nowInhibited());
     QPointer<CaptureNotification> np(notif);
 
-    if (m_settings->uploadAfterCapture()
+    // A kept session is up to an hour of everything on screen: it is only
+    // ever sent by hand from History, never by the general upload switch.
+    if ((m_settings->uploadAfterCapture() && origin != QLatin1String("session"))
         || (origin == QLatin1String("replay") && m_settings->clipUpload())) {
         if (np) np->setUploading(true);
         // A clip opened in the trim editor stays: the editor reads and exports from it.

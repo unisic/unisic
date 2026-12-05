@@ -631,9 +631,9 @@ void GifRecorder::openKWinWindowStream(uint cursorMode)
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(msg, 60000);
     auto *watcher = new QDBusPendingCallWatcher(call, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, cursorMode](QDBusPendingCallWatcher *w) {
+            [this, cursorMode, attempt = m_attempt](QDBusPendingCallWatcher *w) {
                 w->deleteLater();
-                if (m_state != Starting)
+                if (m_state != Starting || attempt != m_attempt)
                     return;
                 QDBusPendingReply<QVariantMap> reply = *w;
                 const QString uuid = reply.isValid()
@@ -2640,6 +2640,7 @@ void GifRecorder::abort()
 void GifRecorder::cleanup()
 {
     m_state = Idle;
+    ++m_attempt;
     // Return the exposed pause state to un-paused on EVERY termination (a fail()
     // while paused reaches here via abort() without going through togglePause),
     // so recordingPaused() can't report a stale "paused" after we go Idle.

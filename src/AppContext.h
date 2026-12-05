@@ -365,6 +365,8 @@ public:
     Q_INVOKABLE void devTestActiveWindowGeometry();
     Q_INVOKABLE void devTestGameArt();
     void gameArtCheck(std::function<void(const QString &)> done);
+    Q_INVOKABLE void devTestGameArtWikipedia();
+    void gameArtWikipediaCheck(std::function<void(const QString &)> done);
     Q_INVOKABLE void devTestCardPreview();
     Q_INVOKABLE void devTestEditor();
     Q_INVOKABLE void devTestEditorZoom();
@@ -1188,6 +1190,7 @@ private:
     void onGameChanged(const QString &name);
     void fillGameCovers();
     void setGameCover(const QString &name, const QString &cover);
+    void gameCoverFallback(const QString &name, const QString &local, const QString &icon);
     void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
     void showClipIndicator(const QString &title, const QString &detail, const QString &tone,

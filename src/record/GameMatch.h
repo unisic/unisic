@@ -332,4 +332,30 @@ inline QString launcherCover(const QString &name)
     }
     return {};
 }
+
+// The icon a desktop entry named like the game shows in the taskbar and the
+// launcher (Steam writes one per game, "Icon=steam_icon_<appid>"), as the
+// entry has it: a theme name or a file path; "" when no entry matches.
+inline QString desktopIcon(const QString &name, const QStringList &applicationDirs)
+{
+    const QString want = nameKey(name), wantGame = nameKey(gameName(name));
+    if (want.isEmpty())
+        return {};
+    static const QRegularExpression nameLine(QStringLiteral("^Name=(.*)$"), QRegularExpression::MultilineOption);
+    static const QRegularExpression iconLine(QStringLiteral("^Icon=(.*)$"), QRegularExpression::MultilineOption);
+    for (const QString &dir : applicationDirs) {
+        for (const QFileInfo &entry : QDir(dir).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files)) {
+            QFile f(entry.filePath());
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QString text = QString::fromUtf8(f.read(16 * 1024));
+            const QString key = nameKey(nameLine.match(text).captured(1));
+            if (key.isEmpty() || (key != want && key != wantGame))
+                continue;
+            if (const QString icon = iconLine.match(text).captured(1).trimmed(); !icon.isEmpty())
+                return icon;
+        }
+    }
+    return {};
+}
 }

@@ -3243,6 +3243,16 @@ void AppContext::devTestGameArt()
     });
 }
 
+static QString gameArtResult(const QString &path, const QString &error)
+{
+    if (!error.isEmpty())
+        return QStringLiteral("FAIL (%1)").arg(error);
+    const QImage image(path);
+    if (path.isEmpty() || image.isNull())
+        return QStringLiteral("FAIL (no picture)");
+    return QStringLiteral("PASS (%1, %2x%3)").arg(QFileInfo(path).fileName()).arg(image.width()).arg(image.height());
+}
+
 // The SteamGridDB path end to end with the user's key: search, grid, picture
 // saved and readable. A picture already in <app data>/game-art answers from
 // disk, which is the path every later run takes too.
@@ -3256,12 +3266,38 @@ void AppContext::gameArtCheck(std::function<void(const QString &)> done)
     auto *art = new GameArt(this);
     art->fetch(apiKey, QStringLiteral("Portal 2"), [art, done](const QString &path, const QString &error) {
         art->deleteLater();
-        if (!error.isEmpty())
-            done(QStringLiteral("FAIL (%1)").arg(error));
-        else if (path.isEmpty() || QImage(path).isNull())
-            done(QStringLiteral("FAIL (no picture for Portal 2)"));
-        else
-            done(QStringLiteral("PASS (%1, %2x%3)").arg(path).arg(QImage(path).width()).arg(QImage(path).height()));
+        done(gameArtResult(path, error));
+    });
+}
+
+void AppContext::devTestGameArtWikipedia()
+{
+    if (!devBuild())
+        return;
+    gameArtWikipediaCheck([this](const QString &result) {
+        showToast(tr("Dev: game picture: %1").arg(result), result.contains(QLatin1String("FAIL")));
+    });
+}
+
+// Wikipedia through both of its lookups: "Hades II" is an article of its own,
+// "Celeste" a disambiguation page the search has to resolve.
+void AppContext::gameArtWikipediaCheck(std::function<void(const QString &)> done)
+{
+    if (!m_settings->gameArtWikipedia()) {
+        done(QStringLiteral("SKIP (Game pictures from Wikipedia is off in Settings > Clips)"));
+        return;
+    }
+    auto *art = new GameArt(this);
+    art->fetchWikipedia(QStringLiteral("Hades II"), [this, art, done](const QString &direct, const QString &error) {
+        if (!error.isEmpty() || direct.isEmpty()) {
+            art->deleteLater();
+            return done(gameArtResult(direct, error));
+        }
+        art->fetchWikipedia(QStringLiteral("Celeste"), [art, done, direct](const QString &searched, const QString &error) {
+            art->deleteLater();
+            const QString second = gameArtResult(searched, error);
+            done(second.startsWith(QLatin1String("PASS")) ? gameArtResult(direct, {}) + QStringLiteral(" + ") + second : second);
+        });
     });
 }
 
@@ -7121,7 +7157,10 @@ void AppContext::runSmokeTest()
     m_smokeSteps.append([this] {
         gameArtCheck([this](const QString &result) {
             smokeLog(QStringLiteral("game picture (SteamGridDB): ") + result);
-            smokeNext();
+            gameArtWikipediaCheck([this](const QString &wiki) {
+                smokeLog(QStringLiteral("game picture (Wikipedia): ") + wiki);
+                smokeNext();
+            });
         });
     });
 

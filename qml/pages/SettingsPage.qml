@@ -2898,7 +2898,7 @@ Item {
                             id: gridDbHelp
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: qsTr("For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game's name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.")
+                            text: qsTr("With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.")
                             color: Theme.textTertiary
                             font.pixelSize: Theme.fontS
                         }
@@ -2920,6 +2920,13 @@ Item {
                                 onClicked: Qt.openUrlExternally("https://www.steamgriddb.com/profile/preferences/api")
                             }
                         }
+                    }
+                    SettingRow {
+                        label: qsTr("Game pictures from Wikipedia")
+                        icon: "line-image"
+                        help: qsTr("For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game's name to en.wikipedia.org.")
+                        helpDetail: qsTr("A game Wikipedia has no picture of either shows its icon, the one your taskbar shows.")
+                        USwitch { checked: App.settings.gameArtWikipedia; onToggled: (c) => App.settings.gameArtWikipedia = c }
                     }
                 }
             }
@@ -5305,6 +5312,7 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Save-as dialog"); onClicked: App.devTestSaveDialog() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Active window geometry"); onClicked: App.devTestActiveWindowGeometry() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Game picture (SteamGridDB)"); onClicked: App.devTestGameArt() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Game picture (Wikipedia)"); onClicked: App.devTestGameArtWikipedia() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Record countdown"); onClicked: App.devTestCountdown() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Full-screen countdown"); onClicked: App.devTestFullscreenCountdown() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Toggle autostart"); onClicked: App.autostartEnabled = !App.autostartEnabled }

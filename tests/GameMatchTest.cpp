@@ -59,6 +59,17 @@ private slots:
                  QStringLiteral("league-of-legends"));
         QVERIFY(GameMatch::lutrisSlug(QStringLiteral("doom-1.yml"), "game:\n  exe: doom.exe\n", QStringLiteral("Quake")).isEmpty());
     }
+    void desktopIcons()
+    {
+        QTemporaryDir dir;
+        QFile steam(dir.filePath(QStringLiteral("Among Us.desktop")));
+        QVERIFY(steam.open(QIODevice::WriteOnly));
+        steam.write("[Desktop Entry]\nName=Among Us\nExec=steam steam://rungameid/945360\nIcon=steam_icon_945360\n");
+        steam.close();
+        QCOMPARE(GameMatch::desktopIcon(QStringLiteral("Among Us"), {dir.path()}), QStringLiteral("steam_icon_945360"));
+        QCOMPARE(GameMatch::desktopIcon(QStringLiteral("AmongUs"), {dir.path()}), QStringLiteral("steam_icon_945360"));
+        QVERIFY(GameMatch::desktopIcon(QStringLiteral("Among Them"), {dir.path()}).isEmpty());
+    }
     void cloudClients()
     {
         QCOMPARE(GameMatch::cloudClient("GeForceNOW\n"), QStringLiteral("GeForce NOW"));

@@ -41,7 +41,7 @@ Core workflow it owns end-to-end: press hotkey → annotate *on the selection ov
   - Accent `#C8ACD6` (action buttons, attention)
   - All UI colors flow from the `Theme.qml` singleton's tokens (in the kit, see §4) - never hardcode a hex in a component.
 - **Works without KDE.** KDE gets the fully silent native path; everything must degrade gracefully to portals on GNOME/wlroots/niri. Never assume KWin, `kglobalacceld`, or Breeze is present.
-- **Zero telemetry, and no network calls except the ones `PRIVACY.md` lists.** That list is closed: the update check (on by default, switchable off, it sends only the version in its user agent) and the self-updates it downloads, and what the user starts by hand (uploads, the link shortener, the background removal download in Settings > Editor, game pictures from SteamGridDB once the user enters their own API key in Settings > Clips, Install now). No analytics, no crash reporters that transmit, and a new network call means a new `PRIVACY.md` entry in the same commit.
+- **Zero telemetry, and no network calls except the ones `PRIVACY.md` lists.** That list is closed: the update check (on by default, switchable off, it sends only the version in its user agent) and the self-updates it downloads, and what the user starts by hand (uploads, the link shortener, the background removal download in Settings > Editor, game pictures from SteamGridDB once the user enters their own API key and from Wikipedia once the user turns it on, both in Settings > Clips, Install now). No analytics, no crash reporters that transmit, and a new network call means a new `PRIVACY.md` entry in the same commit.
 
 ---
 

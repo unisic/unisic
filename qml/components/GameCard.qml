@@ -28,6 +28,7 @@ Item {
     property bool coverFailed: false
     onCoverChanged: coverFailed = false
     readonly property string picture: cover !== "" && !coverFailed ? cover : fallback
+    readonly property bool isIcon: picture === cover && /-icon\.png$/.test(cover)
 
     Rectangle {
         id: frame
@@ -54,13 +55,17 @@ Item {
         Image {
             id: art
             anchors.fill: parent
+            // A game's icon (GameArt's "-icon" file) sits whole above the name
+            // on the tint instead of filling the card at icon resolution.
+            anchors.topMargin: card.isIcon ? Math.round(card.height * 0.12) : 0
+            anchors.bottomMargin: card.isIcon ? nameText.height + 14 + Math.round(card.height * 0.06) : 0
             source: card.picture !== "" ? App.fileDragUri(card.picture) : ""
-            fillMode: Image.PreserveAspectCrop
+            fillMode: card.isIcon ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             asynchronous: true
             sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
             sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
             onStatusChanged: if (status === Image.Error && card.picture === card.cover) card.coverFailed = true
-            layer.enabled: true
+            layer.enabled: !card.isIcon
             layer.effect: MultiEffect {
                 maskEnabled: true
                 maskSource: mask

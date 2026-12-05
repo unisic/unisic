@@ -2885,6 +2885,49 @@ Item {
                             }
                         }
                     }
+                    Column {
+                        width: parent.width
+                        spacing: Theme.spacingS
+                        Text {
+                            id: gridDbLabel
+                            text: qsTr("Game pictures from SteamGridDB")
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.fontS
+                        }
+                        Text {
+                            id: gridDbHelp
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: qsTr("With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.")
+                            color: Theme.textTertiary
+                            font.pixelSize: Theme.fontS
+                        }
+                        Row {
+                            width: parent.width
+                            spacing: Theme.spacingM
+                            UTextField {
+                                width: parent.width - 110 - Theme.spacingM
+                                accessibleName: gridDbLabel.text
+                                accessibleDescription: gridDbHelp.text
+                                placeholder: qsTr("API key")
+                                echoMode: TextInput.Password
+                                text: App.settings.steamGridDbKey
+                                onEdited: (t) => App.settings.steamGridDbKey = t.trim()
+                            }
+                            UButton {
+                                width: 110; text: qsTr("Get a key"); variant: "tonal"
+                                accessibleDescription: gridDbLabel.text
+                                onClicked: Qt.openUrlExternally("https://www.steamgriddb.com/profile/preferences/api")
+                            }
+                        }
+                    }
+                    SettingRow {
+                        label: qsTr("Game pictures from Wikipedia")
+                        icon: "line-image"
+                        help: qsTr("For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game's name to en.wikipedia.org.")
+                        helpDetail: qsTr("A game Wikipedia has no picture of either shows its icon, the one your taskbar shows.")
+                        USwitch { checked: App.settings.gameArtWikipedia; onToggled: (c) => App.settings.gameArtWikipedia = c }
+                    }
                 }
             }
             SettingsGroup {
@@ -5268,6 +5311,8 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Filename + save routing"); onClicked: App.devTestFilename() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Save-as dialog"); onClicked: App.devTestSaveDialog() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Active window geometry"); onClicked: App.devTestActiveWindowGeometry() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Game picture (SteamGridDB)"); onClicked: App.devTestGameArt() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Game picture (Wikipedia)"); onClicked: App.devTestGameArtWikipedia() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Record countdown"); onClicked: App.devTestCountdown() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Full-screen countdown"); onClicked: App.devTestFullscreenCountdown() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Toggle autostart"); onClicked: App.autostartEnabled = !App.autostartEnabled }

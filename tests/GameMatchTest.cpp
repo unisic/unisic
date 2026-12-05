@@ -20,6 +20,56 @@ private slots:
         QCOMPARE(GameMatch::protonGame(raw("python3\0/x/proton\0run\0/g/setup.exe\0")), QString());
         QCOMPARE(GameMatch::protonGame(raw("python3\0/usr/bin/http.server\0")), QString());
     }
+    void gameNames()
+    {
+        QCOMPARE(GameMatch::gameName(QStringLiteral("Z:\\Epic\\FortniteBootstrapper.exe")), QStringLiteral("Fortnite"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("/g/Foo-Win64-Shipping.exe")), QStringLiteral("Foo"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("Launcher.exe")), QStringLiteral("Launcher"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("/usr/bin/hl2_linux")), QStringLiteral("hl2_linux"));
+    }
+    void runtimeHelpersAreNotGames()
+    {
+        // What GameMode listed for a Steam game: truncated comms and full argv[0].
+        for (const char *n : {"steam-runtime-l", "steam-runtime-launcher-service", "i386-linux-gnu-",
+                              "x86_64-linux-gnu-capsule-capture-libs", "pressure-vessel-wrap", "wine64-preloader",
+                              "wineserver", "reaper", ""})
+            QVERIFY2(GameMatch::notAGame(QString::fromLatin1(n)), n);
+        QVERIFY(!GameMatch::notAGame(QStringLiteral("Fortnite")));
+        QVERIFY(!GameMatch::notAGame(QStringLiteral("hl2_linux")));
+    }
+    void launcherArt()
+    {
+        QCOMPARE(GameMatch::nameKey(QStringLiteral("Assassin's Creed® II")), QStringLiteral("assassinscreedii"));
+        // No raw string literals here: moc's tokenizer mis-reads them.
+        const QByteArray heroic = "{\"library\":[{\"title\":\"Other\",\"art_cover\":\"https://x/o\"},"
+                                  "{\"title\":\"Fortnite\",\"art_cover\":\"https://x/wide\",\"art_square\":\"https://x/sq\","
+                                  "\"install\":{\"executable\":\"FortniteGame/Binaries/Win64/FortniteBootstrapper.exe\"}}]}";
+        const QStringList urls = GameMatch::heroicArtUrls(heroic, QStringLiteral("Fortnite"));
+        QCOMPARE(urls.value(0), QStringLiteral("https://x/wide"));
+        QCOMPARE(urls.value(2), QStringLiteral("https://x/sq"));
+        QVERIFY(GameMatch::heroicArtUrls(heroic, QStringLiteral("Unknown")).isEmpty());
+        QCOMPARE(GameMatch::heroicArtUrls("{\"games\":[{\"title\":\"Witcher 3\",\"art_cover\":\"u\"}]}",
+                                          QStringLiteral("witcher3")).size(), 2);
+        QCOMPARE(GameMatch::heroicArtUrls(heroic, QStringLiteral("FortniteBootstrapper")).value(0), QStringLiteral("https://x/wide"));
+
+        QCOMPARE(GameMatch::lutrisSlug(QStringLiteral("the-witcher-3-1712345678.yml"), {}, QStringLiteral("The Witcher 3")),
+                 QStringLiteral("the-witcher-3"));
+        QCOMPARE(GameMatch::lutrisSlug(QStringLiteral("league-of-legends-17.yml"),
+                                       "game:\n  exe: /games/lol/drive_c/Riot Games/LeagueClient.exe\n", QStringLiteral("LeagueClient")),
+                 QStringLiteral("league-of-legends"));
+        QVERIFY(GameMatch::lutrisSlug(QStringLiteral("doom-1.yml"), "game:\n  exe: doom.exe\n", QStringLiteral("Quake")).isEmpty());
+    }
+    void desktopIcons()
+    {
+        QTemporaryDir dir;
+        QFile steam(dir.filePath(QStringLiteral("Among Us.desktop")));
+        QVERIFY(steam.open(QIODevice::WriteOnly));
+        steam.write("[Desktop Entry]\nName=Among Us\nExec=steam steam://rungameid/945360\nIcon=steam_icon_945360\n");
+        steam.close();
+        QCOMPARE(GameMatch::desktopIcon(QStringLiteral("Among Us"), {dir.path()}), QStringLiteral("steam_icon_945360"));
+        QCOMPARE(GameMatch::desktopIcon(QStringLiteral("AmongUs"), {dir.path()}), QStringLiteral("steam_icon_945360"));
+        QVERIFY(GameMatch::desktopIcon(QStringLiteral("Among Them"), {dir.path()}).isEmpty());
+    }
     void cloudClients()
     {
         QCOMPARE(GameMatch::cloudClient("GeForceNOW\n"), QStringLiteral("GeForce NOW"));

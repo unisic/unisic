@@ -180,6 +180,8 @@ class Settings : public QObject
     Q_PROPERTY(bool clipStatusDot READ clipStatusDot WRITE setClipStatusDot NOTIFY clipStatusDotChanged)
     Q_PROPERTY(QString clipStatusCorner READ clipStatusCorner WRITE setClipStatusCorner NOTIFY clipStatusCornerChanged)
     Q_PROPERTY(QStringList recentGames READ recentGames WRITE setRecentGames NOTIFY recentGamesChanged)
+    Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY steamGridDbKeyChanged)
+    Q_PROPERTY(bool gameArtWikipedia READ gameArtWikipedia WRITE setGameArtWikipedia NOTIFY gameArtWikipediaChanged)
     Q_PROPERTY(QString hotkeyReplayToggle READ hotkeyReplayToggle WRITE setHotkeyReplayToggle NOTIFY hotkeyReplayToggleChanged)
     Q_PROPERTY(QString hotkeyInstantReplay READ hotkeyInstantReplay WRITE setHotkeyInstantReplay NOTIFY hotkeyInstantReplayChanged)
     Q_PROPERTY(QString hotkeyRecord READ hotkeyRecord WRITE setHotkeyRecord NOTIFY hotkeyRecordChanged)
@@ -735,9 +737,15 @@ public:
     // AppContext::startReplayRing).
     U_SETTING(QString, clipSource, setClipSource, "clips/source", QStringLiteral("screen"))
     // Games GameDetector saw, newest first, "<epoch seconds>\t<name>" plus
-    // "\t<cover path>" when Steam had art for it, at most 12
+    // "\t<cover path>" when a launcher or SteamGridDB had art for it, at most 12
     // (AppContext::onGameChanged).
     U_SETTING(QStringList, recentGames, setRecentGames, "clips/recentGames", QStringList())
+    // The user's own SteamGridDB API key: pictures for games no launcher on
+    // disk has one of (GameArt). Empty, the default, sends nothing.
+    U_SETTING(QString, steamGridDbKey, setSteamGridDbKey, "clips/steamGridDbKey", QString())
+    // Pictures from Wikipedia for games no launcher has one of. Off by default:
+    // it sends game names to en.wikipedia.org (GameArt, PRIVACY.md).
+    U_SETTING(bool, gameArtWikipedia, setGameArtWikipedia, "clips/gameArtWikipedia", false)
     // Turns the replay ring on or off; hotkeyInstantReplay saves (or starts).
     U_SETTING(QString, hotkeyReplayToggle, setHotkeyReplayToggle, "hotkeys/replayToggle", QString())
     U_SETTING(QString, hotkeyInstantReplay, setHotkeyInstantReplay,
@@ -922,7 +930,7 @@ public:
         emit replayWatermarkTypeChanged(); emit replayWatermarkImagePathChanged(); emit replayWatermarkOpacityChanged(); emit replayWatermarkScaleChanged();
         emit clipOpenReplayChanged(); emit clipUploadChanged(); emit clipAspectChanged(); emit clipShortSideChanged();
         emit clipSaveDirectoryChanged(); emit clipIndicatorChanged(); emit hotkeyReplayToggleChanged();
-        emit clipIndicatorStyleChanged(); emit clipKeepSessionChanged(); emit clipSessionDirectoryChanged(); emit clipSystemAudioChanged(); emit clipMicrophoneChanged(); emit clipSystemVolumeChanged(); emit clipMicrophoneVolumeChanged(); emit clipKeystrokesChanged(); emit clipStatusDotChanged(); emit clipStatusCornerChanged(); emit clipSourceChanged(); emit recentGamesChanged();
+        emit clipIndicatorStyleChanged(); emit clipKeepSessionChanged(); emit clipSessionDirectoryChanged(); emit clipSystemAudioChanged(); emit clipMicrophoneChanged(); emit clipSystemVolumeChanged(); emit clipMicrophoneVolumeChanged(); emit clipKeystrokesChanged(); emit clipStatusDotChanged(); emit clipStatusCornerChanged(); emit clipSourceChanged(); emit recentGamesChanged(); emit steamGridDbKeyChanged(); emit gameArtWikipediaChanged();
         emit showCapturePopupChanged(); emit capturePopupPositionChanged();
         emit capturePopupDurationSecChanged(); emit capturePopupStyleChanged(); emit capturePopupMarginChanged();
         emit hiddenNotifActionsChanged(); emit notificationActionOrderChanged();
@@ -1078,6 +1086,8 @@ signals:
     void clipStatusCornerChanged();
     void clipSourceChanged();
     void recentGamesChanged();
+    void steamGridDbKeyChanged();
+    void gameArtWikipediaChanged();
     void hotkeyReplayToggleChanged();
     void hotkeyRecordChanged();
     void hotkeyOcrChanged();

@@ -163,7 +163,7 @@ qt_add_executable(unisic
     src/capture/ScrollCaptureController.h src/capture/ScrollCaptureController.cpp
     src/capture/ScrollPreviewProvider.h src/capture/ScrollPreviewProvider.cpp
     src/record/GifRecorder.h src/record/GifRecorder.cpp
-    src/record/GameDetector.h src/record/GameDetector.cpp src/record/GameDetectorSteam.cpp src/record/SteamLaunch.h src/record/GameMatch.h
+    src/record/GameDetector.h src/record/GameDetector.cpp src/record/GameArt.h src/record/GameArt.cpp src/record/GameDetectorSteam.cpp src/record/SteamLaunch.h src/record/GameMatch.h
     src/record/PwDump.h src/record/PwDump.cpp
     src/record/AudioCapture.h src/record/AudioCapture.cpp
     src/record/MicMonitor.h src/record/MicMonitor.cpp

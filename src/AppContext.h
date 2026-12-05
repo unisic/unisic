@@ -363,6 +363,10 @@ public:
     // Drives the settings hover preview without a pointer: show, then withdraw
     // after 3 s exactly as leaving the row does.
     Q_INVOKABLE void devTestActiveWindowGeometry();
+    Q_INVOKABLE void devTestGameArt();
+    void gameArtCheck(std::function<void(const QString &)> done);
+    Q_INVOKABLE void devTestGameArtWikipedia();
+    void gameArtWikipediaCheck(std::function<void(const QString &)> done);
     Q_INVOKABLE void devTestCardPreview();
     Q_INVOKABLE void devTestEditor();
     Q_INVOKABLE void devTestEditorZoom();
@@ -1184,6 +1188,9 @@ private:
     void startReplayRing(bool hold);
     void dropReplayStart(); // cancel a pending window lookup, its retry and its hold
     void onGameChanged(const QString &name);
+    void fillGameCovers();
+    void setGameCover(const QString &name, const QString &cover);
+    void gameCoverFallback(const QString &name, const QString &local, const QString &icon);
     void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
     void showClipIndicator(const QString &title, const QString &detail, const QString &tone,
@@ -1389,6 +1396,11 @@ private:
     // Bumped whenever the watched folder changes or turns off: work handed
     // over by an earlier watch carries the old value and sends nothing.
     quint64 m_watchEpoch = 0;
+    // The launcher-art lookup for "Recently played" (one at a time, off the
+    // GUI thread); a game seen meanwhile asks for another round.
+    QObject *m_coverLookup = nullptr;
+    class GameArt *m_gameArt = nullptr; // SteamGridDB, built on first use
+    bool m_coverAgain = false;
     QTimer *m_trimTimer = nullptr;
     QTimer *m_updateRestartTimer = nullptr; // retries the idle auto-restart
     // Newest screenshot, encoded off-thread (megabytes, not a pinned 4K

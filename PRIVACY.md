@@ -69,6 +69,28 @@ check, each one starts from something you do.
 - When: only when you press Download in Settings > Editor.
 - Third party: GitHub, see above.
 
+## When you ask: game pictures from SteamGridDB
+
+- What: the name of a game you played (as shown in Recently played on the
+  Clips page) and your SteamGridDB API key, sent to `www.steamgriddb.com` to
+  find the game, then a download of its picture from SteamGridDB's image
+  host. The picture is kept on your computer, so each game is asked for once.
+- When: only after you enter your own API key in Settings > Clips, for every
+  game in Recently played (SteamGridDB comes first, ahead of the pictures
+  Steam, Heroic and Lutris keep on your disk). Empty by default; clear the key
+  to stop it.
+- Third party: [SteamGridDB](https://www.steamgriddb.com/terms).
+
+## When you ask: game pictures from Wikipedia
+
+- What: the name of a game you played, sent to `en.wikipedia.org` to find its
+  article, then a download of the article's picture from
+  `upload.wikimedia.org`. The picture is kept on your computer, so each game is
+  asked for once.
+- When: only after you turn on "Game pictures from Wikipedia" in Settings >
+  Clips (off by default), and only for a game that SteamGridDB, Steam, Heroic
+  and Lutris have no picture of.
+- Third party: the [Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy).
 ## When you ask: installing an update of a distribution package
 
 - What: Install now (Settings or the tray menu) downloads

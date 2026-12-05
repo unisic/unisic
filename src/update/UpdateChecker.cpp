@@ -177,6 +177,12 @@ void UpdateChecker::startAutoCheck()
     cleanStaleStage();
     connect(m_settings, &Settings::autoCheckUpdatesChanged,
             this, &UpdateChecker::applyAutoPolicy, Qt::UniqueConnection);
+    // A channel switch changes the answer: ask again now, or the status line
+    // keeps saying "up to date" for the old channel until tomorrow's check.
+    connect(m_settings, &Settings::updateChannelChanged, this, [this] {
+        if (m_periodic && m_periodic->isActive())
+            check(false);
+    });
     applyAutoPolicy();
 }
 

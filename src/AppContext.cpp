@@ -30,6 +30,8 @@
 #include "hotkeys/X11Hotkeys.h"
 #include "record/X11ShmGrabber.h"
 #include "record/GameDetector.h"
+#include "record/GameArt.h"
+#include "record/GameMatch.h"
 #include <QThread>
 #include "record/AudioCapture.h"
 #include "record/GifRecorder.h"
@@ -378,6 +380,18 @@ AppContext::AppContext(QObject *parent)
         if (gen == m_replayStartGen)
             applyInstantReplayAuto();
     });
+    // Up to 0.8.10-test8 GameMode's Steam Runtime helpers were taken for games.
+    QStringList games = m_settings->recentGames();
+    if (games.removeIf([](const QString &e) { return GameMatch::notAGame(e.section(QLatin1Char('\t'), 1, 1)); }) > 0)
+        m_settings->setRecentGames(games);
+    QTimer::singleShot(3000, this, &AppContext::fillGameCovers);
+    // A key being typed changes on every character: ask once it rests.
+    auto *keyRest = new QTimer(this);
+    keyRest->setSingleShot(true);
+    keyRest->setInterval(1500);
+    connect(keyRest, &QTimer::timeout, this, &AppContext::fillGameCovers);
+    connect(m_settings, &Settings::steamGridDbKeyChanged, keyRest, qOverload<>(&QTimer::start));
+    connect(m_settings, &Settings::gameArtWikipediaChanged, keyRest, qOverload<>(&QTimer::start));
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);
@@ -2088,6 +2102,8 @@ QString AppContext::currentGame() const
     return m_gameDetector ? m_gameDetector->game() : QString();
 }
 
+static int gameCoverRank(const QString &cover);
+
 // Names the files the ring writes, and puts the game on top of "Recently
 // played" (Settings::recentGames, at most 12, one entry per name).
 void AppContext::onGameChanged(const QString &name)
@@ -2108,8 +2124,8 @@ void AppContext::onGameChanged(const QString &name)
     games.removeIf([&name, &cover](const QString &entry) {
         if (entry.section(QLatin1Char('\t'), 1, 1) != name)
             return false;
-        if (cover.isEmpty())
-            cover = entry.section(QLatin1Char('\t'), 2, 2);
+        if (const QString older = entry.section(QLatin1Char('\t'), 2, 2); gameCoverRank(older) < gameCoverRank(cover))
+            cover = older;
         return true;
     });
     QString entry = QString::number(QDateTime::currentSecsSinceEpoch()) + QLatin1Char('\t') + name;
@@ -2117,6 +2133,126 @@ void AppContext::onGameChanged(const QString &name)
         entry += QLatin1Char('\t') + cover;
     games.prepend(entry);
     m_settings->setRecentGames(games.mid(0, 12));
+    fillGameCovers();
+}
+
+// Where a "Recently played" picture comes from, best first, in the order the
+// user ranked them: SteamGridDB (own key), the launchers' own art on disk
+// (Steam, Heroic, Lutris), Wikipedia, the game's icon; 5 is none.
+static int gameCoverRank(const QString &cover)
+{
+    if (cover.isEmpty())
+        return 5;
+    if (!cover.startsWith(GameArt::dir() + QLatin1Char('/')))
+        return 1;
+    const QString base = QFileInfo(cover).completeBaseName();
+    return base.endsWith(QLatin1String("-icon")) ? 4 : base.endsWith(QLatin1String("-wiki")) ? 3 : 0;
+}
+
+// Gives a "Recently played" entry this picture when it beats the one it has.
+void AppContext::setGameCover(const QString &name, const QString &cover)
+{
+    QStringList games = m_settings->recentGames();
+    for (QString &entry : games) {
+        if (entry.section(QLatin1Char('\t'), 1, 1) != name)
+            continue;
+        if (gameCoverRank(cover) < gameCoverRank(entry.section(QLatin1Char('\t'), 2, 2))) {
+            entry = entry.section(QLatin1Char('\t'), 0, 1) + QLatin1Char('\t') + cover;
+            m_settings->setRecentGames(games);
+        }
+        return;
+    }
+}
+
+// The steps after SteamGridDB: launcher art, then Wikipedia (when switched
+// on), then the game's icon rendered from its desktop entry.
+void AppContext::gameCoverFallback(const QString &name, const QString &local, const QString &icon)
+{
+    QString current;
+    for (const QString &entry : m_settings->recentGames())
+        if (entry.section(QLatin1Char('\t'), 1, 1) == name)
+            current = entry.section(QLatin1Char('\t'), 2, 2);
+    if (gameCoverRank(current) <= 1)
+        return;
+    if (!local.isEmpty())
+        return setGameCover(name, local);
+    const auto iconStep = [this, name, icon] {
+        if (icon.isEmpty())
+            return;
+        QString path = GameArt::cached(name, QStringLiteral("-icon"));
+        if (path.isEmpty()) {
+            // QIcon::fromTheme is GUI-thread only, hence here and not in the pool.
+            const QImage image = QFileInfo(icon).isAbsolute() ? QImage(icon)
+                                                               : QIcon::fromTheme(icon).pixmap(256).toImage();
+            if (image.isNull())
+                return;
+            QDir().mkpath(GameArt::dir());
+            path = GameArt::dir() + QLatin1Char('/') + GameMatch::nameKey(name) + QStringLiteral("-icon.png");
+            if (!image.save(path))
+                return;
+        }
+        setGameCover(name, path);
+    };
+    if (!m_settings->gameArtWikipedia())
+        return iconStep();
+    m_gameArt->fetchWikipedia(name, [this, name, iconStep](const QString &path, const QString &error) {
+        if (!error.isEmpty())
+            qWarning() << "Wikipedia picture for" << name << "failed:" << error;
+        if (path.isEmpty())
+            return iconStep();
+        setGameCover(name, path);
+    });
+}
+
+// Pictures for "Recently played" entries that could get a better one: the
+// local lookups (Heroic's library lists, a few MB, and the desktop entries)
+// run on a pool thread, one round at a time; then each game walks the chain,
+// SteamGridDB first when the user entered a key (GameArt).
+void AppContext::fillGameCovers()
+{
+    if (m_coverLookup) {
+        m_coverAgain = true;
+        return;
+    }
+    const bool withKey = !m_settings->steamGridDbKey().trimmed().isEmpty();
+    QStringList names;
+    for (const QString &entry : m_settings->recentGames())
+        if (gameCoverRank(entry.section(QLatin1Char('\t'), 2, 2)) > (withKey ? 0 : 1))
+            names << entry.section(QLatin1Char('\t'), 1, 1);
+    if (names.isEmpty())
+        return;
+    if (!m_gameArt)
+        m_gameArt = new GameArt(this);
+    QStringList appDirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    appDirs << QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications")
+            << QStringLiteral("/var/lib/flatpak/exports/share/applications");
+    using Found = QHash<QString, QPair<QString, QString>>; // name -> (launcher art, icon)
+    auto *watcher = new QFutureWatcher<Found>(this);
+    m_coverLookup = watcher;
+    connect(watcher, &QFutureWatcher<Found>::finished, this, [this, watcher] {
+        const Found found = watcher->result();
+        watcher->deleteLater();
+        m_coverLookup = nullptr;
+        const QString apiKey = m_settings->steamGridDbKey();
+        for (auto it = found.cbegin(); it != found.cend(); ++it) {
+            const QString name = it.key(), local = it.value().first, icon = it.value().second;
+            m_gameArt->fetch(apiKey, name, [this, name, local, icon](const QString &path, const QString &error) {
+                if (!error.isEmpty())
+                    qWarning() << "SteamGridDB picture for" << name << "failed:" << error;
+                if (!path.isEmpty())
+                    return setGameCover(name, path);
+                gameCoverFallback(name, local, icon);
+            });
+        }
+        if (std::exchange(m_coverAgain, false))
+            fillGameCovers();
+    });
+    watcher->setFuture(QtConcurrent::run([names, appDirs] {
+        Found found;
+        for (const QString &name : names)
+            found.insert(name, {GameMatch::launcherCover(name), GameMatch::desktopIcon(name, appDirs)});
+        return found;
+    }));
 }
 
 // A detector kept alive by a running ring answers in any mode: only "game" asks it.

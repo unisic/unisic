@@ -1,17 +1,58 @@
 #pragma once
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <initializer_list>
+#include <algorithm>
+#include <utility>
 
 // What a running process says about a game, from its /proc comm and cmdline
 // alone. Pure functions, so tests/GameMatchTest.cpp covers every rule.
 namespace GameMatch {
+
+// A process that runs games without being one: the Steam Linux Runtime's
+// helpers (pressure-vessel's launcher, capsule-capture-libs), Wine and the
+// wrappers. libgamemodeauto registers every process it is preloaded into, so
+// these reach GameMode's game list next to the game itself.
+inline bool notAGame(const QString &name)
+{
+    const QString n = name.toLower();
+    static const QStringList exact{QStringLiteral("steam"), QStringLiteral("reaper"), QStringLiteral("gamemoderun"),
+                                   QStringLiteral("bwrap"), QStringLiteral("python3"), QStringLiteral("sh"),
+                                   QStringLiteral("bash"), QStringLiteral("wine"), QStringLiteral("wine64"),
+                                   QStringLiteral("wineserver"), QStringLiteral("wine-preloader"),
+                                   QStringLiteral("wine64-preloader"), QStringLiteral("proton")};
+    return n.isEmpty() || exact.contains(n) || n.startsWith(QLatin1String("steam-runtime"))
+           || n.startsWith(QLatin1String("pressure-vessel")) || n.startsWith(QLatin1String("srt-"))
+           || n.contains(QLatin1String("-linux-gnu-"));
+}
+
+// A game's name from its executable: "FortniteBootstrapper.exe" -> "Fortnite",
+// "Foo-Win64-Shipping" (Unreal) -> "Foo". The launcher a store starts first is
+// named after the game more often than not.
+inline QString gameName(QString exe)
+{
+    exe = exe.mid(exe.lastIndexOf(QRegularExpression(QStringLiteral("[/\\\\]"))) + 1);
+    if (exe.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+        exe.chop(4);
+    static const QRegularExpression suffix(
+        QStringLiteral("(?:-Win(?:64|32|GDK)-Shipping|Bootstrapper|Launcher)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = suffix.match(exe);
+    if (m.hasMatch() && m.capturedStart() >= 2)
+        exe.truncate(m.capturedStart());
+    return exe;
+}
 
 // The exe a Proton launch runs ("python3\0/x/Proton 9.0/proton\0
 // waitforexitandrun\0/games/Foo/Foo.exe"), as "Foo"; empty when it is not one.
@@ -25,11 +66,7 @@ inline QString protonGame(const QByteArray &cmdline)
             continue;
         if (args.at(i + 1) != "waitforexitandrun")
             return {};
-        QString exe = QString::fromUtf8(args.at(i + 2));
-        exe = exe.mid(exe.lastIndexOf(QRegularExpression(QStringLiteral("[/\\\\]"))) + 1);
-        if (exe.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
-            exe.chop(4);
-        return exe;
+        return gameName(QString::fromUtf8(args.at(i + 2)));
     }
     return {};
 }
@@ -187,5 +224,138 @@ inline QString gfnGame(const QByteArray &chunk, QString current)
         }
     }
     return current;
+}
+
+// A name reduced to what two spellings of it share: "Assassin's Creed® II"
+// and "AssassinsCreedII" give the same key.
+inline QString nameKey(const QString &name)
+{
+    QString key;
+    for (const QChar c : name)
+        if (c.isLetterOrNumber())
+            key += c.toLower();
+    return key;
+}
+
+// The art URLs Heroic lists for a game (Epic, GOG, Amazon) in one of its
+// store_cache/*_library.json files, wide pictures first; the game is matched
+// by title, store id, folder or executable name.
+inline QStringList heroicArtUrls(const QByteArray &libraryJson, const QString &name)
+{
+    // A store launcher's exe name as stored before 0.8.10 matches too.
+    const QString want = nameKey(name), wantGame = nameKey(gameName(name));
+    const QJsonObject root = QJsonDocument::fromJson(libraryJson).object();
+    const QJsonArray games = root.contains(QLatin1String("library")) ? root.value(QLatin1String("library")).toArray()
+                                                                       : root.value(QLatin1String("games")).toArray();
+    for (const QJsonValue &value : games) {
+        const QJsonObject game = value.toObject();
+        const QString exe = game.value(QLatin1String("install")).toObject().value(QLatin1String("executable")).toString();
+        const QStringList names{game.value(QLatin1String("title")).toString(), game.value(QLatin1String("app_name")).toString(),
+                                game.value(QLatin1String("folder_name")).toString(), exe.isEmpty() ? QString() : gameName(exe)};
+        if (want.isEmpty() || !std::ranges::any_of(names, [&](const QString &n) {
+                const QString key = nameKey(n);
+                return key == want || key == wantGame;
+            }))
+            continue;
+        QStringList urls;
+        for (const char *key : {"art_cover", "art_background", "art_square"}) {
+            const QString url = game.value(QLatin1String(key)).toString();
+            if (!url.isEmpty())
+                urls << url << url + QStringLiteral("?h=400&resize=1&w=300"); // Heroic's grid size for Epic art
+        }
+        return urls;
+    }
+    return {};
+}
+
+// The Lutris slug of a game, from one of its games/<slug>-<id>.yml configs:
+// matched by the slug itself or by the executable the config runs.
+inline QString lutrisSlug(const QString &configFile, const QByteArray &yml, const QString &name)
+{
+    const QString want = nameKey(name);
+    QString slug = QFileInfo(configFile).completeBaseName();
+    slug.remove(QRegularExpression(QStringLiteral("-\\d+$")));
+    if (want.isEmpty() || slug.isEmpty())
+        return {};
+    if (nameKey(slug) == want)
+        return slug;
+    static const QRegularExpression exeLine(QStringLiteral("^\\s*exe:\\s*['\"]?([^'\"\\n]+)"),
+                                            QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch m = exeLine.match(QString::fromUtf8(yml));
+    return m.hasMatch() && nameKey(gameName(m.captured(1).trimmed())) == want ? slug : QString();
+}
+
+// A picture of any game from what its launcher keeps on disk, "" when none
+// has one: Heroic's image cache (files named by the SHA-256 of the art URL)
+// and Lutris's cover art. Steam's own art is steamCover(). Reads a few MB of
+// Heroic's library lists, so it runs off the GUI thread.
+inline QString launcherCover(const QString &name)
+{
+    const QString home = QDir::homePath();
+    const auto readAll = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.read(32 << 20) : QByteArray();
+    };
+    QStringList heroic{home + QStringLiteral("/.config/heroic"),
+                       home + QStringLiteral("/.var/app/com.heroicgameslauncher.hgl/config/heroic")};
+    if (const QString appData = qEnvironmentVariable("APPDATA"); !appData.isEmpty())
+        heroic << appData + QStringLiteral("/heroic"); // Windows
+    for (const QString &root : std::as_const(heroic)) {
+        if (!QFileInfo::exists(root + QStringLiteral("/images-cache")))
+            continue;
+        for (const char *store : {"legendary_library.json", "gog_library.json", "nile_library.json"}) {
+            const QByteArray json = readAll(root + QStringLiteral("/store_cache/") + QLatin1String(store));
+            for (const QString &url : heroicArtUrls(json, name)) {
+                const QString file = root + QStringLiteral("/images-cache/")
+                                     + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex());
+                if (QFileInfo(file).size() > 0)
+                    return file;
+            }
+        }
+    }
+    const QString flatpak = home + QStringLiteral("/.var/app/net.lutris.Lutris");
+    for (const auto &[config, data] : {std::pair{home + QStringLiteral("/.config/lutris"), home + QStringLiteral("/.local/share/lutris")},
+                                       std::pair{flatpak + QStringLiteral("/config/lutris"), flatpak + QStringLiteral("/data/lutris")}}) {
+        for (const QString &dir : {config + QStringLiteral("/games"), data + QStringLiteral("/games")}) {
+            for (const QFileInfo &yml : QDir(dir).entryInfoList({QStringLiteral("*.yml")}, QDir::Files)) {
+                const QString slug = lutrisSlug(yml.fileName(), readAll(yml.filePath()).left(64 * 1024), name);
+                if (slug.isEmpty())
+                    continue;
+                for (const QString &art : {data + QStringLiteral("/coverart/"), data + QStringLiteral("/banners/"),
+                                           home + QStringLiteral("/.cache/lutris/coverart/"),
+                                           home + QStringLiteral("/.cache/lutris/banners/")})
+                    for (const char *ext : {".jpg", ".png"})
+                        if (QFileInfo::exists(art + slug + QLatin1String(ext)))
+                            return art + slug + QLatin1String(ext);
+            }
+        }
+    }
+    return {};
+}
+
+// The icon a desktop entry named like the game shows in the taskbar and the
+// launcher (Steam writes one per game, "Icon=steam_icon_<appid>"), as the
+// entry has it: a theme name or a file path; "" when no entry matches.
+inline QString desktopIcon(const QString &name, const QStringList &applicationDirs)
+{
+    const QString want = nameKey(name), wantGame = nameKey(gameName(name));
+    if (want.isEmpty())
+        return {};
+    static const QRegularExpression nameLine(QStringLiteral("^Name=(.*)$"), QRegularExpression::MultilineOption);
+    static const QRegularExpression iconLine(QStringLiteral("^Icon=(.*)$"), QRegularExpression::MultilineOption);
+    for (const QString &dir : applicationDirs) {
+        for (const QFileInfo &entry : QDir(dir).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files)) {
+            QFile f(entry.filePath());
+            if (!f.open(QIODevice::ReadOnly))
+                continue;
+            const QString text = QString::fromUtf8(f.read(16 * 1024));
+            const QString key = nameKey(nameLine.match(text).captured(1));
+            if (key.isEmpty() || (key != want && key != wantGame))
+                continue;
+            if (const QString icon = iconLine.match(text).captured(1).trimmed(); !icon.isEmpty())
+                return icon;
+        }
+    }
+    return {};
 }
 }

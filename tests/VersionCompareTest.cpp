@@ -25,6 +25,14 @@ private slots:
         QTest::newRow("remote prerelease of local final") << "0.5.1b" << "0.5.1"  << false;
         QTest::newRow("same prerelease")       << "0.5.1b"  << "0.5.1b" << false;
         QTest::newRow("newer despite suffix")  << "0.5.2b"  << "0.5.1"  << true;
+        QTest::newRow("next tester build")     << "v0.8.10-test8" << "0.8.10-test7" << true;
+        QTest::newRow("tester build 10 after 9") << "0.8.10-test10" << "0.8.10-test9" << true;
+        QTest::newRow("older tester build")    << "0.8.10-test7" << "0.8.10-test8" << false;
+        QTest::newRow("next beta")             << "0.9-beta2" << "0.9-beta1" << true;
+        QTest::newRow("numbered b after bare b") << "0.7.2b2" << "0.7.2b" << true;
+        QTest::newRow("rc after beta")         << "0.9-rc1"   << "0.9-beta3" << true;
+        QTest::newRow("beta not after rc")     << "0.9-beta3" << "0.9-rc1"   << false;
+        QTest::newRow("final after tester build") << "v0.8.10" << "0.8.10-test8" << true;
         QTest::newRow("garbage remote")        << "latest"  << "0.5.1"  << false;
         QTest::newRow("empty remote")          << ""        << "0.5.1"  << false;
     }

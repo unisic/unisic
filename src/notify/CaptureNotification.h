@@ -25,6 +25,8 @@ class CaptureNotification : public QObject
     Q_PROPERTY(QString fileName READ fileName NOTIFY stateChanged)
     Q_PROPERTY(QString url READ url NOTIFY stateChanged)
     Q_PROPERTY(bool uploading READ uploading NOTIFY stateChanged)
+    // UploadManager::progress(job) of this card's own upload, -1 until it starts.
+    Q_PROPERTY(qreal uploadProgress READ uploadProgress NOTIFY uploadProgressChanged)
     // Why the last upload failed; empty while none has. The card says so in
     // place - the main window, where toasts live, is usually hidden by then.
     Q_PROPERTY(QString uploadError READ uploadError NOTIFY stateChanged)
@@ -42,6 +44,7 @@ public:
     QString fileName() const;
     QString url() const { return m_url; }
     bool uploading() const { return m_uploading; }
+    qreal uploadProgress() const;
     QString uploadError() const { return m_uploadError; }
     QStringList destinations() const;
     QString thumbFilePath() const { return m_thumbFile; } // local path for the notification image
@@ -52,7 +55,12 @@ public:
 
     void setUrl(const QString &url);
     void setUploading(bool on);
+    // The UploadManager job carrying this card's upload, fallbacks included.
+    void setUploadJob(quint64 job);
     void setUploadFailed(const QString &error);
+    // The file went to the trash after its upload: the card keeps the link and,
+    // for a screenshot, the pixels, so Save writes it again.
+    void forgetFile();
 
     // A file URL the drop target can copy when the thumbnail is dragged out to
     // another app. Saved captures/recordings hand over their real file; an
@@ -82,6 +90,7 @@ public:
 
 signals:
     void stateChanged();
+    void uploadProgressChanged();
     void closeRequested();
     void menuClosed();
 
@@ -97,4 +106,5 @@ private:
     QString m_dragFile;         // temp full-res PNG for dragging an unsaved capture
     quint64 m_historyId = 0;    // cached on-disk thumbnail, removed in the destructor
     bool m_uploading = false;
+    quint64 m_uploadJob = 0;
 };

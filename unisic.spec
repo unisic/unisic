@@ -3,7 +3,7 @@ Version:        0.8
 Release:        1%{?dist}
 Summary:        Capture, annotate, record and share your screen on Linux Wayland
 
-License:        GPL-3.0-or-later
+License:        GPL-3.0-or-later AND CC-BY-4.0 AND Unicode-3.0
 URL:            https://github.com/unisic/unisic
 # Both builders hand this spec a tarball built elsewhere: Packit runs
 # packaging/packit-archive.sh, OBS runs tar_scm with submodules enabled. The
@@ -144,11 +144,19 @@ Requires:       pipewire-utils
 Requires:       tesseract-langpack-eng
 Requires:       tesseract-langpack-pol
 Requires:       tesseract-osd
+# ONNX Runtime is dlopen()ed, never linked, so no autodep sees it: it runs
+# PaddleOCR, the default OCR engine (1.20 or newer), and background removal
+# (1.25 or newer, else Settings downloads one). Every Fedora Packit builds for
+# ships 1.20 or newer.
+Requires:       onnxruntime
 %else
 Requires:       pipewire-tools
 Requires:       tesseract-ocr-traineddata-eng
 Requires:       tesseract-ocr-traineddata-pol
 Requires:       tesseract-ocr-traineddata-osd
+# Tumbleweed ships libonnxruntime1, Leap 16.0 nothing: a Recommends installs it
+# where it exists, and Leap reads with Tesseract.
+Recommends:     libonnxruntime1
 %endif
 # Runtime pieces the auto-dep scanner cannot see (dlopened QML modules, the
 # SVG image plugin, the wayland platform plugin). Fedora's monolithic
@@ -217,6 +225,14 @@ appstream-util validate-relax --nonet \
 # here or rpmbuild fails the build on an unpackaged file, which is the right
 # outcome: an rpm without it is an rpm nothing can audit.
 %{_datadir}/unisic/unisic-features.txt
+# The licenses of the stickers compiled into the binary: CC BY 4.0 for the
+# Twemoji art, the Unicode License v3 for their names and groups.
+%license %{_datadir}/unisic/LICENSE.twemoji
+%license %{_datadir}/unisic/LICENSE.unicode
+# The OCR model (PP-OCRv6 tiny, Apache-2.0), read from here by PaddleOcr.cpp.
+%{_datadir}/unisic/models/
+%license %{_datadir}/unisic/LICENSE.paddleocr
+%license %{_datadir}/unisic/NOTICE.paddleocr
 %{_datadir}/applications/app.unisic.Unisic.desktop
 %{_mandir}/man1/unisic.1*
 %{_datadir}/bash-completion/completions/unisic
@@ -226,7 +242,7 @@ appstream-util validate-relax --nonet \
 %{_datadir}/icons/hicolor/scalable/apps/app.unisic.Unisic.svg
 
 %changelog
-* Mon Jul 27 2026 Unisic maintainers <unisic@debondor.com> - 0.8-1
+* Mon Jul 27 2026 Unisic maintainers <contact@unisic.app> - 0.8-1
 - Recording on KDE Plasma runs through KWin's native screencasting, so screen,
   region and window clips start with no screen-picker dialog.
 - X11 sessions gain fast screen recording and native global hotkeys.
@@ -238,7 +254,7 @@ appstream-util validate-relax --nonet \
 - Adds a French translation, a man page, an activity log plus crash report, a
   Flatpak build, AUR packages, and in-app updates for deb/rpm/Arch installs.
 
-* Sun Jul 12 2026 Unisic maintainers <unisic@debondor.com> - 0.6.4-1
+* Sun Jul 12 2026 Unisic maintainers <contact@unisic.app> - 0.6.4-1
 - Fix GNOME capture: the silent-screenshot permission is repaired before
   every portal request (a once-denied GNOME access dialog left a sticky "no"
   that made region capture fail with code 2 forever), and grants now cover
@@ -248,14 +264,14 @@ appstream-util validate-relax --nonet \
 - Release page now ships per-distro rpms (.fedora / .opensuse-tumbleweed /
   .opensuse-leap15.6) that install the app directly and register the COPR
   repo for updates.
-* Sun Jul 12 2026 Unisic maintainers <unisic@debondor.com> - 0.6.3-1
+* Sun Jul 12 2026 Unisic maintainers <contact@unisic.app> - 0.6.3-1
 - openSUSE (Tumbleweed + Leap 15.6) now ships from COPR deandark/Unisic; one
   release rpm installs on Fedora and openSUSE and self-registers the matching
   COPR repo (dnf or zypp) on first install.
 - Step markers get their own size setting, decoupled from the text font size.
 - GNOME: the region-recording border frame is drawn by an XWayland helper
   (mutter has no layer-shell); recording memory use drops measurably.
-* Sun Jul 12 2026 Unisic maintainers <unisic@debondor.com> - 0.6.2-1
+* Sun Jul 12 2026 Unisic maintainers <contact@unisic.app> - 0.6.2-1
 - System theme mirrors the full KDE colorscheme: the Button role drives cards,
   dedicated tooltip base/text roles style tooltips, and the kdeglobals
   positive/negative colours plus the hover decoration feed the accent and
@@ -266,7 +282,7 @@ appstream-util validate-relax --nonet \
 - Drop Flatpak packaging; the native OBS/COPR repositories and the AppImage
   remain the supported install paths.
 
-* Sun Jul 12 2026 Unisic maintainers <unisic@debondor.com> - 0.6.1-1
+* Sun Jul 12 2026 Unisic maintainers <contact@unisic.app> - 0.6.1-1
 - Fix global hotkeys on GNOME: the GlobalShortcuts portal binds carried an
   empty app id for terminal/AppImage launches (identity is pinned per D-Bus
   connection at the first portal call, which Qt makes before app code runs);
@@ -276,13 +292,13 @@ appstream-util validate-relax --nonet \
   (YYYYMMDD-HHMM); hotkeys-unavailable card gains GNOME guidance.
 - Fill 42 missing pl/es/it/en translations (auto-update UI and others).
 
-* Sun Jul 12 2026 Unisic maintainers <unisic@debondor.com> - 0.6.0-1
+* Sun Jul 12 2026 Unisic maintainers <contact@unisic.app> - 0.6.0-1
 - Fully automatic updates: daily GitHub check, AppImage self-swap with idle
   auto-restart, deb/rpm downloads register the OBS/COPR repo on install.
 - New OBS channel home:unisic (Debian 13, Ubuntu 25.10/26.04, Arch,
   Tumbleweed, Leap 16.0); Updates section in Settings.
 
-* Sat Jul 11 2026 Unisic maintainers <unisic@debondor.com> - 0.5.1-1
+* Sat Jul 11 2026 Unisic maintainers <contact@unisic.app> - 0.5.1-1
 - Fix region recording on multi-monitor setups (per-monitor portal restore
   tokens + wrong-monitor stream detection with self-heal).
 - Dedicated Copy-last-capture hotkey replaces the 2s Ctrl+C grab; Ctrl+C on
@@ -290,16 +306,16 @@ appstream-util validate-relax --nonet \
 - Capture-on-release option, separate recordings folder (~/Videos/Unisic),
   trash sound on history deletions.
 
-* Sat Jul 11 2026 Unisic maintainers <unisic@debondor.com> - 0.5.0-1
+* Sat Jul 11 2026 Unisic maintainers <contact@unisic.app> - 0.5.0-1
 - Editable shapes and shape groups, OCR text selection, richer text styling.
 - Spanish and Italian translations (full catalogs, en/pl gaps filled).
 - Separate sound cue when a recording/GIF finishes encoding; custom sounds.
 
-* Fri Jul 10 2026 Unisic maintainers <unisic@debondor.com> - 0.4.0-1
+* Fri Jul 10 2026 Unisic maintainers <contact@unisic.app> - 0.4.0-1
 - Rename app ID to app.unisic.Unisic (unisic.app).
 
-* Fri Jul 10 2026 Unisic maintainers <unisic@debondor.com> - 0.3.1-1
+* Fri Jul 10 2026 Unisic maintainers <contact@unisic.app> - 0.3.1-1
 - Add Unisic to COPR (dnf install/upgrade).
 
-* Fri Jul 10 2026 Unisic maintainers <unisic@debondor.com> - 0.3-1
+* Fri Jul 10 2026 Unisic maintainers <contact@unisic.app> - 0.3-1
 - Initial COPR package.

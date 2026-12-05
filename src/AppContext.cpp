@@ -3750,6 +3750,7 @@ void AppContext::onRecordingFinished(const QString &path, const QString &origin)
         // else every video gets a blank thumbnail in history and the popup.
         const QString posterPath = path + QStringLiteral(".poster.png");
         auto *proc = new QProcess(this);
+        proc->setProperty("recordingPath", path); // not in History yet: the watched folder waits
         const auto completed = std::make_shared<bool>(false);
         connect(proc, &QProcess::finished, this,
                 [this, proc, path, kind, posterPath, completed, origin](int, QProcess::ExitStatus) {

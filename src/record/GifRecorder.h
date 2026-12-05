@@ -124,6 +124,9 @@ public:
     // stop() exercises the stop-flush watchdog + temp-salvage path for real.
     bool devFreezeEncoderForTest();
     void abort();    // discard everything
+    // A file this recorder's ffmpeg is still writing (a recording, a clip, a
+    // session export): it holds still between writes and is not in History yet.
+    bool isWriting(const QString &path) const;
     void saveInstantReplay();
     // The game being played, for the names of the files the ring writes.
     // Empty when none; the session keeps the last game seen while it ran.
@@ -324,6 +327,11 @@ private:
     int m_replayWrap = 0;          // segment_wrap of the running ring
     int m_replayRingSeconds = 0;   // see replayRingSeconds()
     bool m_keepSession = false;    // this ring keeps the whole session
+    // Session segments reported as kept where they lay (their rename failed):
+    // the next ring start of this run must not sweep them.
+    // shortcut: per process only, a restart forgets them; persist if it ever matters.
+    QStringList m_keptInPlace;
+    QString keepFailedSession(const QString &dir);
     QString m_replayGame;          // see setReplayGame
     QString m_sessionGame;
     QString m_windowUuid;

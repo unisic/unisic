@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QMimeData>
+#include <QProcess>
 
 QString AppContext::clipboardUploadKind(const QMimeData *mime)
 {
@@ -95,6 +96,14 @@ void AppContext::startWatchFolder()
         // "Upload to the server" decides its upload: not twice.
         if (m_history->idForFile(path) != 0)
             return;
+        // Nor one Unisic is still writing there: once done it reaches History,
+        // and its own upload switches decide, as for any capture.
+        if (m_recorder->isWriting(path) || m_replay->isWriting(path))
+            return;
+        const QString canonical = QFileInfo(path).canonicalFilePath();
+        for (const QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
+            if (QFileInfo(p->property("recordingPath").toString()).canonicalFilePath() == canonical)
+                return;
         // Checked again at upload time: an entry swapped for a symbolic link
         // after the scan would send a file from outside the chosen folder.
         // This check only keeps the toast quiet; what closes the race is that

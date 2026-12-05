@@ -1,4 +1,5 @@
 #include "GameDetector.h"
+#include "GameMatch.h"
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -99,15 +100,20 @@ void GameDetector::onGameModeGames(const QDBusMessage &reply)
             games.beginStructure();
             games >> pid >> path;
             games.endStructure();
-            QFile comm(QStringLiteral("/proc/%1/comm").arg(pid));
-            if (comm.open(QIODevice::ReadOnly)) {
-                name = QString::fromUtf8(comm.readAll().trimmed());
+            // argv[0], not comm: comm stops at 15 bytes ("steam-runtime-l").
+            QFile cmdline(QStringLiteral("/proc/%1/cmdline").arg(pid));
+            QString candidate;
+            if (cmdline.open(QIODevice::ReadOnly))
+                candidate = GameMatch::gameName(QString::fromUtf8(cmdline.read(4096).split('\0').constFirst()));
+            // A helper alone still roots the process tree the window is found in.
+            if (!GameMatch::notAGame(candidate)) {
+                name = candidate;
+                gamePid = pid;
+            } else if (gamePid == 0) {
                 gamePid = pid;
             }
         }
         games.endArray();
-        if (name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
-            name.chop(4);
     }
     const QString was = game();
     const bool wasRunning = running();

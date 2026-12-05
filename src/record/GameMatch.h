@@ -13,6 +13,40 @@
 // alone. Pure functions, so tests/GameMatchTest.cpp covers every rule.
 namespace GameMatch {
 
+// A process that runs games without being one: the Steam Linux Runtime's
+// helpers (pressure-vessel's launcher, capsule-capture-libs), Wine and the
+// wrappers. libgamemodeauto registers every process it is preloaded into, so
+// these reach GameMode's game list next to the game itself.
+inline bool notAGame(const QString &name)
+{
+    const QString n = name.toLower();
+    static const QStringList exact{QStringLiteral("steam"), QStringLiteral("reaper"), QStringLiteral("gamemoderun"),
+                                   QStringLiteral("bwrap"), QStringLiteral("python3"), QStringLiteral("sh"),
+                                   QStringLiteral("bash"), QStringLiteral("wine"), QStringLiteral("wine64"),
+                                   QStringLiteral("wineserver"), QStringLiteral("wine-preloader"),
+                                   QStringLiteral("wine64-preloader"), QStringLiteral("proton")};
+    return n.isEmpty() || exact.contains(n) || n.startsWith(QLatin1String("steam-runtime"))
+           || n.startsWith(QLatin1String("pressure-vessel")) || n.startsWith(QLatin1String("srt-"))
+           || n.contains(QLatin1String("-linux-gnu-"));
+}
+
+// A game's name from its executable: "FortniteBootstrapper.exe" -> "Fortnite",
+// "Foo-Win64-Shipping" (Unreal) -> "Foo". The launcher a store starts first is
+// named after the game more often than not.
+inline QString gameName(QString exe)
+{
+    exe = exe.mid(exe.lastIndexOf(QRegularExpression(QStringLiteral("[/\\\\]"))) + 1);
+    if (exe.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+        exe.chop(4);
+    static const QRegularExpression suffix(
+        QStringLiteral("(?:-Win(?:64|32|GDK)-Shipping|Bootstrapper|Launcher)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = suffix.match(exe);
+    if (m.hasMatch() && m.capturedStart() >= 2)
+        exe.truncate(m.capturedStart());
+    return exe;
+}
+
 // The exe a Proton launch runs ("python3\0/x/Proton 9.0/proton\0
 // waitforexitandrun\0/games/Foo/Foo.exe"), as "Foo"; empty when it is not one.
 // Steam starts Proton that way, and so do Heroic, Lutris and Bottles through
@@ -25,11 +59,7 @@ inline QString protonGame(const QByteArray &cmdline)
             continue;
         if (args.at(i + 1) != "waitforexitandrun")
             return {};
-        QString exe = QString::fromUtf8(args.at(i + 2));
-        exe = exe.mid(exe.lastIndexOf(QRegularExpression(QStringLiteral("[/\\\\]"))) + 1);
-        if (exe.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
-            exe.chop(4);
-        return exe;
+        return gameName(QString::fromUtf8(args.at(i + 2)));
     }
     return {};
 }

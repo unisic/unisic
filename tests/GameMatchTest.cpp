@@ -20,6 +20,23 @@ private slots:
         QCOMPARE(GameMatch::protonGame(raw("python3\0/x/proton\0run\0/g/setup.exe\0")), QString());
         QCOMPARE(GameMatch::protonGame(raw("python3\0/usr/bin/http.server\0")), QString());
     }
+    void gameNames()
+    {
+        QCOMPARE(GameMatch::gameName(QStringLiteral("Z:\\Epic\\FortniteBootstrapper.exe")), QStringLiteral("Fortnite"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("/g/Foo-Win64-Shipping.exe")), QStringLiteral("Foo"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("Launcher.exe")), QStringLiteral("Launcher"));
+        QCOMPARE(GameMatch::gameName(QStringLiteral("/usr/bin/hl2_linux")), QStringLiteral("hl2_linux"));
+    }
+    void runtimeHelpersAreNotGames()
+    {
+        // What GameMode listed for a Steam game: truncated comms and full argv[0].
+        for (const char *n : {"steam-runtime-l", "steam-runtime-launcher-service", "i386-linux-gnu-",
+                              "x86_64-linux-gnu-capsule-capture-libs", "pressure-vessel-wrap", "wine64-preloader",
+                              "wineserver", "reaper", ""})
+            QVERIFY2(GameMatch::notAGame(QString::fromLatin1(n)), n);
+        QVERIFY(!GameMatch::notAGame(QStringLiteral("Fortnite")));
+        QVERIFY(!GameMatch::notAGame(QStringLiteral("hl2_linux")));
+    }
     void cloudClients()
     {
         QCOMPARE(GameMatch::cloudClient("GeForceNOW\n"), QStringLiteral("GeForce NOW"));

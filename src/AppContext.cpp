@@ -30,6 +30,7 @@
 #include "hotkeys/X11Hotkeys.h"
 #include "record/X11ShmGrabber.h"
 #include "record/GameDetector.h"
+#include "record/GameMatch.h"
 #include <QThread>
 #include "record/AudioCapture.h"
 #include "record/GifRecorder.h"
@@ -378,6 +379,10 @@ AppContext::AppContext(QObject *parent)
         if (gen == m_replayStartGen)
             applyInstantReplayAuto();
     });
+    // Up to 0.8.10-test8 GameMode's Steam Runtime helpers were taken for games.
+    QStringList games = m_settings->recentGames();
+    if (games.removeIf([](const QString &e) { return GameMatch::notAGame(e.section(QLatin1Char('\t'), 1, 1)); }) > 0)
+        m_settings->setRecentGames(games);
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);

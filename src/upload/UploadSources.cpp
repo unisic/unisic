@@ -101,9 +101,15 @@ void AppContext::startWatchFolder()
         if (m_recorder->isWriting(path) || m_replay->isWriting(path))
             return;
         const QString canonical = QFileInfo(path).canonicalFilePath();
-        for (const QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
-            if (QFileInfo(p->property("recordingPath").toString()).canonicalFilePath() == canonical)
+        for (const QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
+            const QString recording = p->property("recordingPath").toString();
+            if (recording.isEmpty())
+                continue;
+            // The poster frame lands beside it, as path + ".poster.png".
+            const QString poster = QFileInfo(recording + QStringLiteral(".poster.png")).canonicalFilePath();
+            if (QFileInfo(recording).canonicalFilePath() == canonical || poster == canonical)
                 return;
+        }
         // Checked again at upload time: an entry swapped for a symbolic link
         // after the scan would send a file from outside the chosen folder.
         // This check only keeps the toast quiet; what closes the race is that

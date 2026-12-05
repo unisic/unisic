@@ -137,15 +137,24 @@ GifRecorder::~GifRecorder()
     }
 }
 
+static const QString kKeptMarker = QStringLiteral("unisic-kept-session");
+
+static bool isKeptSession(const QString &dir)
+{
+    return QFileInfo::exists(dir + QLatin1Char('/') + kKeptMarker);
+}
+
 // Moves a session's segments out of every name a ring start sweeps and says
-// where they now are; a failed rename leaves them in place, protected.
+// where they now are; a failed rename leaves them in place, marked kept.
 QString GifRecorder::keepFailedSession(const QString &dir)
 {
     const QString kept = QFileInfo(dir).path() + QLatin1Char('/') + QCoreApplication::applicationName()
                          + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (QDir().rename(dir, kept))
         return kept;
-    m_keptInPlace << dir;
+    QFile marker(dir + QLatin1Char('/') + kKeptMarker);
+    if (!marker.open(QIODevice::WriteOnly))
+        m_keptInPlace << dir;
     return dir;
 }
 
@@ -965,13 +974,13 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         const QString ringName = QCoreApplication::applicationName() + QStringLiteral("-replay-ring");
         m_replayDir = ringBase + QLatin1Char('/') + ringName;
         // A session exported in place (its rename failed) still owns that name.
-        if (exporting.contains(m_replayDir))
+        if (exporting.contains(m_replayDir) || isKeptSession(m_replayDir))
             m_replayDir += QStringLiteral("-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         QDir(m_replayDir).removeRecursively();
         for (const QString &base : {tmpBase, sessionBase}) {
             for (const QFileInfo &stale : QDir(base).entryInfoList(
                      {ringName + QStringLiteral("-session-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
-                if (!exporting.contains(stale.absoluteFilePath()))
+                if (!exporting.contains(stale.absoluteFilePath()) && !isKeptSession(stale.absoluteFilePath()))
                     QDir(stale.absoluteFilePath()).removeRecursively();
             }
         }
@@ -1854,11 +1863,17 @@ void GifRecorder::saveInstantReplay()
         emit saveProgress(0.4 * done / count);
     });
     connect(watcher, &QFutureWatcherBase::finished, this,
-            [this, watcher, snapshot, titles = m_audioTrackTitles] {
+            [this, watcher, snapshot, titles = m_audioTrackTitles, aborts = m_aborts] {
         const QStringList linked = watcher->future().resultCount() > 0 ? watcher->result() : QStringList();
         watcher->deleteLater();
-        m_replaySnapshot = nullptr;
-        m_replaySnapshotDir.clear();
+        if (m_replaySnapshot == watcher) {
+            m_replaySnapshot = nullptr;
+            m_replaySnapshotDir.clear();
+        }
+        if (aborts != m_aborts) {
+            QDir(snapshot).removeRecursively();
+            return;
+        }
         exportReplaySnapshot(snapshot, linked, titles);
     });
     emit saveProgress(0);
@@ -2600,6 +2615,7 @@ void GifRecorder::convertVideoWith(const QString &encoder)
 
 void GifRecorder::abort()
 {
+    ++m_aborts;
     m_sampler.stop();
     m_maxTimer.stop();
     m_elapsedTick.stop();

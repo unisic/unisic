@@ -328,9 +328,12 @@ private:
     int m_replayRingSeconds = 0;   // see replayRingSeconds()
     bool m_keepSession = false;    // this ring keeps the whole session
     // Session segments reported as kept where they lay (their rename failed):
-    // the next ring start of this run must not sweep them.
-    // shortcut: per process only, a restart forgets them; persist if it ever matters.
+    // no ring start may sweep them. Durable through a marker file inside the
+    // folder; this list covers a folder the marker could not be written to.
     QStringList m_keptInPlace;
+    // Bumped by abort() only: a clip snapshot copy still running then must not
+    // start its export, while a normal stop lets a requested Save finish.
+    quint64 m_aborts = 0;
     QString keepFailedSession(const QString &dir);
     QString m_replayGame;          // see setReplayGame
     QString m_sessionGame;

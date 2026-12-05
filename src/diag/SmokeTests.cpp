@@ -42,6 +42,7 @@
 #include "record/X11ShmGrabber.h"
 #include <QThread>
 #include "record/AudioCapture.h"
+#include "record/GameArt.h"
 #include "record/GifRecorder.h"
 #include "record/VideoQuality.h"
 #include "media/FfmpegUtil.h"
@@ -3231,6 +3232,37 @@ void AppContext::devTestFilename()
                   .arg(m_settings->filenameCounter())
                   .arg(m_settings->dateSubfolders() ? tr("on") : tr("off"),
                        m_settings->stripMetadata() ? tr("on") : tr("off")));
+}
+
+void AppContext::devTestGameArt()
+{
+    if (!devBuild())
+        return;
+    gameArtCheck([this](const QString &result) {
+        showToast(tr("Dev: game picture: %1").arg(result), result.contains(QLatin1String("FAIL")));
+    });
+}
+
+// The SteamGridDB path end to end with the user's key: search, grid, picture
+// saved and readable. A picture already in <app data>/game-art answers from
+// disk, which is the path every later run takes too.
+void AppContext::gameArtCheck(std::function<void(const QString &)> done)
+{
+    const QString apiKey = m_settings->steamGridDbKey();
+    if (apiKey.trimmed().isEmpty()) {
+        done(QStringLiteral("SKIP (no SteamGridDB API key in Settings > Clips)"));
+        return;
+    }
+    auto *art = new GameArt(this);
+    art->fetch(apiKey, QStringLiteral("Portal 2"), [art, done](const QString &path, const QString &error) {
+        art->deleteLater();
+        if (!error.isEmpty())
+            done(QStringLiteral("FAIL (%1)").arg(error));
+        else if (path.isEmpty() || QImage(path).isNull())
+            done(QStringLiteral("FAIL (no picture for Portal 2)"));
+        else
+            done(QStringLiteral("PASS (%1, %2x%3)").arg(path).arg(QImage(path).width()).arg(QImage(path).height()));
+    });
 }
 
 void AppContext::devTestActiveWindowGeometry()
@@ -7081,6 +7113,14 @@ void AppContext::runSmokeTest()
     m_smokeSteps.append([this] {
         trimAudioCheck([this](const QString &result) {
             smokeLog(QStringLiteral("trim audio edit: ") + result);
+            smokeNext();
+        });
+    });
+
+    // 1a6) game pictures: SteamGridDB with the user's key (SKIP without one).
+    m_smokeSteps.append([this] {
+        gameArtCheck([this](const QString &result) {
+            smokeLog(QStringLiteral("game picture (SteamGridDB): ") + result);
             smokeNext();
         });
     });

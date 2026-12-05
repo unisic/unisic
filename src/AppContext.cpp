@@ -30,6 +30,7 @@
 #include "hotkeys/X11Hotkeys.h"
 #include "record/X11ShmGrabber.h"
 #include "record/GameDetector.h"
+#include "record/GameArt.h"
 #include "record/GameMatch.h"
 #include <QThread>
 #include "record/AudioCapture.h"
@@ -384,6 +385,12 @@ AppContext::AppContext(QObject *parent)
     if (games.removeIf([](const QString &e) { return GameMatch::notAGame(e.section(QLatin1Char('\t'), 1, 1)); }) > 0)
         m_settings->setRecentGames(games);
     QTimer::singleShot(3000, this, &AppContext::fillGameCovers);
+    // A key being typed changes on every character: ask once it rests.
+    auto *keyRest = new QTimer(this);
+    keyRest->setSingleShot(true);
+    keyRest->setInterval(1500);
+    connect(keyRest, &QTimer::timeout, this, &AppContext::fillGameCovers);
+    connect(m_settings, &Settings::steamGridDbKeyChanged, keyRest, qOverload<>(&QTimer::start));
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);
@@ -2127,9 +2134,25 @@ void AppContext::onGameChanged(const QString &name)
         fillGameCovers();
 }
 
+// Fills in the picture of a "Recently played" entry that has none yet.
+void AppContext::setGameCover(const QString &name, const QString &cover)
+{
+    if (cover.isEmpty())
+        return;
+    QStringList games = m_settings->recentGames();
+    for (QString &entry : games) {
+        if (entry.section(QLatin1Char('\t'), 1, 1) == name && entry.section(QLatin1Char('\t'), 2, 2).isEmpty()) {
+            entry = entry.section(QLatin1Char('\t'), 0, 1) + QLatin1Char('\t') + cover;
+            m_settings->setRecentGames(games);
+            return;
+        }
+    }
+}
+
 // Art for the "Recently played" entries Steam had none for (Heroic's and
 // Lutris's caches, GameMatch::launcherCover). Costs one parse of Heroic's
-// library lists (a few MB) per round, on a pool thread; nothing goes online.
+// library lists (a few MB) per round, on a pool thread. What none of them
+// has goes to SteamGridDB, only with the user's own key (GameArt).
 void AppContext::fillGameCovers()
 {
     if (m_coverLookup) {
@@ -2148,17 +2171,20 @@ void AppContext::fillGameCovers()
         const QHash<QString, QString> found = watcher->result();
         watcher->deleteLater();
         m_coverLookup = nullptr;
-        QStringList games = m_settings->recentGames();
-        bool changed = false;
-        for (QString &entry : games) {
-            const QString cover = found.value(entry.section(QLatin1Char('\t'), 1, 1));
-            if (!cover.isEmpty() && entry.section(QLatin1Char('\t'), 2, 2).isEmpty()) {
-                entry = entry.section(QLatin1Char('\t'), 0, 1) + QLatin1Char('\t') + cover;
-                changed = true;
+        const QString apiKey = m_settings->steamGridDbKey();
+        for (auto it = found.cbegin(); it != found.cend(); ++it) {
+            if (!it.value().isEmpty()) {
+                setGameCover(it.key(), it.value());
+            } else if (!apiKey.trimmed().isEmpty()) {
+                if (!m_gameArt)
+                    m_gameArt = new GameArt(this);
+                m_gameArt->fetch(apiKey, it.key(), [this, name = it.key()](const QString &path, const QString &error) {
+                    if (!error.isEmpty())
+                        qWarning() << "SteamGridDB picture for" << name << "failed:" << error;
+                    setGameCover(name, path);
+                });
             }
         }
-        if (changed)
-            m_settings->setRecentGames(games);
         if (std::exchange(m_coverAgain, false))
             fillGameCovers();
     });

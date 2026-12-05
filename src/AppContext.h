@@ -363,6 +363,8 @@ public:
     // Drives the settings hover preview without a pointer: show, then withdraw
     // after 3 s exactly as leaving the row does.
     Q_INVOKABLE void devTestActiveWindowGeometry();
+    Q_INVOKABLE void devTestGameArt();
+    void gameArtCheck(std::function<void(const QString &)> done);
     Q_INVOKABLE void devTestCardPreview();
     Q_INVOKABLE void devTestEditor();
     Q_INVOKABLE void devTestEditorZoom();
@@ -1185,6 +1187,7 @@ private:
     void dropReplayStart(); // cancel a pending window lookup, its retry and its hold
     void onGameChanged(const QString &name);
     void fillGameCovers();
+    void setGameCover(const QString &name, const QString &cover);
     void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
     void showClipIndicator(const QString &title, const QString &detail, const QString &tone,
@@ -1393,6 +1396,7 @@ private:
     // The launcher-art lookup for "Recently played" (one at a time, off the
     // GUI thread); a game seen meanwhile asks for another round.
     QObject *m_coverLookup = nullptr;
+    class GameArt *m_gameArt = nullptr; // SteamGridDB, built on first use
     bool m_coverAgain = false;
     QTimer *m_trimTimer = nullptr;
     QTimer *m_updateRestartTimer = nullptr; // retries the idle auto-restart

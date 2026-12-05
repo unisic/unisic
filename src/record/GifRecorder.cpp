@@ -704,6 +704,10 @@ void GifRecorder::openPortalSession()
             fail(tr("Screen sharing was stopped"));
     });
     connect(m_session, &ScreenCastSession::restoreTokenChanged, this, [this](const QString &token) {
+        // A window Unisic named (a game's) is not the user's pick: keep the
+        // manual Window recording's token out of its reach.
+        if (m_source == Window && m_windowNamed)
+            return;
         const QString key = restoreTokenKey(m_source, m_targetScreen);
         if (token.isEmpty())
             m_settings->raw()->remove(key);
@@ -1809,6 +1813,10 @@ void GifRecorder::finishReplayRing()
             session = m_replayDir;
             m_replayDir.clear();
         }
+        // Marked kept before the export owns it: a crash or kill mid-export
+        // must not let the next ring start sweep the only copy.
+        if (!session.isEmpty() && !QFile(session + QLatin1Char('/') + kKeptMarker).open(QIODevice::WriteOnly))
+            m_keptInPlace << session;
     }
     cleanup();
     emit finished({});

@@ -383,6 +383,7 @@ AppContext::AppContext(QObject *parent)
     QStringList games = m_settings->recentGames();
     if (games.removeIf([](const QString &e) { return GameMatch::notAGame(e.section(QLatin1Char('\t'), 1, 1)); }) > 0)
         m_settings->setRecentGames(games);
+    QTimer::singleShot(3000, this, &AppContext::fillGameCovers);
     connect(m_replay, &GifRecorder::replayExportFailed, this, [this](const QString &error) {
         showToast(tr("Instant replay failed: %1").arg(error), true);
         showClipIndicator(tr("Clip not saved"), error, QStringLiteral("error"), 4000);
@@ -2122,6 +2123,51 @@ void AppContext::onGameChanged(const QString &name)
         entry += QLatin1Char('\t') + cover;
     games.prepend(entry);
     m_settings->setRecentGames(games.mid(0, 12));
+    if (cover.isEmpty())
+        fillGameCovers();
+}
+
+// Art for the "Recently played" entries Steam had none for (Heroic's and
+// Lutris's caches, GameMatch::launcherCover). Costs one parse of Heroic's
+// library lists (a few MB) per round, on a pool thread; nothing goes online.
+void AppContext::fillGameCovers()
+{
+    if (m_coverLookup) {
+        m_coverAgain = true;
+        return;
+    }
+    QStringList missing;
+    for (const QString &entry : m_settings->recentGames())
+        if (entry.section(QLatin1Char('\t'), 2, 2).isEmpty())
+            missing << entry.section(QLatin1Char('\t'), 1, 1);
+    if (missing.isEmpty())
+        return;
+    auto *watcher = new QFutureWatcher<QHash<QString, QString>>(this);
+    m_coverLookup = watcher;
+    connect(watcher, &QFutureWatcher<QHash<QString, QString>>::finished, this, [this, watcher] {
+        const QHash<QString, QString> found = watcher->result();
+        watcher->deleteLater();
+        m_coverLookup = nullptr;
+        QStringList games = m_settings->recentGames();
+        bool changed = false;
+        for (QString &entry : games) {
+            const QString cover = found.value(entry.section(QLatin1Char('\t'), 1, 1));
+            if (!cover.isEmpty() && entry.section(QLatin1Char('\t'), 2, 2).isEmpty()) {
+                entry = entry.section(QLatin1Char('\t'), 0, 1) + QLatin1Char('\t') + cover;
+                changed = true;
+            }
+        }
+        if (changed)
+            m_settings->setRecentGames(games);
+        if (std::exchange(m_coverAgain, false))
+            fillGameCovers();
+    });
+    watcher->setFuture(QtConcurrent::run([missing] {
+        QHash<QString, QString> found;
+        for (const QString &name : missing)
+            found.insert(name, GameMatch::launcherCover(name));
+        return found;
+    }));
 }
 
 // A detector kept alive by a running ring answers in any mode: only "game" asks it.

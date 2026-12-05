@@ -1,13 +1,20 @@
 #pragma once
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <initializer_list>
+#include <algorithm>
+#include <utility>
 
 // What a running process says about a game, from its /proc comm and cmdline
 // alone. Pure functions, so tests/GameMatchTest.cpp covers every rule.
@@ -217,5 +224,112 @@ inline QString gfnGame(const QByteArray &chunk, QString current)
         }
     }
     return current;
+}
+
+// A name reduced to what two spellings of it share: "Assassin's Creed® II"
+// and "AssassinsCreedII" give the same key.
+inline QString nameKey(const QString &name)
+{
+    QString key;
+    for (const QChar c : name)
+        if (c.isLetterOrNumber())
+            key += c.toLower();
+    return key;
+}
+
+// The art URLs Heroic lists for a game (Epic, GOG, Amazon) in one of its
+// store_cache/*_library.json files, wide pictures first; the game is matched
+// by title, store id, folder or executable name.
+inline QStringList heroicArtUrls(const QByteArray &libraryJson, const QString &name)
+{
+    // A store launcher's exe name as stored before 0.8.10 matches too.
+    const QString want = nameKey(name), wantGame = nameKey(gameName(name));
+    const QJsonObject root = QJsonDocument::fromJson(libraryJson).object();
+    const QJsonArray games = root.contains(QLatin1String("library")) ? root.value(QLatin1String("library")).toArray()
+                                                                       : root.value(QLatin1String("games")).toArray();
+    for (const QJsonValue &value : games) {
+        const QJsonObject game = value.toObject();
+        const QString exe = game.value(QLatin1String("install")).toObject().value(QLatin1String("executable")).toString();
+        const QStringList names{game.value(QLatin1String("title")).toString(), game.value(QLatin1String("app_name")).toString(),
+                                game.value(QLatin1String("folder_name")).toString(), exe.isEmpty() ? QString() : gameName(exe)};
+        if (want.isEmpty() || !std::ranges::any_of(names, [&](const QString &n) {
+                const QString key = nameKey(n);
+                return key == want || key == wantGame;
+            }))
+            continue;
+        QStringList urls;
+        for (const char *key : {"art_cover", "art_background", "art_square"}) {
+            const QString url = game.value(QLatin1String(key)).toString();
+            if (!url.isEmpty())
+                urls << url << url + QStringLiteral("?h=400&resize=1&w=300"); // Heroic's grid size for Epic art
+        }
+        return urls;
+    }
+    return {};
+}
+
+// The Lutris slug of a game, from one of its games/<slug>-<id>.yml configs:
+// matched by the slug itself or by the executable the config runs.
+inline QString lutrisSlug(const QString &configFile, const QByteArray &yml, const QString &name)
+{
+    const QString want = nameKey(name);
+    QString slug = QFileInfo(configFile).completeBaseName();
+    slug.remove(QRegularExpression(QStringLiteral("-\\d+$")));
+    if (want.isEmpty() || slug.isEmpty())
+        return {};
+    if (nameKey(slug) == want)
+        return slug;
+    static const QRegularExpression exeLine(QStringLiteral("^\\s*exe:\\s*['\"]?([^'\"\\n]+)"),
+                                            QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch m = exeLine.match(QString::fromUtf8(yml));
+    return m.hasMatch() && nameKey(gameName(m.captured(1).trimmed())) == want ? slug : QString();
+}
+
+// A picture of any game from what its launcher keeps on disk, "" when none
+// has one: Heroic's image cache (files named by the SHA-256 of the art URL)
+// and Lutris's cover art. Steam's own art is steamCover(). Reads a few MB of
+// Heroic's library lists, so it runs off the GUI thread.
+inline QString launcherCover(const QString &name)
+{
+    const QString home = QDir::homePath();
+    const auto readAll = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.read(32 << 20) : QByteArray();
+    };
+    QStringList heroic{home + QStringLiteral("/.config/heroic"),
+                       home + QStringLiteral("/.var/app/com.heroicgameslauncher.hgl/config/heroic")};
+    if (const QString appData = qEnvironmentVariable("APPDATA"); !appData.isEmpty())
+        heroic << appData + QStringLiteral("/heroic"); // Windows
+    for (const QString &root : std::as_const(heroic)) {
+        if (!QFileInfo::exists(root + QStringLiteral("/images-cache")))
+            continue;
+        for (const char *store : {"legendary_library.json", "gog_library.json", "nile_library.json"}) {
+            const QByteArray json = readAll(root + QStringLiteral("/store_cache/") + QLatin1String(store));
+            for (const QString &url : heroicArtUrls(json, name)) {
+                const QString file = root + QStringLiteral("/images-cache/")
+                                     + QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex());
+                if (QFileInfo(file).size() > 0)
+                    return file;
+            }
+        }
+    }
+    const QString flatpak = home + QStringLiteral("/.var/app/net.lutris.Lutris");
+    for (const auto &[config, data] : {std::pair{home + QStringLiteral("/.config/lutris"), home + QStringLiteral("/.local/share/lutris")},
+                                       std::pair{flatpak + QStringLiteral("/config/lutris"), flatpak + QStringLiteral("/data/lutris")}}) {
+        for (const QString &dir : {config + QStringLiteral("/games"), data + QStringLiteral("/games")}) {
+            for (const QFileInfo &yml : QDir(dir).entryInfoList({QStringLiteral("*.yml")}, QDir::Files)) {
+                const QString slug = lutrisSlug(yml.fileName(), readAll(yml.filePath()).left(64 * 1024), name);
+                if (slug.isEmpty())
+                    continue;
+                for (const QString &art : {data + QStringLiteral("/coverart/"), data + QStringLiteral("/banners/"),
+                                           home + QStringLiteral("/.cache/lutris/coverart/"),
+                                           home + QStringLiteral("/.cache/lutris/banners/")})
+                    for (const char *ext : {".jpg", ".png"})
+                        if (QFileInfo::exists(art + slug + QLatin1String(ext)))
+                            return art + slug + QLatin1String(ext);
+            }
+        }
+    }
+    return {};
 }
 }

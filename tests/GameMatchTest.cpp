@@ -37,6 +37,28 @@ private slots:
         QVERIFY(!GameMatch::notAGame(QStringLiteral("Fortnite")));
         QVERIFY(!GameMatch::notAGame(QStringLiteral("hl2_linux")));
     }
+    void launcherArt()
+    {
+        QCOMPARE(GameMatch::nameKey(QStringLiteral("Assassin's Creed® II")), QStringLiteral("assassinscreedii"));
+        // No raw string literals here: moc's tokenizer mis-reads them.
+        const QByteArray heroic = "{\"library\":[{\"title\":\"Other\",\"art_cover\":\"https://x/o\"},"
+                                  "{\"title\":\"Fortnite\",\"art_cover\":\"https://x/wide\",\"art_square\":\"https://x/sq\","
+                                  "\"install\":{\"executable\":\"FortniteGame/Binaries/Win64/FortniteBootstrapper.exe\"}}]}";
+        const QStringList urls = GameMatch::heroicArtUrls(heroic, QStringLiteral("Fortnite"));
+        QCOMPARE(urls.value(0), QStringLiteral("https://x/wide"));
+        QCOMPARE(urls.value(2), QStringLiteral("https://x/sq"));
+        QVERIFY(GameMatch::heroicArtUrls(heroic, QStringLiteral("Unknown")).isEmpty());
+        QCOMPARE(GameMatch::heroicArtUrls("{\"games\":[{\"title\":\"Witcher 3\",\"art_cover\":\"u\"}]}",
+                                          QStringLiteral("witcher3")).size(), 2);
+        QCOMPARE(GameMatch::heroicArtUrls(heroic, QStringLiteral("FortniteBootstrapper")).value(0), QStringLiteral("https://x/wide"));
+
+        QCOMPARE(GameMatch::lutrisSlug(QStringLiteral("the-witcher-3-1712345678.yml"), {}, QStringLiteral("The Witcher 3")),
+                 QStringLiteral("the-witcher-3"));
+        QCOMPARE(GameMatch::lutrisSlug(QStringLiteral("league-of-legends-17.yml"),
+                                       "game:\n  exe: /games/lol/drive_c/Riot Games/LeagueClient.exe\n", QStringLiteral("LeagueClient")),
+                 QStringLiteral("league-of-legends"));
+        QVERIFY(GameMatch::lutrisSlug(QStringLiteral("doom-1.yml"), "game:\n  exe: doom.exe\n", QStringLiteral("Quake")).isEmpty());
+    }
     void cloudClients()
     {
         QCOMPARE(GameMatch::cloudClient("GeForceNOW\n"), QStringLiteral("GeForce NOW"));

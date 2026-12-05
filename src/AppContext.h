@@ -1184,6 +1184,7 @@ private:
     void startReplayRing(bool hold);
     void dropReplayStart(); // cancel a pending window lookup, its retry and its hold
     void onGameChanged(const QString &name);
+    void fillGameCovers();
     void setSaveProgress(qreal p, const void *job);
     // The on-screen clip pill (Settings > Clips > indicator); see ClipOsd.
     void showClipIndicator(const QString &title, const QString &detail, const QString &tone,
@@ -1389,6 +1390,10 @@ private:
     // Bumped whenever the watched folder changes or turns off: work handed
     // over by an earlier watch carries the old value and sends nothing.
     quint64 m_watchEpoch = 0;
+    // The launcher-art lookup for "Recently played" (one at a time, off the
+    // GUI thread); a game seen meanwhile asks for another round.
+    QObject *m_coverLookup = nullptr;
+    bool m_coverAgain = false;
     QTimer *m_trimTimer = nullptr;
     QTimer *m_updateRestartTimer = nullptr; // retries the idle auto-restart
     // Newest screenshot, encoded off-thread (megabytes, not a pinned 4K

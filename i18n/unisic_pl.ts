@@ -135,8 +135,8 @@
         <translation>Zapisywanie powtórki błyskawicznej…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2300"/>
-        <location filename="../src/AppContext.cpp" line="2320"/>
+        <location filename="../src/AppContext.cpp" line="2305"/>
+        <location filename="../src/AppContext.cpp" line="2325"/>
         <source>Recording in %1…</source>
         <translation>Nagrywanie za %1…</translation>
     </message>
@@ -387,8 +387,8 @@
         <translation>Dev: łączenie przewijania: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4774"/>
-        <location filename="../src/AppContext.cpp" line="4897"/>
+        <location filename="../src/AppContext.cpp" line="4782"/>
+        <location filename="../src/AppContext.cpp" line="4905"/>
         <location filename="../src/diag/SmokeTests.cpp" line="1629"/>
         <source>Mix</source>
         <translation>Miks</translation>
@@ -430,7 +430,7 @@
         <translation>Dev: lupa pikselowa: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7072"/>
+        <location filename="../src/AppContext.cpp" line="7085"/>
         <location filename="../src/diag/SmokeTests.cpp" line="2884"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6518"/>
         <source>Quit</source>
@@ -467,27 +467,27 @@
         <translation>Dev: aktualizacja instalatora: FAIL (%1)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2732"/>
+        <location filename="../src/AppContext.cpp" line="2737"/>
         <source>recording</source>
         <translation>nagrywanie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2734"/>
+        <location filename="../src/AppContext.cpp" line="2739"/>
         <source>capture in progress</source>
         <translation>trwa przechwytywanie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2736"/>
+        <location filename="../src/AppContext.cpp" line="2741"/>
         <source>selection overlay open</source>
         <translation>otwarta nakładka zaznaczania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2738"/>
+        <location filename="../src/AppContext.cpp" line="2743"/>
         <source>editor windows open</source>
         <translation>otwarte okna edytora</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2740"/>
+        <location filename="../src/AppContext.cpp" line="2745"/>
         <source>main window visible</source>
         <translation>widoczne okno główne</translation>
     </message>
@@ -586,7 +586,7 @@
         <translation>Zapisz zrzut (test dev)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3954"/>
+        <location filename="../src/AppContext.cpp" line="3962"/>
         <location filename="../src/diag/SmokeTests.cpp" line="3209"/>
         <source>Images (*.png *.jpg *.jpeg *.webp)</source>
         <translation>Obrazy (*.png *.jpg *.jpeg *.webp)</translation>
@@ -830,13 +830,13 @@
         <translation type="vanished">Dev: skróty X11: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3952"/>
+        <location filename="../src/AppContext.cpp" line="3960"/>
         <source>Save capture</source>
         <translation>Zapisz zrzut</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3939"/>
-        <location filename="../src/AppContext.cpp" line="3958"/>
+        <location filename="../src/AppContext.cpp" line="3947"/>
+        <location filename="../src/AppContext.cpp" line="3966"/>
         <source>Could not save to %1</source>
         <translation>Nie udało się zapisać do %1</translation>
     </message>
@@ -914,27 +914,27 @@
         <translation type="vanished">Opcjonalne. Zainstaluj „wl-clipboard”, aby kopiowanie do schowka na Wayland było najbardziej niezawodne.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2601"/>
+        <location filename="../src/AppContext.cpp" line="2606"/>
         <source>OCR language pack</source>
         <translation>Pakiet językowy OCR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2602"/>
+        <location filename="../src/AppContext.cpp" line="2607"/>
         <source>Found - text recognition (OCR) is ready.</source>
         <translation>Znaleziono - rozpoznawanie tekstu (OCR) jest gotowe.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2603"/>
+        <location filename="../src/AppContext.cpp" line="2608"/>
         <source>Missing. OCR is built in but no Tesseract language pack is installed. Install one, e.g. &quot;tesseract-langpack-eng&quot;.</source>
         <translation>Brak. OCR jest wbudowany, ale nie zainstalowano żadnego pakietu językowego Tesseract. Zainstaluj jakiś, np. „tesseract-langpack-eng”.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2606"/>
+        <location filename="../src/AppContext.cpp" line="2611"/>
         <source>OCR auto-language (osd)</source>
         <translation>Automatyczny język OCR (osd)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2607"/>
+        <location filename="../src/AppContext.cpp" line="2612"/>
         <source>Found - OCR detects the script of each capture automatically.</source>
         <translation>Znaleziono - OCR sam wykrywa pismo każdego zrzutu.</translation>
     </message>
@@ -1001,74 +1001,74 @@
         <translation>Dev: silnik OCR: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4076"/>
+        <location filename="../src/AppContext.cpp" line="4084"/>
         <source>No capture to copy yet</source>
         <translation>Nie ma jeszcze zrzutu do skopiowania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4117"/>
+        <location filename="../src/AppContext.cpp" line="4125"/>
         <source>%1 failed, uploaded to %2. %3</source>
         <translation>Nie udało się: %1, wysłano na %2. %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4128"/>
+        <location filename="../src/AppContext.cpp" line="4136"/>
         <source>%1 failed, uploaded to %2, link copied. %3</source>
         <translation>Nie udało się: %1, wysłano na %2, link skopiowany. %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4132"/>
+        <location filename="../src/AppContext.cpp" line="4140"/>
         <source>%1 failed, uploaded to %2: %3. %4</source>
         <translation>Nie udało się: %1, wysłano na %2: %3. %4</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4967"/>
+        <location filename="../src/AppContext.cpp" line="4975"/>
         <source>Can&apos;t open %1 for editing</source>
         <translation>Nie można otworzyć %1 do edycji</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4977"/>
+        <location filename="../src/AppContext.cpp" line="4985"/>
         <source>Can&apos;t open %1 for preview</source>
         <translation>Nie można otworzyć %1 do podglądu</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5150"/>
+        <location filename="../src/AppContext.cpp" line="5158"/>
         <source>Add capture sound</source>
         <translation>Dodaj dźwięk przechwytywania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5157"/>
+        <location filename="../src/AppContext.cpp" line="5165"/>
         <source>Unsupported sound format (use WAV or OGG)</source>
         <translation>Nieobsługiwany format dźwięku (użyj WAV lub OGG)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5166"/>
+        <location filename="../src/AppContext.cpp" line="5174"/>
         <source>Could not copy the sound file</source>
         <translation>Nie udało się skopiować pliku dźwiękowego</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5170"/>
+        <location filename="../src/AppContext.cpp" line="5178"/>
         <source>Added capture sound &quot;%1&quot;</source>
         <translation>Dodano dźwięk przechwytywania &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5178"/>
+        <location filename="../src/AppContext.cpp" line="5186"/>
         <source>Can&apos;t open %1 to copy</source>
         <translation>Nie można otworzyć %1 do skopiowania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5189"/>
-        <location filename="../src/AppContext.cpp" line="6147"/>
+        <location filename="../src/AppContext.cpp" line="5197"/>
+        <location filename="../src/AppContext.cpp" line="6160"/>
         <source>Save the capture first to copy its file path</source>
         <translation>Najpierw zapisz przechwycenie, aby skopiować jego ścieżkę pliku</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5463"/>
+        <location filename="../src/AppContext.cpp" line="5476"/>
         <source>Couldn&apos;t open preview</source>
         <translation>Nie udało się otworzyć podglądu</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5882"/>
-        <location filename="../src/AppContext.cpp" line="5968"/>
+        <location filename="../src/AppContext.cpp" line="5895"/>
+        <location filename="../src/AppContext.cpp" line="5981"/>
         <source>Saved as PNG to keep transparency</source>
         <translation>Zapisano jako PNG, aby zachować przezroczystość</translation>
     </message>
@@ -1077,22 +1077,22 @@
         <translation type="vanished">Brak poprawnego linku do zamiany na kod QR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6123"/>
+        <location filename="../src/AppContext.cpp" line="6136"/>
         <source>Could not create QR code</source>
         <translation>Nie udało się utworzyć kodu QR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6127"/>
+        <location filename="../src/AppContext.cpp" line="6140"/>
         <source>QR code preview</source>
         <translation>Podgląd kodu QR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6167"/>
+        <location filename="../src/AppContext.cpp" line="6180"/>
         <source>Save or upload the capture first to copy it as a link</source>
         <translation>Najpierw zapisz lub prześlij przechwycenie, aby skopiować je jako link</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4048"/>
+        <location filename="../src/AppContext.cpp" line="4056"/>
         <source>Could not encode the capture</source>
         <translation>Nie można zakodować przechwycenia</translation>
     </message>
@@ -1118,195 +1118,195 @@
         <translation type="vanished">Aktywne okno jest poza ekranem - nie ma czego nagrywać.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4276"/>
+        <location filename="../src/AppContext.cpp" line="4284"/>
         <source>Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif)</source>
         <translation>Obrazy (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4277"/>
+        <location filename="../src/AppContext.cpp" line="4285"/>
         <source>Recordings (*.mp4 *.webm *.gif *.mkv *.mov)</source>
         <translation>Nagrania (*.mp4 *.webm *.gif *.mkv *.mov)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4278"/>
+        <location filename="../src/AppContext.cpp" line="4286"/>
         <source>Images and recordings (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif *.mp4 *.webm *.gif *.mkv *.mov)</source>
         <translation>Obrazy i nagrania (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif *.mp4 *.webm *.gif *.mkv *.mov)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4280"/>
-        <location filename="../src/upload/UploadSources.cpp" line="51"/>
+        <location filename="../src/AppContext.cpp" line="4288"/>
+        <location filename="../src/upload/UploadSources.cpp" line="52"/>
         <source>All files (*)</source>
         <translation>Wszystkie pliki (*)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4285"/>
+        <location filename="../src/AppContext.cpp" line="4293"/>
         <source>Open an image to edit</source>
         <translation>Otwórz obraz do edycji</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4288"/>
+        <location filename="../src/AppContext.cpp" line="4296"/>
         <source>Open a recording to trim</source>
         <translation>Otwórz nagranie do przycięcia</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4308"/>
-        <location filename="../src/AppContext.cpp" line="5690"/>
-        <location filename="../src/upload/UploadSources.cpp" line="61"/>
+        <location filename="../src/AppContext.cpp" line="4316"/>
+        <location filename="../src/AppContext.cpp" line="5703"/>
+        <location filename="../src/upload/UploadSources.cpp" line="62"/>
         <source>Can&apos;t find %1</source>
         <translation>Nie można znaleźć %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4315"/>
-        <location filename="../src/AppContext.cpp" line="4368"/>
+        <location filename="../src/AppContext.cpp" line="4323"/>
+        <location filename="../src/AppContext.cpp" line="4376"/>
         <source>Unisic opens files, not folders</source>
         <translation>Unisic otwiera pliki, nie foldery</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4345"/>
+        <location filename="../src/AppContext.cpp" line="4353"/>
         <source>Unisic can only open files from this computer</source>
         <translation>Unisic może otwierać tylko pliki z tego komputera</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4346"/>
+        <location filename="../src/AppContext.cpp" line="4354"/>
         <source>Nothing to open in that drop</source>
         <translation>Nie upuszczono niczego do otwarcia</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4389"/>
+        <location filename="../src/AppContext.cpp" line="4397"/>
         <source>Opened %1. Drop one file at a time to open the others.</source>
         <translation>Otwarto %1. Upuszczaj po jednym pliku, aby otworzyć pozostałe.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4391"/>
+        <location filename="../src/AppContext.cpp" line="4399"/>
         <source>Opened %1. Nothing else in that drop is a file Unisic can open.</source>
         <translation>Otwarto %1. Pozostałych upuszczonych plików Unisic nie potrafi otworzyć.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4421"/>
-        <location filename="../src/upload/UploadSources.cpp" line="163"/>
+        <location filename="../src/AppContext.cpp" line="4429"/>
+        <location filename="../src/upload/UploadSources.cpp" line="173"/>
         <source>The clipboard is empty</source>
         <translation>Schowek jest pusty</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4456"/>
+        <location filename="../src/AppContext.cpp" line="4464"/>
         <source>The clipboard holds no image to paste</source>
         <translation>W schowku nie ma obrazu do wklejenia</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5304"/>
+        <location filename="../src/AppContext.cpp" line="5317"/>
         <source>Could not encode %1 for upload</source>
         <translation>Nie udało się zakodować %1 do wysyłki</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5526"/>
+        <location filename="../src/AppContext.cpp" line="5539"/>
         <source>Upload to %1 failed: %2</source>
         <translation>Wysyłanie na %1 nie powiodło się: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5694"/>
+        <location filename="../src/AppContext.cpp" line="5707"/>
         <source>Already a %1 file</source>
         <translation>To już jest plik %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5703"/>
+        <location filename="../src/AppContext.cpp" line="5716"/>
         <source>%1 is animated. Trim it instead</source>
         <translation>%1 jest animowany. Przytnij go zamiast tego</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5708"/>
+        <location filename="../src/AppContext.cpp" line="5721"/>
         <source>Can&apos;t read %1</source>
         <translation>Nie można odczytać %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5721"/>
+        <location filename="../src/AppContext.cpp" line="5734"/>
         <source>Couldn&apos;t convert %1</source>
         <translation>Nie udało się przekonwertować %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5816"/>
+        <location filename="../src/AppContext.cpp" line="5829"/>
         <source>Over %1 MB, so it was converted to %2 (%3 instead of %4)</source>
         <translation>Ponad %1 MB, więc plik przekonwertowano do %2 (%3 zamiast %4)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5835"/>
+        <location filename="../src/AppContext.cpp" line="5848"/>
         <source>GIF needs ffmpeg. Use Save as to write another format</source>
         <translation>GIF wymaga ffmpeg. Użyj Zapisz jako, aby zapisać w innym formacie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5836"/>
+        <location filename="../src/AppContext.cpp" line="5849"/>
         <source>Can&apos;t write %1 back as %2. Use Save as</source>
         <translation>Nie można zapisać %1 z powrotem jako %2. Użyj Zapisz jako</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5846"/>
-        <location filename="../src/AppContext.cpp" line="5851"/>
-        <location filename="../src/AppContext.cpp" line="5911"/>
-        <location filename="../src/AppContext.cpp" line="5916"/>
+        <location filename="../src/AppContext.cpp" line="5859"/>
+        <location filename="../src/AppContext.cpp" line="5864"/>
+        <location filename="../src/AppContext.cpp" line="5924"/>
+        <location filename="../src/AppContext.cpp" line="5929"/>
         <source>Can&apos;t write %1</source>
         <translation>Nie można zapisać %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5884"/>
-        <location filename="../src/AppContext.cpp" line="5970"/>
+        <location filename="../src/AppContext.cpp" line="5897"/>
+        <location filename="../src/AppContext.cpp" line="5983"/>
         <source>GIF needs ffmpeg. Saved as PNG</source>
         <translation>GIF wymaga ffmpeg. Zapisano jako PNG</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5886"/>
-        <location filename="../src/AppContext.cpp" line="5972"/>
+        <location filename="../src/AppContext.cpp" line="5899"/>
+        <location filename="../src/AppContext.cpp" line="5985"/>
         <source>%1 could not hold this image. Saved as PNG</source>
         <translation>%1 nie pomieścił tego obrazu. Zapisano jako PNG</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6177"/>
+        <location filename="../src/AppContext.cpp" line="6190"/>
         <source>Unknown copy format</source>
         <translation>Nieznany format kopiowania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6252"/>
+        <location filename="../src/AppContext.cpp" line="6265"/>
         <source>Export Unisic settings</source>
         <translation>Eksportuj ustawienia Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6254"/>
-        <location filename="../src/AppContext.cpp" line="6265"/>
+        <location filename="../src/AppContext.cpp" line="6267"/>
+        <location filename="../src/AppContext.cpp" line="6278"/>
         <source>Unisic settings (*.json)</source>
         <translation>Ustawienia Unisic (*.json)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6258"/>
+        <location filename="../src/AppContext.cpp" line="6271"/>
         <source>Settings exported</source>
         <translation>Ustawienia wyeksportowane</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6264"/>
+        <location filename="../src/AppContext.cpp" line="6277"/>
         <source>Import Unisic settings</source>
         <translation>Importuj ustawienia Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6269"/>
-        <location filename="../src/AppContext.cpp" line="6462"/>
+        <location filename="../src/AppContext.cpp" line="6282"/>
+        <location filename="../src/AppContext.cpp" line="6475"/>
         <source>Settings imported</source>
         <translation>Ustawienia zaimportowane</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6284"/>
-        <location filename="../src/AppContext.cpp" line="6318"/>
+        <location filename="../src/AppContext.cpp" line="6297"/>
+        <location filename="../src/AppContext.cpp" line="6331"/>
         <source>None of the selected captures are saved on disk.</source>
         <translation>Żaden z zaznaczonych zrzutów nie jest zapisany na dysku.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6288"/>
+        <location filename="../src/AppContext.cpp" line="6301"/>
         <source>Export captures to ZIP</source>
         <translation>Eksportuj zrzuty do ZIP</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6290"/>
+        <location filename="../src/AppContext.cpp" line="6303"/>
         <source>ZIP archive (*.zip)</source>
         <translation>Archiwum ZIP (*.zip)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6293"/>
+        <location filename="../src/AppContext.cpp" line="6306"/>
         <source>Exporting %1 captures…</source>
         <translation>Eksportowanie %1 zrzutów…</translation>
     </message>
@@ -1321,7 +1321,7 @@
         <translation>Nie udało się utworzyć folderu tymczasowego: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6347"/>
+        <location filename="../src/AppContext.cpp" line="6360"/>
         <source>Exported %1 captures to %2</source>
         <translation>Wyeksportowano %1 zrzutów do %2</translation>
     </message>
@@ -1342,39 +1342,39 @@
         <translation>Nie udało się uruchomić programu „zip”.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6390"/>
-        <location filename="../src/AppContext.cpp" line="6401"/>
+        <location filename="../src/AppContext.cpp" line="6403"/>
+        <location filename="../src/AppContext.cpp" line="6414"/>
         <source>Cannot write %1</source>
         <translation>Nie można zapisać %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6404"/>
+        <location filename="../src/AppContext.cpp" line="6417"/>
         <source>Settings exported to %1</source>
         <translation>Ustawienia wyeksportowane do %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6413"/>
+        <location filename="../src/AppContext.cpp" line="6426"/>
         <source>Cannot read %1</source>
         <translation>Nie można odczytać %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6416"/>
+        <location filename="../src/AppContext.cpp" line="6429"/>
         <source>Not a Unisic settings file</source>
         <translation>To nie jest plik ustawień Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6461"/>
+        <location filename="../src/AppContext.cpp" line="6474"/>
         <source>Settings imported. The external action is off: check its command, then switch it on</source>
         <translation>Ustawienia zaimportowane. Zewnętrzna akcja jest wyłączona: sprawdź jej polecenie i włącz ją</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6473"/>
-        <location filename="../src/AppContext.cpp" line="7051"/>
+        <location filename="../src/AppContext.cpp" line="6486"/>
+        <location filename="../src/AppContext.cpp" line="7064"/>
         <source>Capture scrolling region</source>
         <translation>Przechwyć przewijany obszar</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6474"/>
+        <location filename="../src/AppContext.cpp" line="6487"/>
         <source>Capture active window</source>
         <translation>Przechwyć aktywne okno</translation>
     </message>
@@ -1383,77 +1383,77 @@
         <translation type="vanished">Nagraj aktywne okno (start/stop)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6484"/>
-        <location filename="../src/AppContext.cpp" line="7053"/>
+        <location filename="../src/AppContext.cpp" line="6497"/>
+        <location filename="../src/AppContext.cpp" line="7066"/>
         <source>Measure</source>
         <translation>Pomiar</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7054"/>
+        <location filename="../src/AppContext.cpp" line="7067"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6516"/>
         <source>Select text…</source>
         <translation>Zaznacz tekst…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6480"/>
-        <location filename="../src/AppContext.cpp" line="7056"/>
+        <location filename="../src/AppContext.cpp" line="6493"/>
+        <location filename="../src/AppContext.cpp" line="7069"/>
         <source>Record video (full screen)</source>
         <translation>Nagraj wideo (pełny ekran)</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="79"/>
-        <location filename="../src/AppContext.cpp" line="3816"/>
+        <location filename="../src/AppContext.cpp" line="3822"/>
         <source>Clip saved</source>
         <translation>Klip zapisany</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3820"/>
+        <location filename="../src/AppContext.cpp" line="3826"/>
         <source>Session saved</source>
         <translation>Sesja zapisana</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6481"/>
-        <location filename="../src/AppContext.cpp" line="7059"/>
+        <location filename="../src/AppContext.cpp" line="6494"/>
+        <location filename="../src/AppContext.cpp" line="7072"/>
         <source>Record GIF (full screen)</source>
         <translation>Nagraj GIF (pełny ekran)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6612"/>
+        <location filename="../src/AppContext.cpp" line="6625"/>
         <source>Couldn&apos;t restore the Unisic shortcuts in %1: %2</source>
         <translation>Nie udało się przywrócić skrótów Unisic w %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7060"/>
+        <location filename="../src/AppContext.cpp" line="7073"/>
         <source>Start instant replay</source>
         <translation>Rozpocznij instant replay</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7061"/>
+        <location filename="../src/AppContext.cpp" line="7074"/>
         <source>Save instant replay</source>
         <translation>Zapisz instant replay</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7189"/>
+        <location filename="../src/AppContext.cpp" line="7202"/>
         <source>Restart to update to Unisic %1</source>
         <translation>Uruchom ponownie, aby zaktualizować do Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7195"/>
+        <location filename="../src/AppContext.cpp" line="7208"/>
         <source>Install update to Unisic %1</source>
         <translation>Zainstaluj aktualizację Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7199"/>
+        <location filename="../src/AppContext.cpp" line="7212"/>
         <source>Update available - Unisic %1</source>
         <translation>Dostępna aktualizacja - Unisic %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7471"/>
+        <location filename="../src/AppContext.cpp" line="7484"/>
         <source>Could not copy the icon into %1</source>
         <translation>Nie udało się skopiować ikony do %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7477"/>
+        <location filename="../src/AppContext.cpp" line="7490"/>
         <source>Icon added to your tray icons</source>
         <translation>Ikona dodana do ikon zasobnika</translation>
     </message>
@@ -1490,23 +1490,23 @@
         <translation>Przechwytywanie nie powiodło się: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6471"/>
-        <location filename="../src/AppContext.cpp" line="7046"/>
+        <location filename="../src/AppContext.cpp" line="6484"/>
+        <location filename="../src/AppContext.cpp" line="7059"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6517"/>
         <source>Capture full screen</source>
         <translation>Przechwyć pełny ekran</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6472"/>
-        <location filename="../src/AppContext.cpp" line="7045"/>
+        <location filename="../src/AppContext.cpp" line="6485"/>
+        <location filename="../src/AppContext.cpp" line="7058"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6516"/>
         <source>Capture region</source>
         <translation>Przechwyć obszar</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4080"/>
-        <location filename="../src/AppContext.cpp" line="6135"/>
-        <location filename="../src/AppContext.cpp" line="6155"/>
+        <location filename="../src/AppContext.cpp" line="4088"/>
+        <location filename="../src/AppContext.cpp" line="6148"/>
+        <location filename="../src/AppContext.cpp" line="6168"/>
         <source>Copied to clipboard</source>
         <translation>Skopiowano do schowka</translation>
     </message>
@@ -1543,61 +1543,61 @@
         <translation>Dev: wystylizowane karty są wyłączone - używam natywnego powiadomienia pulpitu</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4212"/>
+        <location filename="../src/AppContext.cpp" line="4220"/>
         <source>Choose watermark image</source>
         <translation>Wybierz obraz znaku wodnego</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4213"/>
+        <location filename="../src/AppContext.cpp" line="4221"/>
         <source>Images (*.png *.svg *.svgz *.jpg *.jpeg *.webp)</source>
         <translation>Obrazy (*.png *.svg *.svgz *.jpg *.jpeg *.webp)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4221"/>
+        <location filename="../src/AppContext.cpp" line="4229"/>
         <source>The watermark image is invalid or too large</source>
         <translation>Obraz znaku wodnego jest nieprawidłowy lub zbyt duży</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4226"/>
+        <location filename="../src/AppContext.cpp" line="4234"/>
         <source>Could not load the watermark image</source>
         <translation>Nie udało się wczytać obrazu znaku wodnego</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4292"/>
+        <location filename="../src/AppContext.cpp" line="4300"/>
         <source>Open image or recording</source>
         <translation>Otwórz obraz lub nagranie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4326"/>
-        <location filename="../src/AppContext.cpp" line="4369"/>
+        <location filename="../src/AppContext.cpp" line="4334"/>
+        <location filename="../src/AppContext.cpp" line="4377"/>
         <source>Unisic cannot edit this file type</source>
         <translation>Unisic nie edytuje plików tego typu</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4462"/>
+        <location filename="../src/AppContext.cpp" line="4470"/>
         <source>Recording file not found</source>
         <translation>Nie znaleziono pliku nagrania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4467"/>
-        <location filename="../src/AppContext.cpp" line="4523"/>
+        <location filename="../src/AppContext.cpp" line="4475"/>
+        <location filename="../src/AppContext.cpp" line="4531"/>
         <source>Trimming requires ffprobe from the ffmpeg package</source>
         <translation>Przycinanie wymaga programu ffprobe z pakietu ffmpeg</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4512"/>
+        <location filename="../src/AppContext.cpp" line="4520"/>
         <source>Could not read the recording duration</source>
         <translation>Nie udało się odczytać czasu trwania nagrania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4721"/>
+        <location filename="../src/AppContext.cpp" line="4729"/>
         <source>Invalid trim range</source>
         <translation>Nieprawidłowy zakres przycinania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4571"/>
-        <location filename="../src/AppContext.cpp" line="4620"/>
-        <location filename="../src/AppContext.cpp" line="4725"/>
+        <location filename="../src/AppContext.cpp" line="4579"/>
+        <location filename="../src/AppContext.cpp" line="4628"/>
+        <location filename="../src/AppContext.cpp" line="4733"/>
         <source>Trimming requires ffmpeg</source>
         <translation>Przycinanie wymaga ffmpeg</translation>
     </message>
@@ -1617,7 +1617,7 @@
         <translation>Nagrywanie pojedynczego okna wymaga wyboru okna, którego ten pulpit nie udostępnia - nagraj ekran lub obszar.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2550"/>
+        <location filename="../src/AppContext.cpp" line="2555"/>
         <source>No log file was opened for this run</source>
         <translation>Dla tego uruchomienia nie otwarto pliku dziennika</translation>
     </message>
@@ -1626,12 +1626,12 @@
         <translation type="vanished">Brak w tej instalacji. Pakiet „wl-clipboard” jest wymagany do niezawodnego kopiowania do schowka w Waylandzie.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2608"/>
+        <location filename="../src/AppContext.cpp" line="2613"/>
         <source>Missing from this install. The Tesseract &quot;osd&quot; pack is required for OCR script detection.</source>
         <translation>Brak w tej instalacji. Pakiet Tesseract „osd” jest wymagany do wykrywania pisma przez OCR.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3870"/>
+        <location filename="../src/AppContext.cpp" line="3878"/>
         <source>Better Blur blurs the screen under Unisic&apos;s capture frame, so this capture came out blurred. Exclude Unisic in Better Blur&apos;s window list (System Settings › Desktop Effects) or turn the effect off.</source>
         <translation>Better Blur rozmywa ekran pod ramką przechwytywania Unisic, dlatego to przechwycenie wyszło rozmyte. Wyklucz Unisic na liście okien Better Blur (Ustawienia systemowe › Efekty pulpitu) albo wyłącz ten efekt.</translation>
     </message>
@@ -1644,81 +1644,81 @@
         <translation type="vanished">Nie udało się: %1, wysłano na %2: %3</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4668"/>
-        <location filename="../src/AppContext.cpp" line="4685"/>
-        <location filename="../src/AppContext.cpp" line="4786"/>
+        <location filename="../src/AppContext.cpp" line="4676"/>
+        <location filename="../src/AppContext.cpp" line="4693"/>
+        <location filename="../src/AppContext.cpp" line="4794"/>
         <source>Trim failed: %1</source>
         <translation>Przycinanie nie powiodło się: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4753"/>
+        <location filename="../src/AppContext.cpp" line="4761"/>
         <source>Trimming recording…</source>
         <translation>Przycinanie nagrania…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4927"/>
+        <location filename="../src/AppContext.cpp" line="4935"/>
         <source>External action failed: %1</source>
         <translation>Zewnętrzna akcja nie powiodła się: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4933"/>
+        <location filename="../src/AppContext.cpp" line="4941"/>
         <source>External action created %1</source>
         <translation>Zewnętrzna akcja utworzyła %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4935"/>
+        <location filename="../src/AppContext.cpp" line="4943"/>
         <source>External action finished</source>
         <translation>Zewnętrzna akcja zakończona</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4953"/>
+        <location filename="../src/AppContext.cpp" line="4961"/>
         <source>Could not prepare the external action input</source>
         <translation>Nie udało się przygotować wejścia zewnętrznej akcji</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6478"/>
-        <location filename="../src/AppContext.cpp" line="6776"/>
-        <location filename="../src/AppContext.cpp" line="7067"/>
+        <location filename="../src/AppContext.cpp" line="6491"/>
+        <location filename="../src/AppContext.cpp" line="6789"/>
+        <location filename="../src/AppContext.cpp" line="7080"/>
         <source>Copy last capture</source>
         <translation>Kopiuj ostatnie przechwycenie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6479"/>
+        <location filename="../src/AppContext.cpp" line="6492"/>
         <source>Save clip (instant replay)</source>
         <translation>Zapisz klip (powtórka błyskawiczna)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6483"/>
+        <location filename="../src/AppContext.cpp" line="6496"/>
         <source>Pause/resume recording</source>
         <translation>Wstrzymaj/wznów nagrywanie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6485"/>
+        <location filename="../src/AppContext.cpp" line="6498"/>
         <source>Edit an image</source>
         <translation>Edytuj obraz</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6486"/>
+        <location filename="../src/AppContext.cpp" line="6499"/>
         <source>Trim a video</source>
         <translation>Przytnij film</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6490"/>
+        <location filename="../src/AppContext.cpp" line="6503"/>
         <source>Instant replay on/off</source>
         <translation>Powtórka błyskawiczna wł./wył.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6533"/>
+        <location filename="../src/AppContext.cpp" line="6546"/>
         <source>This desktop can&apos;t be set up automatically - use the commands below.</source>
         <translation>Tego środowiska nie można skonfigurować automatycznie - użyj poniższych poleceń.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6538"/>
+        <location filename="../src/AppContext.cpp" line="6551"/>
         <source>Could not add shortcuts: %1</source>
         <translation>Nie udało się dodać skrótów: %1</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/AppContext.cpp" line="6542"/>
+        <location filename="../src/AppContext.cpp" line="6555"/>
         <source>Added %n shortcut(s) to %1</source>
         <translation>
             <numerusform>Dodano %n skrót do %1</numerusform>
@@ -1727,22 +1727,22 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6546"/>
+        <location filename="../src/AppContext.cpp" line="6559"/>
         <source>(skipped, no mappable key: %1)</source>
         <translation>(pominięto, brak mapowalnego klawisza: %1)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6553"/>
+        <location filename="../src/AppContext.cpp" line="6566"/>
         <source>%1 already uses these keys - change them in Hotkeys: %2</source>
         <translation>%1 już używa tych klawiszy - zmień je w sekcji Skróty: %2</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6564"/>
+        <location filename="../src/AppContext.cpp" line="6577"/>
         <source>Could not remove shortcuts: %1</source>
         <translation>Nie udało się usunąć skrótów: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6567"/>
+        <location filename="../src/AppContext.cpp" line="6580"/>
         <source>Removed Unisic shortcuts from %1</source>
         <translation>Usunięto skróty Unisic z %1</translation>
     </message>
@@ -1752,7 +1752,7 @@
         <translation>Dev: skróty pulpitu: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6782"/>
+        <location filename="../src/AppContext.cpp" line="6795"/>
         <source>Open quick task chooser</source>
         <translation>Otwórz wybór szybkiego zadania</translation>
     </message>
@@ -1761,14 +1761,14 @@
         <translation type="vanished">Uruchom/zapisz powtórkę błyskawiczną</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6789"/>
-        <location filename="../src/AppContext.cpp" line="7047"/>
+        <location filename="../src/AppContext.cpp" line="6802"/>
+        <location filename="../src/AppContext.cpp" line="7060"/>
         <source>Capture screen under cursor</source>
         <translation>Zrzut ekranu pod kursorem</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6791"/>
-        <location filename="../src/AppContext.cpp" line="7052"/>
+        <location filename="../src/AppContext.cpp" line="6804"/>
+        <location filename="../src/AppContext.cpp" line="7065"/>
         <source>Re-capture last region</source>
         <translation>Ponów zrzut ostatniego obszaru</translation>
     </message>
@@ -1783,14 +1783,14 @@
         <translation>Zaznaczenie jest za małe na przechwytywanie z przewijaniem</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2585"/>
-        <location filename="../src/AppContext.cpp" line="2596"/>
+        <location filename="../src/AppContext.cpp" line="2590"/>
+        <location filename="../src/AppContext.cpp" line="2601"/>
         <source>Found.</source>
         <translation>Znaleziono.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="2586"/>
-        <location filename="../src/AppContext.cpp" line="2597"/>
+        <location filename="../src/AppContext.cpp" line="2591"/>
+        <location filename="../src/AppContext.cpp" line="2602"/>
         <source>Missing from this install: %1.</source>
         <translation>Brakuje w tej instalacji: %1.</translation>
     </message>
@@ -1803,50 +1803,50 @@
         <translation type="vanished">Nie udało się przypisać %1; klawisz jest zajęty przez inny skrót</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7050"/>
+        <location filename="../src/AppContext.cpp" line="7063"/>
         <source>Capture window</source>
         <translation>Przechwyć okno</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7055"/>
+        <location filename="../src/AppContext.cpp" line="7068"/>
         <source>Record video (region)</source>
         <translation>Nagraj wideo (obszar)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6482"/>
-        <location filename="../src/AppContext.cpp" line="7057"/>
+        <location filename="../src/AppContext.cpp" line="6495"/>
+        <location filename="../src/AppContext.cpp" line="7070"/>
         <source>Record video (window)</source>
         <translation>Nagraj wideo (okno)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7058"/>
+        <location filename="../src/AppContext.cpp" line="7071"/>
         <source>Record GIF (region)</source>
         <translation>Nagraj GIF (obszar)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7062"/>
+        <location filename="../src/AppContext.cpp" line="7075"/>
         <source>Stop recording</source>
         <translation>Zatrzymaj nagrywanie</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7071"/>
+        <location filename="../src/AppContext.cpp" line="7084"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6518"/>
         <source>Open Unisic</source>
         <translation>Otwórz Unisic</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7446"/>
+        <location filename="../src/AppContext.cpp" line="7459"/>
         <source>Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</source>
         <translation>Obrazy (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7445"/>
+        <location filename="../src/AppContext.cpp" line="7458"/>
         <source>Add a tray icon</source>
         <translation>Dodaj ikonę zasobnika</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7451"/>
-        <location filename="../src/AppContext.cpp" line="7490"/>
+        <location filename="../src/AppContext.cpp" line="7464"/>
+        <location filename="../src/AppContext.cpp" line="7503"/>
         <source>Could not load that image as an icon</source>
         <translation>Nie udało się wczytać obrazu jako ikony</translation>
     </message>
@@ -1856,7 +1856,7 @@
         <translation>Nie udało się przenieść %1 do kosza; plik nadal jest na dysku</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3966"/>
+        <location filename="../src/AppContext.cpp" line="3974"/>
         <source>Could not save to %1. Check the save folder in Settings</source>
         <translation>Nie udało się zapisać do %1. Sprawdź folder zapisu w Ustawieniach</translation>
     </message>
@@ -1947,7 +1947,7 @@
         <translation>Dev: wysyłanie obrazu testowego do „%1”…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6770"/>
+        <location filename="../src/AppContext.cpp" line="6783"/>
         <source>Developer smoke test</source>
         <translation>Deweloperski test dymny</translation>
     </message>
@@ -1967,12 +1967,12 @@
         <translation>Skróty: wszystkie %1 przypisane w usłudze</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5182"/>
+        <location filename="../src/AppContext.cpp" line="5190"/>
         <source>Image copied</source>
         <translation>Obraz skopiowany</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6359"/>
+        <location filename="../src/AppContext.cpp" line="6372"/>
         <source>No file selected</source>
         <translation>Nie wybrano pliku</translation>
     </message>
@@ -1988,7 +1988,7 @@
         <translation>Nic do rozpoznania</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6477"/>
+        <location filename="../src/AppContext.cpp" line="6490"/>
         <source>OCR region (copy text)</source>
         <translation>OCR obszaru (kopiuj tekst)</translation>
     </message>
@@ -1998,12 +1998,12 @@
         <translation>Rozpoznawanie tekstu…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6475"/>
+        <location filename="../src/AppContext.cpp" line="6488"/>
         <source>Record GIF (start/stop)</source>
         <translation>Nagraj GIF (start/stop)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6476"/>
+        <location filename="../src/AppContext.cpp" line="6489"/>
         <source>Record video (start/stop)</source>
         <translation>Nagraj wideo (start/stop)</translation>
     </message>
@@ -2013,9 +2013,9 @@
         <translation>Nagrywanie nie powiodło się: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3811"/>
-        <location filename="../src/AppContext.cpp" line="4038"/>
-        <location filename="../src/AppContext.cpp" line="5727"/>
+        <location filename="../src/AppContext.cpp" line="3817"/>
+        <location filename="../src/AppContext.cpp" line="4046"/>
+        <location filename="../src/AppContext.cpp" line="5740"/>
         <source>Saved %1</source>
         <translation>Zapisano %1</translation>
     </message>
@@ -2024,18 +2024,18 @@
         <translation type="vanished">Niektórych skrótów nie udało się przypisać (klawisze zajęte); pokazano faktyczny stan</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5147"/>
+        <location filename="../src/AppContext.cpp" line="5155"/>
         <source>Sounds (*.wav *.ogg *.oga)</source>
         <translation>Dźwięki (*.wav *.ogg *.oga)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5148"/>
+        <location filename="../src/AppContext.cpp" line="5156"/>
         <source>Sounds (*.wav)</source>
         <translation>Dźwięki (*.wav)</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6757"/>
-        <location filename="../src/AppContext.cpp" line="6876"/>
+        <location filename="../src/AppContext.cpp" line="6770"/>
+        <location filename="../src/AppContext.cpp" line="6889"/>
         <source>Stop recording (emergency)</source>
         <translation>Zatrzymaj nagrywanie (awaryjnie)</translation>
     </message>
@@ -2050,37 +2050,37 @@
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="2169"/>
-        <location filename="../src/AppContext.cpp" line="2222"/>
+        <location filename="../src/AppContext.cpp" line="2227"/>
         <source>No window to record: instant replay did not start</source>
         <translation>Brak okna do nagrania: powtórka błyskawiczna nie wystartowała</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="3843"/>
-        <location filename="../src/AppContext.cpp" line="4022"/>
-        <location filename="../src/AppContext.cpp" line="5314"/>
-        <location filename="../src/AppContext.cpp" line="5335"/>
-        <location filename="../src/AppContext.cpp" line="5525"/>
-        <location filename="../src/upload/UploadSources.cpp" line="156"/>
+        <location filename="../src/AppContext.cpp" line="3851"/>
+        <location filename="../src/AppContext.cpp" line="4030"/>
+        <location filename="../src/AppContext.cpp" line="5327"/>
+        <location filename="../src/AppContext.cpp" line="5348"/>
+        <location filename="../src/AppContext.cpp" line="5538"/>
+        <location filename="../src/upload/UploadSources.cpp" line="166"/>
         <source>Upload failed: %1</source>
         <translation>Wysyłanie nie powiodło się: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4115"/>
+        <location filename="../src/AppContext.cpp" line="4123"/>
         <source>Uploaded</source>
         <translation>Wysłano</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4126"/>
+        <location filename="../src/AppContext.cpp" line="4134"/>
         <source>Uploaded, link copied</source>
         <translation>Wysłano, link skopiowany</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4130"/>
+        <location filename="../src/AppContext.cpp" line="4138"/>
         <source>Uploaded: %1</source>
         <translation>Wysłano: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5277"/>
+        <location filename="../src/AppContext.cpp" line="5288"/>
         <source>Uploading %1…</source>
         <translation>Wysyłanie %1…</translation>
     </message>
@@ -2145,27 +2145,27 @@
         <translation>Dev: podpis S3: %1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4094"/>
+        <location filename="../src/AppContext.cpp" line="4102"/>
         <source>Uploaded, but %1 could not be moved to the trash</source>
         <translation>Wysłano, ale nie udało się przenieść %1 do kosza</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="4158"/>
+        <location filename="../src/AppContext.cpp" line="4166"/>
         <source>Uploaded, but %1 could not shorten the link (%2). The full link is used.</source>
         <translation>Wysłano, ale %1 nie skrócił linku (%2). Używany jest pełny link.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="5199"/>
+        <location filename="../src/AppContext.cpp" line="5207"/>
         <source>Can&apos;t open %1 to print</source>
         <translation>Nie można otworzyć %1 do wydruku</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6112"/>
+        <location filename="../src/AppContext.cpp" line="6125"/>
         <source>Nothing to turn into a QR code</source>
         <translation>Brak tekstu do zamiany na kod QR</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6116"/>
+        <location filename="../src/AppContext.cpp" line="6129"/>
         <source>Too long for a QR code: %1 bytes, at most %2</source>
         <translation>Za długie na kod QR (rozmiar w bajtach: %1, limit: %2)</translation>
     </message>
@@ -2196,51 +2196,51 @@
         <translation type="vanished">Wysłano, ale is.gd nie skrócił linku (%1). Używany jest pełny link.</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="7049"/>
+        <location filename="../src/AppContext.cpp" line="7062"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6487"/>
         <source>Capture monitor</source>
         <translation>Zrzut monitora</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6487"/>
-        <location filename="../src/AppContext.cpp" line="7068"/>
+        <location filename="../src/AppContext.cpp" line="6500"/>
+        <location filename="../src/AppContext.cpp" line="7081"/>
         <source>Upload a file…</source>
         <translation>Wyślij plik…</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6488"/>
-        <location filename="../src/AppContext.cpp" line="7069"/>
+        <location filename="../src/AppContext.cpp" line="6501"/>
+        <location filename="../src/AppContext.cpp" line="7082"/>
         <source>Upload clipboard</source>
         <translation>Wyślij schowek</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="6489"/>
-        <location filename="../src/AppContext.cpp" line="7070"/>
+        <location filename="../src/AppContext.cpp" line="6502"/>
+        <location filename="../src/AppContext.cpp" line="7083"/>
         <source>QR code of copied text</source>
         <translation>Kod QR skopiowanego tekstu</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="51"/>
+        <location filename="../src/upload/UploadSources.cpp" line="52"/>
         <source>Upload a file</source>
         <translation>Wyślij plik</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="60"/>
+        <location filename="../src/upload/UploadSources.cpp" line="61"/>
         <source>Unisic uploads files, not folders</source>
         <translation>Unisic wysyła pliki, nie foldery</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="144"/>
+        <location filename="../src/upload/UploadSources.cpp" line="154"/>
         <source>Uploading the copied image…</source>
         <translation>Wysyłanie skopiowanego obrazu…</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="152"/>
+        <location filename="../src/upload/UploadSources.cpp" line="162"/>
         <source>Uploading the copied text…</source>
         <translation>Wysyłanie skopiowanego tekstu…</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadSources.cpp" line="171"/>
+        <location filename="../src/upload/UploadSources.cpp" line="181"/>
         <source>Copy some text first, then make its QR code</source>
         <translation>Najpierw skopiuj tekst, potem zrób z niego kod QR</translation>
     </message>
@@ -4410,58 +4410,58 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="617"/>
-        <location filename="../src/record/GifRecorder.cpp" line="670"/>
+        <location filename="../src/record/GifRecorder.cpp" line="642"/>
+        <location filename="../src/record/GifRecorder.cpp" line="695"/>
         <source>Screen sharing was stopped</source>
         <translation>Udostępnianie ekranu zostało zatrzymane</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="642"/>
+        <location filename="../src/record/GifRecorder.cpp" line="667"/>
         <source>No window was picked</source>
         <translation>Nie wybrano okna</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="648"/>
+        <location filename="../src/record/GifRecorder.cpp" line="673"/>
         <source>Failed to start the window recording</source>
         <translation>Nie udało się rozpocząć nagrywania okna</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="736"/>
+        <location filename="../src/record/GifRecorder.cpp" line="762"/>
         <source>The shared screen doesn&apos;t match the one the region was selected on - pick &quot;%1&quot; in the sharing dialog</source>
         <translation>Udostępniony ekran nie zgadza się z tym, na którym zaznaczono region - wybierz „%1” w oknie udostępniania</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="781"/>
+        <location filename="../src/record/GifRecorder.cpp" line="807"/>
         <source>Failed to connect to the PipeWire stream</source>
         <translation>Nie udało się połączyć ze strumieniem PipeWire</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="794"/>
+        <location filename="../src/record/GifRecorder.cpp" line="820"/>
         <source>No screen is available to record</source>
         <translation>Brak ekranu do nagrywania</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="813"/>
+        <location filename="../src/record/GifRecorder.cpp" line="839"/>
         <source>Failed to start X11 screen capture</source>
         <translation>Nie udało się uruchomić przechwytywania ekranu X11</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="842"/>
+        <location filename="../src/record/GifRecorder.cpp" line="868"/>
         <source>PipeWire returned an invalid stream size</source>
         <translation>PipeWire zwrócił nieprawidłowy rozmiar strumienia</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="881"/>
+        <location filename="../src/record/GifRecorder.cpp" line="907"/>
         <source>Recording stream is too small</source>
         <translation>Strumień nagrywania jest za mały</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1009"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1037"/>
         <source>System audio</source>
         <translation>Dźwięk systemowy</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1012"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1040"/>
         <source>Microphone</source>
         <translation>Mikrofon</translation>
     </message>
@@ -4470,99 +4470,104 @@
         <translation type="vanished">Dźwięk aplikacji</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1079"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1107"/>
         <source>Recording without the sound of %1: %2</source>
         <translation>Nagrywanie bez dźwięku z %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1233"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1261"/>
         <source>Mix</source>
         <translation>Miks</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1345"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2322"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2373"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2415"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2570"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1373"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2347"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2398"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2440"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2595"/>
         <source>ffmpeg could not be started. Is it installed?</source>
         <translation>Nie udało się uruchomić ffmpeg. Czy jest zainstalowany?</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1362"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1390"/>
         <source>Recording encoder crashed</source>
         <translation>Enkoder nagrywania uległ awarii</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1363"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1391"/>
         <source>Recording encoder stopped unexpectedly (code %1)</source>
         <translation>Enkoder nagrywania zatrzymał się nieoczekiwanie (kod %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1380"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1408"/>
         <source>Recording encoder failed (code %1)</source>
         <translation>Enkoder nagrywania zawiódł (kod %1)</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1436"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1464"/>
         <source>pw-record could not capture the selected application audio</source>
         <translation>pw-record nie mógł przechwycić dźwięku wybranej aplikacji</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1628"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1656"/>
         <source>Recording encoder is not running</source>
         <translation>Enkoder nagrywania nie działa</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1705"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1733"/>
         <source>Recording encoder hung and nothing could be salvaged</source>
         <translation>Enkoder nagrywania zawiesił się i nic nie dało się uratować</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="1794"/>
+        <location filename="../src/record/GifRecorder.cpp" line="1822"/>
         <source>Instant replay needs at least one completed segment</source>
         <translation>Powtórka błyskawiczna wymaga co najmniej jednego ukończonego segmentu</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2007"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2032"/>
         <source>Session not saved. Its recording is kept in %1</source>
         <translation>Sesja nie została zapisana. Jej nagranie zostało w %1</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2011"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2036"/>
         <source>Could not snapshot the replay segments</source>
         <translation>Nie udało się utworzyć migawki segmentów powtórki</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2016"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2027"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2041"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2052"/>
         <source>Could not prepare the replay export</source>
         <translation>Nie udało się przygotować eksportu powtórki</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2063"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2082"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2088"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2107"/>
         <source>Instant replay export failed</source>
         <translation>Eksport powtórki błyskawicznej nie powiódł się</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2306"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2331"/>
         <source>Removing the paused sections failed</source>
         <translation>Usuwanie wstrzymanych fragmentów nie powiodło się</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2362"/>
-        <location filename="../src/record/GifRecorder.cpp" line="2401"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2387"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2426"/>
         <source>GIF conversion failed</source>
         <translation>Konwersja GIF nie powiodła się</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="2557"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2582"/>
         <source>Video conversion failed</source>
         <translation>Konwersja wideo nie powiodła się</translation>
     </message>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="880"/>
+        <location filename="../src/record/GifRecorder.cpp" line="2741"/>
+        <source>The session recording is kept in %1</source>
+        <translation>Nagranie sesji zostało zachowane w %1</translation>
+    </message>
+    <message>
+        <location filename="../src/record/GifRecorder.cpp" line="906"/>
         <source>Selected recording region is outside the chosen screen stream</source>
         <translation>Wybrany obszar nagrywania jest poza wybranym strumieniem ekranu</translation>
     </message>
@@ -13197,7 +13202,7 @@ Dotyczy następnego przechwycenia.</translation>
 <context>
     <name>UploadManager</name>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1613"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1617"/>
         <source>Cannot create temp file</source>
         <translation>Nie można utworzyć pliku tymczasowego</translation>
     </message>
@@ -13305,35 +13310,35 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../src/upload/UploadManager.cpp" line="899"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1307"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1363"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1311"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1367"/>
         <source>Cannot read %1</source>
         <translation>Nie można odczytać %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="979"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1632"/>
+        <location filename="../src/upload/UploadManager.cpp" line="983"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1639"/>
         <source>Upload canceled</source>
         <translation>Wysyłanie anulowane</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1017"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1021"/>
         <source>Upload server &quot;%1&quot; no longer exists</source>
         <translation>Serwer wysyłania „%1” już nie istnieje</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1038"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1042"/>
         <source>Imgur needs your own Client-ID. Register a free application at https://api.imgur.com/oauth2/addclient (&quot;Anonymous usage without user authorization&quot;), then paste the Client-ID into Servers → %1 → Edit.</source>
         <translation>Imgur wymaga własnego Client-ID. Zarejestruj darmową aplikację na https://api.imgur.com/oauth2/addclient („Anonymous usage without user authorization”), a potem wklej Client-ID w Serwery → %1 → Edytuj.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="985"/>
+        <location filename="../src/upload/UploadManager.cpp" line="989"/>
         <source>%1: %2</source>
         <translation>%1: %2</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="960"/>
-        <location filename="../src/upload/UploadManager.cpp" line="1031"/>
+        <location filename="../src/upload/UploadManager.cpp" line="964"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1035"/>
         <source>No upload server configured</source>
         <translation>Nie skonfigurowano serwera wysyłania</translation>
     </message>
@@ -13342,72 +13347,72 @@ Dotyczy następnego przechwycenia.</translation>
         <translation type="vanished">Imgur wymaga własnego Client-ID. Zarejestruj darmową aplikację na https://api.imgur.com/oauth2/addclient („Anonymous usage without user authorization”), a potem wklej Client-ID w Serwery → %1 → Edytuj.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1045"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1049"/>
         <source>vgy.me requires a user key. Log in to https://vgy.me/account/details#userkeys to find your key, then paste it into Destinations → %1 → Edit.</source>
         <translation>vgy.me wymaga klucza użytkownika. Zaloguj się na https://vgy.me/account/details#userkeys, aby pobrać swój klucz, a potem wklej go w Serwery → %1 → Edytuj.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1052"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1056"/>
         <source>GitHub Pages needs a repository and a token. Open Destinations → %1 → Edit, enter the repository (owner/name) and paste a personal access token that can write its contents.</source>
         <translation>GitHub Pages wymaga repozytorium i tokenu. Otwórz Serwery → %1 → Edytuj, wpisz repozytorium (właściciel/nazwa) i wklej token dostępu, który może zapisywać jego zawartość.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1101"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1105"/>
         <source>Enter a request URL first.</source>
         <translation>Najpierw podaj adres URL żądania.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1107"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1111"/>
         <source>Imgur needs your own Client-ID. Paste it into the field above, then test again.</source>
         <translation>Imgur wymaga własnego Client-ID. Wklej go w pole powyżej i przetestuj ponownie.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1112"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1116"/>
         <source>vgy.me requires a user key. Paste it into the field above, then test again.</source>
         <translation>vgy.me wymaga klucza użytkownika. Wklej go w pole powyżej i przetestuj ponownie.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1118"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1122"/>
         <source>GitHub Pages needs a repository and a token. Fill in the fields above, then test again.</source>
         <translation>GitHub Pages wymaga repozytorium i tokenu. Wypełnij pola powyżej i przetestuj ponownie.</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1400"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1404"/>
         <source>GitHub did not accept the token (%1)</source>
         <translation>GitHub nie przyjął tokenu (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1402"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1406"/>
         <source>GitHub found no such repository, or the token cannot write to it (%1)</source>
         <translation>GitHub nie znalazł takiego repozytorium albo token nie może do niego zapisywać (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1404"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1408"/>
         <source>GitHub reports a conflict; check that the branch exists (%1)</source>
         <translation>GitHub zgłasza konflikt; sprawdź, czy gałąź istnieje (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1406"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1410"/>
         <source>GitHub rejected the commit; a file with this name is probably already in the repository (%1)</source>
         <translation>GitHub odrzucił commit; plik o tej nazwie prawdopodobnie już jest w repozytorium (%1)</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1426"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1430"/>
         <source>Server reported error: %1</source>
         <translation>Serwer zgłosił błąd: %1</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1628"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1643"/>
         <source>Cannot write temp file</source>
         <translation>Nie można zapisać pliku tymczasowego</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1580"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1584"/>
         <source>An S3 address must start with https://</source>
         <translation>Adres S3 musi zaczynać się od https://</translation>
     </message>
     <message>
-        <location filename="../src/upload/UploadManager.cpp" line="1730"/>
+        <location filename="../src/upload/UploadManager.cpp" line="1741"/>
         <source>Could not run curl. Is it installed? (needed for FTP/SFTP uploads)</source>
         <translation>Nie udało się uruchomić curl. Czy jest zainstalowany? (potrzebny do wysyłania FTP/SFTP)</translation>
     </message>

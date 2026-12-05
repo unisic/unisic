@@ -124,6 +124,9 @@ public:
     // stop() exercises the stop-flush watchdog + temp-salvage path for real.
     bool devFreezeEncoderForTest();
     void abort();    // discard everything
+    // A file this recorder's ffmpeg is still writing (a recording, a clip, a
+    // session export): it holds still between writes and is not in History yet.
+    bool isWriting(const QString &path) const;
     void saveInstantReplay();
     // The game being played, for the names of the files the ring writes.
     // Empty when none; the session keeps the last game seen while it ran.
@@ -324,12 +327,23 @@ private:
     int m_replayWrap = 0;          // segment_wrap of the running ring
     int m_replayRingSeconds = 0;   // see replayRingSeconds()
     bool m_keepSession = false;    // this ring keeps the whole session
+    // Session segments reported as kept where they lay (their rename failed):
+    // no ring start may sweep them. Durable through a marker file inside the
+    // folder; this list covers a folder the marker could not be written to.
+    QStringList m_keptInPlace;
+    // Bumped by abort() only: a clip snapshot copy still running then must not
+    // start its export, while a normal stop lets a requested Save finish.
+    quint64 m_aborts = 0;
+    QString keepFailedSession(const QString &dir);
     QString m_replayGame;          // see setReplayGame
     QString m_sessionGame;
     QString m_windowUuid;
     // The window was named by Unisic (a game's), not picked: a portal fallback
     // must then show its picker, never replay the window a stored token names.
     bool m_windowNamed = false;
+    // Bumped by cleanup(): a KWin window pick still pending from a stopped
+    // attempt must not feed the next one that reached Starting meanwhile.
+    quint64 m_attempt = 0;
     // The replay watermark, rendered once per ring and cropped to its own
     // pixels so each frame blends only that rectangle.
     QImage m_replayStamp;

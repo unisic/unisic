@@ -38,6 +38,7 @@
 #include <QDebug>
 #include <QMutex>
 #include <QtConcurrent>
+#include <algorithm>
 #include <climits>
 #include <csignal>
 #include <cstring>
@@ -131,11 +132,43 @@ GifRecorder::~GifRecorder()
             continue;
         }
         QFile::remove(out);
-        const QString kept = QFileInfo(dir).path() + QLatin1Char('/') + QCoreApplication::applicationName()
-                             + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         qWarning() << "Session export interrupted by quit, its segments are kept in"
-                   << (QDir().rename(dir, kept) ? kept : dir);
+                   << keepFailedSession(dir);
     }
+}
+
+static const QString kKeptMarker = QStringLiteral("unisic-kept-session");
+
+static bool isKeptSession(const QString &dir)
+{
+    return QFileInfo::exists(dir + QLatin1Char('/') + kKeptMarker);
+}
+
+// Moves a session's segments out of every name a ring start sweeps and says
+// where they now are; a failed rename leaves them in place, marked kept.
+QString GifRecorder::keepFailedSession(const QString &dir)
+{
+    const QString kept = QFileInfo(dir).path() + QLatin1Char('/') + QCoreApplication::applicationName()
+                         + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (QDir().rename(dir, kept))
+        return kept;
+    QFile marker(dir + QLatin1Char('/') + kKeptMarker);
+    if (!marker.open(QIODevice::WriteOnly))
+        m_keptInPlace << dir;
+    return dir;
+}
+
+bool GifRecorder::isWriting(const QString &path) const
+{
+    const QString file = QFileInfo(path).canonicalFilePath();
+    if (file.isEmpty())
+        return false;
+    QStringList outs{m_outPath, m_replayExportPath};
+    for (QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
+        outs << p->property("sessionOut").toString();
+    return std::ranges::any_of(outs, [&file](const QString &out) {
+        return !out.isEmpty() && QFileInfo(out).canonicalFilePath() == file;
+    });
 }
 
 void GifRecorder::watchProgress(QProcess *p, qint64 totalMs, qreal from, qreal to)
@@ -631,9 +664,9 @@ void GifRecorder::openKWinWindowStream(uint cursorMode)
     QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(msg, 60000);
     auto *watcher = new QDBusPendingCallWatcher(call, this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, cursorMode](QDBusPendingCallWatcher *w) {
+            [this, cursorMode, attempt = m_attempt](QDBusPendingCallWatcher *w) {
                 w->deleteLater();
-                if (m_state != Starting)
+                if (m_state != Starting || attempt != m_attempt)
                     return;
                 QDBusPendingReply<QVariantMap> reply = *w;
                 const QString uuid = reply.isValid()
@@ -671,6 +704,10 @@ void GifRecorder::openPortalSession()
             fail(tr("Screen sharing was stopped"));
     });
     connect(m_session, &ScreenCastSession::restoreTokenChanged, this, [this](const QString &token) {
+        // A window Unisic named (a game's) is not the user's pick: keep the
+        // manual Window recording's token out of its reach.
+        if (m_source == Window && m_windowNamed)
+            return;
         const QString key = restoreTokenKey(m_source, m_targetScreen);
         if (token.isEmpty())
             m_settings->raw()->remove(key);
@@ -932,6 +969,8 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         QStringList exporting;
         for (QProcess *p : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
             exporting << p->property("sessionDir").toString();
+        m_keptInPlace.removeIf([](const QString &d) { return !QFileInfo::exists(d); });
+        exporting << m_keptInPlace;
         // Named after the application: the release and the dev build run side
         // by side and may share the sessions folder, and each would otherwise
         // wipe the other's live ring and sweep its exporting sessions
@@ -939,13 +978,13 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         const QString ringName = QCoreApplication::applicationName() + QStringLiteral("-replay-ring");
         m_replayDir = ringBase + QLatin1Char('/') + ringName;
         // A session exported in place (its rename failed) still owns that name.
-        if (exporting.contains(m_replayDir))
+        if (exporting.contains(m_replayDir) || isKeptSession(m_replayDir))
             m_replayDir += QStringLiteral("-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
         QDir(m_replayDir).removeRecursively();
         for (const QString &base : {tmpBase, sessionBase}) {
             for (const QFileInfo &stale : QDir(base).entryInfoList(
                      {ringName + QStringLiteral("-session-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
-                if (!exporting.contains(stale.absoluteFilePath()))
+                if (!exporting.contains(stale.absoluteFilePath()) && !isKeptSession(stale.absoluteFilePath()))
                     QDir(stale.absoluteFilePath()).removeRecursively();
             }
         }
@@ -1774,6 +1813,10 @@ void GifRecorder::finishReplayRing()
             session = m_replayDir;
             m_replayDir.clear();
         }
+        // Marked kept before the export owns it: a crash or kill mid-export
+        // must not let the next ring start sweep the only copy.
+        if (!session.isEmpty() && !QFile(session + QLatin1Char('/') + kKeptMarker).open(QIODevice::WriteOnly))
+            m_keptInPlace << session;
     }
     cleanup();
     emit finished({});
@@ -1828,11 +1871,17 @@ void GifRecorder::saveInstantReplay()
         emit saveProgress(0.4 * done / count);
     });
     connect(watcher, &QFutureWatcherBase::finished, this,
-            [this, watcher, snapshot, titles = m_audioTrackTitles] {
+            [this, watcher, snapshot, titles = m_audioTrackTitles, aborts = m_aborts] {
         const QStringList linked = watcher->future().resultCount() > 0 ? watcher->result() : QStringList();
         watcher->deleteLater();
-        m_replaySnapshot = nullptr;
-        m_replaySnapshotDir.clear();
+        if (m_replaySnapshot == watcher) {
+            m_replaySnapshot = nullptr;
+            m_replaySnapshotDir.clear();
+        }
+        if (aborts != m_aborts) {
+            QDir(snapshot).removeRecursively();
+            return;
+        }
         exportReplaySnapshot(snapshot, linked, titles);
     });
     emit saveProgress(0);
@@ -2001,10 +2050,7 @@ void GifRecorder::exportReplaySnapshot(const QString &snapshot, const QStringLis
             emit replayExportFailed(error);
             return;
         }
-        QString kept = QFileInfo(snapshot).path() + QLatin1Char('/') + QCoreApplication::applicationName()
-                       + QStringLiteral("-failed-session-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
-        if (!QDir().rename(snapshot, kept))
-            kept = snapshot;
+        const QString kept = keepFailedSession(snapshot);
         qWarning() << "Session export failed, its segments are kept in" << kept << ":" << error;
         emit replayExportFailed(tr("Session not saved. Its recording is kept in %1")
                                     .arg(QDir::toNativeSeparators(kept)));
@@ -2577,6 +2623,7 @@ void GifRecorder::convertVideoWith(const QString &encoder)
 
 void GifRecorder::abort()
 {
+    ++m_aborts;
     m_sampler.stop();
     m_maxTimer.stop();
     m_elapsedTick.stop();
@@ -2640,6 +2687,7 @@ void GifRecorder::abort()
 void GifRecorder::cleanup()
 {
     m_state = Idle;
+    ++m_attempt;
     // Return the exposed pause state to un-paused on EVERY termination (a fail()
     // while paused reaches here via abort() without going through togglePause),
     // so recordingPaused() can't report a stale "paused" after we go Idle.
@@ -2698,6 +2746,21 @@ void GifRecorder::fail(const QString &msg)
     if (m_state == Idle)
         return;
     qWarning() << "GifRecorder:" << msg;
+    // An involuntary end of a ring that keeps the session must not take the
+    // session with it: abort() discards the ring, so its segments move first.
+    QString kept;
+    if (m_output == Replay && m_keepSession && !m_replayDir.isEmpty()
+        && msg != QLatin1String("cancelled")) {
+        const bool hasSegments = std::ranges::any_of(
+            QDir(m_replayDir).entryInfoList({QStringLiteral("segment-*.mkv")}, QDir::Files),
+            [](const QFileInfo &f) { return f.size() > 0; });
+        if (hasSegments) {
+            kept = keepFailedSession(m_replayDir);
+            m_replayDir.clear();
+        }
+    }
     abort();
-    emit failed(msg);
+    emit failed(kept.isEmpty() ? msg
+                               : msg + QLatin1String(". ")
+                                     + tr("The session recording is kept in %1").arg(QDir::toNativeSeparators(kept)));
 }

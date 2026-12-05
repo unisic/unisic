@@ -3750,6 +3750,7 @@ void AppContext::onRecordingFinished(const QString &path, const QString &origin)
         // else every video gets a blank thumbnail in history and the popup.
         const QString posterPath = path + QStringLiteral(".poster.png");
         auto *proc = new QProcess(this);
+        proc->setProperty("recordingPath", path); // not in History yet: the watched folder waits
         const auto completed = std::make_shared<bool>(false);
         connect(proc, &QProcess::finished, this,
                 [this, proc, path, kind, posterPath, completed, origin](int, QProcess::ExitStatus) {
@@ -3831,7 +3832,9 @@ void AppContext::finishRecordingEntry(const QString &path, const QImage &thumb, 
     auto *notif = showCaptureNotification(thumb, path, kind, nowInhibited());
     QPointer<CaptureNotification> np(notif);
 
-    if (m_settings->uploadAfterCapture()
+    // A kept session is up to an hour of everything on screen: it is only
+    // ever sent by hand from History, never by the general upload switch.
+    if ((m_settings->uploadAfterCapture() && origin != QLatin1String("session"))
         || (origin == QLatin1String("replay") && m_settings->clipUpload())) {
         if (np) np->setUploading(true);
         // A clip opened in the trim editor stays: the editor reads and exports from it.

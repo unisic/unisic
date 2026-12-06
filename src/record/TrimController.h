@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QPointer>
+#include <QSize>
 #include <QVariantList>
 #include <qqmlregistration.h>
 
@@ -41,13 +42,22 @@ class TrimController : public QObject
     // so the window can offer per-track volume/mute on export. Empty for GIF
     // and for a soundless recording.
     Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY audioTracksChanged)
+    // The audio probe has answered (with or without tracks). A clip export
+    // that cuts segments names every track in its filter graph, so it waits.
+    Q_PROPERTY(bool audioReady READ audioReady NOTIFY audioTracksChanged)
+    // ffprobe could not list the tracks: joining parts stays refused, and the
+    // window says why instead of a Save that silently does nothing.
+    Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioTracksChanged)
+    // Source frame size from ffprobe (0 = unknown): the crop frame's aspect.
+    Q_PROPERTY(int videoWidth READ videoWidth CONSTANT)
+    Q_PROPERTY(int videoHeight READ videoHeight CONSTANT)
 
 public:
     enum ProbeState { Idle, Busy, Ready, Failed };
     Q_ENUM(ProbeState)
 
     TrimController(const QString &path, qreal duration, qreal frameDuration = 0,
-                   QObject *parent = nullptr);
+                   QSize videoSize = {}, QObject *parent = nullptr);
     ~TrimController() override;
 
     QString sourcePath() const { return m_path; }
@@ -60,6 +70,12 @@ public:
     QVariantList keyframes() const { return m_keyframes; }
     int keyframeState() const { return m_keyframeState; }
     QVariantList audioTracks() const { return m_audioTracks; }
+    // A failed probe is not "no audio": a multi-part cut names every track,
+    // so without the list it would drop the sound.
+    bool audioReady() const { return m_gif || (m_audioProbed && !m_audioFailed); }
+    bool audioFailed() const { return !m_gif && m_audioFailed; }
+    int videoWidth() const { return m_videoSize.width(); }
+    int videoHeight() const { return m_videoSize.height(); }
 
     // Render the tiled strip. No-op once one exists or while one is rendering.
     Q_INVOKABLE void buildFilmstrip(int tiles, int tileHeight);
@@ -72,8 +88,13 @@ public:
     // Probe the audio streams (index + display label). No-op for GIF or once
     // a probe ran.
     Q_INVOKABLE void loadAudioTracks();
+    // Decode the frame at t at full size as PNG (frameGrabbed), off the GUI
+    // thread. Ignored while one is still decoding.
+    Q_INVOKABLE void grabFrame(qreal t);
 
 signals:
+    void frameGrabbed(const QByteArray &png);
+    void frameGrabFailed();
     void filmstripChanged();
     void keyframesChanged();
     void audioTracksChanged();
@@ -86,6 +107,7 @@ private:
     qreal m_duration = 0;
     qreal m_frameDuration = 0;
     bool m_gif = false;
+    QSize m_videoSize;
 
     QString m_stripPath;      // temp PNG, removed with this object
     QString m_stripUrl;
@@ -99,5 +121,7 @@ private:
 
     QVariantList m_audioTracks;
     bool m_audioProbed = false;
+    bool m_audioFailed = false; // probed, but ffprobe could not answer
     QPointer<QProcess> m_audioProc;
+    QPointer<QProcess> m_frameProc;
 };

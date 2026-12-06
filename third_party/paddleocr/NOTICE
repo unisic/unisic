@@ -1,0 +1,11 @@
+PP-OCRv6_det_tiny.onnx and PP-OCRv6_rec_tiny.onnx are modified files.
+
+They are the PP-OCRv6 tiny text detection and recognition models of
+PaddleOCR (https://github.com/PaddlePaddle/PaddleOCR, Apache License 2.0),
+converted from the PaddlePaddle format to ONNX
+by RapidOCR 3.10 (https://github.com/RapidAI/RapidOCR). Unisic ships the
+converted files unchanged, byte for byte the unisic/unisic-models ppocr-v6-1
+release.
+
+The license of the original models is in LICENSE (installed as
+LICENSE.paddleocr).

@@ -82,10 +82,19 @@ for lang in eng pol osd; do
 done
 
 # The bundle redistributes Unisic and Qt, so it carries the GPL text with it.
-cp "$repo_dir/LICENSE" "$out_dir/"
+# Under share/unisic, as CMake installs them: the zip packs only bin/ and
+# share/, so a file at the bundle root would reach the installer but not the
+# zip or a staged update.
+mkdir -p "$out_dir/share/unisic"
+cp "$repo_dir/LICENSE" "$out_dir/share/unisic/"
+# And the licenses of the stickers compiled into unisic.exe: CC BY 4.0 for
+# the Twemoji art, the Unicode License v3 for their names and groups.
+cp "$repo_dir/third_party/twemoji/LICENSE" "$out_dir/share/unisic/LICENSE.twemoji"
+cp "$repo_dir/third_party/twemoji/LICENSE.unicode" "$out_dir/share/unisic/LICENSE.unicode"
 
 # Runtime-loaded pieces the linker cannot vouch for.
 for f in bin/platforms/qwindows.dll bin/qml/QtQuick/Controls bin/tls bin/ffmpeg.exe bin/ffprobe.exe \
+         bin/qml/QtMultimedia bin/multimedia \
          share/tessdata/eng.traineddata; do
     [ -e "$out_dir/$f" ] || { echo "error: $f went missing from the bundle" >&2; exit 1; }
 done

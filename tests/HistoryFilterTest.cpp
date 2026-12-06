@@ -33,6 +33,23 @@ private:
     }
 
 private slots:
+    void fileIsForGameMatchesTheWholeField()
+    {
+        const auto is = [](const char *file, const char *tag) {
+            return HistoryStore::fileIsForGame(QString::fromUtf8(file), QString::fromUtf8(tag));
+        };
+        const char *doomEternal = "/c/Unisic_Replay_2026-12-04_16-09-30_Doom Eternal.mp4";
+        QVERIFY(is(doomEternal, "Doom Eternal"));
+        QVERIFY(!is(doomEternal, "Eternal"));
+        QVERIFY(!is(doomEternal, "Doom"));
+        QVERIFY(!is("/c/Unisic_Replay_2026-12-04_16-09-30_Super_Doom.mp4", "Doom"));
+        QVERIFY(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-2.mp4", "Doom"));
+        QVERIFY(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-2.mp4", "Doom-2"));
+        QVERIFY(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-trimmed-1.mp4", "Doom"));
+        QVERIFY(!is("/c/Unisic_Replay_2026-12-04_16-09-30.mp4", "Doom"));
+        QVERIFY(!is("/c/My clip_Doom.mp4", "Doom"));
+        QVERIFY(!is(doomEternal, ""));
+    }
     void initTestCase()
     {
         // Keep history.json and thumbs/ out of the real user data dir

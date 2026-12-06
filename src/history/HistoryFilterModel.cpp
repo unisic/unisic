@@ -41,6 +41,15 @@ void HistoryFilterModel::setSearchText(const QString &t)
     endFilterEdit();
 }
 
+void HistoryFilterModel::setGameTag(const QString &t)
+{
+    if (m_gameTag == t)
+        return;
+    beginFilterEdit();
+    m_gameTag = t;
+    endFilterEdit();
+}
+
 void HistoryFilterModel::setKindFilter(const QString &k)
 {
     if (m_kindFilter == k)
@@ -70,7 +79,8 @@ void HistoryFilterModel::setUploadedOnly(bool v)
 
 bool HistoryFilterModel::filtering() const
 {
-    return !m_searchText.isEmpty() || !m_kindFilter.isEmpty() || m_favoritesOnly || m_uploadedOnly;
+    return !m_searchText.isEmpty() || !m_kindFilter.isEmpty() || !m_gameTag.isEmpty()
+           || m_favoritesOnly || m_uploadedOnly;
 }
 
 QDateTime HistoryFilterModel::timestampAt(int row) const
@@ -106,6 +116,10 @@ bool HistoryFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sour
 
     if (!m_kindFilter.isEmpty()
         && idx.data(HistoryStore::CategoryRole).toString() != m_kindFilter)
+        return false;
+
+    if (!m_gameTag.isEmpty()
+        && !HistoryStore::fileIsForGame(idx.data(HistoryStore::FilePathRole).toString(), m_gameTag))
         return false;
 
     if (!m_searchText.isEmpty()) {

@@ -120,7 +120,7 @@ Every dependency is required: configure stops and names a missing package. The o
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+The Windows binaries are not code-signed yet, so Windows SmartScreen may warn before the first start. The roles below apply once they are.
 
 - Committers and reviewers: [Members of the unisic organization](https://github.com/orgs/unisic/people)
 - Approvers: [Owners](https://github.com/orgs/unisic/people?query=role%3Aowner)

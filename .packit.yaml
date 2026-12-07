@@ -19,6 +19,12 @@ upstream_tag_template: "v{version}"
 # exec bit is a real failure mode - it took out the v0.8 SRPM build on all
 # three chroots with "[Errno 13] Permission denied: 'packaging/packit-archive.sh'".
 actions:
+  # RPM sorts "0.8.10.test9" (Packit's default: tag "-" turned into ".") AFTER
+  # "0.8.10", so a COPR test build was never upgraded to its stable release
+  # (#157). "~" sorts before it. Packit's sanitize_version keeps "~" and the
+  # archive, Source0 and %autosetup -n follow this value.
+  get-current-version:
+    - bash -c 'grep -m1 "^set(UNISIC_VERSION_STRING" CMakeLists.txt | cut -d\" -f2 | tr - "~"'
   create-archive:
     - bash packaging/packit-archive.sh
 

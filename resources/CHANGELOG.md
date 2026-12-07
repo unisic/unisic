@@ -6,6 +6,16 @@ within it, the `### English` / `### Polski` block for the toggled language is
 displayed. Keep the newest version at the top; each version is translated as a
 whole per release (not per individual change).
 
+## 0.8.11
+
+### English
+**Fixed**
+- **Fedora test builds now update to the release**: a test build from the COPR repository (such as 0.8.10-test9) was numbered so that dnf took it for newer than its own release, so "Install now" and `dnf upgrade` answered "Nothing to do" and the update was reported as finished. Test builds are now numbered so that the release replaces them, and the installer behind "Install now" checks the version that is actually installed and puts the release on top of one of the old test builds itself. Thanks to ChrisJAtlas for reporting this ([#157](https://github.com/unisic/unisic/issues/157)).
+
+### Polski
+**Naprawione**
+- **Wersje testowe na Fedorze aktualizują się do wydania**: wersja testowa z repozytorium COPR (na przykład 0.8.10-test9) miała numer, przez który dnf uznawał ją za nowszą od jej własnego wydania, więc "Zainstaluj teraz" i `dnf upgrade` odpowiadały "Nothing to do", a aktualizacja była zgłaszana jako zakończona. Wersje testowe mają teraz numery, po których wydanie je zastępuje, a instalator uruchamiany przez "Zainstaluj teraz" sprawdza wersję faktycznie zainstalowaną i sam instaluje wydanie na jednej ze starych wersji testowych. Dziękujemy ChrisJAtlas za zgłoszenie ([#157](https://github.com/unisic/unisic/issues/157)).
+
 ## 0.8.10
 
 ### English

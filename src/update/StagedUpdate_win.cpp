@@ -131,10 +131,10 @@ void execStagedUpdate(int, char *[])
         return;
     // A Store install never stages (the Store updates it), and must not start
     // an update a portable copy staged under the same %APPDATA% folder.
-    std::wstring self = moduleFileName();
-    for (wchar_t &c : self)
+    std::wstring exeLower = moduleFileName();
+    for (wchar_t &c : exeLower)
         c = towlower(c);
-    if (self.find(L"\\windowsapps\\") != std::wstring::npos)
+    if (exeLower.find(L"\\windowsapps\\") != std::wstring::npos)
         return;
 #ifdef UNISIC_DEV_BUILD
     const QString appName = QStringLiteral("unisic-dev");

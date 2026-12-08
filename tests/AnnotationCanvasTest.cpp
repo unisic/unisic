@@ -57,6 +57,8 @@ private slots:
     void calloutCarriesItsOwnText();
     void calloutClickPlacesAndFitsItsText();
     void calloutGrowsWhileTyping();
+    void calloutTypingUndoRestoresOldText();
+    void staleTextEditDoesNotTouchUndo();
     void arrowAndMeasureRenderAndCanBeSelected();
     void smartEraseRebuildsFlatBackground();
     void smartEraseFollowsGradientBackground();
@@ -1333,6 +1335,50 @@ void AnnotationCanvasTest::calloutGrowsWhileTyping()
     QCOMPARE(canvas.annotCount(), 0);
     QVERIFY2(!canvas.canUndo(),
              "typing must leave one undo entry at most, and cancelling none");
+}
+
+void AnnotationCanvasTest::calloutTypingUndoRestoresOldText()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(220);
+    canvas.setHeight(160);
+    QImage base(220, 160, QImage::Format_ARGB32_Premultiplied);
+    base.fill(Qt::white);
+    canvas.setImage(base);
+    canvas.setTool(AnnotationCanvas::Callout);
+    canvas.setStrokeColor(Qt::black);
+    drag(canvas, QPointF(20, 20), QPointF(200, 110));
+    QCOMPARE(canvas.annotCount(), 1);
+    canvas.commitTextEdit(QStringLiteral("Old"));
+    const QImage old = canvas.rendered();
+
+    // The snapshot taken at the first keystroke must keep "Old", not follow the typing.
+    canvas.previewCalloutText(QStringLiteral("New"));
+    QVERIFY(canvas.rendered() != old);
+    canvas.undo();
+    QCOMPARE(canvas.rendered(), old);
+}
+
+void AnnotationCanvasTest::staleTextEditDoesNotTouchUndo()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(220);
+    canvas.setHeight(160);
+    QImage base(220, 160, QImage::Format_ARGB32_Premultiplied);
+    base.fill(Qt::white);
+    canvas.setImage(base);
+    canvas.setTool(AnnotationCanvas::Callout);
+    canvas.setStrokeColor(Qt::black);
+    drag(canvas, QPointF(20, 20), QPointF(200, 110));
+    canvas.commitTextEdit(QStringLiteral("Old"));
+    canvas.previewCalloutText(QStringLiteral("New"));
+    canvas.undo(); // drops the selection and the live edit with it
+    QVERIFY(canvas.canUndo());
+    const QImage before = canvas.rendered();
+
+    canvas.cancelTextEdit();
+    QVERIFY2(canvas.canUndo(), "a stale cancel must not pop an unrelated undo entry");
+    QCOMPARE(canvas.rendered(), before);
 }
 
 void AnnotationCanvasTest::arrowAndMeasureRenderAndCanBeSelected()

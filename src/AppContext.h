@@ -390,6 +390,7 @@ public:
     Q_INVOKABLE void devTestEditFromHistory();
     Q_INVOKABLE void devTestHistoryDrag();
     Q_INVOKABLE void devTestNotificationDrag();
+    Q_INVOKABLE void devTestEditorDrag();
     Q_INVOKABLE void devTestHistoryFilter();
     Q_INVOKABLE void devTestCaptureStats();
     Q_INVOKABLE void devTestImgurSetup();
@@ -1138,6 +1139,7 @@ private:
     QString desktopShortcutsCheck();
     QString scrollStitchCheck() const;
     QString scrollHandoffCheck();
+    QString editorDragCheck();
     // Idle gate for the automatic post-update restart: empty = safe to
     // restart, else a comma-joined list of what blocks it (recording, open
     // editors, visible window…).
@@ -1433,8 +1435,12 @@ private:
     // session starts, and the window must stay out of the region (and out of
     // every slice) until endScrollIsolation().
     bool m_scrollHoldsWindow = false;
+    // Same for a running recording: a screenshot ending mid-recording must not
+    // show the window the recording started without. Cleared by converting/failed.
+    bool m_recordHoldsWindow = false;
     QString m_forceBlurWarning;     // noteForceBlur() -> warnForceBlur()
     bool m_forceBlurWarned = false; // once per session is enough
+    bool m_forceBlurChecked = false; // noteForceBlur() asks KWin once per session
     // The card currently shown as a settings preview. QPointer: the notifier (or
     // the helper's process exit) owns and destroys it whenever it closes itself.
     QPointer<CaptureNotification> m_previewNotif;

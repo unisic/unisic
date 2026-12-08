@@ -238,6 +238,7 @@ private:
     bool m_committed = false;     // commit() received; encoding may proceed
     QSize m_heldStreamSize;       // stream size stashed while holding
     bool m_probeWarmed = false; // ffmpeg encoder probe kicked off once
+    bool m_hwProbeWarmed = false; // ...and the hardware encoder probes too
     QFutureWatcher<void> m_probeWatcher; // gates beginEncoding until the probe warms
     ScreenCastSession *m_session = nullptr;
     IScreenGrabber *m_grabber = nullptr;
@@ -266,6 +267,9 @@ private:
     Output m_output = Gif;
     SourceType m_source = Screen;
     bool m_hasAudio = false; // audio captured into the temp (video only)
+    // The MP4 temp already holds the final H.264 from a hardware encoder:
+    // conversion only remuxes it (no lossless intermediate, no second encode).
+    bool m_liveEncoded = false;
     // One name per recorded audio track, in stream order; empty when the
     // sources were mixed into one stream (which no single name describes).
     QStringList m_audioTrackTitles;
@@ -295,6 +299,9 @@ private:
     bool m_nativeStream = false;
     QByteArray m_lastFrame;
     quint64 m_lastSampledSeq = 0; // grabber seq of m_lastFrame (skip re-crop when unchanged)
+    // A held frame is resent at most this far apart (sampleFrame).
+    static constexpr int kHoldKeepaliveMs = 250;
+    bool m_holdDirty = true; // something drawn on the held frame changed since the last write
 
     // Cursor overlay. Only live when the portal granted CursorMetadata: in that
     // mode the compositor stops painting the pointer into the stream, so

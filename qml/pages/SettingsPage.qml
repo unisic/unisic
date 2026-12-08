@@ -2760,6 +2760,13 @@ Item {
                         device: App.settings.microphoneSource
                         volume: App.settings.clipMicrophoneVolume
                     }
+                    // Closing the window to the tray hides it without hiding this item.
+                    Connections {
+                        target: micMonitorRow.Window.window
+                        function onVisibleChanged() {
+                            if (!micMonitorRow.Window.window.visible) micMonitor.stop()
+                        }
+                    }
                     SettingRow {
                         id: micMonitorRow
                         label: qsTr("Listen to yourself")
@@ -4022,6 +4029,7 @@ Item {
                                         App.settings.captureSound = id
                                         soundCombo.ids = App.captureSoundIds()
                                         recSoundCombo.ids = App.captureSoundIds()
+                                        recStartSoundCombo.ids = App.captureSoundIds()
                                     }
                                 }
                             }
@@ -4062,6 +4070,7 @@ Item {
                                         App.settings.recordingSound = id
                                         soundCombo.ids = App.captureSoundIds()
                                         recSoundCombo.ids = App.captureSoundIds()
+                                        recStartSoundCombo.ids = App.captureSoundIds()
                                     }
                                 }
                             }
@@ -5232,6 +5241,7 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Still GIF"); onClicked: App.devTestStaticGif() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Image conversion"); onClicked: App.devTestImageConvert() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Notification drag payload"); onClicked: App.devTestNotificationDrag() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Editor drag payload"); onClicked: App.devTestEditorDrag() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("OCR region"); onClicked: App.captureRegionOcr() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Capture sound"); onClicked: App.devTestCaptureSound() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Recording sound"); onClicked: App.devTestRecordingSound() }

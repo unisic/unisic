@@ -336,8 +336,14 @@ const PreviousRun &previousRun()
     // A crash file is authoritative: the handler wrote it, so we know both the
     // signal and the frames. It is consumed here and left in place for the
     // user to attach; the latch keys on its content, not its existence.
+    // It only counts for the run right before this one: the file is never removed,
+    // so one older than the rotated previous log (unisic.log.1) is stale and the
+    // tail check below decides instead.
     QFile crash(crashFilePath());
-    if (crash.exists() && crash.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    const QFileInfo prevInfo(logDir() + QStringLiteral("/unisic.log.1"));
+    const bool crashIsStale = prevInfo.exists() && QFileInfo(crash).lastModified()
+                                                       < prevInfo.lastModified().addSecs(-2);
+    if (!crashIsStale && crash.exists() && crash.open(QIODevice::ReadOnly | QIODevice::Text)) {
         g_previous.report = QString::fromUtf8(crash.readAll());
         crash.close();
         g_previous.outcome = PreviousRun::Crashed;

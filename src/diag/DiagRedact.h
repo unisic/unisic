@@ -52,7 +52,7 @@ inline QString redact(QString line, const QString &home, const QString &user)
     //     HTTP semantic: the value is everything after the colon, spaces and
     //     scheme words included
     static const QRegularExpression headerLine(
-        QStringLiteral("(?i)\\b(") + names + QStringLiteral(")(\\s*:\\s*).*$"));
+        QStringLiteral("(?im)\\b(") + names + QStringLiteral(")(\\s*:\\s*).*$"));
     line.replace(headerLine, QStringLiteral("\\1\\2") + QLatin1String(marker()));
 
     // Bearer/Basic credentials that appear without a header name.

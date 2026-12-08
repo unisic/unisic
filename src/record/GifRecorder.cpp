@@ -284,16 +284,22 @@ void GifRecorder::start(Output output, SourceType source, const QRect &cropPhysi
     // restore token can beat the warm-up) instead of touching the blocking
     // magic-static on the GUI thread. One-shot CLI invocations never reach
     // start(), so the global pool never holds process exit for the probe.
-    if (!m_probeWarmed) {
+    // The hardware probes are warmed on the first MP4 or replay start even
+    // when an earlier GIF start warmed the rest: one recorder serves all three
+    // formats.
+    const bool warmHw = (output == Mp4 || output == Replay) && !m_hwProbeWarmed;
+    if (!m_probeWarmed || warmHw) {
         m_probeWarmed = true;
-        m_probeWatcher.setFuture(QtConcurrent::run([output] {
+        m_hwProbeWarmed = m_hwProbeWarmed || warmHw;
+        m_probeWatcher.setFuture(QtConcurrent::run([warmHw] {
             (void)FfmpegUtil::encoders();
             (void)FfmpegUtil::supportsShortestBufDuration();
             (void)FfmpegUtil::inputThreadQueueSize(2);
-            // The replay ring asks these on the GUI thread (beginEncoding); a
-            // cold probe there would block it for up to 8 s each. All of
-            // them, so a later encoder setting finds its answer cached.
-            if (output == Replay) {
+            // The replay ring and MP4 ask these on the GUI thread
+            // (beginEncoding); a cold probe there would block it for up to
+            // 8 s each. All of them, so a later encoder setting finds its
+            // answer cached.
+            if (warmHw) {
                 for (const char *id : kReplayEncoders)
                     (void)FfmpegUtil::hardwareEncoderWorks(QLatin1String(id));
             }
@@ -315,6 +321,7 @@ void GifRecorder::start(Output output, SourceType source, const QRect &cropPhysi
     m_targetScreen = screen;
     m_lastFrame.clear();
     m_lastSampledSeq = 0;
+    m_holdDirty = true;
     m_monitorRetryDone = false;
     m_nativeStream = false;
     m_castScreen = nullptr;
@@ -345,6 +352,7 @@ void GifRecorder::setOwnFrame(const QRect &physLocal, QScreen *screen, const QCo
                               const QColor &contrast)
 {
     m_ownFrame = screen ? physLocal : QRect();
+    m_holdDirty = true;
     m_ownFrameScreen = screen;
     m_ownFrameAccent = accent;
     m_ownFrameContrast = contrast;
@@ -690,7 +698,7 @@ void GifRecorder::openPortalSession()
 {
     // KDE first: the compositor-native path needs no share dialog and no
     // restore token - the app names the source itself (Spectacle's model).
-    if (tryOpenKWinStream())
+    if (!m_monitorRetryDone && tryOpenKWinStream())
         return;
 
     m_session = new ScreenCastSession(this);
@@ -862,9 +870,16 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
     // Re-entry is safe: a spurious extra call sees a non-Starting state above.
     if (m_probeWarmed && !m_probeWatcher.isFinished()) {
         connect(&m_probeWatcher, &QFutureWatcher<void>::finished, this,
-                [this, streamSize] { beginEncoding(streamSize); });
+                [this, streamSize, attempt = m_attempt] {
+                    if (attempt == m_attempt)
+                        beginEncoding(streamSize);
+                }, Qt::SingleShotConnection);
         return;
     }
+    // Encoder already spawned, its started signal still pending: a second
+    // formatReady must not orphan it.
+    if (m_ffmpeg)
+        return;
     // Commit hold. The portal share dialog is resolved FIRST; reaching here means
     // it was approved and the stream is live. Announce arming (the caller runs
     // the countdown / start cue) and WAIT - encoding begins only on commit(), so
@@ -1143,7 +1158,19 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
     const QSet<QString> &encoders = FfmpegUtil::encoders();
     // Applied to the video input before the encoder, through filter_complex.
     QString videoFilter;
-    if (m_output == Replay) {
+    // MP4 with a working hardware encoder writes the final H.264 right here,
+    // the replay ring's way, and conversion only remuxes it. Measured on 10 s
+    // of synthetic 2560x1440 at 45 fps (ffmpeg 9.0.2, RTX 4060 Ti): the
+    // lossless temp cost 21.4 s of CPU and its NVENC conversion 16.1 s more,
+    // this 2.7 s with the remux, and the temp is 40 MB instead of 225 MB. The low-latency
+    // settings make the file ~14% larger at the same quality setting.
+    // Only the two the MP4 encoder setting offers: AMF and Quick Sync stay the
+    // replay ring's.
+    QString liveHw = m_output == Mp4 ? replayHardwareEncoder(m_settings->videoEncoder()) : QString();
+    if (liveHw != QLatin1String("nvenc") && liveHw != QLatin1String("vaapi"))
+        liveHw.clear();
+    m_liveEncoded = !liveHw.isEmpty();
+    if (m_output == Replay || m_liveEncoded) {
         // Hardware encoding (replayHardwareEncoder picks which). Measured on
         // 10 s of 2560x1440 at 45 fps: NVENC 3.1 s of CPU against libx264
         // ultrafast's 21.4 s, at the same size. NVENC and AMF take the BGRx
@@ -1158,7 +1185,7 @@ void GifRecorder::beginEncoding(const QSize &streamSize)
         // same -shortest start deadlock -tune zerolatency avoids for x264
         // below, and turns the forced keyframes into IDR frames: the segment
         // muxer cuts on those and each segment must decode alone.
-        const QString hw = replayHardwareEncoder(m_settings->videoEncoder());
+        const QString hw = m_liveEncoded ? liveHw : replayHardwareEncoder(m_settings->videoEncoder());
         const QString quality = QString::number(UnisicVideo::crfFromPercent(m_settings->videoQualityPercent()));
         const QString tags = QStringLiteral("setparams=range=tv:colorspace=smpte170m");
         if (hw == QLatin1String("nvenc")) {
@@ -1531,6 +1558,7 @@ void GifRecorder::sampleFrame()
     QByteArray frame;
     QByteArray encoded;
     quint64 seq = 0;
+    bool fresh = false;
     // While paused, don't pull new frames: keep the pacing running (so video and
     // audio stay wall-clock-aligned in the intermediate) but repeat the last
     // frame - the whole paused span is excised later, so its content is moot and
@@ -1560,6 +1588,7 @@ void GifRecorder::sampleFrame()
             }
             m_lastFrame = encoded;
             m_lastSampledSeq = seq;
+            fresh = true;
         }
     } else {
         encoded = m_lastFrame; // no frame yet / renegotiated size: sample-and-hold
@@ -1580,9 +1609,6 @@ void GifRecorder::sampleFrame()
             m_cursorOverlay.setCursor(sm - QPointF(m_encodeCrop.topLeft()), s.visible, s.shapeId);
         }
     }
-    if (m_cursorOverlayActive || m_keystrokeOverlayActive || !m_replayStamp.isNull()
-        || !m_ownFrame.isEmpty())
-        encoded = compositeCursorOverlay(encoded, monoNowNs());
 
     // Pacing: the timer interval truncates (1000/30 = 33 ms -> 30.3 fps) and
     // backpressure drops ticks. Each frame is stamped with the time it was
@@ -1595,6 +1621,20 @@ void GifRecorder::sampleFrame()
     const qint64 target = now * m_fps / 1000 + 1;
     if (target <= m_framesWritten)
         return; // ahead of schedule
+    const qint64 nowNs = monoNowNs();
+    // Static screen: the frame the encoder already has stays on screen until
+    // the next timestamp, so resending it at the sample rate pushed the same
+    // 14.7 MB (1440p) through the pipe 45 times a second for nothing: 12% of
+    // a core here plus 16% in ffmpeg, measured. Send it only as a keepalive,
+    // which keeps segments, keyframes and audio interleaving moving.
+    const bool animated = (m_cursorOverlayActive && m_cursorOverlay.hasContent(nowNs))
+                          || (m_keystrokeOverlayActive && m_keystrokes.hasContent(nowNs));
+    if (!fresh && !animated && !m_holdDirty && !m_paused && m_videoOriginMs >= 0
+        && now - m_videoOriginMs - m_lastPtsMs < kHoldKeepaliveMs)
+        return;
+    if (m_cursorOverlayActive || m_keystrokeOverlayActive || !m_replayStamp.isNull()
+        || !m_ownFrame.isEmpty())
+        encoded = compositeCursorOverlay(encoded, nowNs);
     if (m_videoOriginMs < 0)
         m_videoOriginMs = now;
     const qint64 pts = qMax(now - m_videoOriginMs, m_lastPtsMs + 1);
@@ -1607,6 +1647,8 @@ void GifRecorder::sampleFrame()
     if (m_ffmpeg->write(encoded) == encoded.size()) {
         m_framesWritten = target;
         m_lastPtsMs = pts;
+        // An overlay that just ended still needs one clean frame after it.
+        m_holdDirty = animated;
     }
 }
 
@@ -1628,6 +1670,9 @@ void GifRecorder::stop()
         m_paused = false;
         emit pausedChanged();
     }
+    // The file must end at the stop, not at the last keepalive.
+    m_holdDirty = true;
+    sampleFrame();
     m_state = Converting;
     m_sampler.stop();
     m_maxTimer.stop();
@@ -1957,6 +2002,7 @@ QImage GifRecorder::stampReplayWatermark(const Settings *settings, const QImage 
 void GifRecorder::buildReplayStamp()
 {
     m_replayStamp = {};
+    m_holdDirty = true;
     if (!m_settings->replayWatermarkEnabled() || m_encodeSize.isEmpty())
         return;
     QImage canvas(m_encodeSize, QImage::Format_ARGB32_Premultiplied);
@@ -2356,6 +2402,7 @@ void GifRecorder::maybeExcisePauses(std::function<void()> thenConvert)
         }
         QFile::remove(m_tempPath);
         m_tempPath = excised; // conversion now reads the paused-sections-removed file
+        m_liveEncoded = false; // which is lossless RGB again, so it is encoded
         m_progressFrom = 0.3;
         thenConvert();
     });
@@ -2522,7 +2569,10 @@ void GifRecorder::convertVideoWith(const QString &encoder)
                      QStringLiteral("-loglevel"), QStringLiteral("error"),
                      QStringLiteral("-progress"), QStringLiteral("pipe:1"),
                      QStringLiteral("-i"), m_tempPath};
-    if (m_output == WebM && encoder == QLatin1String("av1-nvenc")
+    if (m_liveEncoded) {
+        args << QStringLiteral("-c:v") << QStringLiteral("copy")
+             << QStringLiteral("-movflags") << QStringLiteral("+faststart");
+    } else if (m_output == WebM && encoder == QLatin1String("av1-nvenc")
         && FfmpegUtil::hardwareEncoderAvailable(QStringLiteral("av1-nvenc"))) {
         // -cq shares the 0-51 CRF scale; at 20 measured SSIM 0.9996 (above
         // VP9's 0.9984 at the same setting), file +18%. AV1 VAAPI is
@@ -2718,8 +2768,12 @@ void GifRecorder::cleanup()
     }
     m_audioFifoPaths.clear();
     if (!m_replayDir.isEmpty()) {
-        if (m_replaySnapshot)
+        if (m_replaySnapshot) {
+            // Only abort()/fail() reach here with a live copy (a normal stop waits
+            // for it first), and abort() bumps m_aborts, so the result is discarded.
+            m_replaySnapshot->future().cancel();
             m_replaySnapshot->waitForFinished(); // a clip copy still reads the ring
+        }
         QDir(m_replayDir).removeRecursively();
         dropEmptyRingBase(m_replayDir);
     }

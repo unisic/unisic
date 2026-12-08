@@ -9,6 +9,9 @@
 #include <QFileDialog>
 #include <QDir>
 #include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <QDateTime>
 
 EditorSession::EditorSession(AppContext *app, const QImage &image,
                              const QString &overwritePath, quint64 historyId, QObject *parent)
@@ -16,6 +19,8 @@ EditorSession::EditorSession(AppContext *app, const QImage &image,
       m_historyId(historyId)
 {
 }
+
+EditorSession::~EditorSession() = default;
 
 void EditorSession::bindCanvas(AnnotationCanvas *canvas)
 {
@@ -78,17 +83,49 @@ void EditorSession::setStatus(const QString &s, bool exported)
     emit statusTextChanged();
 }
 
-QString EditorSession::fileName() const
+QString EditorSession::filePath() const
 {
     if (!m_savedPath.isEmpty())
-        return QFileInfo(m_savedPath).fileName();
+        return m_savedPath;
     if (!m_overwritePath.isEmpty())
-        return QFileInfo(m_overwritePath).fileName();
+        return m_overwritePath;
     if (m_historyId == 0)
         return {};
-    const QString path = m_app->history()->entryById(m_historyId)
-                             .value(QStringLiteral("filePath")).toString();
+    return m_app->history()->entryById(m_historyId)
+        .value(QStringLiteral("filePath")).toString();
+}
+
+QString EditorSession::fileName() const
+{
+    const QString path = filePath();
     return path.isEmpty() ? QString() : QFileInfo(path).fileName();
+}
+
+QString EditorSession::dragUri()
+{
+    const QString source = filePath();
+    if (m_edits == 0 && !source.isEmpty() && QFileInfo::exists(source))
+        return QUrl::fromLocalFile(source).toString(QUrl::FullyEncoded);
+
+    if (m_dragFile.isEmpty() || m_dragEdits != m_edits || !QFileInfo::exists(m_dragFile)) {
+        if (!m_dragDir)
+            m_dragDir = std::make_unique<QTemporaryDir>(); // 0700, removed with the session
+        if (!m_dragDir->isValid())
+            return {};
+        // Named like the picture, since a file manager or a mail client keeps the name.
+        const QString name = source.isEmpty()
+            ? FilenameTemplate::expand(QString(), 0, QDateTime::currentDateTime()) + QStringLiteral(".png")
+            : FilenameTemplate::withExtension(QFileInfo(source).fileName(), QStringLiteral("png"));
+        const QString f = m_dragDir->filePath(name);
+        // quality 80 = zlib level 1: this runs on the GUI thread as the drag starts.
+        if (!composited().save(f, "PNG", 80))
+            return {};
+        if (!m_dragFile.isEmpty() && m_dragFile != f)
+            QFile::remove(m_dragFile);
+        m_dragFile = f;
+        m_dragEdits = m_edits;
+    }
+    return QUrl::fromLocalFile(m_dragFile).toString(QUrl::FullyEncoded);
 }
 
 QString EditorSession::save()

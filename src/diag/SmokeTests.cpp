@@ -5091,6 +5091,41 @@ void AppContext::devTestNotificationDrag()
               !ok);
 }
 
+QString AppContext::editorDragCheck()
+{
+    // The editor's drag-out payload (#151). Untouched with a file on disk: that
+    // file. Never saved: a temp PNG, written once and reused while no edit
+    // lands. The QML drag gesture can't run headlessly, so assert the payload.
+    QTemporaryDir dir;
+    const QString src = dir.filePath(QStringLiteral("unisic drag source.jpg"));
+    if (!dir.isValid() || !devTestImage().save(src, "JPG"))
+        return QStringLiteral("FAIL (could not write the source)");
+    EditorSession onDisk(this, devTestImage(), src);
+    const bool diskOk = QUrl(onDisk.dragUri()).toLocalFile() == src;
+
+    QString tempPath;
+    bool tempOk = false;
+    {
+        EditorSession fresh(this, devTestImage());
+        const QString first = fresh.dragUri();
+        tempPath = QUrl(first).toLocalFile();
+        tempOk = QFileInfo::exists(tempPath) && tempPath.endsWith(QLatin1String(".png"))
+                 && fresh.dragUri() == first;
+    }
+    const bool cleanOk = !tempPath.isEmpty() && !QFileInfo::exists(tempPath);
+    return diskOk && tempOk && cleanOk
+        ? QStringLiteral("PASS")
+        : QStringLiteral("FAIL (source=%1 temp=%2 cleanup=%3)").arg(diskOk).arg(tempOk).arg(cleanOk);
+}
+
+void AppContext::devTestEditorDrag()
+{
+    if (!devBuild())
+        return;
+    const QString r = editorDragCheck();
+    showToast(tr("Dev: editor drag payload: %1").arg(r), !r.startsWith(QLatin1String("PASS")));
+}
+
 void AppContext::devTestCopyLast()
 {
     if (!devBuild())
@@ -6968,6 +7003,7 @@ void AppContext::runSmokeTest()
         smokeLog(QStringLiteral("image conversion: ") + imageConvertCheck());
         smokeLog(QStringLiteral("scrolling screenshot stitch: ") + scrollStitchCheck());
         smokeLog(QStringLiteral("scrolling capture hand-off: ") + scrollHandoffCheck());
+        smokeLog(QStringLiteral("editor drag payload: ") + editorDragCheck());
         {
             // Notification thumbnail drag: an unsaved image must materialize a
             // real temp file for the drop target (the new dragUri() branch).

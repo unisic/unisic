@@ -149,6 +149,8 @@ Window {
                 compact: true
                 iconName: "checkmark"
                 text: qsTr("Finish")
+                // Tab must not leave the key handler below, or Escape stops canceling.
+                activeFocusOnTab: false
                 onClicked: scrollCtl.finish()
             }
 
@@ -156,6 +158,7 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "close"
                 accessibleName: qsTr("Cancel")
+                activeFocusOnTab: false
                 onClicked: scrollCtl.cancel()
             }
         }

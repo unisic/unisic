@@ -416,9 +416,32 @@ void AnnotationCanvas::geometryChange(const QRectF &n, const QRectF &o)
     emit renderScaleChanged();
 }
 
+void AnnotationCanvas::resetGlyphBoxes()
+{
+    m_glyphBoxes.clear();
+    m_glyphBoxesReady = false;
+    m_glyphBoxesBaseKey = -1;
+    m_glyphBoxesRequested = (m_tool == Highlight);
+    if (m_glyphBoxesRequested) emit glyphBoxesRequested();
+}
+
+// The newest snapshot only: its effect patches (Blur/Pixelate/SmartErase) would
+// pin full patch images outside the base-bytes budget; they rebuild on paint
+// because fxBaseKey -1 never matches a base cacheKey.
+void AnnotationCanvas::stripFxCaches(QVector<Snapshot> &stack)
+{
+    Snapshot &top = stack.last();
+    bool any = false;
+    for (const Annot &s : std::as_const(top.items))
+        if (!s.fxPatch.isNull()) { any = true; break; }
+    if (!any) return;
+    for (Annot &s : top.items) { s.fxPatch = QImage(); s.fxBaseKey = -1; }
+}
+
 void AnnotationCanvas::pushUndo()
 {
     m_undo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_undo);
     if (m_undo.size() > 100)
         m_undo.removeFirst();
     // Also bound the stack by memory. Annotation-only snapshots share the base
@@ -452,13 +475,18 @@ void AnnotationCanvas::undo()
 {
     if (m_undo.isEmpty()) return;
     m_redo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_redo);
     Snapshot s = m_undo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
     const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
     // Words, and a recognition still running, belong to the base just swapped out.
     if (newBase && m_ocrMode) setOcrMode(false);
+    if (newBase) resetGlyphBoxes();
     m_items = s.items;
+    // The edited bubble may be gone or reordered; a live edit cannot survive this.
+    m_textEditLive = false;
+    m_textEditIndex = -1;
     m_stepCounter = s.stepCounter; // keep step numbering in sync with the items
     // The item list changed wholesale — a stale selection index would point at
     // the wrong shape (or past the end). Drop it (restoring the user's own
@@ -473,12 +501,16 @@ void AnnotationCanvas::redo()
 {
     if (m_redo.isEmpty()) return;
     m_undo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_undo);
     Snapshot s = m_redo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
     const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
     if (newBase && m_ocrMode) setOcrMode(false);
+    if (newBase) resetGlyphBoxes();
     m_items = s.items;
+    m_textEditLive = false;
+    m_textEditIndex = -1;
     m_stepCounter = s.stepCounter;
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     if (baseChanged) { emit imageChanged(); emit renderScaleChanged(); }
@@ -1024,7 +1056,7 @@ void AnnotationCanvas::setOcrMode(bool on)
         m_ocrDidDrag = false;
     } else {
         // Entering: any placed-shape selection chrome would clutter the overlay.
-        if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); emit selectedAnnotChanged(); }
+        if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
         if (m_ocrWordsBaseKey != m_base.cacheKey()) { m_ocrWords.clear(); m_ocrLines.clear(); }
     }
     emit ocrChanged();
@@ -1825,7 +1857,7 @@ void AnnotationCanvas::arrangeSelected(int where)
     m_selectedAnnot = at[m_selectedAnnot];
     for (int &e : m_extraSel)
         e = at[e];
-    if (m_textEditIndex >= 0)
+    if (m_textEditIndex >= 0 && m_textEditIndex < n)
         m_textEditIndex = at[m_textEditIndex];
     m_lastCoalesceProp = -1;
     m_lastCoalesceIndex = -1;
@@ -1840,11 +1872,12 @@ void AnnotationCanvas::commitTextEdit(const QString &text)
         // bubble standing (a Text annotation is nothing without its string and
         // is removed below). Escaping out of the editor of a just-drawn bubble
         // must not delete the bubble.
-        Annot &a = m_items[m_selectedAnnot];
-        if (a.text != text) {
+        if (m_items.at(m_selectedAnnot).text != text) {
             // Live typing already took the one undo entry for this edit; only a
             // commit that never previewed (a test, a paste-and-confirm) needs one.
+            // Push before taking the reference, or the snapshot shares the write.
             if (!m_textEditLive) pushUndo();
+            Annot &a = m_items[m_selectedAnnot];
             const QRectF oldB = annotChromeBoundsImg(a);
             a.text = text;
             // The bubble fits itself around what was typed instead of leaving the
@@ -2156,7 +2189,8 @@ void AnnotationCanvas::applyCrop()
             p -= QPointF(r.x(), r.y());
     }
     m_selection = {};
-    if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); emit selectedAnnotChanged(); }
+    if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
+    resetGlyphBoxes();
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();
@@ -2178,11 +2212,8 @@ bool AnnotationCanvas::replaceBaseFlattened(const QImage &img)
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     // OCR word boxes are in the old pixel grid.
     if (m_ocrMode) setOcrMode(false);
-    // So are the Highlight glyph boxes: forget them so the next Highlight asks again.
-    m_glyphBoxes.clear();
-    m_glyphBoxesReady = false;
-    m_glyphBoxesRequested = false;
-    m_glyphBoxesBaseKey = -1;
+    // So are the Highlight glyph boxes: forget them and ask again if Highlight is live.
+    resetGlyphBoxes();
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();
@@ -2768,17 +2799,20 @@ QRectF AnnotationCanvas::textEditRect() const
 void AnnotationCanvas::previewCalloutText(const QString &text)
 {
     if (m_selectedAnnot < 0 || m_selectedAnnot >= m_items.size()) return;
-    Annot &a = m_items[m_selectedAnnot];
-    if (a.type != Callout || a.text == text) return;
+    const Annot &cur = m_items.at(m_selectedAnnot);
+    if (cur.type != Callout || cur.text == text) return;
     if (!m_textEditLive || m_textEditIndex != m_selectedAnnot) {
         // First keystroke of this edit: one undo entry for the whole typing run,
         // taken before the string changes.
         m_textEditLive = true;
         m_textEditIndex = m_selectedAnnot;
-        m_textEditBackup = a.text;
-        m_textEditBackupRect = a.rect;
+        m_textEditBackup = cur.text;
+        m_textEditBackupRect = cur.rect;
         pushUndo();
     }
+    // After pushUndo: a non-const reference taken earlier would detach m_items
+    // and the write below would land in the snapshot too.
+    Annot &a = m_items[m_selectedAnnot];
     const QRectF oldB = annotChromeBoundsImg(a);
     a.text = text;
     a.rect = calloutFittedRect(a);
@@ -2789,6 +2823,14 @@ void AnnotationCanvas::previewCalloutText(const QString &text)
 void AnnotationCanvas::cancelTextEdit()
 {
     if (!m_textEditLive) return;
+    if (m_textEditIndex != m_selectedAnnot) {
+        // The selection moved mid-edit (tool switch, undo): the backup belongs to
+        // another bubble and the undo top is not ours, so revert nothing.
+        m_textEditLive = false;
+        m_textEditIndex = -1;
+        emit textEditRectChanged();
+        return;
+    }
     m_textEditLive = false;
     if (m_textEditIndex >= 0 && m_textEditIndex < m_items.size()
         && m_items[m_textEditIndex].type == Callout) {

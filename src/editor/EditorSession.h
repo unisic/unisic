@@ -2,6 +2,9 @@
 #include <QObject>
 #include <QImage>
 #include <qqmlregistration.h>
+#include <memory>
+
+class QTemporaryDir;
 
 class AnnotationCanvas;
 class AppContext;
@@ -31,6 +34,7 @@ public:
     explicit EditorSession(AppContext *app, const QImage &image,
                            const QString &overwritePath = {}, quint64 historyId = 0,
                            QObject *parent = nullptr);
+    ~EditorSession() override;
 
     QString statusText() const { return m_status; }
     bool statusExported() const { return m_statusExported; }
@@ -46,6 +50,10 @@ public:
     // Prompts the user with a native file dialog (QFileDialog) to choose a destination path and format.
     Q_INVOKABLE QString saveAsDialog();
     Q_INVOKABLE void copyToClipboard();
+    // text/uri-list payload for dragging the picture out (#151): the file it
+    // came from while nothing changed, else the edited picture as a PNG in a
+    // private temp dir, rewritten only after a new edit. Empty on failure.
+    Q_INVOKABLE QString dragUri();
     Q_INVOKABLE void upload();
     Q_INVOKABLE void print();                 // the image as edited, through the print dialog
     Q_INVOKABLE void ocrCopyText();           // OCR the composited image, copy text
@@ -75,6 +83,7 @@ signals:
 
 private:
     QImage composited() const;
+    QString filePath() const;      // fileName()'s source; empty = nowhere on disk
     // exported: a finished save, copy or upload, which lifts the close guard.
     // Progress, failures and edits (OCR, redaction) must not.
     void setStatus(const QString &s, bool exported = false);
@@ -97,4 +106,8 @@ private:
     // "Nothing sensitive found" over words that were never read.
     QString m_ocrError;
     quint64 m_edits = 0;           // canvas edits (coalesced ones too), a staleness guard
+    // dragUri()'s temp copy: one file, dropped with the session.
+    std::unique_ptr<QTemporaryDir> m_dragDir;
+    QString m_dragFile;
+    quint64 m_dragEdits = 0;
 };

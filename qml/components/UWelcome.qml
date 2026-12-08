@@ -749,7 +749,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.spacingS
             UButton {
-                visible: root.step > 0
+                enabled: root.step > 0
                 text: qsTr("Back")
                 variant: "ghost"
                 compact: true

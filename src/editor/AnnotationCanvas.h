@@ -534,6 +534,7 @@ private:
     void beginHandleDrag(int h, const QPointF &at);
 
     void pushUndo();
+    void resetGlyphBoxes();
     void drawAnnot(QPainter &p, const Annot &a) const;
     void drawCalloutText(QPainter &p, const Annot &a) const;
     // The bubble grown (never shrunk) to hold its own text, anchored on its
@@ -641,6 +642,7 @@ private:
     QImage m_base;
     QVector<Annot> m_items;
     struct Snapshot { QImage base; QVector<Annot> items; int stepCounter = 0; };
+    static void stripFxCaches(QVector<Snapshot> &stack);
     QVector<Snapshot> m_undo, m_redo;
 
     int m_tool = None;

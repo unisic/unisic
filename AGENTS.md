@@ -13,6 +13,7 @@ The per-subsystem deep notes live in `docs/dev/`. Those notes are hard-won fixes
 | Recording, global hotkeys, clipboard, after-capture pipeline, file routing, CLI, developer mode | `docs/dev/pipelines.md` |
 | the installer (`unisic-website`: `static/install.sh`), `packaging/**`, release workflows, `UpdateChecker` | `docs/dev/packaging.md` |
 | Any user-facing string | `docs/dev/i18n.md` |
+| A timer, animation, poll, child process, thread, cache or queue, or work that runs per frame or per tick | `docs/dev/performance.md` |
 
 > **Read this whole file before your first edit.** Unisic is small on purpose. Most of the hard problems here are *invisible* - Wayland capture authorization, D-Bus signal ownership, QSettings persistence quirks, Qt object lifetimes. A change that "looks obviously correct" has repeatedly been the wrong one. The gotchas below were each paid for in hours of debugging; treat them as landmines, not trivia.
 
@@ -206,7 +207,8 @@ packaging/             Arch PKGBUILD (+ Debian/RPM via CPack in CMakeLists); win
                        (deb/rpm/arch/appimage/flatpak/nix), which build.yml also calls
                        so every PR test-builds all of them, plus windows.yml (the port,
                        also the release's portable zip). Issue templates.
-scripts/               build-appimage.sh, gen-changelog.sh, vm-test.sh. The END-USER installer
+scripts/               build-appimage.sh, gen-changelog.sh, vm-test.sh, perf-sample.sh
+                       (per-thread CPU and wakeups, docs/dev/performance.md). The END-USER installer
                        (install.sh, served at unisic.app/install.sh) is NOT here: it lives in
                        the unisic-website repo as static/install.sh since 0.8.8 (see §3).
 ```
@@ -221,7 +223,13 @@ Concrete rules, not vibes:
 
 - **Startup path is sacred.** `main.cpp` runs a tight sequence; a CLI capture (`unisic --region`) forwards to the running instance over a local socket and must return in tens of milliseconds. Do not add blocking work, network calls, disk scans, or synchronous D-Bus round-trips to the startup or CLI-dispatch path. Heavy setup goes behind `QTimer::singleShot` / lazy init / a worker.
 - **Batch modes (`--export-settings`/`--import-settings`) run headless and must never boot the tray, QML engine, or hotkeys.** Keep them that way.
-- **Idle cost near zero.** No polling timers that run when nothing is happening. Prefer signal/slot and D-Bus signals over polling. If you must poll, justify the interval.
+- **Idle cost is zero, and that is measured, not argued.** `docs/dev/performance.md` is the resource contract: budgets per state (tray idle: 0 CPU ticks and under 1 wakeup/s in 60 s, no child process) and nine rules. The ones broken most often:
+  - **Nothing runs without a consumer.** A repeating timer, an infinite animation or a poll stops when nobody can see its result, and a QML item's `visible` stays true while the window is hidden to the tray, so the gate is `root.visible && root.Window.window !== null && root.Window.window.visible`.
+  - **A child process exists only while a user-visible job needs it**, one per job, ended on every exit path.
+  - **The GUI thread never waits**: no `waitFor*`, no blocking D-Bus call, no whole-file read on a path the user can trigger twice.
+  - **Unchanged input produces no work**: compare with what was done last before sending a frame, emitting NOTIFY, rebuilding a model or calling `update()`.
+  - **Every buffer has a byte limit**, stated where it is declared.
+  - **Done means measured**: `scripts/perf-sample.sh <pid> 60` before and after, from a Release build, in the commit message. A number that did not improve means the change goes back out.
 - **Lazy-construct expensive subsystems.** Don't spin up PipeWire, the QML editor, or capture backends until first use. Tear them down when done.
 - **No speculative generality.** No plugin frameworks, config abstraction layers, or "we might need it later" indirection. YAGNI is the default answer.
 - **Prefer deletion.** Dead code, unused settings, half-finished features, and commented-out blocks are liabilities in a lightweight tool. Remove them.
@@ -396,6 +404,7 @@ Before opening a PR, confirm:
 - [ ] **`resources/CHANGELOG.md` entry** (bilingual EN/PL, current beta heading, never a new heading mid-beta) for every user-facing change, and **every README/docs count or list the change invalidates is updated in the same commit** (§9).
 - [ ] Diff is scoped - no drive-by reformatting or unrelated renames.
 - [ ] Startup / CLI-dispatch / batch-mode paths unchanged in cost (no new blocking work).
+- [ ] **Resource contract held** (`docs/dev/performance.md`): every new timer, animation, poll and child process has a consumer and stops with it; the budget rows for the states touched are measured before and after with `scripts/perf-sample.sh`; a new recurring source is added to that file's table.
 - [ ] Feature actually belongs in Unisic (§1) - not creep.
 
 ---
@@ -418,6 +427,8 @@ Before opening a PR, confirm:
 - ❌ Help anyone forge `unisic.stats`: never quote its signing key, compute a `sig`, or explain how an edited file passes. Decline; maintaining the format with the website is normal work.
 - ❌ `new` a QObject with no owner, or `delete` one with pending events.
 - ❌ Leave `ffmpeg`/`curl`/`grim` children or worker threads running after teardown.
+- ❌ Gate a QML `Timer` or infinite animation on the item's `visible` alone (it stays true in the tray), or start a process from a timer that runs hidden.
+- ❌ Claim a performance change without `scripts/perf-sample.sh` numbers from before and after.
 - ❌ Assume KWin, `kglobalacceld`, Breeze, `grim`, or `curl` is present - detect and degrade.
 - ❌ Report "done" on a runtime change you didn't actually run.
 - ❌ Add features the screenshot/record/share workflow doesn't need.

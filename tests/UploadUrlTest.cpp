@@ -21,6 +21,7 @@ private slots:
     // void gitHubPagesSupport();
     void uploadChain();
     void regularFileOnly();
+    void httpRefusesNonHttpScheme();
     void curlCopyOffThread();
     void liveBuzzheavierUpload();
     void liveVgyMeUpload();
@@ -338,6 +339,32 @@ void UploadUrlTest::uploadChain()
     QVERIFY(uploads.busy());
     QTRY_COMPARE_WITH_TIMEOUT(calls, 4, 10000);
     QVERIFY2(err.startsWith("local: ") && err.contains("; second: "), qPrintable(err));
+    QVERIFY(!uploads.busy());
+}
+
+// An imported destination with a file:// URL must never reach QNetworkAccessManager.
+void UploadUrlTest::httpRefusesNonHttpScheme()
+{
+    QTemporaryDir cfg;
+    QVERIFY(cfg.isValid());
+    qputenv("XDG_CONFIG_HOME", cfg.path().toUtf8());
+    Settings settings;
+    UploadManager uploads(&settings);
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const QString target = out.filePath("pwned.txt");
+    uploads.saveDestination({{"name", "evil"},
+                             {"requestUrl", QUrl::fromLocalFile(target).toString()},
+                             {"method", "PUT"},
+                             {"body", "json"},
+                             {"data", "{\"f\":\"$filename$\"}"}});
+    int calls = 0;
+    QString err;
+    uploads.uploadDataTo({"evil"}, "x", "x.png", "image/png",
+                         [&](const QString &, const QString &, const QString &e) { ++calls; err = e; });
+    QCOMPARE(calls, 1);
+    QVERIFY(!err.isEmpty());
+    QVERIFY(!QFileInfo::exists(target));
     QVERIFY(!uploads.busy());
 }
 

@@ -158,6 +158,19 @@ Window {
     Shortcut { enabled: !App.shortcutRecording; sequences: ["Ctrl+/"]; onActivated: shortcutsHelp.opened ? shortcutsHelp.close() : shortcutsHelp.open() }
     Shortcut { enabled: !App.shortcutRecording; sequences: ["Ctrl+W"]; onActivated: window.hideToTray() }
     Shortcut { enabled: !App.shortcutRecording; sequences: ["Ctrl+Q"]; onActivated: window.quitApp() }
+    // F11 toggles full screen (#154), back to maximized when it came from there.
+    property bool _wasMaximized: false
+    Shortcut {
+        enabled: !App.shortcutRecording; sequences: ["F11"]
+        onActivated: {
+            if (window.visibility === Window.FullScreen) {
+                if (window._wasMaximized) window.showMaximized(); else window.showNormal()
+            } else {
+                window._wasMaximized = window.visibility === Window.Maximized
+                window.showFullScreen()
+            }
+        }
+    }
     // Paste an image straight into a new editor document. A focused text field
     // consumes Ctrl+V first (QQuickTextInput accepts the shortcut override for
     // QKeySequence::Paste), so this never steals paste from the Settings search
@@ -181,6 +194,7 @@ Window {
             { keys: ["Ctrl", "/"], label: qsTr("Show / hide this list") },
             { keys: ["Ctrl", "W"], label: qsTr("Hide window to tray") },
             { keys: ["Ctrl", "Q"], label: qsTr("Quit Unisic") },
+            { keys: ["F11"], label: qsTr("Toggle full screen") },
             { keys: ["Ctrl", "V"], label: qsTr("Paste an image into the editor") },
             { keys: ["Ctrl", ","], label: qsTr("Open Settings") },
             { keys: ["Ctrl", "K"], label: qsTr("Search actions, settings and captures") },

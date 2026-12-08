@@ -256,6 +256,46 @@ Window {
         }
     }
 
+    // Pulling the Copy button away drags the picture into another app (#151):
+    // the same picture Copy would put on the clipboard, handed over as a file.
+    // The payload is built here, once the gesture is a drag, because it may
+    // write a temp PNG. Drag.active is set imperatively, so it is cleared
+    // first: a finished drag can leave it true, and true -> true starts nothing.
+    function dragOut() {
+        commitPendingText()
+        const uri = editorSession.dragUri()
+        if (uri === "")
+            return
+        dragOutProxy.Drag.mimeData = { "text/uri-list": uri }
+        dragOutProxy.Drag.active = false
+        dragOutProxy.Drag.active = true
+    }
+    Item {
+        id: dragOutProxy
+        width: 1; height: 1
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+    }
+    // Steals the press from the button's MouseArea once it moves past the drag
+    // threshold, so a plain click still copies and a drag never does.
+    component DragOutHandler: DragHandler {
+        target: null
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: if (active) editorWindow.dragOut()
+    }
+
+    // F11 toggles full screen (#154), back to maximized when it came from there.
+    property bool _wasMaximized: false
+    function toggleFullScreen() {
+        if (visibility === Window.FullScreen) {
+            if (_wasMaximized) showMaximized(); else showNormal()
+        } else {
+            _wasMaximized = visibility === Window.Maximized
+            showFullScreen()
+        }
+    }
+    Shortcut { sequences: ["F11"]; onActivated: editorWindow.toggleFullScreen() }
+
     // Same, for the box being replaced by a NEW one. A bubble already holds every
     // keystroke (previewCalloutText), so its box needs no commit - and committing
     // it here would write those words into whatever the canvas selected on the
@@ -1567,6 +1607,7 @@ Window {
                         variant: "outline"
                         iconName: "line-copy"; text: qsTr("Copy")
                         onClicked: { editorWindow.commitPendingText(); editorSession.copyToClipboard() }
+                        DragOutHandler {}
                     }
                     ToolChip {
                         visible: rightCluster.floating
@@ -1579,6 +1620,7 @@ Window {
                         label: qsTr("Copy")
                         shortcut: "Ctrl+C"
                         onClicked: { editorWindow.commitPendingText(); editorSession.copyToClipboard() }
+                        DragOutHandler {}
                     }
                     USplitMenuButton {
                         visible: !rightCluster.floating

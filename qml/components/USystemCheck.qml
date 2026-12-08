@@ -15,6 +15,10 @@ Popup {
     id: root
 
     property bool markSeenOnClose: true
+    // Scanned on open, not at creation: the PATH scan stays off the startup path
+    // and a reopened check shows the machine as it is now.
+    property var report: []
+    onAboutToShow: report = App.dependencyReport()
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -120,7 +124,7 @@ Popup {
 
                 Repeater {
                     // A plain list of {label, ok, detail} maps from C++.
-                    model: App.dependencyReport()
+                    model: root.report
                     delegate: Row {
                         width: parent ? parent.width : 0
                         spacing: Theme.spacingS

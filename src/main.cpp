@@ -1072,6 +1072,13 @@ int main(int argc, char *argv[])
         });
     }
     QTimer::singleShot(300, &context, [&context, args, delayMs, outputArg, outputFormat] {
+        // The capture entry points no longer answer a refused call themselves, so
+        // a busy resident would leave this --output run waiting for nothing.
+        if (!outputArg.isEmpty() && context.captureBusy()) {
+            qWarning().noquote() << AppContext::tr("Another capture is already active");
+            QCoreApplication::exit(1);
+            return;
+        }
         if (delayMs >= 0)
             context.setNextCaptureDelayMs(delayMs);
         if (!outputArg.isEmpty()) {

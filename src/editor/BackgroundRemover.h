@@ -64,6 +64,10 @@ public:
     bool modelInstalled() const;
     bool ready() { return runtimeFound() && modelInstalled(); }
     static bool available() { return QSysInfo::kernelType() == QLatin1String("linux"); }
+    // The same runtime reading text with PaddleOCR: Linux, and on Windows as the
+    // reader after Windows OCR (onnxruntime.dll bundled beside unisic.exe).
+    // Background removal stays Linux-only.
+    static bool ocrAvailable() { return available() || QSysInfo::kernelType() == QLatin1String("winnt"); }
     bool canDownloadRuntime() const;
     bool hasDownloads() const;
     QString downloadSizeText();

@@ -140,6 +140,31 @@ private slots:
             QVERIFY(img.rect().contains(w.rect));
     }
 
+    // Screen text at 100% scale: 13 px labels, the size Windows OCR misread
+    // before WindowsOcr::recognize read small text again scaled up.
+    void windowsOcrReadsSmallScreenText()
+    {
+        if (!WindowsOcr::built())
+            QSKIP("Windows OCR exists only in the Windows build");
+        QImage img(360, 40, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        {
+            QPainter p(&img);
+            p.setPen(Qt::black);
+            QFont f(QStringLiteral("Segoe UI"));
+            f.setPixelSize(13);
+            p.setFont(f);
+            p.drawText(img.rect(), Qt::AlignCenter, QStringLiteral("Recording settings 2048"));
+        }
+        const std::atomic_bool cancelled{false};
+        QString text, why;
+        const bool ok = WindowsOcr::recognize(img, cancelled, nullptr, &text, &why);
+        if (!ok && why.startsWith(QLatin1String("no Windows OCR language")))
+            QSKIP(qPrintable(why));
+        QVERIFY2(ok, qPrintable(why));
+        QVERIFY2(text.contains(QLatin1String("2048")) && text.contains(QLatin1String("settings")), qPrintable(text));
+    }
+
     // An engine that cannot run, with a Tesseract fallback that cannot run
     // either, must report it: an empty result reads as "No text found" and the
     // user never learns OCR is broken.

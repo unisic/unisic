@@ -9,11 +9,14 @@
 #include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Media.Ocr.h>
 #include <winrt/Windows.Storage.Streams.h>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 // Windows.Media.Ocr through the C++/WinRT projection MSYS2 ships as the
 // header-only `cppwinrt` package (mingw-w64's own headers carry no
@@ -49,6 +52,78 @@ QString fromHstring(const winrt::hstring &s)
 QString hresultText(HRESULT hr)
 {
     return QStringLiteral("0x%1").arg(quint32(hr), 8, 16, QLatin1Char('0'));
+}
+
+// One recognition of an ARGB32_Premultiplied image. False with *why set when it
+// was cancelled; a failed run throws its WinRT error to the caller.
+bool recognizeOnce(const wmo::OcrEngine &engine, const QImage &img, const std::atomic_bool &cancelled,
+                   wmo::OcrResult *out, QString *why)
+{
+    const auto bytes = std::uint32_t(img.sizeInBytes());
+    wgi::SoftwareBitmap bitmap{nullptr};
+    {
+        // Scoped: the bitmap holds its own copy, so the buffer goes before the run.
+        wss::Buffer buffer(bytes);
+        std::memcpy(buffer.data(), img.constBits(), bytes);
+        buffer.Length(bytes);
+        bitmap = wgi::SoftwareBitmap::CreateCopyFromBuffer(buffer, wgi::BitmapPixelFormat::Bgra8, img.width(),
+                                                           img.height(), wgi::BitmapAlphaMode::Premultiplied);
+    }
+
+    // Polled rather than get(), so quitting mid-recognition cancels the
+    // operation instead of holding the thread pool (and the exit) until it ends.
+    // Not op.wait_for() in a loop: each call assigns op.Completed, which an
+    // async operation accepts once, so the second poll of a run longer than
+    // one interval threw 0x80000018 (E_ILLEGAL_DELEGATE_ASSIGNMENT). One
+    // handler, shared state it owns a reference to, so it may fire late.
+    struct Done {
+        std::mutex m;
+        std::condition_variable cv;
+        bool done = false;
+    };
+    const auto state = std::make_shared<Done>();
+    const auto op = engine.RecognizeAsync(bitmap);
+    op.Completed([state](const wf::IAsyncOperation<wmo::OcrResult> &, wf::AsyncStatus) {
+        const std::lock_guard<std::mutex> lock(state->m);
+        state->done = true;
+        state->cv.notify_all();
+    });
+    {
+        std::unique_lock<std::mutex> lock(state->m);
+        while (!state->cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return state->done; })) {
+            if (cancelled.load()) {
+                // Unlocked: the handler may run inside Cancel(). Cancel
+                // completes the operation promptly; it is still awaited
+                // so the apartment is not left with it running.
+                lock.unlock();
+                op.Cancel();
+                lock.lock();
+                state->cv.wait_for(lock, std::chrono::seconds(2), [&] { return state->done; });
+                *why = QStringLiteral("cancelled");
+                return false;
+            }
+        }
+    }
+    if (op.Status() == wf::AsyncStatus::Canceled) {
+        *why = QStringLiteral("cancelled");
+        return false;
+    }
+    *out = op.GetResults(); // throws the error of a failed run
+    return true;
+}
+
+// Median height of the recognized words in image pixels, 0 when none.
+double medianWordHeight(const wmo::OcrResult &result)
+{
+    std::vector<double> heights;
+    for (const wmo::OcrLine &line : result.Lines())
+        for (const wmo::OcrWord &word : line.Words())
+            heights.push_back(word.BoundingRect().Height);
+    if (heights.empty())
+        return 0;
+    const auto mid = heights.begin() + heights.size() / 2;
+    std::nth_element(heights.begin(), mid, heights.end());
+    return *mid;
 }
 } // namespace
 
@@ -101,53 +176,45 @@ bool WindowsOcr::recognize(const QImage &src, const std::atomic_bool &cancelled,
         if (img.width() > maxSide || img.height() > maxSide)
             img = img.scaled(maxSide, maxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                       .convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        const qreal sx = qreal(src.width()) / img.width();
-        const qreal sy = qreal(src.height()) / img.height();
+        wmo::OcrResult result{nullptr};
+        QString stopped;
+        if (!recognizeOnce(engine, img, cancelled, &result, &stopped))
+            return fail(stopped);
 
-        const auto bytes = std::uint32_t(img.sizeInBytes());
-        wss::Buffer buffer(bytes);
-        std::memcpy(buffer.data(), img.constBits(), bytes);
-        buffer.Length(bytes);
-        const wgi::SoftwareBitmap bitmap = wgi::SoftwareBitmap::CreateCopyFromBuffer(
-            buffer, wgi::BitmapPixelFormat::Bgra8, img.width(), img.height(),
-            wgi::BitmapAlphaMode::Premultiplied);
-
-        // Polled rather than get(), so quitting mid-recognition cancels the
-        // operation instead of holding the thread pool (and the exit) until it ends.
-        // Not op.wait_for() in a loop: each call assigns op.Completed, which an
-        // async operation accepts once, so the second poll of a run longer than
-        // one interval threw 0x80000018 (E_ILLEGAL_DELEGATE_ASSIGNMENT). One
-        // handler, shared state it owns a reference to, so it may fire late.
-        struct Done {
-            std::mutex m;
-            std::condition_variable cv;
-            bool done = false;
-        };
-        const auto state = std::make_shared<Done>();
-        const auto op = engine.RecognizeAsync(bitmap);
-        op.Completed([state](const wf::IAsyncOperation<wmo::OcrResult> &, wf::AsyncStatus) {
-            const std::lock_guard<std::mutex> lock(state->m);
-            state->done = true;
-            state->cv.notify_all();
-        });
-        {
-            std::unique_lock<std::mutex> lock(state->m);
-            while (!state->cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return state->done; })) {
-                if (cancelled.load()) {
-                    // Unlocked: the handler may run inside Cancel(). Cancel
-                    // completes the operation promptly; it is still awaited
-                    // so the apartment is not left with it running.
-                    lock.unlock();
-                    op.Cancel();
-                    lock.lock();
-                    state->cv.wait_for(lock, std::chrono::seconds(2), [&] { return state->done; });
-                    return fail(QStringLiteral("cancelled"));
-                }
+        // Windows OCR misreads or drops screen text a few pixels tall (UI
+        // labels at 100% scale), so a capture whose words came out under
+        // kSmallTextPx is read again scaled up to about kTargetTextPx, and one
+        // with nothing found at all, twice the size. Two runs at most; the
+        // larger copy is bounded by kMaxUpscalePixels (about 64 MB of BGRA,
+        // two copies of it alive during the run: the QImage and the bitmap).
+        // shortcut: both thresholds are a starting point, not measured per
+        // font; raise kSmallTextPx if small text still comes back wrong.
+        constexpr double kSmallTextPx = 20, kTargetTextPx = 32, kMaxFactor = 3;
+        constexpr double kMaxUpscalePixels = 16e6;
+        const double textPx = medianWordHeight(result);
+        double factor = textPx <= 0 ? 2 : textPx < kSmallTextPx ? kTargetTextPx / textPx : 1;
+        factor = std::min({factor, kMaxFactor, double(maxSide) / std::max(img.width(), img.height()),
+                           std::sqrt(kMaxUpscalePixels / (double(img.width()) * img.height()))});
+        if (factor >= 1.25 && !cancelled.load()) {
+            const QImage big = img.scaled(qRound(img.width() * factor), qRound(img.height() * factor),
+                                          Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                   .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            wmo::OcrResult again{nullptr};
+            bool read = false;
+            try {
+                read = recognizeOnce(engine, big, cancelled, &again, &stopped) && again.Lines().Size() > 0;
+            } catch (const winrt::hresult_error &) {
+                // The first run's result stands.
+            }
+            if (cancelled.load())
+                return fail(QStringLiteral("cancelled"));
+            if (read) {
+                result = again;
+                img = big;
             }
         }
-        if (op.Status() == wf::AsyncStatus::Canceled)
-            return fail(QStringLiteral("cancelled"));
-        const wmo::OcrResult result = op.GetResults(); // throws the error of a failed run
+        const qreal sx = qreal(src.width()) / img.width();
+        const qreal sy = qreal(src.height()) / img.height();
 
         // Word boxes of tilted text are in the deskewed picture; the text is
         // rotated TextAngle degrees clockwise about the picture's center back

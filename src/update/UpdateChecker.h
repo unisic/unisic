@@ -72,6 +72,7 @@ public:
     qreal downloadProgress() const { return m_progress; }
     bool restartPending() const { return m_restartPending; }
     QString installKind() const;
+    static bool runsFromStorePackage();
     bool updatesManagedExternally() const;
     bool canSelfUpdate() const;
     bool canInstallViaScript() const;

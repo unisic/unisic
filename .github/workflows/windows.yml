@@ -210,6 +210,72 @@ jobs:
           }
           'uninstall left nothing behind'
 
+      # The Microsoft Store package around the same folder (pack-msix.ps1,
+      # docs/dev/packaging.md). Its identity comes from the repository variables
+      # MSSTORE_IDENTITY_NAME, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY_NAME,
+      # set to what Partner Center shows under Product identity; without them
+      # it carries a test identity the Store refuses. The artifact stays
+      # UNSIGNED, the Store signs what it publishes: CI signs a copy with a
+      # throwaway certificate only to install it, takes a PNG and a GIF through
+      # the execution alias (with package identity, as a Store install runs),
+      # then removes the package.
+      - name: Build the MSIX, install it, capture, remove it
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          MSSTORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $name = if ($env:MSSTORE_IDENTITY_NAME) { $env:MSSTORE_IDENTITY_NAME } else { 'Unisic.CiTest' }
+          $pub = if ($env:MSSTORE_PUBLISHER) { $env:MSSTORE_PUBLISHER } else { 'CN=Unisic CI' }
+          $disp = if ($env:MSSTORE_PUBLISHER_DISPLAY_NAME) { $env:MSSTORE_PUBLISHER_DISPLAY_NAME } else { 'Unisic' }
+          pwsh -NoProfile -File packaging\windows\pack-msix.ps1 -BundleDir dist-win -OutDir msix `
+              -IdentityName $name -Publisher $pub -PublisherDisplayName $disp
+          if ($LASTEXITCODE -ne 0) { throw "pack-msix.ps1 exited with $LASTEXITCODE" }
+          $msix = (Get-ChildItem msix\*.msix).FullName
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature `
+              -CertStoreLocation Cert:\CurrentUser\My `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $pfx = Join-Path $env:RUNNER_TEMP 'msix-ci.pfx'
+          $pw = ConvertTo-SecureString -String 'ci' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $pw | Out-Null
+          Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $pw | Out-Null
+          $signed = Join-Path $env:RUNNER_TEMP 'signed.msix'
+          Copy-Item $msix $signed
+          $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe |
+              Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p ci $signed
+          if ($LASTEXITCODE -ne 0) { throw "signtool exited with $LASTEXITCODE" }
+
+          Add-AppxPackage -Path $signed
+          $pkg = Get-AppxPackage -Name $name
+          if (-not $pkg) { throw "$name is not installed after Add-AppxPackage" }
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\unisic.exe'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($ext in 'png', 'gif') {
+            $out = Join-Path $env:RUNNER_TEMP "msix-smoke.$ext"
+            $p = Start-Process -FilePath $alias -ArgumentList '--fullscreen', "--output=$out" -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the packaged unisic.exe did not exit within 60 s' }
+            if ($p.ExitCode -ne 0) { throw "the packaged unisic.exe exited with $($p.ExitCode)" }
+            if (-not (Test-Path $out) -or (Get-Item $out).Length -eq 0) { throw "no screenshot at $out" }
+            "$ext screenshot from the package: $((Get-Item $out).Length) bytes"
+          }
+          $magic = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $env:RUNNER_TEMP 'msix-smoke.gif'))[0..5])
+          if ($magic -notmatch '^GIF8[79]a$') { throw "msix-smoke.gif is not a GIF (starts with '$magic')" }
+          Remove-AppxPackage -Package $pkg.PackageFullName
+          if (Get-AppxPackage -Name $name) { throw "$name is still installed after Remove-AppxPackage" }
+          'package installed, captured and removed'
+
+      # The unsigned package, for upload to Partner Center.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-msix
+          path: msix/*.msix
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           # Deliberately not unisic-*: the release job sweeps up every artifact

@@ -50,6 +50,7 @@ target_sources(unisic PRIVATE
     src/ocr/WindowsOcr_win.cpp
     src/upload/RegularFile_win.cpp
     src/platform/DesktopShell_win.cpp
+    src/platform/StoreStartup_win.cpp
     src/update/StagedUpdate_win.cpp
     # The exe's icon and version information (Explorer, taskbar, Start menu,
     # the uninstall entry, file properties).
@@ -103,7 +104,8 @@ endif()
 set(UNISIC_WINDOWS_OCR_LIBS runtimeobject synchronization)
 # GCC bug 108040 (open): -fdevirtualize drops code from a C++/WinRT out-param
 # call, which is why cppwinrt's own test suite builds that file without it.
-set_source_files_properties(src/ocr/WindowsOcr_win.cpp PROPERTIES COMPILE_OPTIONS -fno-devirtualize)
+set_source_files_properties(src/ocr/WindowsOcr_win.cpp src/platform/StoreStartup_win.cpp
+                            PROPERTIES COMPILE_OPTIONS -fno-devirtualize)
 
 # gdi32: BitBlt capture. dwmapi: window frame bounds. shcore: per-monitor DPI.
 # winmm: PlaySoundW for the capture cues. ole32: COM for the WASAPI audio

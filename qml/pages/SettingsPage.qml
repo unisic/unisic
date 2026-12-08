@@ -56,6 +56,8 @@ Item {
     readonly property string externalUpdateHint:
         App.updater.installKind === "aur"
         ? qsTr("This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own.")
+        : App.updater.installKind === "msstore"
+        ? qsTr("Microsoft Store installs are updated by the Store - Unisic does not check on its own.")
         : qsTr("Flatpak installs are updated by Flatpak - Unisic does not check on its own.")
 
     // Read by Main.qml (window.modalOpen): drag-and-drop and Ctrl+V are off
@@ -1569,6 +1571,8 @@ Item {
                                   ? qsTr("Self-update is disabled in dev builds.")
                                   : App.updater.installKind === "flatpak"
                                     ? qsTr("Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it.")
+                                    : App.updater.installKind === "msstore"
+                                    ? page.externalUpdateHint
                                     : App.updater.installKind === "aur"
                                     ? qsTr("Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use.")
                                     : App.updater.installKind === "appimage"

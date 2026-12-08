@@ -435,7 +435,7 @@
     </message>
     <message>
         <location filename="../src/platform/DesktopShell.cpp" line="+22"/>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="+199"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="+202"/>
         <source>Export failed: %1</source>
         <translation>导出失败：%1</translation>
     </message>
@@ -2128,20 +2128,27 @@
     </message>
     <message>
         <location line="+17"/>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="+42"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="+31"/>
+        <location line="+50"/>
         <source>Could not disable autostart: cannot remove %1</source>
         <translation>无法禁用开机启动：无法删除 %1</translation>
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="+5"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="-52"/>
+        <location line="+57"/>
         <source>Could not enable autostart: cannot write %1</source>
         <translation>无法启用开机启动：无法写入 %1</translation>
     </message>
     <message>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="-124"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="-163"/>
         <source>%1 changed while it was being archived</source>
         <translation>%1 在归档过程中发生了变化</translation>
+    </message>
+    <message>
+        <location line="+103"/>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>登录时启动已在任务管理器中关闭。请在那里的启动应用中重新启用 Unisic。</translation>
     </message>
     <message>
         <location filename="../src/upload/UploadSources.cpp" line="-127"/>
@@ -4203,7 +4210,7 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="+657"/>
+        <location filename="../src/record/GifRecorder.cpp" line="+659"/>
         <location line="+53"/>
         <source>Screen sharing was stopped</source>
         <translation>屏幕共享已停止</translation>
@@ -4275,7 +4282,7 @@
     </message>
     <message>
         <location line="+112"/>
-        <location line="+985"/>
+        <location line="+1004"/>
         <location line="+51"/>
         <location line="+42"/>
         <location line="+158"/>
@@ -4283,7 +4290,7 @@
         <translation>无法启动 ffmpeg。是否已安装？</translation>
     </message>
     <message>
-        <location line="-1219"/>
+        <location line="-1238"/>
         <source>Recording encoder crashed</source>
         <translation>录制编码器崩溃了</translation>
     </message>
@@ -4303,7 +4310,7 @@
         <translation>pw-record 无法捕获所选应用的音频</translation>
     </message>
     <message>
-        <location line="+192"/>
+        <location line="+210"/>
         <source>Recording encoder is not running</source>
         <translation>录制编码器未运行</translation>
     </message>
@@ -4318,7 +4325,7 @@
         <translation>即时回放需要至少一个已完成的片段</translation>
     </message>
     <message>
-        <location line="+216"/>
+        <location line="+217"/>
         <source>Session not saved. Its recording is kept in %1</source>
         <translation>会话未保存。其录制内容保留在 %1</translation>
     </message>
@@ -6126,7 +6133,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="+291"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="+293"/>
         <source>Grayed out: </source>
         <translation>置灰： </translation>
     </message>
@@ -6143,35 +6150,40 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="-1019"/>
-        <location line="+3803"/>
+        <location line="+3805"/>
         <source>Appearance</source>
         <translation>外观</translation>
     </message>
     <message>
-        <location line="-3804"/>
+        <location line="-3806"/>
         <source>Editor</source>
         <translation>编辑器</translation>
     </message>
     <message>
-        <location line="+0"/>
-        <location line="+1822"/>
+        <location line="-305"/>
+        <source>Microsoft Store installs are updated by the Store - Unisic does not check on its own.</source>
+        <translation>Microsoft Store 安装由 Store 负责更新 - Unisic 不会自行检查。</translation>
+    </message>
+    <message>
+        <location line="+305"/>
+        <location line="+1824"/>
         <location line="+2526"/>
         <source>Recording</source>
         <translation>录制</translation>
     </message>
     <message>
-        <location line="-4347"/>
+        <location line="-4349"/>
         <source>Hotkeys</source>
         <translation>快捷键</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+4686"/>
+        <location line="+4688"/>
         <source>Developer</source>
         <translation>开发者</translation>
     </message>
     <message>
-        <location line="-4670"/>
+        <location line="-4672"/>
         <source>System Theme</source>
         <translation>系统主题</translation>
     </message>
@@ -6194,12 +6206,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="+0"/>
         <location line="+5"/>
         <location line="+6"/>
-        <location line="+2571"/>
+        <location line="+2573"/>
         <source>Top left</source>
         <translation>左上</translation>
     </message>
     <message>
-        <location line="-2582"/>
+        <location line="-2584"/>
         <location line="+5"/>
         <location line="+6"/>
         <source>Top center</source>
@@ -6209,12 +6221,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="-11"/>
         <location line="+5"/>
         <location line="+6"/>
-        <location line="+2571"/>
+        <location line="+2573"/>
         <source>Top right</source>
         <translation>右上</translation>
     </message>
     <message>
-        <location line="-2581"/>
+        <location line="-2583"/>
         <source>Middle left</source>
         <translation>左中</translation>
     </message>
@@ -6232,12 +6244,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="+1"/>
         <location line="+4"/>
         <location line="+6"/>
-        <location line="+2570"/>
+        <location line="+2572"/>
         <source>Bottom left</source>
         <translation>左下</translation>
     </message>
     <message>
-        <location line="-2580"/>
+        <location line="-2582"/>
         <location line="+4"/>
         <location line="+6"/>
         <source>Bottom center</source>
@@ -6247,12 +6259,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="-10"/>
         <location line="+4"/>
         <location line="+6"/>
-        <location line="+2570"/>
+        <location line="+2572"/>
         <source>Bottom right</source>
         <translation>右下</translation>
     </message>
     <message>
-        <location line="-1951"/>
+        <location line="-1953"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
@@ -6285,12 +6297,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+170"/>
-        <location line="+3930"/>
+        <location line="+3932"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location line="-3928"/>
+        <location line="-3930"/>
         <source>Language of the Unisic interface.</source>
         <translation>Unisic 界面的语言。</translation>
     </message>
@@ -6306,7 +6318,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="-1030"/>
-        <location line="+3481"/>
+        <location line="+3483"/>
         <source>Notifications</source>
         <translation>通知</translation>
     </message>
@@ -6365,7 +6377,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>用“+”组合语言，例如“pol+eng”；每种语言都需要安装对应的 Tesseract 语言包。OCR 也会扫描二维码和条形码：区域中找到的码会复制其内容，而不是周围的文本。</translation>
     </message>
     <message>
-        <location line="-730"/>
+        <location line="-732"/>
         <source>Closing the window minimizes to tray</source>
         <translation>关闭窗口时最小化到系统托盘</translation>
     </message>
@@ -6395,7 +6407,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>创建 XDG 自启动项，让应用在隐藏于系统托盘的状态下启动，这样没有可见窗口也能马上使用快捷键。</translation>
     </message>
     <message>
-        <location line="+2262"/>
+        <location line="+2264"/>
         <source>Open file after saving</source>
         <translation>保存后打开文件</translation>
     </message>
@@ -6535,12 +6547,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">应用</translation>
     </message>
     <message>
-        <location line="-1375"/>
+        <location line="-1377"/>
         <source>After capture</source>
         <translation>截图后</translation>
     </message>
     <message>
-        <location line="+3009"/>
+        <location line="+3011"/>
         <source>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</source>
         <translation>每个启用的操作会在区域确定后立即执行。编辑器会与其他操作同时打开，不会阻塞它们。</translation>
     </message>
@@ -6584,7 +6596,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">上传到当前服务器</translation>
     </message>
     <message>
-        <location line="-1973"/>
+        <location line="-1975"/>
         <source>Updates</source>
         <translation>更新</translation>
     </message>
@@ -6636,12 +6648,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+12"/>
-        <location line="+1690"/>
+        <location line="+1692"/>
         <source>Downloading… %1%</source>
         <translation>正在下载… %1%</translation>
     </message>
     <message>
-        <location line="-1689"/>
+        <location line="-1691"/>
         <source>Update now</source>
         <translation>立即更新</translation>
     </message>
@@ -6651,7 +6663,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>立即重启</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+20"/>
         <source>The AppImage location is read-only - it can&apos;t update itself from here.</source>
         <translation>AppImage 所在位置为只读，无法从这里自行更新。</translation>
     </message>
@@ -7277,12 +7289,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>截图覆盖层</translation>
     </message>
     <message>
-        <location line="-404"/>
+        <location line="-406"/>
         <source>The Unisic version you are running. Click it to see what&apos;s new.</source>
         <translation>你正在运行的 Unisic 版本。点击查看更新内容。</translation>
     </message>
     <message>
-        <location line="+450"/>
+        <location line="+452"/>
         <source>Toolbar position</source>
         <translation>工具栏位置</translation>
     </message>
@@ -7368,7 +7380,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>GIF 最长时长</translation>
     </message>
     <message>
-        <location line="-1912"/>
+        <location line="-1914"/>
         <source>Capture</source>
         <translation>截图</translation>
     </message>
@@ -7383,12 +7395,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>使用当前上传目标</translation>
     </message>
     <message>
-        <location line="+2459"/>
+        <location line="+2461"/>
         <source>Saving</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location line="-2404"/>
+        <location line="-2406"/>
         <source>Center</source>
         <translation>居中</translation>
     </message>
@@ -7403,7 +7415,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>已复制“%1”。在终端中运行，然后注销并重新登录。</translation>
     </message>
     <message>
-        <location line="+1358"/>
+        <location line="+1360"/>
         <source>Detect languages automatically</source>
         <translation>自动检测语言</translation>
     </message>
@@ -7423,7 +7435,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>Windows OCR 内置于 Windows，识别为你的 Windows 帐户安装的语言。Tesseract 使用自己的语言包和下方的语言设置。如果没有安装任何 Windows OCR 语言，Unisic 会改用 Tesseract 识别。</translation>
     </message>
     <message>
-        <location line="-620"/>
+        <location line="-622"/>
         <source>Update channel</source>
         <translation>更新通道</translation>
     </message>
@@ -7467,7 +7479,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>Flatpak 会保持此安装为最新，运行 &quot;flatpak update&quot; 或让软件中心来完成。</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>Your AUR helper keeps this install up to date - run &quot;paru -Syu&quot;, &quot;yay -Syu&quot; or whichever helper you use.</source>
         <translation>你的 AUR 助手会保持此安装为最新，运行 &quot;paru -Syu&quot;、&quot;yay -Syu&quot; 或你使用的其他助手。</translation>
     </message>
@@ -7958,7 +7970,7 @@ Applies to the next capture.</source>
         <translation>录制前倒计时</translation>
     </message>
     <message>
-        <location line="-1557"/>
+        <location line="-1559"/>
         <source>More about %1</source>
         <translation>关于 %1 的更多信息</translation>
     </message>
@@ -7968,7 +7980,7 @@ Applies to the next capture.</source>
         <translation>设置面板</translation>
     </message>
     <message>
-        <location line="+1251"/>
+        <location line="+1253"/>
         <source>Detects the script and recognizes with the matching language pack.</source>
         <translation>检测书写系统，并用匹配的语言包进行识别。</translation>
     </message>
@@ -7983,7 +7995,7 @@ Applies to the next capture.</source>
         <translation>没有安装任何 Tesseract 语言包，OCR 现在还无法识别任何内容。请安装一个，例如“tesseract-langpack-eng”。</translation>
     </message>
     <message>
-        <location line="-686"/>
+        <location line="-688"/>
         <source>Open the release notes</source>
         <translation>打开更新日志</translation>
     </message>
@@ -7993,12 +8005,12 @@ Applies to the next capture.</source>
         <translation>Flatpak 安装的版本由 Flatpak 更新，Unisic 不会自行检查。</translation>
     </message>
     <message>
-        <location line="-1"/>
+        <location line="-3"/>
         <source>This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own.</source>
         <translation>这份副本来自 AUR，由你的 AUR 助手更新，因此 Unisic 不会自行检查。</translation>
     </message>
     <message>
-        <location line="+1876"/>
+        <location line="+1880"/>
         <source>A zoomed pixel grid follows the cursor with the hovered pixel highlighted, plus its position and color - so a selection edge lands on exactly the pixel you mean. Scroll on the overlay to zoom it in and out; scroll all the way out to hide the loupe. Purely visual and never captured into the image.</source>
         <translation>放大的像素网格会跟随光标，高亮当前悬停的像素，并显示其位置和颜色，这样选区边缘就能准确落在你想要的那个像素上。在覆盖层上滚动可以放大或缩小网格，一直缩小到底则隐藏放大镜。它只用于显示，绝不会被截取进图像。</translation>
     </message>
@@ -8561,7 +8573,7 @@ Applies to the next capture.</source>
         <translation>全局快捷键</translation>
     </message>
     <message>
-        <location line="-4267"/>
+        <location line="-4269"/>
         <source>Delete the background removal files?</source>
         <translation>删除背景移除文件？</translation>
     </message>
@@ -8616,7 +8628,7 @@ Applies to the next capture.</source>
         <translation>在 Ko-fi 上捐赠</translation>
     </message>
     <message>
-        <location line="+728"/>
+        <location line="+730"/>
         <source>PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.</source>
         <translation>PaddleOCR 无法运行：缺少 ONNX Runtime 或其模型。改由 Tesseract 识别文字。</translation>
     </message>
@@ -10081,8 +10093,8 @@ Applies to the next capture.</source>
         <translation>独立音轨</translation>
     </message>
     <message>
-        <location line="-4929"/>
-        <location line="+4411"/>
+        <location line="-4931"/>
+        <location line="+4413"/>
         <source>Clips</source>
         <translation>剪辑</translation>
     </message>
@@ -12667,7 +12679,7 @@ Applies to the next capture.</source>
 <context>
     <name>UpdateChecker</name>
     <message>
-        <location filename="../src/update/UpdateChecker.cpp" line="+271"/>
+        <location filename="../src/update/UpdateChecker.cpp" line="+287"/>
         <source>a check is already running</source>
         <translation>已有检查正在进行</translation>
     </message>
@@ -12847,7 +12859,7 @@ Applies to the next capture.</source>
         <translation>正在获取安装程序…</translation>
     </message>
     <message>
-        <location filename="../src/update/StagedUpdate_win.cpp" line="+214"/>
+        <location filename="../src/update/StagedUpdate_win.cpp" line="+222"/>
         <source>This release has no Windows build - it can&apos;t be installed in place</source>
         <translation>此版本没有 Windows 构建，无法就地安装</translation>
     </message>

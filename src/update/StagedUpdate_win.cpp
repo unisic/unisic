@@ -23,6 +23,7 @@
 #include <QStandardPaths>
 
 #include <cstdlib>
+#include <cwctype>
 #include <string>
 #include <windows.h>
 
@@ -127,6 +128,13 @@ void execStagedUpdate(int, char *[])
     // even when there is nothing staged to redirect to.
     waitForReplacedInstance();
     if (qEnvironmentVariableIsSet("UNISIC_STAGED"))
+        return;
+    // A Store install never stages (the Store updates it), and must not start
+    // an update a portable copy staged under the same %APPDATA% folder.
+    std::wstring self = moduleFileName();
+    for (wchar_t &c : self)
+        c = towlower(c);
+    if (self.find(L"\\windowsapps\\") != std::wstring::npos)
         return;
 #ifdef UNISIC_DEV_BUILD
     const QString appName = QStringLiteral("unisic-dev");

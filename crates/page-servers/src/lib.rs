@@ -2,7 +2,7 @@
 // failure-chain switch and the edit sheet. Local state only.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Stateful, Window, div, point,
+    AnyElement, BoxShadow, ClickEvent, Context, Div, FontWeight, Stateful, Window, div, point,
     prelude::*, px, relative, rgb,
 };
 
@@ -158,8 +158,8 @@ impl ServersPage {
                     .justify_end()
                     .gap(px(2.))
                     // Deleting a server is the backend's job.
-                    .when(!s.builtin, |d| d.child(icon_button(("delete", ix), "line-trash")))
-                    .child(icon_button(("edit", ix), "line-pencil").on_click(cx.listener(move |this, _, _, cx| {
+                    .when(!s.builtin, |d| d.child(icon_button(("delete", ix), "line-trash", 16., false)))
+                    .child(icon_button(("edit", ix), "line-pencil", 16., false).on_click(cx.listener(move |this, _, _, cx| {
                         this.editing = Some(s);
                         cx.notify();
                     }))),
@@ -473,21 +473,6 @@ mod tests {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// UIconButton at its default 38 px, 16 px glyph.
-fn icon_button(id: impl Into<ElementId>, icon_name: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(38.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .cursor_pointer()
-        .hover(|s| s.bg(alpha(ACCENT, 0.16)))
-        .child(icon(icon_name, 16.))
-}
 
 // MiniSwitch. Flex places the knob, so the 1 px border of the off state
 // shifts nothing.

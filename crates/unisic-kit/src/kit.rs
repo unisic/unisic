@@ -1193,6 +1193,24 @@ pub struct Recent {
     pub video: bool,
 }
 
+/// RecentStrip's GridView sizing: tiles per row, tile width, thumbnail height, rows.
+fn recent_grid(width: f32, available: f32, lh: f32, count: usize) -> (f32, f32, f32, f32) {
+    let spacing = 14.;
+    let view_w = width + spacing;
+    // The heading is one 12 px line (the Link), then the column's 12 px spacing.
+    let room = available - 12. * lh - 12.;
+    let fit_cell_w = ((room - 8. - 40.) * 16. / 10.).floor();
+    let mut per_row = (view_w / (150. + spacing)).floor().max(1.);
+    if fit_cell_w > 80. {
+        per_row = per_row.max((view_w / (fit_cell_w + spacing)).ceil().min(6.));
+    }
+    let cell_w = (view_w / per_row).floor() - spacing;
+    let thumb_h = (cell_w * 10. / 16.).round();
+    let fit_rows = ((room + spacing) / (thumb_h + 48. + spacing)).floor().max(1.);
+    let rows = fit_rows.min((count as f32 / per_row).ceil()).max(1.);
+    (per_row, cell_w, thumb_h, rows)
+}
+
 /// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
 /// `width` and the `available` height the way QML's GridView does, or `empty` when
 /// there are no items. `lh` is qt_line(window). Thumbnails do not load yet, so each
@@ -1210,18 +1228,8 @@ pub fn recent_strip(
     let spacing = 14.;
     // The GridView is one gap wider: a cell is the tile plus the gap after it.
     let view_w = width + spacing;
-    // The heading is one 12 px line (the Link), then the column's 12 px spacing.
-    let room = available - 12. * lh - 12.;
-    let fit_cell_w = ((room - 8. - 40.) * 16. / 10.).floor();
-    let mut per_row = (view_w / (150. + spacing)).floor().max(1.);
-    if fit_cell_w > 80. {
-        per_row = per_row.max((view_w / (fit_cell_w + spacing)).ceil().min(6.));
-    }
-    let cell_w = (view_w / per_row).floor() - spacing;
-    let thumb_h = (cell_w * 10. / 16.).round();
+    let (per_row, cell_w, thumb_h, rows) = recent_grid(width, available, lh, items.len());
     let base_h = thumb_h + 8. + 40.;
-    let fit_rows = ((room + spacing) / (base_h + spacing)).floor().max(1.);
-    let rows = fit_rows.min((items.len() as f32 / per_row).ceil()).max(1.);
     let shown = (per_row * rows) as usize;
     let tile = |(i, it): (usize, &Recent)| {
         let name: Vec<&str> =
@@ -1371,4 +1379,19 @@ pub fn header_button(
                 .child(label),
         )
         .when(has_kbd, |d| d.child(kbd(kbd_text)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_grid_follows_gridview() {
+        // 600 wide, 300 tall: three 190 px tiles fit a row and only one row fits.
+        assert_eq!(recent_grid(600., 300., LINE_HEIGHT, 10), (3., 190., 119., 1.));
+        // No items still keeps one row for the empty text.
+        assert_eq!(recent_grid(600., 900., LINE_HEIGHT, 0).3, 1.);
+        // Room for more rows than the items need: only the needed ones.
+        assert_eq!(recent_grid(600., 900., LINE_HEIGHT, 4).3, 2.);
+    }
 }

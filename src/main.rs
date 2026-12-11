@@ -1,124 +1,356 @@
-// Szkielet UI Unisica w GPUI: naglowek 44 px, szyna 76 px, strony w src/pages.
-// Uklad i kolejnosc szyny wg unisic/qml/Main.qml.
+// The Unisic window in gpui: chrome after unisic/qml/Main.qml (44 px header, 76 px
+// rail, frameless with its own window buttons and resize edges), pages in src/pages.
 mod kit;
 mod pages;
 mod theme;
 
 use gpui::{
-    AnyView, App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, rgb, size,
+    AnyView, App, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, FocusHandle,
+    FontWeight, KeyBinding, MouseButton, Pixels, Point, ResizeEdge, SharedString, Stateful,
+    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, actions, div, img,
+    prelude::*, px, relative, rgb, size,
 };
 use gpui_platform::application;
 use pages::Page;
+use std::borrow::Cow;
 use theme::*;
+
+actions!(
+    unisic,
+    [ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings]
+);
+
+// shortcut: reads assets from the source tree, so the binary runs only next to its
+// checkout; embed them (include_bytes! or a build script) before shipping a binary.
+struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        let file = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")).join(path);
+        Ok(std::fs::read(file).ok().map(Cow::Owned))
+    }
+
+    fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Vec::new())
+    }
+}
 
 struct Unisic {
     page: Page,
     page_view: AnyView,
+    focus: FocusHandle,
+    // Where a press on the bare header landed; a drag past 6 px from it moves the window.
+    press: Option<Point<Pixels>>,
+    recording: bool,
 }
 
 impl Unisic {
-    // Konkretny typ: `impl IntoElement` w edycji 2024 trzymalby pozyczke `cx`.
-    fn rail_item(&self, page: Page, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let active = self.page == page;
-        div()
-            .id(page.label())
-            .w_full()
-            .h(px(56.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .text_xs()
-            .text_color(rgb(if active { PRIMARY } else { ACCENT }))
-            .when(active, |d| d.bg(rgb(ACCENT)))
-            // Hover to tylko kolor: nic sie nie rusza pod wskaznikiem.
-            .when(!active, |d| d.hover(|d| d.bg(rgb(TERTIARY))))
-            .cursor_pointer()
-            .child(page.label())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.page = page;
-                this.page_view = page.view(cx);
-                cx.notify();
-            }))
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page != page {
+            self.page = page;
+            self.page_view = page.view(cx);
+            cx.notify();
+        }
     }
 
-    fn header(&self) -> impl IntoElement {
+    fn rail_item(&self, page: Page, cx: &mut Context<Self>) -> Stateful<Div> {
+        let icon = match page {
+            Page::Capture => "line-camera",
+            Page::Record => "line-record",
+            Page::Clips => "line-film",
+            Page::Edit => "line-pencil",
+            Page::History => "line-history",
+            Page::Servers => "line-upload",
+            Page::Settings => "line-sliders",
+        };
+        kit::sidebar_item(icon, page.label(), self.page == page)
+            .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
+    }
+
+    fn rail(&self, cx: &mut Context<Self>) -> Div {
+        let mut top = div().flex().flex_col().gap(px(4.));
+        for (i, page) in Page::RAIL.into_iter().enumerate() {
+            // Main.qml splits the make pages from the look-back pages after Edit.
+            if i == 4 {
+                top = top.child(
+                    div()
+                        .h(px(13.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().w(px(28.)).h(px(1.)).bg(alpha(ACCENT, 0.14))),
+                );
+            }
+            top = top.child(self.rail_item(page, cx));
+        }
         div()
-            .h(px(44.))
+            .w(px(RAIL_WIDTH))
             .flex_none()
             .flex()
+            .flex_col()
             .items_center()
-            .gap_3()
-            .px_3()
-            .bg(rgb(PRIMARY))
-            .border_b_1()
-            .border_color(rgb(SECONDARY))
-            .child(div().font_weight(gpui::FontWeight::BOLD).child("Unisic"))
+            .justify_between()
+            .py(px(SPACING_M))
+            .bg(rgb(BACKGROUND))
+            .border_r_1()
+            .border_color(alpha(ACCENT, 0.08))
+            .child(top)
+            .child(self.rail_item(Page::Settings, cx))
+    }
+
+    fn header(&self, frameless: bool, cx: &mut Context<Self>) -> Div {
+        let left = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(img("unisic.svg").size(px(20.)).flex_none())
             .child(
                 div()
-                    .px_2()
-                    .rounded_md()
-                    .bg(rgb(SECONDARY))
-                    .text_xs()
-                    .child(concat!("gpui ", env!("CARGO_PKG_VERSION"))),
+                    .text_size(px(FONT_M))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Unisic"),
             )
             .child(
                 div()
+                    .occlude()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(4.))
+                    .bg(alpha(ACCENT, 0.08))
+                    .hover(|s| s.bg(alpha(ACCENT, 0.18)))
+                    .cursor_pointer()
+                    .font_family(FONT_MONO)
+                    .text_size(px(11.))
+                    .text_color(TEXT_SECONDARY)
+                    .child("0.8.10"),
+            );
+
+        // HeaderSearch is 440 px at every width the 880 px minimum allows.
+        let search = div()
+            .occlude()
+            .w(px(440.))
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .pl(px(9.))
+            .pr(px(3.))
+            .rounded(px(8.))
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(alpha(ACCENT, 0.10))
+            .hover(|s| s.border_color(alpha(ACCENT, 0.24)))
+            .cursor(CursorStyle::IBeam)
+            .child(kit::icon("line-search", 15.).text_color(TEXT_SECONDARY))
+            .child(
+                div()
                     .flex_1()
-                    .max_w(px(360.))
-                    .h(px(28.))
-                    .px_3()
+                    .min_w_0()
+                    .mx(px(8.))
+                    .truncate()
+                    .text_size(px(13.))
+                    .text_color(TEXT_SECONDARY)
+                    .child("Search actions, settings and captures"),
+            )
+            .child(kit::kbd("Ctrl K"));
+
+        let right = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .when(self.recording, |d| d.child(recording_pill("00:00")))
+            .when(frameless, |d| {
+                d.child(div().w(px(SPACING_S)))
+                    .child(
+                        window_button("minus", 14.)
+                            .on_click(|_, window, _| window.minimize_window()),
+                    )
+                    .child(window_button("window", 13.).on_click(|_, window, _| window.zoom_window()))
+                    .child(window_button("close", 14.).on_click(|_, window, _| window.remove_window()))
+            });
+
+        div()
+            .relative()
+            .h(px(CHROME_TOP))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pl(px(SPACING_L - 4.))
+            .pr(px(6.))
+            .border_b_1()
+            .border_color(alpha(ACCENT, 0.10))
+            .when(frameless, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &gpui::MouseDownEvent, window, _| {
+                        if e.click_count == 2 {
+                            this.press = None;
+                            window.zoom_window();
+                        } else {
+                            this.press = Some(e.position);
+                        }
+                    }),
+                )
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.press = None))
+                .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, window, _| {
+                    if let Some(p) = this.press
+                        && ((e.position.x - p.x).abs() > px(6.) || (e.position.y - p.y).abs() > px(6.))
+                    {
+                        this.press = None;
+                        window.start_window_move();
+                    }
+                }))
+            })
+            .child(left)
+            .child(right)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
                     .flex()
                     .items_center()
-                    .rounded_md()
-                    .bg(rgb(SECONDARY))
-                    .text_sm()
-                    .text_color(rgb(TERTIARY))
-                    .child("Search  Ctrl K"),
+                    .justify_center()
+                    .child(search),
             )
     }
 }
 
-impl Render for Unisic {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rail = div()
-            .w(px(76.))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_1()
-            .border_r_1()
-            .border_color(rgb(SECONDARY))
-            .children(Page::RAIL.map(|p| self.rail_item(p, cx)))
-            .child(div().flex_1())
-            .child(self.rail_item(Page::Settings, cx));
+/// The 38x30 minimize, maximize and close buttons of the frameless window.
+fn window_button(icon: &'static str, icon_size: f32) -> Stateful<Div> {
+    kit::icon_button(icon, icon_size, false).occlude().h(px(30.))
+}
 
+/// The header's recording pill; Main.qml shows it only while recording.
+fn recording_pill(elapsed: &'static str) -> Div {
+    div()
+        .h(px(30.))
+        .flex()
+        .items_center()
+        .gap(px(SPACING_S))
+        .pl(px(SPACING_S + 1.))
+        .pr(px(1.))
+        .rounded(px(RADIUS_S))
+        .bg(alpha(DANGER, 0.12))
+        .border_1()
+        .border_color(alpha(DANGER, 0.28))
+        .child(div().size(px(8.)).rounded_full().bg(rgb(DANGER)))
+        .child(
+            div()
+                .font_family(FONT_MONO)
+                .text_size(px(FONT_S))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(elapsed),
+        )
+        .child(
+            div()
+                .flex()
+                .child(kit::icon_button("pause", 13., false).occlude().w(px(26.)).h(px(24.)))
+                .child(kit::icon_button("stop", 13., false).occlude().w(px(26.)).h(px(24.))),
+        )
+}
+
+/// UWindowResizer: 7 px edges and 14 px corners over the frameless window.
+fn resize_zone(edge: ResizeEdge) -> Div {
+    const B: f32 = 7.;
+    const C: f32 = 14.;
+    let d = div()
+        .absolute()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_, window, _| window.start_window_resize(edge));
+    match edge {
+        ResizeEdge::Left => d.left_0().top(px(C)).bottom(px(C)).w(px(B)),
+        ResizeEdge::Right => d.right_0().top(px(C)).bottom(px(C)).w(px(B)),
+        ResizeEdge::Top => d.top_0().left(px(C)).right(px(C)).h(px(B)),
+        ResizeEdge::Bottom => d.bottom_0().left(px(C)).right(px(C)).h(px(B)),
+        ResizeEdge::TopLeft => d.top_0().left_0().size(px(C)),
+        ResizeEdge::TopRight => d.top_0().right_0().size(px(C)),
+        ResizeEdge::BottomLeft => d.bottom_0().left_0().size(px(C)),
+        ResizeEdge::BottomRight => d.bottom_0().right_0().size(px(C)),
+    }
+    .cursor(match edge {
+        ResizeEdge::Left | ResizeEdge::Right => CursorStyle::ResizeLeftRight,
+        ResizeEdge::Top | ResizeEdge::Bottom => CursorStyle::ResizeUpDown,
+        ResizeEdge::TopLeft | ResizeEdge::BottomRight => CursorStyle::ResizeUpLeftDownRight,
+        ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+    })
+}
+
+impl Render for Unisic {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The compositor may refuse client decorations; then it draws the title bar
+        // and the buttons, like Main.qml with useSystemDecoration on.
+        let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
+        let resizable = frameless && !window.is_maximized();
         div()
+            .id("unisic")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &ShowCapture, _, cx| this.go(Page::Capture, cx)))
+            .on_action(cx.listener(|this, _: &ShowRecord, _, cx| this.go(Page::Record, cx)))
+            .on_action(cx.listener(|this, _: &ShowClips, _, cx| this.go(Page::Clips, cx)))
+            .on_action(cx.listener(|this, _: &ShowEdit, _, cx| this.go(Page::Edit, cx)))
+            .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.go(Page::History, cx)))
+            .on_action(cx.listener(|this, _: &ShowServers, _, cx| this.go(Page::Servers, cx)))
+            .on_action(cx.listener(|this, _: &ShowSettings, _, cx| this.go(Page::Settings, cx)))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .bg(rgb(PRIMARY))
-            .text_color(rgb(ACCENT))
-            .child(self.header())
+            .font_family(FONT_FAMILY)
+            .text_size(px(FONT_M))
+            .line_height(relative(LINE_HEIGHT))
+            .text_color(rgb(TEXT_PRIMARY))
+            .child(self.header(frameless, cx))
             .child(
                 div()
                     .flex_1()
+                    .min_h_0()
                     .flex()
-                    .child(rail)
-                    .child(div().flex_1().child(self.page_view.clone())),
+                    .child(self.rail(cx))
+                    .child(div().flex_1().min_w_0().child(self.page_view.clone())),
             )
+            .when(resizable, |d| {
+                d.children(
+                    [
+                        ResizeEdge::Left,
+                        ResizeEdge::Right,
+                        ResizeEdge::Top,
+                        ResizeEdge::Bottom,
+                        ResizeEdge::TopLeft,
+                        ResizeEdge::TopRight,
+                        ResizeEdge::BottomLeft,
+                        ResizeEdge::BottomRight,
+                    ]
+                    .map(resize_zone),
+                )
+            })
     }
 }
 
 fn main() {
-    application().run(|cx: &mut App| {
-        // Domyslny rozmiar okna Unisica.
+    application().with_assets(Assets).run(|cx: &mut App| {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-1", ShowCapture, None),
+            KeyBinding::new("ctrl-2", ShowRecord, None),
+            KeyBinding::new("ctrl-3", ShowClips, None),
+            KeyBinding::new("ctrl-4", ShowEdit, None),
+            KeyBinding::new("ctrl-5", ShowHistory, None),
+            KeyBinding::new("ctrl-6", ShowServers, None),
+            KeyBinding::new("ctrl-7", ShowSettings, None),
+            KeyBinding::new("ctrl-,", ShowSettings, None),
+        ]);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(880.), px(560.))),
+                window_decorations: Some(WindowDecorations::Client),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Unisic".into()),
                     ..Default::default()
@@ -126,10 +358,17 @@ fn main() {
                 app_id: Some("app.unisic.UnisicGpui".into()),
                 ..Default::default()
             },
-            |_, cx| {
-                cx.new(|cx| Unisic {
-                    page: Page::Capture,
-                    page_view: Page::Capture.view(cx),
+            |window, cx| {
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    Unisic {
+                        page: Page::Capture,
+                        page_view: Page::Capture.view(cx),
+                        focus,
+                        press: None,
+                        recording: false,
+                    }
                 })
             },
         )

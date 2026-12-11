@@ -1,29 +1,785 @@
-// Wspolne prymitywy UI, odpowiednik unisic-kit (qml/components).
-use crate::theme::*;
-use gpui::{Div, SharedString, Stateful, div, prelude::*, px, rgb};
+// Shared primitives, each shaped after its QML original in unisic-kit/qml/components
+// or unisic/qml/components. Hover changes colour only: the QML press scale and the
+// hover tips are left out on purpose.
+#![allow(dead_code)]
 
+use crate::theme::*;
+use gpui::{
+    App, BoxShadow, Div, ElementId, FontWeight, Rgba, SharedString, Stateful, Svg, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
+};
+use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Variant {
+    Filled,
+    Tonal,
+    Outline,
+    Ghost,
+    Danger,
+}
+
+/// UIcon: the named SVG from assets/icons, tinted with the text colour (default
+/// textPrimary, override with `.text_color`).
+pub fn icon(name: &'static str, size: f32) -> Svg {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(size))
+        .flex_none()
+        .text_color(rgb(TEXT_PRIMARY))
+}
+
+fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
+}
+
+fn thumb() -> Div {
+    div()
+        .rounded_full()
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(rgb(THUMB_TOP), 0.),
+            linear_color_stop(rgb(THUMB_BOTTOM), 1.),
+        ))
+        .shadow(drop_shadow(alpha(0, 0.45 * 0.6), 2., 8.))
+}
+
+/// A control that does not apply: it stays, dimmed, and the pointer passes it by.
+pub fn disabled<E: ParentElement + Styled>(e: E, opacity: f32) -> E {
+    e.relative()
+        .opacity(opacity)
+        .child(div().absolute().inset_0().occlude())
+}
+
+/// UCard: raised gradient surface with the light top edge; padding spacingL.
+pub fn surface_card() -> Div {
+    div()
+        .relative()
+        .p(px(SPACING_L - 1.))
+        .rounded(px(RADIUS_L))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(rgb(SURFACE_TOP), 0.),
+            linear_color_stop(rgb(SURFACE_BOTTOM), 1.),
+        ))
+        .border_1()
+        .border_color(DIVIDER)
+        .shadow(drop_shadow(alpha(0, 0.45 * 0.55), 5., 24.))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left(px(RADIUS_L / 2. - 1.))
+                .right(px(RADIUS_L / 2. - 1.))
+                .h(px(1.))
+                .bg(EDGE_LIGHT),
+        )
+}
+
+/// Placeholder tile the page skeletons use until a page is ported.
 pub fn card(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> Stateful<Div> {
     let title = title.into();
-    div()
+    surface_card()
         .id(title.clone())
         .flex_1()
         .h(px(120.))
-        .p_4()
         .flex()
         .flex_col()
         .justify_end()
-        .gap_1()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgb(TERTIARY))
-        .bg(rgb(SECONDARY))
-        // Hover to tylko kolor: nic sie nie rusza pod wskaznikiem.
-        .hover(|d| d.bg(rgb(TERTIARY)))
-        .child(div().text_color(rgb(TEXT)).child(title))
-        .child(div().text_xs().child(sub.into()))
+        .gap(px(2.))
+        .child(
+            div()
+                .text_size(px(FONT_M))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(FONT_S))
+                .text_color(TEXT_SECONDARY)
+                .child(sub.into()),
+        )
 }
 
-// shortcut: pusty kwadrat zamiast ikony, do czasu podpiecia SVG z unisic/resources/icons/sym.
-pub fn icon(_name: &'static str, size: f32) -> Div {
-    div().size(px(size)).flex_none()
+/// UButton. `icon_name` "" draws text only. The label doubles as the element id.
+pub fn button(
+    label: impl Into<SharedString>,
+    icon_name: &'static str,
+    variant: Variant,
+    compact: bool,
+) -> Stateful<Div> {
+    let label = label.into();
+    let fg = rgb(match variant {
+        Variant::Filled => TEXT_ON_ACCENT,
+        Variant::Danger => DANGER_TEXT,
+        _ => TEXT_PRIMARY,
+    });
+    let base = match variant {
+        Variant::Danger => DANGER,
+        Variant::Tonal => TERTIARY,
+        Variant::Outline => SURFACE,
+        _ => ACCENT,
+    };
+    let hover = match variant {
+        Variant::Ghost => alpha(ACCENT, 0.14),
+        _ => lighter(base, 1.12),
+    };
+    // QML draws the border inside the width; gpui adds it, so the padding gives it back.
+    let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
+    let pad_x = (if compact { 14. } else { 20. }) - (if bordered { 1. } else { 0. });
+    let icon_size = match (variant, compact) {
+        (Variant::Outline, _) => 15.,
+        (_, true) => 16.,
+        _ => 18.,
+    };
+    div()
+        .id(label.clone())
+        .h(px(if compact { 34. } else { 42. }))
+        .px(px(pad_x))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(px(7.))
+        .rounded_full()
+        .when(variant != Variant::Ghost, |d| d.bg(rgb(base)))
+        .when(bordered, |d| {
+            d.border_1().border_color(if variant == Variant::Outline {
+                alpha(ACCENT, 0.14)
+            } else {
+                DIVIDER
+            })
+        })
+        .when(variant == Variant::Filled, |d| {
+            d.shadow(drop_shadow(alpha(ACCENT, 0.45 * 0.5), 3., 16.))
+        })
+        .when(variant == Variant::Danger, |d| {
+            d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))
+        })
+        .hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .text_color(fg)
+        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
+        .font_weight(if variant == Variant::Outline {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::SEMIBOLD
+        })
+        .when(!icon_name.is_empty(), |d| {
+            d.child(icon(icon_name, icon_size).text_color(fg))
+        })
+        .when(!label.is_empty(), |d| d.child(label))
+}
+
+/// UIconButton, 38x38; header and pill buttons resize it with `.w`/`.h`.
+pub fn icon_button(icon_name: &'static str, icon_size: f32, active: bool) -> Stateful<Div> {
+    div()
+        .id(icon_name)
+        .size(px(38.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_M))
+        .cursor_pointer()
+        .map(|d| {
+            if active {
+                d.bg(rgb(ACCENT))
+            } else {
+                d.hover(|s| s.bg(alpha(ACCENT, 0.16)))
+            }
+        })
+        .child(icon(icon_name, icon_size).text_color(rgb(if active {
+            TEXT_ON_ACCENT
+        } else {
+            TEXT_PRIMARY
+        })))
+}
+
+/// ToolChip, 40x40: the editor and capture tool buttons.
+pub fn tool_chip(icon_name: &'static str, active: bool) -> Stateful<Div> {
+    div()
+        .id(icon_name)
+        .size(px(40.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_M))
+        .cursor_pointer()
+        .map(|d| {
+            if active {
+                d.bg(rgb(ACCENT))
+            } else {
+                d.hover(|s| s.bg(alpha(ACCENT, 0.18)))
+            }
+        })
+        .child(icon(icon_name, 18.).text_color(rgb(if active {
+            TEXT_ON_ACCENT
+        } else {
+            TEXT_PRIMARY
+        })))
+}
+
+/// ColorDot, 26 px. The active dot draws 12% larger without moving its neighbours.
+pub fn color_dot(color: u32, active: bool) -> Stateful<Div> {
+    div()
+        .id(color as usize)
+        .size(px(26.))
+        .flex_none()
+        .rounded_full()
+        .bg(rgb(color))
+        .cursor_pointer()
+        .map(|d| {
+            if active {
+                d.size(px(26. * 1.12))
+                    .m(px(-26. * 0.06))
+                    .border(px(3.))
+                    .border_color(rgb(ACCENT))
+            } else {
+                d.border_1()
+                    .border_color(alpha(TEXT_PRIMARY, 0.25))
+                    .hover(|s| s.border_color(alpha(TEXT_PRIMARY, 0.65)))
+            }
+        })
+}
+
+/// USwitch, 50x30.
+pub fn switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(50.))
+        .h(px(30.))
+        .flex_none()
+        .p(px(2.))
+        .flex()
+        .items_center()
+        .when(checked, |d| d.justify_end())
+        .rounded_full()
+        .bg(rgb(if checked { ACCENT } else { SURFACE_HI }))
+        .border_1()
+        .map(|d| {
+            if checked {
+                d.border_color(rgb(ACCENT))
+            } else {
+                d.border_color(DIVIDER)
+            }
+        })
+        .cursor_pointer()
+        .child(thumb().size(px(24.)))
+}
+
+/// MiniSwitch, 36x20: the inspector and list switch.
+pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
+    let knob = if checked { 16. } else { 14. };
+    div()
+        .id(id)
+        .relative()
+        .w(px(36.))
+        .h(px(20.))
+        .flex_none()
+        .rounded(px(10.))
+        .cursor_pointer()
+        .map(|d| {
+            if checked {
+                d.bg(rgb(ACCENT))
+            } else {
+                d.bg(rgb(SECONDARY))
+                    .border_1()
+                    .border_color(alpha(ACCENT, 0.24))
+            }
+        })
+        // Offsets count from inside the 1 px border the unchecked state has.
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(if checked { 18. } else { 2. }))
+                .size(px(knob))
+                .rounded_full()
+                .map(|d| {
+                    if checked {
+                        d.bg(rgb(PRIMARY))
+                    } else {
+                        d.bg(TEXT_SECONDARY)
+                    }
+                }),
+        )
+}
+
+/// USlider, 220x30 by default; `ratio` is the filled share, 0 to 1.
+pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
+    let ratio = ratio.clamp(0., 1.);
+    div()
+        .id(id)
+        .relative()
+        .w(px(220.))
+        .h(px(30.))
+        .flex_none()
+        .cursor_pointer()
+        .child(
+            div()
+                .absolute()
+                .left(px(10.))
+                .right(px(10.))
+                .top_0()
+                .bottom_0()
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(12.5))
+                        .w_full()
+                        .h(px(5.))
+                        .rounded(px(2.5))
+                        .bg(rgb(SURFACE_HI))
+                        .child(div().h_full().w(relative(ratio)).rounded(px(2.5)).bg(rgb(ACCENT))),
+                )
+                .child(
+                    thumb()
+                        .absolute()
+                        .top(px(5.))
+                        .left(relative(ratio))
+                        .ml(px(-10.))
+                        .size(px(20.)),
+                ),
+        )
+}
+
+/// UTextField, static: `value` "" shows the placeholder; `icon_name` "" for none.
+pub fn text_field(
+    value: impl Into<SharedString>,
+    placeholder: impl Into<SharedString>,
+    icon_name: &'static str,
+) -> Div {
+    let value = value.into();
+    let empty = value.is_empty();
+    div()
+        .w(px(260.))
+        .h(px(40.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .pl(px(if icon_name.is_empty() { 13. } else { 11. }))
+        .pr(px(13.))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE_HI))
+        .border_1()
+        .border_color(DIVIDER)
+        .text_size(px(FONT_M))
+        .when(!icon_name.is_empty(), |d| {
+            d.child(icon(icon_name, 15.).text_color(TEXT_TERTIARY))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .map(|d| {
+                    if empty {
+                        d.text_color(TEXT_TERTIARY).child(placeholder.into())
+                    } else {
+                        d.text_color(rgb(TEXT_PRIMARY)).child(value)
+                    }
+                }),
+        )
+}
+
+/// UComboBox (and UValueCombo, 130 wide) in its closed state. The text doubles as the id.
+pub fn combo_box(text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div()
+        .id(text.clone())
+        .w(px(220.))
+        .h(px(40.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .pl(px(13.))
+        .pr(px(9.))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE_HI))
+        .hover(|s| s.bg(rgb(TERTIARY)))
+        .border_1()
+        .border_color(DIVIDER)
+        .cursor_pointer()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(FONT_M))
+                .child(text),
+        )
+        .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY))
+}
+
+/// SegmentedControl: `current` None lights no segment; `on_pick` gets the index.
+/// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`.
+pub fn segmented(
+    labels: &[&'static str],
+    current: Option<usize>,
+    on_pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
+) -> Div {
+    let on_pick = Rc::new(on_pick);
+    div()
+        .h(px(36.))
+        .p(px(3.))
+        .flex()
+        .gap(px(2.))
+        .rounded(px(9.))
+        .bg(rgb(PRIMARY))
+        .border_1()
+        .border_color(alpha(ACCENT, 0.10))
+        .children(labels.iter().enumerate().map(|(ix, &label)| {
+            let on = current == Some(ix);
+            let on_pick = on_pick.clone();
+            div()
+                .id(label)
+                .flex_1()
+                .min_w_0()
+                .h(px(28.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_size(px(FONT_S))
+                .map(|d| {
+                    if on {
+                        d.bg(rgb(SECONDARY))
+                            .text_color(rgb(TEXT_PRIMARY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    } else {
+                        d.text_color(TEXT_SECONDARY)
+                            .hover(|s| s.bg(rgb(SURFACE_TOP)))
+                    }
+                })
+                .child(div().truncate().child(label))
+                .on_click(move |_, window, cx| on_pick(&ix, window, cx))
+        }))
+}
+
+/// SidebarItem, stacked, with the overrides Main.qml's RailItem gives it.
+pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) -> Stateful<Div> {
+    div()
+        .id(label)
+        .w(px(60.))
+        .h(px(56.))
+        .flex()
+        .flex_none()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .px(px(SPACING_XS))
+        .rounded(px(10.))
+        .cursor_pointer()
+        .map(|d| {
+            if active {
+                d.bg(rgb(SECONDARY))
+            } else {
+                d.hover(|s| s.bg(rgb(SURFACE_TOP)))
+            }
+        })
+        .child(icon(icon_name, 20.).map(|i| {
+            if active {
+                i.text_color(rgb(ACCENT))
+            } else {
+                i.text_color(TEXT_SECONDARY)
+            }
+        }))
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(px(11.))
+                .map(|d| {
+                    if active {
+                        d.text_color(rgb(TEXT_PRIMARY))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    } else {
+                        d.text_color(TEXT_SECONDARY)
+                            .font_weight(FontWeight::MEDIUM)
+                    }
+                })
+                .child(label),
+        )
+}
+
+/// SettingsPage's SettingRow card. `icon_name` "" drops the tile. An unavailable row
+/// dims and disables its control and shows `hint` (when set) in danger instead of `help`.
+pub fn setting_row(
+    icon_name: &'static str,
+    label: impl Into<SharedString>,
+    help: impl Into<SharedString>,
+    available: bool,
+    hint: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    let hint = hint.into();
+    let hinted = !available && !hint.is_empty();
+    let detail = if hinted { hint } else { help.into() };
+    let slot = div().flex_none().child(control);
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_S))
+        .p(px(SPACING_M - 1.))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(alpha(ACCENT, 0.10))
+        .child(
+            div()
+                .min_h(px(44.))
+                .flex()
+                .items_center()
+                .gap(px(SPACING_M))
+                .when(!icon_name.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .size(px(32.))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(RADIUS_S))
+                            .bg(alpha(ACCENT, 0.14))
+                            .when(!available, |d| d.opacity(0.5))
+                            .child(icon(icon_name, 18.).text_color(rgb(ACCENT))),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .when(!available, |d| d.opacity(0.5))
+                                        .child(label.into()),
+                                )
+                                .when(hinted, |d| d.child(help_badge())),
+                        )
+                        .when(!detail.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(FONT_S))
+                                    .map(|d| {
+                                        if hinted {
+                                            d.text_color(rgb(DANGER))
+                                        } else {
+                                            d.text_color(TEXT_SECONDARY)
+                                        }
+                                    })
+                                    .child(detail),
+                            )
+                        }),
+                )
+                .child(if available { slot } else { disabled(slot, 0.5) }),
+        )
+}
+
+fn help_badge() -> Stateful<Div> {
+    div()
+        .id("help-badge")
+        .group("help-badge")
+        .size(px(16.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(TEXT_TERTIARY)
+        .hover(|s| s.bg(rgb(ACCENT)).border_color(rgb(ACCENT)))
+        .cursor_pointer()
+        .text_size(px(10.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(
+            div()
+                .text_color(TEXT_TERTIARY)
+                .group_hover("help-badge", |s| s.text_color(rgb(TEXT_ON_ACCENT)))
+                .child("?"),
+        )
+}
+
+/// Inspector: the 300 px option column at a page's right edge. Fill it with
+/// inspector_section()s split by inspector_divider()s.
+pub fn inspector(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .w(px(300.))
+        .h_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .bg(rgb(SURFACE))
+        .border_l_1()
+        .border_color(alpha(ACCENT, 0.10))
+}
+
+/// One inspector section: 20 px sides, the pages' compact and roomy paddings.
+pub fn inspector_section(compact: bool) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .px(px(20.))
+        .pt(px(if compact { 14. } else { 22. }))
+        .pb(px(if compact { 12. } else { 18. }))
+        .gap(px(if compact { 10. } else { 14. }))
+}
+
+pub fn inspector_divider() -> Div {
+    div().flex_none().w_full().h(px(1.)).bg(alpha(ACCENT, 0.10))
+}
+
+/// The bold title and secondary line that open an inspector section.
+pub fn inspector_heading(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> Div {
+    let sub = sub.into();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.into()),
+        )
+        .when(!sub.is_empty(), |d| {
+            d.child(
+                div()
+                    .text_size(px(FONT_S))
+                    .text_color(TEXT_SECONDARY)
+                    .child(sub),
+            )
+        })
+}
+
+/// InspectorRow: label and optional sub on the left, the control on the right.
+pub fn inspector_row(
+    label: impl Into<SharedString>,
+    sub: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    let sub = sub.into();
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.into()),
+                )
+                .when(!sub.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(FONT_S))
+                            .text_color(TEXT_SECONDARY)
+                            .child(sub),
+                    )
+                }),
+        )
+        .child(div().flex_none().child(control))
+}
+
+/// SectionLabel: small caps heading. Qt's 0.88 px letter spacing has no gpui equivalent.
+pub fn section_label(text: &str) -> Div {
+    div()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(TEXT_SECONDARY)
+        .child(text.to_uppercase())
+}
+
+/// PageTitle, 26 px. Qt's -0.52 px letter spacing has no gpui equivalent.
+pub fn page_title(text: impl Into<SharedString>) -> Div {
+    div()
+        .truncate()
+        .text_size(px(26.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
+}
+
+/// Kbd: a key cap.
+pub fn kbd(text: impl Into<SharedString>) -> Div {
+    div()
+        .min_w(px(22.))
+        .h(px(22.))
+        .px(px(5.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .bg(rgb(PRIMARY))
+        .border_1()
+        .border_color(alpha(ACCENT, 0.18))
+        .font_family(FONT_MONO)
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(alpha(TEXT_PRIMARY, 0.85))
+        .whitespace_nowrap()
+        .child(text.into())
+}
+
+/// HeaderButton: the 36 px page-header action, optional key cap (`kbd` "" for none).
+pub fn header_button(
+    label: impl Into<SharedString>,
+    icon_name: &'static str,
+    kbd_text: &'static str,
+) -> Stateful<Div> {
+    let label = label.into();
+    let has_kbd = !kbd_text.is_empty();
+    div()
+        .id(label.clone())
+        .h(px(36.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(if has_kbd { 10. } else { 8. }))
+        .pl(px(13.))
+        .pr(px(if has_kbd { 7. } else { 13. }))
+        .rounded(px(8.))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(alpha(ACCENT, 0.14))
+        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, 16.)))
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(label),
+        )
+        .when(has_kbd, |d| d.child(kbd(kbd_text)))
 }

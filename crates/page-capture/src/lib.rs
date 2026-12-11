@@ -4,10 +4,9 @@ const COMPACT: bool = true;
 
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight,
-    LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, Stateful,
-    StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb,
-    size,
+    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, LineCap, LineJoin,
+    PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
+    TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
 
 pub struct CapturePage {
@@ -15,12 +14,13 @@ pub struct CapturePage {
     steps: [bool; 5],
     delay: usize,
     cursor: bool,
+    strip_top: [f32; 1],
 }
 
 impl CapturePage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // Domyslne wartosci z unisic/src/Settings.h.
-        Self { steps: [true, true, false, true, true], delay: 0, cursor: false }
+        Self { steps: [true, true, false, true, true], delay: 0, cursor: false, strip_top: [0.] }
     }
 }
 
@@ -33,15 +33,22 @@ const STEPS: [(&str, &str, bool); 5] = [
     ("Open the editor", "Annotate and share from there", false),
 ];
 
-const RECENT: [Recent; 4] = [
-    Recent { name: "Unisic_2025-06-12_14-12-03.png", meta: "Just now · 1920×1080", badge: "Uploaded", video: false },
-    Recent { name: "Unisic_2025-06-12_13-58-47.png", meta: "14 min ago · 1280×720", badge: "", video: false },
-    Recent { name: "Unisic_2025-06-12_10-22-15.png", meta: "4 h ago · 2560×1440", badge: "", video: false },
-    Recent { name: "Unisic_2025-06-11_18-30-20.png", meta: "Yesterday · 840×560", badge: "", video: false },
+// (nazwa, opis, plakietka)
+const RECENT: [(&str, &str, &str); 4] = [
+    ("Unisic_2025-06-12_14-12-03.png", "Just now · 1920×1080", "Uploaded"),
+    ("Unisic_2025-06-12_13-58-47.png", "14 min ago · 1280×720", ""),
+    ("Unisic_2025-06-12_10-22-15.png", "4 h ago · 2560×1440", ""),
+    ("Unisic_2025-06-11_18-30-20.png", "Yesterday · 840×560", ""),
 ];
 
 impl Render for CapturePage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (page_w, page_h) = page_size(window);
+        let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
+        // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
+        let fits = ((w + 12.) / (130. + 12.)).floor();
+        let per_row: f32 = if fits >= 4. { 4. } else if fits >= 2. { 2. } else { 1. };
+        let card_w = ((w - (per_row - 1.) * 12.) / per_row).floor();
         let header = div()
             .flex()
             .items_end()
@@ -66,33 +73,53 @@ impl Render for CapturePage {
                     .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
-        let shots = [
-            (Art::FullScreen, "Full screen", "Every monitor at once", "Meta+Shift+1"),
-            (Art::Region, "Region", "Select, then annotate live", "Meta+Shift+2"),
-            (Art::Window, "Window", "The active window, frame included", "Meta+Shift+3"),
-            (Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", ""),
-        ]
-        .map(|(art, title, sub, hotkey)| {
-            source_tile(SourceTile { art, rec: false, title, sub, hotkey, bindable: true, enabled: true })
+        let shots: [(&str, Art, &str, &str, &[&str]); 4] = [
+            ("fullScreen", Art::FullScreen, "Full screen", "Every monitor at once", &["Meta", "Shift", "1"]),
+            ("region", Art::Region, "Region", "Select, then annotate live", &["Meta", "Shift", "2"]),
+            ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
+            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
+        ];
+        let shots = shots.map(|(id, art, title, sub, hotkey)| {
+            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled: true };
+            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT)
         });
 
-        let more = [
-            ("line-text-scan", "Copy text", "OCR from a region"),
-            ("line-ruler", "Measure", "Distances and angles"),
-            ("line-film", "Record GIF", "Region, up to 30 s"),
-            ("line-record", "Record video", "Region, MP4"),
-        ]
-        .map(|(name, title, sub)| action_tile(name, rgb(ACCENT), title, sub, true));
+        let more: [(&str, &str, &str, &str, &[&str]); 4] = [
+            ("copyText", "line-text-scan", "Copy text", "OCR from a region", &["Meta", "Shift", "T"]),
+            ("measure", "line-ruler", "Measure", "Distances and angles", &[]),
+            ("recordGif", "line-film", "Record GIF", "Region, up to 30 s", &["Meta", "Shift", "G"]),
+            ("recordVideo", "line-record", "Record video", "Region, MP4", &["Meta", "Shift", "R"]),
+        ];
+        let more = more.map(|(id, icon, title, sub, hotkey)| {
+            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey, enabled: true };
+            action_tile(id, t, card_w, COMPACT, window)
+        });
 
-        let main = main_column(
-            "capture-main",
-            [
-                header,
-                section("Screenshot", div().flex().gap(px(12.)).children(shots)),
-                section("More ways to capture", div().flex().gap(px(12.)).children(more)),
-                recent_strip(&RECENT),
-            ],
-        );
+        let recent = RECENT.map(|(name, meta, badge)| Recent {
+            name: name.into(),
+            meta: meta.into(),
+            badge: badge.into(),
+            video: false,
+        });
+        let col = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(header)
+            .child(section("Screenshot", div().flex().flex_wrap().gap(px(12.)).children(shots)))
+            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(12.)).children(more)))
+            .child(recent_strip(
+                "captureRecentGrid",
+                "Recent",
+                "Recent captures",
+                "Your captures will show up here.",
+                &recent,
+                w,
+                page_h - 2. * 20. - self.strip_top[0],
+                qt_line(window),
+            ));
+        // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
+        let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         let mut number = 0;
         let steps = self.steps;
@@ -349,226 +376,6 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
         })
 }
 
-fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {
-    if enabled {
-        d.cursor_pointer().hover(|d| d.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-    } else {
-        d.opacity(0.5)
-    }
-}
-
-pub struct SourceTile {
-    pub art: Art,
-    pub rec: bool,
-    pub title: &'static str,
-    pub sub: &'static str,
-    pub hotkey: &'static str,
-    pub bindable: bool,
-    pub enabled: bool,
-}
-
-/// SourceTile.qml w wariancie compact (podpis w dwoch liniach).
-pub fn source_tile(t: SourceTile) -> Stateful<Div> {
-    let keys = keys_of(t.hotkey);
-    let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
-    let hotkey_row = if !keys.is_empty() {
-        hotkey_row.children(keys.into_iter().map(kbd))
-    } else if t.bindable {
-        hotkey_row
-            .child(txt(12.).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
-            .child(link("set-hotkey", "set one"))
-    } else {
-        hotkey_row
-    };
-    div()
-        .id(t.title)
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .p(px(9.))
-        .pb(px(13.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .map(|d| interactive(d, t.enabled))
-        .child(
-            div()
-                .w_full()
-                .aspect_ratio(220. / 132.)
-                .max_h(px(132.))
-                .rounded(px(8.))
-                .bg(rgb(BACKGROUND))
-                .overflow_hidden()
-                .child(tile_art(t.art, t.rec).size_full()),
-        )
-        .child(
-            div()
-                .px(px(4.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    txt(14.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .truncate()
-                        .child(t.title),
-                )
-                .child(
-                    txt(13.)
-                        .h(px(36.))
-                        .text_color(TEXT_SECONDARY)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(t.sub),
-                ),
-        )
-        .child(hotkey_row)
-}
-
-/// ActionTile.qml w wariancie compact. Bez klawisza: QML chowa go, gdy scisnalby tytul,
-/// a przy 1060x700 sciska go w kazdym kaflu.
-pub fn action_tile(
-    icon_name: &'static str,
-    icon_color: Rgba,
-    title: &'static str,
-    sub: &'static str,
-    enabled: bool,
-) -> Stateful<Div> {
-    div()
-        .id(title)
-        .flex_1()
-        .min_w_0()
-        .h(px(56.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .pl(px(7.))
-        .pr(px(9.))
-        .rounded(px(10.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .map(|d| interactive(d, enabled))
-        .child(
-            div()
-                .size(px(28.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .bg(rgb(SECONDARY))
-                .child(icon(icon_name, 18.).text_color(icon_color)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    txt(13.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .truncate()
-                        .child(title),
-                )
-                .child(txt(12.).text_color(TEXT_SECONDARY).truncate().child(sub)),
-        )
-}
-
-/// Hotkeys.js keysOf: klawisze pierwszego skrotu z listy "A+B, C".
-fn keys_of(hotkey: &str) -> Vec<&str> {
-    let first = hotkey.split(", ").next().unwrap_or("");
-    let mut keys: Vec<&str> = first.split('+').filter(|k| !k.is_empty()).collect();
-    if first.ends_with('+') {
-        keys.push("+");
-    }
-    keys
-}
-
-pub struct Recent {
-    pub name: &'static str,
-    pub meta: &'static str,
-    pub badge: &'static str,
-    pub video: bool,
-}
-
-/// RecentStrip.qml. Miniatury jeszcze sie nie laduja, wiec kazda pokazuje ikone zastepcza.
-// shortcut: jeden rzad po kaflu na element; QML liczy kafle i rzedy z wolnej wysokosci
-// (przy 1060x700: 4 na Capture, 5 na Record). Liczyc tak samo, gdy strona dostanie rozmiar okna.
-pub fn recent_strip(items: &[Recent]) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(section_label("Recent"))
-                .child(link("open-history", "Open History")),
-        )
-        .child(div().flex().gap(px(14.)).children(items.iter().enumerate().map(|(i, it)| {
-            div()
-                .id(("recent", i))
-                .group("recent")
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .cursor_pointer()
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .aspect_ratio(16. / 10.)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.))
-                        .bg(rgb(BACKGROUND))
-                        .border_1()
-                        .border_color(alpha(ACCENT, 0.12))
-                        .group_hover("recent", |s| s.border_color(alpha(ACCENT, 0.45)))
-                        .child(icon(if it.video { "camera-video" } else { "image" }, 24.).text_color(TEXT_TERTIARY))
-                        .when(!it.badge.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .left(px(5.))
-                                    .top(px(5.))
-                                    .px(px(6.))
-                                    .py(px(2.))
-                                    .rounded(px(4.))
-                                    .bg(alpha(MEDIA_BASE, 0.72))
-                                    .child(
-                                        txt(10.)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(MEDIA_TEXT))
-                                            .child(it.badge.to_uppercase()),
-                                    ),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .h(px(48.))
-                        .pt(px(8.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(txt(11.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).truncate().child(it.name))
-                        .child(txt(12.).text_color(TEXT_SECONDARY).truncate().child(it.meta)),
-                )
-        })))
-}
-
 #[derive(Clone, Copy)]
 pub enum Art {
     FullScreen,
@@ -579,7 +386,7 @@ pub enum Art {
 
 /// Scena 220x132 z TileArt.qml, pomniejszona i wysrodkowana jak Loader w SourceTile.qml.
 /// Przycina ja overflow_hidden rodzica, prostokatnie jak clip w QML.
-fn tile_art(art: Art, rec: bool) -> Canvas<()> {
+pub fn tile_art(art: Art, rec: bool) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
@@ -794,13 +601,6 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_split_like_hotkeys_js() {
-        assert_eq!(keys_of("Meta+Shift+1, Print"), ["Meta", "Shift", "1"]);
-        assert_eq!(keys_of("Ctrl++"), ["Ctrl", "+"]);
-        assert!(keys_of("").is_empty());
-    }
 
     #[test]
     fn dashes_run_on_through_corners() {

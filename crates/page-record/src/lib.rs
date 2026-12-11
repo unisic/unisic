@@ -2,7 +2,7 @@
 // Geometria zawsze z galezi `compact` QML, jak na Capture.
 const COMPACT: bool = true;
 
-use page_capture::{Art, Recent, SourceTile, action_tile, recent_strip, source_tile};
+use page_capture::{Art, tile_art};
 use unisic_kit::{kit::*, theme::*};
 use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
 
@@ -15,20 +15,21 @@ const GIF_TIPS: [&str; 4] = [
     "Instant replay always saves a video, never a GIF - its length and audio options live in Video mode.",
 ];
 
-const VIDEOS: [Recent; 5] = [
-    Recent { name: "Unisic_2025-06-12_14-05-12.mp4", meta: "Just now · 1920×1080", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-12_13-41-30.mp4", meta: "31 min ago · 1280×720", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-12_09-17-44.webm", meta: "5 h ago · 2560×1440", badge: "WEBM", video: true },
-    Recent { name: "Unisic_2025-06-11_21-02-08.mp4", meta: "Yesterday · 1920×1080", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-11_16-55-19.mp4", meta: "Yesterday · 1366×768", badge: "MP4", video: true },
+// (nazwa, opis, plakietka)
+const VIDEOS: [(&str, &str, &str); 5] = [
+    ("Unisic_2025-06-12_14-05-12.mp4", "Just now · 1920×1080", "MP4"),
+    ("Unisic_2025-06-12_13-41-30.mp4", "31 min ago · 1280×720", "MP4"),
+    ("Unisic_2025-06-12_09-17-44.webm", "5 h ago · 2560×1440", "WEBM"),
+    ("Unisic_2025-06-11_21-02-08.mp4", "Yesterday · 1920×1080", "MP4"),
+    ("Unisic_2025-06-11_16-55-19.mp4", "Yesterday · 1366×768", "MP4"),
 ];
 
-const GIFS: [Recent; 5] = [
-    Recent { name: "Unisic_2025-06-12_14-08-51.gif", meta: "Just now · 640×360", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-12_12-30-02.gif", meta: "1 h ago · 800×450", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-12_11-14-37.gif", meta: "2 h ago · 480×320", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-11_19-48-26.gif", meta: "Yesterday · 720×405", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-10_10-03-55.gif", meta: "10/06/2025 · 600×400", badge: "GIF", video: true },
+const GIFS: [(&str, &str, &str); 5] = [
+    ("Unisic_2025-06-12_14-08-51.gif", "Just now · 640×360", "GIF"),
+    ("Unisic_2025-06-12_12-30-02.gif", "1 h ago · 800×450", "GIF"),
+    ("Unisic_2025-06-12_11-14-37.gif", "2 h ago · 480×320", "GIF"),
+    ("Unisic_2025-06-11_19-48-26.gif", "Yesterday · 720×405", "GIF"),
+    ("Unisic_2025-06-10_10-03-55.gif", "10/06/2025 · 600×400", "GIF"),
 ];
 
 pub struct RecordPage {
@@ -41,6 +42,7 @@ pub struct RecordPage {
     system_audio: bool,
     mic: bool,
     tracks: bool,
+    strip_top: [f32; 1],
 }
 
 impl RecordPage {
@@ -55,6 +57,7 @@ impl RecordPage {
             system_audio: false,
             mic: false,
             tracks: false,
+            strip_top: [0.],
         }
     }
 
@@ -76,8 +79,13 @@ impl RecordPage {
 }
 
 impl Render for RecordPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let gif = self.mode == 1;
+        let (page_w, page_h) = page_size(window);
+        let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
+        // Zrodla trzy w rzedzie albo jedno pod drugim, sterowanie zawsze w trzech kolumnach, jak w QML.
+        let cell_w = ((w - 2. * 14.) / 3.).floor();
+        let card_w = if w >= 3. * 130. + 2. * 14. { cell_w } else { w.floor() };
 
         let header = div()
             .flex()
@@ -115,52 +123,84 @@ impl Render for RecordPage {
 
         // Kafle stoja w miejscu; tryb zmienia tylko podpis, skrot i to, czy sa wlaczone.
         let sources = [
-            SourceTile {
-                art: Art::FullScreen,
-                rec: true,
-                title: "Screen",
-                sub: if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" },
-                hotkey: "",
-                bindable: true,
-                enabled: true,
-            },
-            SourceTile {
-                art: Art::Region,
-                rec: true,
-                title: "Region",
-                sub: if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" },
-                hotkey: if gif { "Meta+Shift+G" } else { "Meta+Shift+R" },
-                bindable: true,
-                enabled: true,
-            },
-            SourceTile {
-                art: Art::Window,
-                rec: true,
-                title: "Window",
-                sub: if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" },
-                hotkey: "",
-                bindable: !gif,
-                enabled: !gif,
-            },
+            (
+                "screen",
+                Art::FullScreen,
+                SourceTile {
+                    title: "Screen",
+                    sub: (if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" }).into(),
+                    hotkey: &[],
+                    bindable: true,
+                    sub_lines: 2,
+                    enabled: true,
+                },
+            ),
+            (
+                "region",
+                Art::Region,
+                SourceTile {
+                    title: "Region",
+                    sub: (if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" }).into(),
+                    hotkey: if gif { &["Meta", "Shift", "G"] } else { &["Meta", "Shift", "R"] },
+                    bindable: true,
+                    sub_lines: 2,
+                    enabled: true,
+                },
+            ),
+            (
+                "window",
+                Art::Window,
+                SourceTile {
+                    title: "Window",
+                    sub: (if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" })
+                        .into(),
+                    hotkey: &[],
+                    bindable: !gif,
+                    sub_lines: 2,
+                    enabled: !gif,
+                },
+            ),
         ]
-        .map(source_tile);
+        .map(|(id, art, t)| {
+            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT)
+        });
 
         // Bez nagrywania pauza i stop nie maja czego dotyczyc, wiec sa wylaczone.
         let controls = [
-            action_tile("pause", rgb(ACCENT), "Pause", "Not recording", false),
-            action_tile("stop", rgb(DANGER), "Stop", "Save the file", false),
-            action_tile("media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video", true),
-        ];
+            ("pause", "pause", rgb(ACCENT), "Pause", "Not recording", false),
+            ("stop", "stop", rgb(DANGER), "Stop", "Save the file", false),
+            ("replay", "media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video", true),
+        ]
+        .map(|(id, icon, icon_color, title, sub, enabled)| {
+            let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: &[], enabled };
+            action_tile(id, t, cell_w, COMPACT, window)
+        });
 
-        let main = main_column(
-            "record-main",
-            [
-                header,
-                section("Source", div().flex().gap(px(14.)).children(sources)),
-                section("While recording", div().flex().gap(px(14.)).children(controls)),
-                recent_strip(if gif { &GIFS } else { &VIDEOS }),
-            ],
-        );
+        let recent = (if gif { GIFS } else { VIDEOS }).map(|(name, meta, badge)| Recent {
+            name: name.into(),
+            meta: meta.into(),
+            badge: badge.into(),
+            video: true,
+        });
+        let col = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(header)
+            .child(section("Source", div().flex().flex_wrap().gap(px(14.)).children(sources)))
+            .child(section("While recording", div().flex().gap(px(14.)).children(controls)))
+            .child(recent_strip(
+                "recordRecentGrid",
+                "Recent",
+                "Recent recordings",
+                if gif { "Your GIFs will show up here." } else { "Your recordings will show up here." },
+                &recent,
+                w,
+                page_h - 2. * 20. - self.strip_top[0],
+                qt_line(window),
+            ));
+        // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
+        let main = main_column("record-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         // Tryb podmienia cale grupy wierszy, nigdy pojedyncze wiersze w grupie, ktora zostaje.
         let options = inspector_section(COMPACT, true).child(section_label(if gif { "GIF options" } else { "Video options" }));

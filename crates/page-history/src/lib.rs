@@ -343,7 +343,7 @@ impl HistoryPage {
                             div()
                                 .h(px(NAME_LINE))
                                 .line_height(px(NAME_LINE))
-                                .font_family("monospace")
+                                .font_family(FONT_MONO)
                                 .text_size(px(11.))
                                 .text_color(if e.url.is_empty() { rgb(TEXT_PRIMARY) } else { rgb(ACCENT) })
                                 .whitespace_nowrap()

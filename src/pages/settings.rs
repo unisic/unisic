@@ -22,6 +22,7 @@ const DANGER: u32 = 0xFF6B81FF;
 const THUMB_TOP: u32 = 0xFFFFFFFF;
 const THUMB_BOTTOM: u32 = 0xDDD6ECFF;
 const MEDIA_BASE: u32 = 0x000000FF;
+const BACKGROUND_DEEP: u32 = 0x0B0921FF;
 // Theme.alpha(Theme.accent, a), nazwa = a w setnych.
 const ACCENT_10: u32 = 0xC8ACD61A;
 const ACCENT_12: u32 = 0xC8ACD61F;
@@ -29,6 +30,7 @@ const ACCENT_14: u32 = 0xC8ACD624;
 const ACCENT_16: u32 = 0xC8ACD629;
 const ACCENT_32: u32 = 0xC8ACD652;
 const ACCENT_45: u32 = 0xC8ACD673;
+const ACCENT_55: u32 = 0xC8ACD68C;
 // Qt.lighter(c, 1.12): hover przycisku UButton.
 const ACCENT_LIGHTER: u32 = 0xE0C1F0FF;
 const TERTIARY_LIGHTER: u32 = 0x4B449CFF;
@@ -54,7 +56,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, &[], &[], &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, &[], &[], &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -64,8 +66,8 @@ enum Ctl {
     Combo(&'static str, f32),
     // Wartosc tylko do odczytu, klikalna (wersja programu).
     Value(&'static str),
-    // UButton compact: tekst, ikona, wariant.
-    Button(&'static str, &'static str, Variant),
+    // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
+    Button(&'static str, &'static str, Variant, f32),
     // Rzad UIconButton 34x34.
     Icons(&'static [&'static str]),
     // USlider: polozenie 0..1, szerokosc.
@@ -76,14 +78,20 @@ enum Ctl {
     Pair(&'static Ctl, &'static Ctl),
     // Kontrolka z enabled: false, ktora QML rysuje bez zmian.
     Inert(&'static Ctl),
+    // Kontrolka z enabled: false, ktora QML przygasza (UButton: 0.4).
+    Off(&'static Ctl),
     // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
-    // Bez karty: makieta podgladu o proporcji wysokosc/szerokosc.
-    Preview(f32),
+    // Bez karty: makieta podgladu; proporcja wysokosc/szerokosc albo stala wysokosc, tlo.
+    Preview(f32, f32, u32),
+    // Bez karty: pole sciezki na cala szerokosc i przycisk 110 px (tekst, podpowiedz, przycisk).
+    PathRow(&'static str, &'static str, &'static str),
     // Bez karty: etykieta i combo w jednym rzedzie.
     Labeled(&'static str, f32),
-    // Bez karty: objasnienie pod tytulem grupy (tekst w label).
-    Note,
+    // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
+    Note(u32),
+    // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
+    Keys(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -118,7 +126,11 @@ const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: C
 }
 
 const fn note(text: &'static str) -> Row {
-    row("", text, "", Ctl::Note)
+    row("", text, "", Ctl::Note(TEXT_TERTIARY))
+}
+
+const fn caption(text: &'static str) -> Row {
+    row("", text, "", Ctl::Note(TEXT_SECONDARY))
 }
 
 impl Row {
@@ -355,8 +367,17 @@ impl SettingsPage {
     fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
-            Ctl::Note => return small_text(r.label, TEXT_TERTIARY).into_any_element(),
-            Ctl::Preview(ratio) => return preview(ratio).into_any_element(),
+            Ctl::Note(color) => return small_text(r.label, color).into_any_element(),
+            Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
+            Ctl::PathRow(text, placeholder, label) => {
+                return div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_M))
+                    .child(text_field(text, placeholder, 0.).flex_1())
+                    .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
+                    .into_any_element();
+            }
             Ctl::Labeled(text, w) => {
                 return div()
                     .flex()
@@ -448,6 +469,13 @@ impl SettingsPage {
             .border_color(rgba(ACCENT_10))
             .child(head)
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
+            .when_some(
+                match r.ctl {
+                    Ctl::Keys(list) => Some(shortcut_list(key, list)),
+                    _ => None,
+                },
+                |d, l| d.child(l.when(!on, |d| d.opacity(0.45))),
+            )
             .into_any_element()
     }
 
@@ -479,7 +507,7 @@ impl SettingsPage {
                 .cursor_pointer()
                 .child(text)
                 .into_any_element(),
-            Ctl::Button(text, icon_name, variant) => button(key, text, icon_name, variant, true).into_any_element(),
+            Ctl::Button(text, icon_name, variant, w) => button(key, text, icon_name, variant, true).min_w(px(w)).into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
@@ -495,7 +523,8 @@ impl SettingsPage {
                 .children(self.control(key, *b, live, cx))
                 .into_any_element(),
             Ctl::Inert(c) => return self.control(key, *c, false, cx),
-            Ctl::Banner(..) | Ctl::Preview(_) | Ctl::Labeled(..) | Ctl::Note => return None,
+            Ctl::Off(c) => div().opacity(0.4).children(self.control(key, *c, false, cx)).into_any_element(),
+            _ => return None,
         })
     }
 }
@@ -700,10 +729,10 @@ fn ctl_width(ctl: Ctl) -> f32 {
     match ctl {
         Ctl::Switch(_) => 50.,
         Ctl::Combo(_, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
-        Ctl::Button(t, i, _) => t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. },
+        Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
+        Ctl::Off(c) | Ctl::Inert(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * 40. - 6.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
-        Ctl::Inert(c) => ctl_width(*c),
         _ => 0.,
     }
 }
@@ -711,13 +740,59 @@ fn small_text(text: &'static str, color: u32) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
 }
 
+// unisic-kit UShortcutList: czipy 32 px z krzyzykiem i obramowany przycisk dodawania.
+fn shortcut_list(key: usize, list: &'static str) -> Div {
+    let n = list.split(", ").filter(|s| !s.is_empty()).count();
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.))
+        .children(list.split(", ").filter(|s| !s.is_empty()).enumerate().map(|(i, s)| {
+            div()
+                .id(("chip", key * 4 + i))
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .pl(px(10.))
+                .pr(px(2.))
+                .rounded(px(RADIUS_M))
+                .bg(rgba(SURFACE_HI))
+                .border_1()
+                .border_color(rgba(DIVIDER))
+                .text_size(px(FONT_S + 1.))
+                .text_color(rgba(TEXT_PRIMARY))
+                .child(s)
+                .child(icon_button(key, "close", 20., 10.))
+        }))
+        .when(n < 4, |d| {
+            d.child(
+                div()
+                    .id(("add-key", key))
+                    .h(px(32.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(RADIUS_M))
+                    .border_1()
+                    .border_color(rgba(ACCENT_55))
+                    .hover(|d| d.bg(rgba(ACCENT_10)))
+                    .cursor_pointer()
+                    .text_size(px(FONT_S + 1.))
+                    .text_color(rgb(ACCENT))
+                    .child(if n == 0 { "+ Add shortcut" } else { "+ Add alternative" }),
+            )
+        })
+}
+
 // Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
-fn preview(ratio: f32) -> Div {
+fn preview(ratio: f32, h: f32, bg: u32) -> Div {
     div()
         .w_full()
-        .aspect_ratio(1. / ratio)
+        .when(ratio > 0., |d| d.aspect_ratio(1. / ratio))
+        .when(ratio == 0., |d| d.h(px(h)))
         .rounded(px(RADIUS_M))
-        .bg(rgba(MEDIA_BASE))
+        .bg(rgba(bg))
         .border_1()
         .border_color(rgba(DIVIDER))
 }
@@ -831,7 +906,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture overlay",
         rows: &[
-            row("", "", "", Ctl::Preview(0.5)),
+            row("", "", "", Ctl::Preview(0.5, 0., MEDIA_BASE)),
             row("", "Preview mode", "", Ctl::Labeled("Screenshot", 200.)),
             note(
                 "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",
@@ -1013,7 +1088,7 @@ const GENERAL: &[Group] = &[
                 "line-search",
                 "Check now",
                 "Ask GitHub for the latest release immediately.",
-                Ctl::Button("Check now", "", Variant::Tonal),
+                Ctl::Button("Check now", "", Variant::Tonal, 0.),
             ),
         ],
     },
@@ -1034,21 +1109,21 @@ const GENERAL: &[Group] = &[
                 "line-check-circle",
                 "System check",
                 "Check that every packaged runtime tool is present.",
-                Ctl::Button("Run system check", "", Variant::Tonal),
+                Ctl::Button("Run system check", "", Variant::Tonal, 0.),
             )
             .more(),
             row(
                 "line-sparkle",
                 "Welcome screen",
                 "Reopen the short setup card shown on the first launch.",
-                Ctl::Button("Show welcome screen", "", Variant::Tonal),
+                Ctl::Button("Show welcome screen", "", Variant::Tonal, 0.),
             )
             .more(),
             row(
                 "line-pulse",
                 "Diagnostics",
                 "Copy a text summary of your setup for a bug report.",
-                Ctl::Button("Copy diagnostics", "edit-copy", Variant::Tonal),
+                Ctl::Button("Copy diagnostics", "edit-copy", Variant::Tonal, 0.),
             )
             .more(),
             row(
@@ -1128,7 +1203,7 @@ const RECORDING: &[Group] = &[
                 "line-mic",
                 "Microphone input",
                 "Which input device the microphone track records from.",
-                Ctl::Pair(&Ctl::Combo("Default input", 170.), &Ctl::Button("Refresh", "", Variant::Tonal)),
+                Ctl::Pair(&Ctl::Combo("Default input", 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
             )
             .more(),
             row(
@@ -1189,6 +1264,161 @@ const RECORDING: &[Group] = &[
             row("line-position", "Position", "", Ctl::Combo("Bottom right", 180.)).dim(),
             row("line-resize", "Size", "", Ctl::Combo("100%", 120.)).dim(),
             row("line-opacity", "Opacity: 80%", "", Ctl::Slider((80. - 10.) / 90., 200.)).dim(),
+        ],
+    },
+];
+
+const CLIPS: &[Group] = &[
+    Group {
+        title: "Instant replay",
+        rows: &[
+            row(
+                "line-record",
+                "Instant replay status",
+                "Off: nothing is being kept.",
+                Ctl::Pair(
+                    &Ctl::Button("Start", "", Variant::Tonal, 110.),
+                    &Ctl::Off(&Ctl::Button("Save clip", "", Variant::Filled, 110.)),
+                ),
+            ),
+            row(
+                "line-bolt",
+                "Start automatically",
+                "Keeps recording the screen in the background, ready to save the last moments.",
+                Ctl::Combo("Off", 220.),
+            )
+            .more(),
+            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo("30 s", 130.)).more(),
+            row(
+                "line-monitor",
+                "What to record",
+                "Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.",
+                Ctl::Combo("Whole screen", 220.),
+            )
+            .more(),
+            row(
+                "line-save",
+                "Save clip",
+                "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
+                Ctl::Keys("Meta+Shift+I"),
+            ),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys("")),
+        ],
+    },
+    Group {
+        title: "What clips include",
+        rows: &[
+            note("Separate from the same switches for recordings. The microphone itself is chosen under Recording > Audio."),
+            row("line-volume", "Record system audio", "The game's sound, and everything else you hear.", Ctl::Switch(true)),
+            row("line-mic", "Record microphone", "Your voice.", Ctl::Switch(false)),
+            row(
+                "line-volume",
+                "System audio volume: 100 %",
+                "How loud the game's sound is in a clip. Applies when instant replay next starts.",
+                Ctl::Slider(0.5, 200.),
+            ),
+            row(
+                "line-mic",
+                "Microphone volume: 100 %",
+                "How loud your voice is in a clip. Applies when instant replay next starts.",
+                Ctl::Slider(0.5, 200.),
+            )
+            .off("Turn on Record microphone first."),
+            row(
+                "line-mic",
+                "Listen to yourself",
+                "Plays your microphone back at the volume above, so you hear what a clip will record. Use headphones.",
+                Ctl::Button("Listen", "play", Variant::Tonal, 0.),
+            )
+            .more(),
+            row(
+                "line-keyboard",
+                "Show pressed keys",
+                "The key badge, as in recordings. Off by default: a game clip rarely needs it.",
+                Ctl::Switch(false),
+            ),
+        ],
+    },
+    Group {
+        title: "Saving",
+        rows: &[
+            caption("Clips folder"),
+            row("", "", "", Ctl::PathRow("", "Same as recordings: ~/Videos/Unisic", "Open")),
+            row(
+                "line-upload",
+                "Upload clips right away",
+                "Sends every saved clip to your upload server, even when uploading after capture is off.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-history",
+                "Keep the whole session",
+                "Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            caption("Game pictures from SteamGridDB"),
+            note(
+                "With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.",
+            ),
+            row("", "", "", Ctl::PathRow("", "API key", "Get a key")),
+            row(
+                "line-image",
+                "Game pictures from Wikipedia",
+                "For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game's name to en.wikipedia.org.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "On screen",
+        rows: &[
+            row(
+                "line-bell",
+                "On-screen indicator",
+                "A small sign at the top of the screen when instant replay starts or stops, and when a clip is saving or saved.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-palette",
+                "Indicator style",
+                "Pill: icon, title and the file name. Compact: icon and title. Dot: the icon alone. Tinted: the pill with its edge and title in the colour of what happened.",
+                Ctl::Combo("Pill", 220.),
+            ),
+            row(
+                "line-record",
+                "Recording dot",
+                "A small red dot stays in a corner of the screen for as long as instant replay records.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row("", "", "", Ctl::Preview(0., 132., BACKGROUND_DEEP)),
+        ],
+    },
+    Group {
+        title: "Clip editor",
+        rows: &[
+            row(
+                "line-cut",
+                "Open saved replays in the clip editor",
+                "A saved instant replay opens in the trim window, ready to cut and share.",
+                Ctl::Switch(false),
+            ),
+            row(
+                "line-crop",
+                "Default frame",
+                "The frame the trim window starts with. Vertical fits TikTok, Shorts and Reels.",
+                Ctl::Combo("As recorded", 200.),
+            ),
+            row(
+                "line-resize",
+                "Default clip size",
+                "Scales a saved clip so its shorter side has this many pixels. Never enlarges.",
+                Ctl::Combo("As recorded", 200.),
+            ),
         ],
     },
 ];

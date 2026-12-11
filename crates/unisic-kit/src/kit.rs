@@ -5,8 +5,8 @@
 
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Div, ElementId, FontWeight, Rgba, SharedString, Stateful, Svg, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
+    App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, SharedString, Stateful, Svg, TextRun,
+    Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
 };
 use std::rc::Rc;
 
@@ -42,6 +42,77 @@ fn thumb() -> Div {
             linear_color_stop(rgb(THUMB_BOTTOM), 1.),
         ))
         .shadow(drop_shadow(alpha(0, 0.45 * 0.6), 2., 8.))
+}
+
+/// The page slot's size: the window less the shell's header and rail.
+pub fn page_size(window: &Window) -> (f32, f32) {
+    let v = window.viewport_size();
+    (f32::from(v.width) - RAIL_WIDTH, f32::from(v.height) - CHROME_TOP)
+}
+
+/// Text at `size` whose line box is Qt's for Noto Sans: ceil(ascent + descent).
+pub fn txt(size: f32) -> Div {
+    div().text_size(px(size)).line_height(px((size * LINE_HEIGHT).ceil()))
+}
+
+/// Qt Text's line height (the font's ascent + descent) as a share of the size,
+/// measured on the current text style's font. gpui keeps descent negative.
+pub fn qt_line(window: &Window) -> f32 {
+    let ts = window.text_system();
+    let id = ts.resolve_font(&window.text_style().font());
+    f32::from(ts.ascent(id, px(100.)) - ts.descent(id, px(100.))) / 100.
+}
+
+/// One line's advance width, FontMetrics.advanceWidth; `family` None keeps the current one.
+pub fn text_width(
+    window: &Window,
+    text: &str,
+    size: f32,
+    weight: FontWeight,
+    family: Option<&'static str>,
+) -> f32 {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    if let Some(f) = family {
+        font.family = f.into();
+    }
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let text = SharedString::from(text.to_string());
+    f32::from(window.text_system().layout_line(text, px(size), &[run], None).width)
+}
+
+/// Stores the y of the given children of `col` (relative to the first) in a page
+/// field and re-renders the page when they moved. gpui knows the layout only after
+/// the frame, so the first frame draws with the previous values.
+pub fn watch_tops<T: 'static, const N: usize>(
+    col: Div,
+    cx: &Context<T>,
+    children: [usize; N],
+    field: fn(&mut T) -> &mut [f32; N],
+) -> Div {
+    let page = cx.entity().downgrade();
+    col.on_children_prepainted(move |bounds, _, cx| {
+        let tops = children.map(|i| f32::from(bounds[i].origin.y - bounds[0].origin.y));
+        let page = page.clone();
+        // notify during paint does not schedule a frame, hence the defer
+        cx.defer(move |cx| {
+            page.update(cx, |p, cx| {
+                let old = field(p);
+                if old.iter().zip(&tops).any(|(a, b)| (a - b).abs() > 0.5) {
+                    *old = tops;
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+    })
 }
 
 /// A control that does not apply: it stays, dimmed, and the pointer passes it by.

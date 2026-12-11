@@ -72,6 +72,24 @@ pub const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);
 pub const REC_BADGE_BG: Rgba = alpha(0x000000, 0.78);
 pub const RECORD_FRAME_CONTRAST: Rgba = alpha(0x000000, 0.55);
 
+// Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
+pub const ACCENT_LIGHTER: u32 = 0xE0C1F0;
+pub const TERTIARY_LIGHTER: u32 = 0x4B449C;
+pub const DANGER_LIGHTER: u32 = 0xFF8A9B;
+
+// Tints the Settings page names by their alpha.
+pub const ACCENT_10: Rgba = alpha(ACCENT, 0.10);
+pub const ACCENT_12: Rgba = alpha(ACCENT, 0.12);
+pub const ACCENT_14: Rgba = alpha(ACCENT, 0.14);
+pub const ACCENT_16: Rgba = alpha(ACCENT, 0.16);
+pub const ACCENT_18: Rgba = alpha(ACCENT, 0.18);
+pub const ACCENT_32: Rgba = alpha(ACCENT, 0.32);
+pub const ACCENT_45: Rgba = alpha(ACCENT, 0.45);
+pub const ACCENT_55: Rgba = alpha(ACCENT, 0.55);
+pub const ACCENT_FULL: Rgba = alpha(ACCENT, 1.);
+pub const TEXT_25: Rgba = alpha(TEXT_PRIMARY, 0.25);
+pub const TEXT_65: Rgba = alpha(TEXT_PRIMARY, 0.65);
+
 pub const RADIUS_S: f32 = 8.;
 pub const RADIUS_M: f32 = 12.;
 pub const RADIUS_L: f32 = 18.;
@@ -99,6 +117,7 @@ pub const LINE_HEIGHT: f32 = 1.362;
 
 pub const CHROME_TOP: f32 = 44.;
 pub const RAIL_WIDTH: f32 = 76.;
+pub const INSPECTOR_W: f32 = 300.;
 
 #[cfg(test)]
 mod tests {
@@ -110,6 +129,8 @@ mod tests {
         assert_eq!(hex(lighter(0x808080, 1.5)), 0xC0C0C0);
         assert_eq!(hex(lighter(0xFFFFFF, 1.12)), 0xFFFFFF);
         // Qt.lighter("#433D8B", 1.12), the tonal button hover.
-        assert_eq!(hex(lighter(TERTIARY, 1.12)), 0x4B449C);
+        assert_eq!(hex(lighter(TERTIARY, 1.12)), TERTIARY_LIGHTER);
+        assert_eq!(hex(lighter(ACCENT, 1.12)), ACCENT_LIGHTER);
+        assert_eq!(hex(lighter(DANGER, 1.12)), DANGER_LIGHTER);
     }
 }

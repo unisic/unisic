@@ -305,7 +305,16 @@ impl Render for Unisic {
                     .min_h_0()
                     .flex()
                     .child(self.rail(cx))
-                    .child(div().flex_1().min_w_0().child(self.page_view.clone())),
+                    // The page slot is bounded both ways, so a page root can be size_full
+                    // and scroll inside; kit::page_size gives the same size as a number.
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .child(self.page_view.clone()),
+                    ),
             )
             .when(resizable, |d| {
                 d.children(
@@ -343,6 +352,16 @@ fn main() {
             }
         })
         .detach();
+        // UNISIC_GPUI_PAGE=capture|record|..|settings picks the first page.
+        let start = std::env::var("UNISIC_GPUI_PAGE").map_or(Page::Capture, |name| {
+            Page::ALL
+                .into_iter()
+                .find(|p| p.label().eq_ignore_ascii_case(&name))
+                .unwrap_or_else(|| {
+                    eprintln!("UNISIC_GPUI_PAGE: no page {name:?}, opening Capture");
+                    Page::Capture
+                })
+        });
         let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
         cx.open_window(
             WindowOptions {
@@ -356,13 +375,13 @@ fn main() {
                 app_id: Some("app.unisic.UnisicGpui".into()),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
                     Unisic {
-                        page: Page::Capture,
-                        page_view: Page::Capture.view(cx),
+                        page: start,
+                        page_view: start.view(cx),
                         focus,
                         press: None,
                         recording: false,

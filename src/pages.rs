@@ -23,6 +23,15 @@ impl Page {
         Page::History,
         Page::Servers,
     ];
+    pub const ALL: [Page; 7] = [
+        Page::Capture,
+        Page::Record,
+        Page::Clips,
+        Page::Edit,
+        Page::History,
+        Page::Servers,
+        Page::Settings,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {

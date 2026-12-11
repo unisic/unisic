@@ -135,7 +135,12 @@ pub struct SettingsPage {
 
 impl SettingsPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { tab: 0, scroll: Default::default(), pick: None, flipped: HashSet::new() }
+        // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane.
+        let tab = std::env::var("UNISIC_GPUI_PANE")
+            .ok()
+            .and_then(|name| TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name))
+            .unwrap_or(0);
+        Self { tab, scroll: Default::default(), pick: None, flipped: HashSet::new() }
     }
 
     fn header(&self) -> Div {

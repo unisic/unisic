@@ -21,6 +21,7 @@ const DIVIDER: u32 = 0xF3F0FA1F;
 const DANGER: u32 = 0xFF6B81FF;
 const THUMB_TOP: u32 = 0xFFFFFFFF;
 const THUMB_BOTTOM: u32 = 0xDDD6ECFF;
+const MEDIA_BASE: u32 = 0x000000FF;
 // Theme.alpha(Theme.accent, a), nazwa = a w setnych.
 const ACCENT_10: u32 = 0xC8ACD61A;
 const ACCENT_12: u32 = 0xC8ACD61F;
@@ -53,7 +54,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, &[], &[], &[], &[], &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, &[], &[], &[], &[], &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -67,8 +68,18 @@ enum Ctl {
     Button(&'static str, &'static str, Variant),
     // Rzad UIconButton 34x34.
     Icons(&'static [&'static str]),
-    // Baner wsparcia: przycisk, jego ikona.
+    // USlider: polozenie 0..1, szerokosc.
+    Slider(f32, f32),
+    // UTextField: tekst, podpowiedz, szerokosc.
+    Field(&'static str, &'static str, f32),
+    // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
+    // Bez karty: makieta podgladu o proporcji wysokosc/szerokosc.
+    Preview(f32),
+    // Bez karty: etykieta i combo w jednym rzedzie.
+    Labeled(&'static str, f32),
+    // Bez karty: objasnienie pod tytulem grupy (tekst w label).
+    Note,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,8 +95,10 @@ struct Row {
     help: &'static str,
     // Jest helpDetail: plakietka "?" przy etykiecie.
     more: bool,
-    // Niepusty: wiersz niedostepny, wyszarzony, z tym powodem pod etykieta.
-    off: &'static str,
+    // available: false, wyszarzone etykieta i kontrolka.
+    dim: bool,
+    // Powod niedostepnosci, czerwony zamiast help.
+    hint: &'static str,
     ctl: Ctl,
 }
 
@@ -95,7 +108,11 @@ struct Group {
 }
 
 const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: Ctl) -> Row {
-    Row { icon, label, help, more: false, off: "", ctl }
+    Row { icon, label, help, more: false, dim: false, hint: "", ctl }
+}
+
+const fn note(text: &'static str) -> Row {
+    row("", text, "", Ctl::Note)
 }
 
 impl Row {
@@ -103,8 +120,13 @@ impl Row {
         self.more = true;
         self
     }
+    const fn dim(mut self) -> Self {
+        self.dim = true;
+        self
+    }
     const fn off(mut self, hint: &'static str) -> Self {
-        self.off = hint;
+        self.dim = true;
+        self.hint = hint;
         self
     }
 }
@@ -321,11 +343,24 @@ impl SettingsPage {
 
     // SettingRow: karta z kafelkiem ikony, etykieta, opisem i kontrolka po prawej.
     fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
-        if let Ctl::Banner(text, icon_name) = r.ctl {
-            return banner(key, r, text, icon_name).into_any_element();
+        match r.ctl {
+            Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
+            Ctl::Note => return small_text(r.label, TEXT_TERTIARY).into_any_element(),
+            Ctl::Preview(ratio) => return preview(ratio).into_any_element(),
+            Ctl::Labeled(text, w) => {
+                return div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_S))
+                    .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_SECONDARY)).child(r.label))
+                    .child(combo(key, text, w))
+                    .into_any_element();
+            }
+            _ => {}
         }
-        let on = r.off.is_empty();
-        let detail = if on { r.help } else { r.off };
+        let on = !r.dim;
+        let warn = r.dim && !r.hint.is_empty();
+        let detail = if warn { r.hint } else { r.help };
         let label = div()
             .flex_1()
             .min_w(px(0.))
@@ -347,13 +382,13 @@ impl SettingsPage {
                             .when(!on, |d| d.opacity(0.5))
                             .child(r.label),
                     )
-                    .when(r.more || !on, |d| d.child(help_badge(key))),
+                    .when(r.more || warn, |d| d.child(help_badge(key))),
             )
             .when(!detail.is_empty(), |d| {
                 d.child(
                     div()
                         .text_size(px(FONT_S))
-                        .text_color(rgba(if on { TEXT_SECONDARY } else { DANGER }))
+                        .text_color(rgba(if warn { DANGER } else { TEXT_SECONDARY }))
                         .child(detail),
                 )
             });
@@ -424,7 +459,9 @@ impl SettingsPage {
                 .gap(px(SPACING_S))
                 .children(names.iter().enumerate().map(|(i, n)| icon_button(key * 10 + i, n, 34., 15.)))
                 .into_any_element(),
-            Ctl::Banner(..) => return None,
+            Ctl::Slider(ratio, w) => slider(ratio, w).into_any_element(),
+            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, w).into_any_element(),
+            Ctl::Banner(..) | Ctl::Preview(_) | Ctl::Labeled(..) | Ctl::Note => return None,
         };
         Some(div().flex_none().when(!on, |d| d.opacity(0.5)).child(el).into_any_element())
     }
@@ -622,6 +659,255 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
         .child(button(key, text, icon_name, Variant::Filled, false))
 }
 
+fn small_text(text: &'static str, color: u32) -> Div {
+    div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
+}
+
+// Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
+fn preview(ratio: f32) -> Div {
+    div()
+        .w_full()
+        .aspect_ratio(1. / ratio)
+        .rounded(px(RADIUS_M))
+        .bg(rgba(MEDIA_BASE))
+        .border_1()
+        .border_color(rgba(DIVIDER))
+}
+
+// unisic-kit USlider: tor 5 px, kciuk 20 px, margines 10 px z obu stron.
+fn slider(ratio: f32, w: f32) -> Div {
+    let track = w - 20.;
+    div()
+        .relative()
+        .w(px(w))
+        .h(px(30.))
+        .child(
+            div()
+                .absolute()
+                .left(px(10.))
+                .top(px(12.5))
+                .w(px(track))
+                .h(px(5.))
+                .rounded(px(2.5))
+                .bg(rgba(SURFACE_HI))
+                .child(div().w(px(track * ratio)).h_full().rounded(px(2.5)).bg(rgb(ACCENT))),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(track * ratio))
+                .top(px(5.))
+                .size(px(20.))
+                .rounded_full()
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(THUMB_TOP), 0.),
+                    linear_color_stop(rgba(THUMB_BOTTOM), 1.),
+                )),
+        )
+}
+
+// unisic-kit UTextField, bez edycji.
+fn text_field(text: &'static str, placeholder: &'static str, w: f32) -> Div {
+    let empty = text.is_empty();
+    div()
+        .w(px(w))
+        .h(px(40.))
+        .flex()
+        .items_center()
+        .px(px(14.))
+        .rounded(px(RADIUS_M))
+        .bg(rgba(SURFACE_HI))
+        .border_1()
+        .border_color(rgba(DIVIDER))
+        .child(
+            div()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(px(FONT_M))
+                .text_color(rgba(if empty { TEXT_TERTIARY } else { TEXT_PRIMARY }))
+                .child(if empty { placeholder } else { text }),
+        )
+}
+
+const CAPTURE: &[Group] = &[
+    Group {
+        title: "Capture behavior",
+        rows: &[
+            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo("200 ms", 130.)).more(),
+            row(
+                "line-eye-off",
+                "Hide Unisic while capturing",
+                "Takes the Unisic window off screen so it never lands in the shot.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more(),
+            row(
+                "line-moon",
+                "Do not disturb while capturing",
+                "Temporarily pauses desktop notifications during captures and recordings.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-click",
+                "Capture on release",
+                "Takes the screenshot the moment you release the selection.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-rect",
+                "Keep region between captures",
+                "The selection overlay opens with your last region already selected.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-monitor",
+                "Full screen captures",
+                "What the full-screen capture takes: every monitor, or the one under the cursor.",
+                Ctl::Combo("All monitors", 200.),
+            )
+            .more(),
+            row(
+                "line-ruler",
+                "Measurement copy format",
+                "How the ruler's sizes are written when you press Ctrl+C.",
+                Ctl::Combo("Readable (842 × 317)", 200.),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Capture overlay",
+        rows: &[
+            row("", "", "", Ctl::Preview(0.5)),
+            row("", "Preview mode", "", Ctl::Labeled("Screenshot", 200.)),
+            note(
+                "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",
+            ),
+            row(
+                "line-layout",
+                "Toolbar position",
+                "Where the annotation toolbar sits on the selection overlay.",
+                Ctl::Combo("Follow selection", 200.),
+            )
+            .more(),
+            row(
+                "line-resize",
+                "Toolbar icon size",
+                "How big the tool icons on the selection overlay are.",
+                Ctl::Combo("24 px", 110.),
+            )
+            .more(),
+            row(
+                "line-info",
+                "Show which capture mode is running",
+                "A mode indicator and a colored screen frame on the selection overlay.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-sliders",
+                "Mode indicator style",
+                "Name the mode in a badge at the top, or draw its icon faded in the middle.",
+                Ctl::Combo("Badge at the top", 200.),
+            )
+            .more(),
+            row(
+                "line-guides",
+                "Show alignment guides while selecting",
+                "Crosshair lines from the cursor to the screen edges.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-magnify",
+                "Show a pixel loupe while selecting",
+                "A magnifier by the cursor shows the exact pixel you are on.",
+                Ctl::Switch(true),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Watermark",
+        rows: &[
+            note(
+                "Adds a text or logo stamp to the captured image before it is saved, copied, uploaded, shown in history or opened in the editor.",
+            ),
+            row(
+                "line-stamp",
+                "Stamp screenshots",
+                "Applies the selected stamp to every new screenshot.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row("line-sliders", "Stamp", "", Ctl::Combo("Text", 180.)).dim(),
+            row("line-text", "Text", "The label stamped onto the screenshot.", Ctl::Field("Unisic", "", 260.)).dim(),
+            row(
+                "line-pencil",
+                "Pattern",
+                "One stamp, or a ready-made layout that covers the whole capture.",
+                Ctl::Combo("One stamp", 180.),
+            )
+            .more()
+            .dim(),
+            row(
+                "line-position",
+                "Position",
+                "Corner, center edge, or middle of the image for the watermark.",
+                Ctl::Combo("Bottom right", 180.),
+            )
+            .dim(),
+            row(
+                "line-resize",
+                "Size",
+                "How big the stamp is, against the size the pattern picks itself.",
+                Ctl::Combo("100%", 120.),
+            )
+            .more()
+            .dim(),
+            row(
+                "line-opacity",
+                "Opacity: 75%",
+                "How strongly the watermark appears over the capture.",
+                Ctl::Slider((75. - 10.) / 90., 200.),
+            )
+            .dim(),
+        ],
+    },
+    Group {
+        title: "Text recognition (OCR)",
+        rows: &[
+            row(
+                "line-text-scan",
+                "OCR engine",
+                "Which recognizer reads the text in your captures.",
+                Ctl::Combo("PaddleOCR", 180.),
+            )
+            .more(),
+            row(
+                "line-globe",
+                "Detect languages automatically",
+                "Detects the script and recognizes with the matching language pack.",
+                Ctl::Switch(true),
+            )
+            .more()
+            .dim(),
+            row(
+                "line-text",
+                "OCR languages",
+                "Tesseract language spec used when recognizing text.",
+                Ctl::Field("eng", "eng", 150.),
+            )
+            .more()
+            .dim(),
+        ],
+    },
+];
 const GENERAL: &[Group] = &[
     Group {
         title: "",

@@ -21,10 +21,16 @@ const DIVIDER: u32 = 0xF3F0FA1F;
 const DANGER: u32 = 0xFF6B81FF;
 const THUMB_TOP: u32 = 0xFFFFFFFF;
 const THUMB_BOTTOM: u32 = 0xDDD6ECFF;
-// Theme.alpha(Theme.accent, a) dla a = 0.10, 0.14, 0.32.
+// Theme.alpha(Theme.accent, a), nazwa = a w setnych.
 const ACCENT_10: u32 = 0xC8ACD61A;
+const ACCENT_12: u32 = 0xC8ACD61F;
 const ACCENT_14: u32 = 0xC8ACD624;
+const ACCENT_16: u32 = 0xC8ACD629;
 const ACCENT_32: u32 = 0xC8ACD652;
+const ACCENT_45: u32 = 0xC8ACD673;
+// Qt.lighter(c, 1.12): hover przycisku UButton.
+const ACCENT_LIGHTER: u32 = 0xE0C1F0FF;
+const TERTIARY_LIGHTER: u32 = 0x4B449CFF;
 
 const RADIUS_S: f32 = 8.;
 const RADIUS_M: f32 = 12.;
@@ -47,7 +53,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [&[], &[], &[], &[], &[], &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, &[], &[], &[], &[], &[], &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -55,6 +61,20 @@ enum Ctl {
     Switch(bool),
     // Tekst, szerokosc (UComboBox: 220 domyslnie).
     Combo(&'static str, f32),
+    // Wartosc tylko do odczytu, klikalna (wersja programu).
+    Value(&'static str),
+    // UButton compact: tekst, ikona, wariant.
+    Button(&'static str, &'static str, Variant),
+    // Rzad UIconButton 34x34.
+    Icons(&'static [&'static str]),
+    // Baner wsparcia: przycisk, jego ikona.
+    Banner(&'static str, &'static str),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Variant {
+    Filled,
+    Tonal,
 }
 
 #[derive(Clone, Copy)]
@@ -301,6 +321,9 @@ impl SettingsPage {
 
     // SettingRow: karta z kafelkiem ikony, etykieta, opisem i kontrolka po prawej.
     fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
+        if let Ctl::Banner(text, icon_name) = r.ctl {
+            return banner(key, r, text, icon_name).into_any_element();
+        }
         let on = r.off.is_empty();
         let detail = if on { r.help } else { r.off };
         let label = div()
@@ -384,6 +407,24 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Combo(text, w) => combo(key, text, w).into_any_element(),
+            Ctl::Value(text) => div()
+                .id(("value", key))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .text_size(px(FONT_M))
+                .text_color(rgba(TEXT_SECONDARY))
+                .hover(|d| d.text_color(rgb(ACCENT)))
+                .cursor_pointer()
+                .child(text)
+                .into_any_element(),
+            Ctl::Button(text, icon_name, variant) => button(key, text, icon_name, variant, true).into_any_element(),
+            Ctl::Icons(names) => div()
+                .flex()
+                .gap(px(SPACING_S))
+                .children(names.iter().enumerate().map(|(i, n)| icon_button(key * 10 + i, n, 34., 15.)))
+                .into_any_element(),
+            Ctl::Banner(..) => return None,
         };
         Some(div().flex_none().when(!on, |d| d.opacity(0.5)).child(el).into_any_element())
     }
@@ -516,3 +557,173 @@ fn combo(key: usize, text: &'static str, w: f32) -> Stateful<Div> {
         )
         .child(icon("chevron-down", 16.))
 }
+
+// unisic-kit UButton; tonal = tertiary z ramka, filled = akcent.
+fn button(key: usize, text: &'static str, icon_name: &'static str, variant: Variant, compact: bool) -> Stateful<Div> {
+    let filled = variant == Variant::Filled;
+    div()
+        .id(("button", key))
+        .h(px(if compact { 34. } else { 42. }))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(7.))
+        .px(px(if compact { 14. } else { 20. }))
+        .rounded_full()
+        .bg(rgb(if filled { ACCENT } else { TERTIARY }))
+        .when(!filled, |d| d.border_1().border_color(rgba(DIVIDER)))
+        .hover(move |d| d.bg(rgba(if filled { ACCENT_LIGHTER } else { TERTIARY_LIGHTER })))
+        .cursor_pointer()
+        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgba(if filled { TEXT_ON_ACCENT } else { TEXT_PRIMARY }))
+        .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, if compact { 16. } else { 18. })))
+        .child(text)
+}
+
+// unisic-kit UIconButton; podpowiedz pod wskaznikiem pominieta.
+fn icon_button(key: usize, icon_name: &'static str, size: f32, icon_size: f32) -> Stateful<Div> {
+    div()
+        .id(("icon-button", key))
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_M))
+        .hover(|d| d.bg(rgba(ACCENT_16)))
+        .cursor_pointer()
+        .child(icon(icon_name, icon_size))
+}
+
+// Baner "Support Unisic" na gorze panelu General.
+fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static str) -> Div {
+    div()
+        .w_full()
+        .p(px(SPACING_L))
+        .flex()
+        .items_center()
+        .gap(px(SPACING_L))
+        .rounded(px(RADIUS_M))
+        .bg(rgba(ACCENT_12))
+        .border_1()
+        .border_color(rgba(ACCENT_45))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_PRIMARY)).child(r.label))
+                .child(div().text_size(px(FONT_S)).text_color(rgba(TEXT_SECONDARY)).child(r.help)),
+        )
+        .child(button(key, text, icon_name, Variant::Filled, false))
+}
+
+const GENERAL: &[Group] = &[
+    Group {
+        title: "",
+        rows: &[row(
+            "",
+            "Support Unisic",
+            "Unisic is free and open source. A donation helps fund its development.",
+            Ctl::Banner("Donate on Ko-fi", "heart"),
+        )],
+    },
+    Group {
+        title: "General",
+        rows: &[
+            row("line-globe", "Language", "Language of the Unisic interface.", Ctl::Combo("System", 180.)).more(),
+            row(
+                "line-tray",
+                "Closing the window minimizes to tray",
+                "Close button hides to the tray instead of quitting.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-power",
+                "Start at login (minimized to tray)",
+                "Launches Unisic automatically when you log in.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Updates",
+        rows: &[
+            row(
+                "line-tag",
+                "Current version",
+                "The Unisic version you are running. Click it to see what's new.",
+                Ctl::Value("v0.8.10 · build 1"),
+            ),
+            row(
+                "line-refresh",
+                "Automatic updates",
+                "Checks for a new release shortly after startup and once a day, then installs it in the background.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-branch",
+                "Update channel",
+                "Which releases to offer: stable only, or the newest including pre-releases.",
+                Ctl::Combo("Stable", 160.),
+            )
+            .more(),
+            row(
+                "line-search",
+                "Check now",
+                "Ask GitHub for the latest release immediately.",
+                Ctl::Button("Check now", "", Variant::Tonal),
+            ),
+        ],
+    },
+    Group {
+        title: "Statistics",
+        rows: &[row(
+            "line-chart",
+            "Screenshots taken",
+            "0 today, 0 this month, 0 this year, 0 in all.",
+            Ctl::Icons(&["folder-open", "globe"]),
+        )
+        .more()],
+    },
+    Group {
+        title: "Diagnostics",
+        rows: &[
+            row(
+                "line-check-circle",
+                "System check",
+                "Check that every packaged runtime tool is present.",
+                Ctl::Button("Run system check", "", Variant::Tonal),
+            )
+            .more(),
+            row(
+                "line-sparkle",
+                "Welcome screen",
+                "Reopen the short setup card shown on the first launch.",
+                Ctl::Button("Show welcome screen", "", Variant::Tonal),
+            )
+            .more(),
+            row(
+                "line-pulse",
+                "Diagnostics",
+                "Copy a text summary of your setup for a bug report.",
+                Ctl::Button("Copy diagnostics", "edit-copy", Variant::Tonal),
+            )
+            .more(),
+            row(
+                "line-file-text",
+                "Activity log",
+                "See, filter or copy what Unisic has been doing this run.",
+                Ctl::Icons(&["magnify", "edit-copy", "folder-open"]),
+            )
+            .more(),
+        ],
+    },
+];

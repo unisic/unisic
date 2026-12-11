@@ -139,22 +139,20 @@ impl Render for CapturePage {
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
             let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
-            let switch = mini_switch(("step", i), on).aria_label(name);
-            // Nakladka na samym przelaczniku: jego pole klikniecia wystaje 6 px poza wiersz.
             let switch = if enabled {
-                switch.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.steps[i] = !this.steps[i];
                     cx.notify();
                 }))
             } else {
-                disabled(switch, 1.)
+                mini_switch_inert(("step", i), on).aria_label(name)
             };
             div()
                 .flex()
                 .items_center()
                 .gap(px(12.))
                 .py(px(6.))
-                .when(!enabled, |d| d.opacity(0.5))
+                .when(!enabled, |d| disabled(d, 0.5))
                 .child(marker)
                 .child(
                     div()

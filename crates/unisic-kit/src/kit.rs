@@ -369,16 +369,20 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
 
 /// MiniSwitch, 36x20: the inspector and list switch. The padding cancelled by the
 /// margin is MouseArea's -6 margin, a larger hit area. Name it with `.aria_label`.
+/// Disabled, use `mini_switch_inert`: that margin reaches past its row's `disabled()` layer.
 pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
+    mini_switch_inert(id, checked).p(px(6.)).m(px(-6.)).cursor_pointer()
+}
+
+/// A disabled MiniSwitch: no hit margin and no pointer, so nothing around it reacts.
+/// Give it no listener; QML dims the row, not the switch.
+pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
     let knob = if checked { 16. } else { 14. };
     div()
         .id(id)
         .role(Role::Switch)
         .aria_toggled(toggled(checked))
         .flex_none()
-        .p(px(6.))
-        .m(px(-6.))
-        .cursor_pointer()
         .child(
             div()
                 .relative()

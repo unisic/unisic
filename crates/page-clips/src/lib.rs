@@ -267,6 +267,7 @@ impl Render for ClipsPage {
                 "Recordings",
                 "Session recordings",
                 sessions_empty,
+                &[],
                 w,
                 // pol tego, co zostaje; klipy ponizej biora reszte
                 (page_h - 2. * col_y - top1 - spacing) / 2.,
@@ -277,6 +278,7 @@ impl Render for ClipsPage {
                 "Clips",
                 "Recent clips",
                 "Saved clips show up here. Click one to cut it.",
+                &[],
                 w,
                 page_h - 2. * col_y - top2,
                 lh,
@@ -518,62 +520,4 @@ pub fn watch_tops<T: 'static, const N: usize>(
             .ok();
         });
     })
-}
-
-/// RecentStrip.qml bez historii: naglowek i jeden rzad pustego stanu. Wysokosc rzedu
-/// liczy sie jak w QML z `available` (od gory paska do dolu widoku strony).
-/// shortcut: brak backendu historii, wiec count = 0 i kafelki nie powstaja; do dopisania
-/// razem z App.history.
-pub fn recent_strip(
-    id: &'static str,
-    title: &'static str,
-    list_name: &'static str,
-    empty: &'static str,
-    width: f32,
-    available: f32,
-    lh: f32,
-) -> Stateful<Div> {
-    let spacing = 14.;
-    // GridView jest szerszy o jedna przerwe: komorka to kafelek plus przerwa za nim.
-    let view_w = width + spacing;
-    let room = available - 12. * lh - 12.;
-    let fit_cell_w = ((room - 8. - 40.) * 16. / 10.).floor();
-    let mut per_row = (view_w / (150. + spacing)).floor().max(1.);
-    if fit_cell_w > 80. {
-        per_row = per_row.max((view_w / (fit_cell_w + spacing)).ceil().min(6.));
-    }
-    let cell_w = (view_w / per_row).floor() - spacing;
-    let base_h = (cell_w * 10. / 16.).round() + 8. + 40.;
-    div()
-        .id(id)
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(section_label(title))
-                .child(link("openHistory", "Open History")),
-        )
-        .child(
-            div()
-                .id("list")
-                .role(Role::List)
-                .aria_label(list_name)
-                .h(px(base_h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .w(px((width - 48.).max(0.)))
-                        .text_center()
-                        .text_size(px(14.))
-                        .text_color(rgba(TEXT_TERTIARY))
-                        .child(empty),
-                ),
-        )
 }

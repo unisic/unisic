@@ -1,6 +1,6 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 use page_clips::{
-    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, alpha, page_size, qt_line, recent_strip, watch_tops,
+    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, alpha, page_size, qt_line, watch_tops,
 };
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
@@ -202,6 +202,7 @@ impl Render for EditPage {
                 "Recent",
                 "Recent captures",
                 "Your captures will show up here.",
+                &[],
                 w,
                 page_h - 2. * col_y - self.strip_top[0],
                 lh,

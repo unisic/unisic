@@ -1,8 +1,8 @@
 // Strona ustawien wg unisic/qml/pages/SettingsPage.qml: naglowek, lista kategorii
 // z grupami otwartej kategorii, po prawej przewijany panel kart. Kazdy wiersz to
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
-use crate::kit::icon;
-use crate::theme::*;
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     AnyElement, Context, Div, FontWeight, ScrollHandle, SharedString, Stateful, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,

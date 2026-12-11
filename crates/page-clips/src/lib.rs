@@ -1,7 +1,7 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
-// Prymitywy na dole pliku sa pub(super), bo uzywa ich tez edit.rs; docelowo ida do kit.rs.
-use crate::kit::icon;
-use crate::theme::*;
+// Prymitywy na dole pliku sa pub, bo uzywa ich tez edit.rs; docelowo ida do kit.rs.
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, TextRun,
     Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
@@ -448,23 +448,23 @@ fn tonal_button(id: &'static str, text: &'static str) -> Stateful<Div> {
 }
 
 // Tokeny Theme.qml (paleta "unisic") brakujace w src/theme.rs.
-pub(super) const BACKGROUND: u32 = 0x100E2C;
-pub(super) const BACKGROUND_DEEP: u32 = 0x0B0921;
-pub(super) const SURFACE: u32 = 0x1E1B4A;
-pub(super) const SURFACE_TOP: u32 = 0x252158;
-pub(super) const SURFACE_HI: u32 = 0x221F52;
-pub(super) const TEXT_PRIMARY: u32 = 0xF3F0FA;
+pub const BACKGROUND: u32 = 0x100E2C;
+pub const BACKGROUND_DEEP: u32 = 0x0B0921;
+pub const SURFACE: u32 = 0x1E1B4A;
+pub const SURFACE_TOP: u32 = 0x252158;
+pub const SURFACE_HI: u32 = 0x221F52;
+pub const TEXT_PRIMARY: u32 = 0xF3F0FA;
 // textSecondary, textTertiary i divider to textPrimary z alfa 0.62, 0.40 i 0.12 (RGBA)
-pub(super) const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-pub(super) const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-pub(super) const DIVIDER: u32 = 0xF3F0FA1F;
-pub(super) const TEXT_ON_ACCENT: u32 = 0x1B1834;
+pub const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
+pub const TEXT_TERTIARY: u32 = 0xF3F0FA66;
+pub const DIVIDER: u32 = 0xF3F0FA1F;
+pub const TEXT_ON_ACCENT: u32 = 0x1B1834;
 const DANGER: u32 = 0xFF6B81;
 const REC_DOT: u32 = 0xFF4D4D;
 // recBadgeBg ma alfa 0.78, ale GameCard i tak podmienia ja przez Theme.alpha
 const REC_BADGE_BG: u32 = 0x000000;
 const REC_BADGE_TEXT: u32 = 0xFFFFFF;
-pub(super) const SWATCHES: [u32; 7] =
+pub const SWATCHES: [u32; 7] =
     [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
 // Qt.lighter(accent, 1.12) i Qt.lighter(tertiary, 1.12): hover Link i UButton tonal
 const ACCENT_LIGHTER: u32 = 0xDFC0EF;
@@ -473,17 +473,17 @@ const TERTIARY_LIGHTER: u32 = 0x4B449B;
 // shortcut: "monospace" z QML; gpui na Linuksie dopasowuje rodzine dokladnie po nazwie
 // i nie zna aliasu, wiec to jest to, na co fontconfig go tu rozwiazuje. Do wymiany,
 // gdy kit dostanie wlasny font mono.
-pub(super) const MONO: &str = "Noto Sans Mono";
+pub const MONO: &str = "Noto Sans Mono";
 
-pub(super) const INSPECTOR_W: f32 = 300.;
+pub const INSPECTOR_W: f32 = 300.;
 
 /// Theme.alpha(c, a).
-pub(super) fn alpha(c: u32, a: f32) -> Rgba {
+pub fn alpha(c: u32, a: f32) -> Rgba {
     Rgba { a, ..rgb(c) }
 }
 
 /// Rozmiar strony: okno minus naglowek 44 px i szyna 76 px z main.rs.
-pub(super) fn page_size(window: &Window) -> (f32, f32) {
+pub fn page_size(window: &Window) -> (f32, f32) {
     let v = window.viewport_size();
     (f32::from(v.width) - 76., f32::from(v.height) - 44.)
 }
@@ -491,14 +491,14 @@ pub(super) fn page_size(window: &Window) -> (f32, f32) {
 /// Wysokosc linii jak w Qt Text (ascent + descent fontu), jako ulamek rozmiaru.
 /// gpui trzyma descent jako liczbe ujemna, stad odejmowanie.
 /// Domyslne phi() z gpui wypycha obie strony ponizej linii zgiecia przy 1060x700.
-pub(super) fn qt_line(window: &Window) -> f32 {
+pub fn qt_line(window: &Window) -> f32 {
     let ts = window.text_system();
     let id = ts.resolve_font(&window.text_style().font());
     f32::from(ts.ascent(id, px(100.)) - ts.descent(id, px(100.))) / 100.
 }
 
 /// Szerokosc tekstu w jednej linii (FontMetrics.advanceWidth).
-pub(super) fn text_width(
+pub fn text_width(
     window: &Window,
     text: &str,
     size: f32,
@@ -525,7 +525,7 @@ pub(super) fn text_width(
 /// Zapisuje y wskazanych dzieci kolumny (wzgledem pierwszego) do pola strony
 /// i odswieza ja, gdy sie zmienily. Uklad gpui znamy dopiero po klatce, wiec
 /// pierwsza klatka rysuje RecentStrip z poprzednia wartoscia.
-pub(super) fn watch_tops<T: 'static, const N: usize>(
+pub fn watch_tops<T: 'static, const N: usize>(
     col: Div,
     cx: &Context<T>,
     children: [usize; N],
@@ -550,7 +550,7 @@ pub(super) fn watch_tops<T: 'static, const N: usize>(
 }
 
 /// PageTitle.qml.
-pub(super) fn page_title(text: &'static str) -> Stateful<Div> {
+pub fn page_title(text: &'static str) -> Stateful<Div> {
     div()
         .id(text)
         .role(Role::Heading)
@@ -562,7 +562,7 @@ pub(super) fn page_title(text: &'static str) -> Stateful<Div> {
 }
 
 /// SectionLabel.qml.
-pub(super) fn section_label(text: &'static str) -> Div {
+pub fn section_label(text: &'static str) -> Div {
     div()
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -571,7 +571,7 @@ pub(super) fn section_label(text: &'static str) -> Div {
 }
 
 /// Link.qml. Padding z ujemnym marginesem powieksza pole klikniecia o 4 px jak MouseArea.
-pub(super) fn link(id: &'static str, text: &'static str) -> Stateful<Div> {
+pub fn link(id: &'static str, text: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -587,7 +587,7 @@ pub(super) fn link(id: &'static str, text: &'static str) -> Stateful<Div> {
 }
 
 /// Kbd.qml: jeden klawisz skrotu.
-pub(super) fn kbd(text: impl Into<SharedString>) -> Div {
+pub fn kbd(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
         .h(px(22.))
@@ -607,7 +607,7 @@ pub(super) fn kbd(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-pub(super) struct Tile {
+pub struct Tile {
     pub icon: &'static str,
     pub icon_color: Rgba,
     pub title: &'static str,
@@ -617,7 +617,7 @@ pub(super) struct Tile {
 }
 
 /// ActionTile.qml. Ramka 1 px siedzi w gpui wewnatrz pudelka, stad paddingi o 1 mniejsze.
-pub(super) fn action_tile(
+pub fn action_tile(
     id: &'static str,
     t: Tile,
     width: f32,
@@ -697,7 +697,7 @@ pub(super) fn action_tile(
 }
 
 /// Inspector.qml: kolumna ustawien 300 px z wlosowa linia po lewej, przewijana osobno.
-pub(super) fn inspector(id: &'static str, label: &'static str) -> Stateful<Div> {
+pub fn inspector(id: &'static str, label: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -714,7 +714,7 @@ pub(super) fn inspector(id: &'static str, label: &'static str) -> Stateful<Div> 
 }
 
 /// Jedna sekcja inspektora (Column x: 20); pierwsza ma wiekszy gorny margines.
-pub(super) fn inspector_section(compact: bool, first: bool) -> Div {
+pub fn inspector_section(compact: bool, first: bool) -> Div {
     let top = match (first, compact) {
         (true, true) => 14.,
         (true, false) => 22.,
@@ -731,12 +731,12 @@ pub(super) fn inspector_section(compact: bool, first: bool) -> Div {
         .gap(px(if compact { 10. } else { 14. }))
 }
 
-pub(super) fn inspector_divider() -> Div {
+pub fn inspector_divider() -> Div {
     div().flex_none().h(px(1.)).bg(alpha(ACCENT, 0.10))
 }
 
 /// InspectorRow.qml, uklad obok siebie: etykieta po lewej, kontrolka po prawej.
-pub(super) fn inspector_row(label: &'static str, enabled: bool, control: impl IntoElement) -> Div {
+pub fn inspector_row(label: &'static str, enabled: bool, control: impl IntoElement) -> Div {
     div()
         .flex()
         .items_center()
@@ -755,7 +755,7 @@ pub(super) fn inspector_row(label: &'static str, enabled: bool, control: impl In
 }
 
 /// MiniSwitch.qml (36x20). Pole klikniecia wychodzi 6 px poza tor, jak MouseArea.
-pub(super) fn mini_switch(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
+pub fn mini_switch(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
     // Ramka 1 px zawsze (przezroczysta po wlaczeniu), wiec pozycje galki sa o 1 mniejsze niz w QML.
     let (knob, x, y) = if checked { (16., 17., 1.) } else { (14., 2., 2.) };
     div()
@@ -789,7 +789,7 @@ pub(super) fn mini_switch(id: &'static str, label: &'static str, checked: bool) 
 }
 
 /// Zamkniete pole UComboBox / UValueCombo; lista sie nie otwiera.
-pub(super) fn combo(
+pub fn combo(
     id: impl Into<ElementId>,
     label: &'static str,
     value: impl Into<SharedString>,
@@ -831,7 +831,7 @@ pub(super) fn combo(
 /// liczy sie jak w QML z `available` (od gory paska do dolu widoku strony).
 /// shortcut: brak backendu historii, wiec count = 0 i kafelki nie powstaja; do dopisania
 /// razem z App.history.
-pub(super) fn recent_strip(
+pub fn recent_strip(
     id: &'static str,
     title: &'static str,
     list_name: &'static str,

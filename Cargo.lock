@@ -3440,6 +3440,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "page-capture"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-clips"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-edit"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "page-clips",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-history"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-record"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "page-capture",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-servers"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unisic-kit",
+]
+
+[[package]]
+name = "page-settings"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unisic-kit",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4988,6 +5046,21 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "page-capture",
+ "page-clips",
+ "page-edit",
+ "page-history",
+ "page-record",
+ "page-servers",
+ "page-settings",
+ "unisic-kit",
+]
+
+[[package]]
+name = "unisic-kit"
+version = "0.1.0"
+dependencies = [
+ "gpui",
 ]
 
 [[package]]

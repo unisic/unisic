@@ -1,7 +1,7 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
-use crate::kit::icon;
-use crate::theme::*;
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, ElementId, Font, FontWeight,
     LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, Stateful,
@@ -371,12 +371,12 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
 // Prymitywy i tokeny, ktorych brak w kit.rs i theme.rs. Wspolne z record.rs; do kit.rs przy scalaniu.
 
 // Tokeny Theme.qml, paleta "unisic".
-pub(super) const BACKGROUND: u32 = 0x100E2C;
+pub const BACKGROUND: u32 = 0x100E2C;
 const BACKGROUND_DEEP: u32 = 0x0B0921;
-pub(super) const SURFACE: u32 = 0x1E1B4A;
-pub(super) const SURFACE_TOP: u32 = 0x252158;
+pub const SURFACE: u32 = 0x1E1B4A;
+pub const SURFACE_TOP: u32 = 0x252158;
 const SURFACE_HI: u32 = 0x221F52;
-pub(super) const TEXT_PRIMARY: u32 = 0xF3F0FA;
+pub const TEXT_PRIMARY: u32 = 0xF3F0FA;
 const TEXT_ON_ACCENT: u32 = 0x1B1834;
 const SUCCESS: u32 = 0x7BD88F;
 const REC_DOT: u32 = 0xFF4D4D;
@@ -384,8 +384,8 @@ const REC_BADGE_TEXT: u32 = 0xFFFFFF;
 const MEDIA_BASE: u32 = 0x000000;
 const MEDIA_TEXT: u32 = 0xFFFFFF;
 // Polprzezroczyste, 0xRRGGBBAA dla rgba().
-pub(super) const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-pub(super) const TEXT_TERTIARY: u32 = 0xF3F0FA66;
+pub const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
+pub const TEXT_TERTIARY: u32 = 0xF3F0FA66;
 const DIVIDER: u32 = 0xF3F0FA1F;
 const REC_BADGE_BG: u32 = 0x000000C7;
 
@@ -395,7 +395,7 @@ const SANS: &str = "Noto Sans";
 const MONO: &str = "Noto Sans Mono";
 
 /// Theme.alpha(c, a).
-pub(super) fn alpha(c: u32, a: f32) -> Rgba {
+pub fn alpha(c: u32, a: f32) -> Rgba {
     Rgba { a, ..rgb(c) }
 }
 
@@ -406,11 +406,11 @@ fn lighter(c: u32, f: f32) -> Rgba {
 }
 
 /// Tekst o wysokosci linii jak Text w Qt dla Noto Sans: ceil(ascent + descent).
-pub(super) fn txt(size: f32) -> Div {
+pub fn txt(size: f32) -> Div {
     div().text_size(px(size)).line_height(px((size * 1.362).ceil()))
 }
 
-pub(super) fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
+pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
     // Absolutnie: kontener strony w main.rs nie ma min_w_0, wiec nazwy plikow bez zawijania
     // rozpychalyby go poza okno. Usunac, gdy powloka dostanie min_w_0 i min_h_0.
     div()
@@ -420,32 +420,32 @@ pub(super) fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
 }
 
 /// Flickable z kolumna strony: marginesy 40 i 20, odstep 18.
-pub(super) fn main_column(id: &'static str, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
+pub fn main_column(id: &'static str, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
     div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
         div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
     )
 }
 
-pub(super) fn section(label: &'static str, body: impl IntoElement) -> Div {
+pub fn section(label: &'static str, body: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(12.)).child(section_label(label)).child(body)
 }
 
 /// PageTitle.qml. Bez letter-spacing -0.52: gpui go nie obsluguje.
-pub(super) fn page_title(text: &'static str) -> Div {
+pub fn page_title(text: &'static str) -> Div {
     txt(26.).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).truncate().child(text)
 }
 
 /// SectionLabel.qml. Bez letter-spacing 0.88: gpui go nie obsluguje.
-pub(super) fn section_label(text: &'static str) -> Div {
+pub fn section_label(text: &'static str) -> Div {
     txt(11.).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_SECONDARY)).child(text.to_uppercase())
 }
 
 /// Etykieta pola 13 px Medium, jak w InspectorRow.qml.
-pub(super) fn field_label(text: &'static str) -> Div {
+pub fn field_label(text: &'static str) -> Div {
     txt(13.).font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT_PRIMARY)).child(text)
 }
 
-pub(super) fn labeled(label: &'static str, body: impl IntoElement) -> Div {
+pub fn labeled(label: &'static str, body: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(8.)).child(field_label(label)).child(body)
 }
 
@@ -473,7 +473,7 @@ fn kbd(text: &'static str) -> Div {
 }
 
 /// Link.qml.
-pub(super) fn link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
+pub fn link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
     txt(12.)
         .id(id)
         .flex_none()
@@ -485,7 +485,7 @@ pub(super) fn link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div
 }
 
 /// MiniSwitch.qml.
-pub(super) fn mini_switch(
+pub fn mini_switch(
     id: impl Into<ElementId>,
     on: bool,
     enabled: bool,
@@ -513,7 +513,7 @@ pub(super) fn mini_switch(
 }
 
 /// SegmentedControl.qml.
-pub(super) fn segmented<V: 'static>(
+pub fn segmented<V: 'static>(
     id: &'static str,
     labels: &[&'static str],
     current: usize,
@@ -563,7 +563,7 @@ pub(super) fn segmented<V: 'static>(
 }
 
 /// Lico UComboBox / UValueCombo z kitu; lista sie nie otwiera.
-pub(super) fn combo(id: &'static str, width: f32, text: &'static str) -> Stateful<Div> {
+pub fn combo(id: &'static str, width: f32, text: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .w(px(width))
@@ -584,7 +584,7 @@ pub(super) fn combo(id: &'static str, width: f32, text: &'static str) -> Statefu
 }
 
 /// Inspector.qml: kolumna 300 px z wlasnym przewijaniem.
-pub(super) fn inspector(id: &'static str, children: impl IntoIterator<Item = Div>) -> Div {
+pub fn inspector(id: &'static str, children: impl IntoIterator<Item = Div>) -> Div {
     div()
         .w(px(300.))
         .h_full()
@@ -601,16 +601,16 @@ pub(super) fn inspector(id: &'static str, children: impl IntoIterator<Item = Div
         )
 }
 
-pub(super) fn aside_section(top: f32, gap: f32) -> Div {
+pub fn aside_section(top: f32, gap: f32) -> Div {
     div().px(px(20.)).pt(px(top)).pb(px(12.)).flex().flex_col().gap(px(gap))
 }
 
-pub(super) fn divider() -> Div {
+pub fn divider() -> Div {
     div().h(px(1.)).flex_none().bg(alpha(ACCENT, 0.10))
 }
 
 /// InspectorRow.qml bez trybu `stacked` (zadna strona nie ustawia controlWidth).
-pub(super) fn inspector_row(label: &'static str, sub: Option<&'static str>, control: impl IntoElement) -> Div {
+pub fn inspector_row(label: &'static str, sub: Option<&'static str>, control: impl IntoElement) -> Div {
     div()
         .flex()
         .items_center()
@@ -631,7 +631,7 @@ fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {
     }
 }
 
-pub(super) struct SourceTile {
+pub struct SourceTile {
     pub art: Art,
     pub rec: bool,
     pub title: &'static str,
@@ -642,7 +642,7 @@ pub(super) struct SourceTile {
 }
 
 /// SourceTile.qml w wariancie compact (podpis w dwoch liniach).
-pub(super) fn source_tile(t: SourceTile) -> Stateful<Div> {
+pub fn source_tile(t: SourceTile) -> Stateful<Div> {
     let keys = keys_of(t.hotkey);
     let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
     let hotkey_row = if !keys.is_empty() {
@@ -705,7 +705,7 @@ pub(super) fn source_tile(t: SourceTile) -> Stateful<Div> {
 
 /// ActionTile.qml w wariancie compact. Bez klawisza: QML chowa go, gdy scisnalby tytul,
 /// a przy 1060x700 sciska go w kazdym kaflu.
-pub(super) fn action_tile(
+pub fn action_tile(
     icon_name: &'static str,
     icon_color: Rgba,
     title: &'static str,
@@ -765,7 +765,7 @@ fn keys_of(hotkey: &str) -> Vec<&str> {
     keys
 }
 
-pub(super) struct Recent {
+pub struct Recent {
     pub name: &'static str,
     pub meta: &'static str,
     pub badge: &'static str,
@@ -775,7 +775,7 @@ pub(super) struct Recent {
 /// RecentStrip.qml. Miniatury jeszcze sie nie laduja, wiec kazda pokazuje ikone zastepcza.
 // shortcut: jeden rzad po kaflu na element; QML liczy kafle i rzedy z wolnej wysokosci
 // (przy 1060x700: 4 na Capture, 5 na Record). Liczyc tak samo, gdy strona dostanie rozmiar okna.
-pub(super) fn recent_strip(items: &[Recent]) -> Div {
+pub fn recent_strip(items: &[Recent]) -> Div {
     div()
         .flex()
         .flex_col()
@@ -844,7 +844,7 @@ pub(super) fn recent_strip(items: &[Recent]) -> Div {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Art {
+pub enum Art {
     FullScreen,
     Region,
     Window,

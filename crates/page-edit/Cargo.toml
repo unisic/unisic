@@ -1,0 +1,9 @@
+[package]
+name = "page-edit"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+unisic-kit = { path = "../unisic-kit" }
+page-clips = { path = "../page-clips" }

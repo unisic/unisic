@@ -1,11 +1,11 @@
 // Strona Record wg unisic/qml/pages/RecordPage.qml: zrodla po lewej, opcje w inspektorze.
 // Prymitywy wspolne z Capture siedza na dole capture.rs.
-use super::capture::{
+use page_capture::{
     Art, Recent, SourceTile, TEXT_SECONDARY, TEXT_TERTIARY, action_tile, aside_section, combo,
     divider, inspector, inspector_row, labeled, main_column, mini_switch, page, page_title,
     recent_strip, section, section_label, segmented, source_tile, txt,
 };
-use crate::theme::*;
+use unisic_kit::theme::*;
 use gpui::{ClickEvent, Context, Div, Stateful, Window, div, prelude::*, px, rgb, rgba};
 
 // Theme.danger, paleta "unisic".

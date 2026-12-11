@@ -1,0 +1,8 @@
+[package]
+name = "page-settings"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+unisic-kit = { path = "../unisic-kit" }

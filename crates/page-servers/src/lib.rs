@@ -1,7 +1,7 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet. Local state only.
-use crate::kit::icon;
-use crate::theme::*;
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Stateful, Window, div, point,
     prelude::*, px, relative, rgb,

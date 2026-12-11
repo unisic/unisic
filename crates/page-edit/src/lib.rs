@@ -1,12 +1,12 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
-use super::clips::{
+use page_clips::{
     BACKGROUND, BACKGROUND_DEEP, INSPECTOR_W, MONO, SURFACE, SURFACE_TOP, SWATCHES, TEXT_ON_ACCENT,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_TERTIARY, Tile, action_tile, alpha, combo, inspector,
     inspector_divider, inspector_row, inspector_section, kbd, link, mini_switch, page_size,
     page_title, qt_line, recent_strip, section_label, watch_tops,
 };
-use crate::kit::icon;
-use crate::theme::*;
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
     StrokeOptions, Toggled, Window, canvas, div, point, prelude::*, px, relative, rgb, rgba,

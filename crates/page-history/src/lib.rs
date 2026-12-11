@@ -1,7 +1,7 @@
 // History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with
 // kind filters, a selection bar and two confirmations. Local state only.
-use crate::kit::icon;
-use crate::theme::*;
+use unisic_kit::kit::icon;
+use unisic_kit::theme::*;
 use gpui::{
     AnchoredPositionMode, AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight,
     Rgba, ScrollHandle, SharedString, Stateful, TextRun, Window, anchored, deferred, div,

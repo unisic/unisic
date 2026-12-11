@@ -1,0 +1,7 @@
+[package]
+name = "unisic-kit"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true

@@ -1,8 +1,26 @@
-[package]
-name = "unisic-gpui"
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
+[workspace.dependencies]
 gpui = "0.3.0"
+
+[package]
+name = "unisic-gpui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
 gpui_platform = { version = "0.3.0", features = ["wayland"] }
+unisic-kit = { path = "crates/unisic-kit" }
+page-capture = { path = "crates/page-capture" }
+page-record = { path = "crates/page-record" }
+page-clips = { path = "crates/page-clips" }
+page-edit = { path = "crates/page-edit" }
+page-history = { path = "crates/page-history" }
+page-servers = { path = "crates/page-servers" }
+page-settings = { path = "crates/page-settings" }

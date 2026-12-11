@@ -1,8 +1,6 @@
 // The Unisic window in gpui: chrome after unisic/qml/Main.qml (44 px header, 76 px
 // rail, frameless with its own window buttons and resize edges), pages in src/pages.
-mod kit;
 mod pages;
-mod theme;
 
 use gpui::{
     AnyView, App, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, FocusHandle,
@@ -13,7 +11,7 @@ use gpui::{
 use gpui_platform::application;
 use pages::Page;
 use std::borrow::Cow;
-use theme::*;
+use unisic_kit::{kit, theme::*};
 
 actions!(
     unisic,

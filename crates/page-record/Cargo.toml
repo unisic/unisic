@@ -1,0 +1,9 @@
+[package]
+name = "page-record"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+unisic-kit = { path = "../unisic-kit" }
+page-capture = { path = "../page-capture" }

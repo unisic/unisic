@@ -3,7 +3,7 @@
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnchoredPositionMode, AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight,
-    Rgba, ScrollHandle, SharedString, Stateful, TextRun, Window, anchored, deferred, div,
+    Rgba, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
 };
 
@@ -490,22 +490,24 @@ impl Render for HistoryPage {
 
         let filters = if selected == 0 {
             let seg_w = seg_width(window);
-            let segments = KINDS
-                .iter()
-                .enumerate()
-                .map(|(i, (label, _))| {
-                    segment(i, label, i == self.kind).on_click(cx.listener(move |this, _, _, cx| {
-                        this.kind = i;
-                        cx.notify();
-                    }))
-                })
-                .collect::<Vec<_>>();
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(px(8.))
-                .child(segmented(8. + 6. * seg_w + 5. * 2., segments))
+                .child(
+                    segmented(
+                        "kinds",
+                        &KINDS.map(|k| k.0),
+                        Some(self.kind),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.kind = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .w(px(8. + 6. * seg_w + 5. * 2.))
+                    .flex_none(),
+                )
                 .child(div().w(px(4.)).h(px(36.)))
                 .child(filter_toggle("starred", "star-filled", "Starred", self.starred).on_click(cx.listener(
                     |this, _, _, cx| {
@@ -655,21 +657,9 @@ impl Render for HistoryPage {
 
 // The kind segments share one width, the widest label's, as QML's segWidth.
 fn seg_width(window: &Window) -> f32 {
-    let mut font = window.text_style().font();
-    font.weight = FontWeight::SEMIBOLD;
     let widest = KINDS
         .iter()
-        .map(|(label, _)| {
-            let run = TextRun {
-                len: label.len(),
-                font: font.clone(),
-                color: rgb(TEXT_PRIMARY).into(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            f32::from(window.text_system().shape_line((*label).into(), px(FONT_S), &[run], None).width)
-        })
+        .map(|(label, _)| text_width(window, label, FONT_S, FontWeight::SEMIBOLD, None))
         .fold(0., f32::max);
     widest.ceil() + 28.
 }
@@ -677,40 +667,6 @@ fn seg_width(window: &Window) -> f32 {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// SegmentedControl; the caller sizes it and hands in `segment`s.
-fn segmented(width: f32, segments: Vec<Stateful<Div>>) -> Div {
-    div()
-        .w(px(width))
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(px(9.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .children(segments)
-}
-
-fn segment(ix: usize, label: &'static str, pressed: bool) -> Stateful<Div> {
-    div()
-        .id(("segment", ix))
-        .flex_1()
-        .min_w_0()
-        .h(px(28.))
-        .px(px(4.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .text_size(px(FONT_S))
-        .cursor_pointer()
-        .when(pressed, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)).font_weight(FontWeight::SEMIBOLD))
-        .when(!pressed, |d| d.text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(div().truncate().child(label))
-}
 
 // FilterToggle.
 fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {

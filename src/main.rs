@@ -215,7 +215,7 @@ impl Unisic {
 
 /// The 38x30 minimize, maximize and close buttons of the frameless window.
 fn window_button(icon: &'static str, icon_size: f32) -> Stateful<Div> {
-    kit::icon_button(icon, icon_size, false).occlude().h(px(30.))
+    kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
 
 /// The header's recording pill; Main.qml shows it only while recording.
@@ -242,8 +242,8 @@ fn recording_pill(elapsed: &'static str) -> Div {
         .child(
             div()
                 .flex()
-                .child(kit::icon_button("pause", 13., false).occlude().w(px(26.)).h(px(24.)))
-                .child(kit::icon_button("stop", 13., false).occlude().w(px(26.)).h(px(24.))),
+                .child(kit::icon_button("pause", "pause", 13., false).occlude().w(px(26.)).h(px(24.)))
+                .child(kit::icon_button("stop", "stop", 13., false).occlude().w(px(26.)).h(px(24.))),
         )
 }
 

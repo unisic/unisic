@@ -5,8 +5,8 @@
 
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, SharedString, Stateful, Svg, TextRun,
-    Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
+    App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Svg,
+    TextRun, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
 };
 use std::rc::Rc;
 
@@ -172,8 +172,9 @@ pub fn card(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> Sta
         )
 }
 
-/// UButton. `icon_name` "" draws text only. The label doubles as the element id.
+/// UButton. `icon_name` "" draws text only. Disable with `disabled(b, 0.4)`.
 pub fn button(
+    id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     icon_name: &'static str,
     variant: Variant,
@@ -204,7 +205,8 @@ pub fn button(
         _ => 18.,
     };
     div()
-        .id(label.clone())
+        .id(id)
+        .role(Role::Button)
         .h(px(if compact { 34. } else { 42. }))
         .px(px(pad_x))
         .flex()
@@ -243,10 +245,16 @@ pub fn button(
         .when(!label.is_empty(), |d| d.child(label))
 }
 
-/// UIconButton, 38x38; header and pill buttons resize it with `.w`/`.h`.
-pub fn icon_button(icon_name: &'static str, icon_size: f32, active: bool) -> Stateful<Div> {
+/// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon_name: &'static str,
+    icon_size: f32,
+    active: bool,
+) -> Stateful<Div> {
     div()
-        .id(icon_name)
+        .id(id)
+        .role(Role::Button)
         .size(px(38.))
         .flex()
         .flex_none()
@@ -644,7 +652,7 @@ pub fn setting_row(
                                         .when(!available, |d| d.opacity(0.5))
                                         .child(label.into()),
                                 )
-                                .when(hinted, |d| d.child(help_badge())),
+                                .when(hinted, |d| d.child(help_badge("help-badge"))),
                         )
                         .when(!detail.is_empty(), |d| {
                             d.child(
@@ -665,10 +673,10 @@ pub fn setting_row(
         )
 }
 
-fn help_badge() -> Stateful<Div> {
+/// The "?" badge beside a setting's label.
+pub fn help_badge(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
-        .id("help-badge")
-        .group("help-badge")
+        .id(id)
         .size(px(16.))
         .flex()
         .flex_none()
@@ -677,16 +685,12 @@ fn help_badge() -> Stateful<Div> {
         .rounded_full()
         .border_1()
         .border_color(TEXT_TERTIARY)
-        .hover(|s| s.bg(rgb(ACCENT)).border_color(rgb(ACCENT)))
+        .text_color(TEXT_TERTIARY)
+        .hover(|s| s.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
         .cursor_pointer()
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(
-            div()
-                .text_color(TEXT_TERTIARY)
-                .group_hover("help-badge", |s| s.text_color(rgb(TEXT_ON_ACCENT)))
-                .child("?"),
-        )
+        .child("?")
 }
 
 /// Inspector: the 300 px option column at a page's right edge. Fill it with
@@ -782,20 +786,63 @@ pub fn inspector_row(
 }
 
 /// SectionLabel: small caps heading. Qt's 0.88 px letter spacing has no gpui equivalent.
+/// Like a Qt Text it keeps its line when the text is empty.
 pub fn section_label(text: &str) -> Div {
     div()
+        .min_h(px(15.))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(TEXT_SECONDARY)
         .child(text.to_uppercase())
 }
 
-/// PageTitle, 26 px. Qt's -0.52 px letter spacing has no gpui equivalent.
-pub fn page_title(text: impl Into<SharedString>) -> Div {
+/// A section: its SectionLabel, then the body, 12 px apart.
+pub fn section(label: &str, body: impl IntoElement) -> Div {
+    div().flex().flex_col().gap(px(12.)).child(section_label(label)).child(body)
+}
+
+/// The 13 px Medium label InspectorRow puts over or beside a control.
+pub fn field_label(text: impl Into<SharedString>) -> Div {
     div()
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(TEXT_PRIMARY))
+        .child(text.into())
+}
+
+/// A field_label over its control, 8 px apart.
+pub fn labeled(label: impl Into<SharedString>, body: impl IntoElement) -> Div {
+    div().flex().flex_col().gap(px(8.)).child(field_label(label)).child(body)
+}
+
+/// PageTitle, 26 px, the text doubles as the id. Qt's -0.52 px letter spacing has no
+/// gpui equivalent.
+pub fn page_title(text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div()
+        .id(text.clone())
+        .role(Role::Heading)
         .truncate()
         .text_size(px(26.))
         .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT_PRIMARY))
+        .child(text)
+}
+
+/// Link: accent text; the 4 px padding cancelled by the margin is MouseArea's
+/// -4 margin, a larger hit area.
+pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Link)
+        .flex_none()
+        .p(px(4.))
+        .m(px(-4.))
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(ACCENT))
+        .hover(|s| s.text_color(rgb(ACCENT_LIGHTER)))
+        .cursor_pointer()
         .child(text.into())
 }
 
@@ -822,6 +869,7 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
 }
 
 /// HeaderButton: the 36 px page-header action, optional key cap (`kbd` "" for none).
+/// The label doubles as the id. Disable with `disabled(b, 0.45)`.
 pub fn header_button(
     label: impl Into<SharedString>,
     icon_name: &'static str,
@@ -831,6 +879,7 @@ pub fn header_button(
     let has_kbd = !kbd_text.is_empty();
     div()
         .id(label.clone())
+        .role(Role::Button)
         .h(px(36.))
         .flex()
         .flex_none()

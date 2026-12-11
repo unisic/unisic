@@ -1,12 +1,10 @@
 // Strona Record wg unisic/qml/pages/RecordPage.qml: zrodla po lewej, opcje w inspektorze.
-// Prymitywy wspolne z Capture siedza na dole capture.rs.
-use page_capture::{
-    Art, Recent, SourceTile, action_tile, aside_section, combo, divider, inspector, inspector_row,
-    labeled, main_column, mini_switch, page, page_title, recent_strip, section, section_label,
-    segmented, source_tile,
-};
+// Geometria zawsze z galezi `compact` QML, jak na Capture.
+const COMPACT: bool = true;
+
+use page_capture::{Art, Recent, SourceTile, action_tile, recent_strip, source_tile};
 use unisic_kit::{kit::*, theme::*};
-use gpui::{ClickEvent, Context, Div, Stateful, Window, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 
@@ -60,22 +58,20 @@ impl RecordPage {
         }
     }
 
-    fn switch(
+    fn switch_row(
         id: &'static str,
+        label: &'static str,
+        sub: &'static str,
         on: bool,
         field: fn(&mut Self) -> &mut bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        mini_switch(
-            id,
-            on,
-            true,
-            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let f = field(this);
-                *f = !*f;
-                cx.notify();
-            }),
-        )
+    ) -> Div {
+        let switch = mini_switch(id, on).aria_label(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            let f = field(this);
+            *f = !*f;
+            cx.notify();
+        }));
+        inspector_row(label, sub, switch)
     }
 }
 
@@ -102,10 +98,19 @@ impl Render for RecordPage {
                     })),
             )
             .child(
-                segmented("mode", &["Video", "GIF"], self.mode, cx, |this: &mut Self, i| this.mode = i)
-                    .w(px(180.))
-                    .flex_none()
-                    .mt(px(2.)),
+                segmented(
+                    "mode",
+                    &["Video", "GIF"],
+                    Some(self.mode),
+                    cx.listener(|this, ix: &usize, _, cx| {
+                        this.mode = *ix;
+                        cx.notify();
+                    }),
+                )
+                .aria_label("Recording mode")
+                .w(px(180.))
+                .flex_none()
+                .mt(px(2.)),
             );
 
         // Kafle stoja w miejscu; tryb zmienia tylko podpis, skrot i to, czy sa wlaczone.
@@ -158,41 +163,73 @@ impl Render for RecordPage {
         );
 
         // Tryb podmienia cale grupy wierszy, nigdy pojedyncze wiersze w grupie, ktora zostaje.
-        let options = aside_section(14., 10.).child(section_label(if gif { "GIF options" } else { "Video options" }));
+        let options = inspector_section(COMPACT, true).child(section_label(if gif { "GIF options" } else { "Video options" }));
         let options = if gif {
             options
                 .child(labeled(
                     "Frame rate",
-                    segmented("gif-fps", &FPS, self.gif_fps, cx, |this: &mut Self, i| this.gif_fps = i),
+                    segmented(
+                        "gif-fps",
+                        &FPS,
+                        Some(self.gif_fps),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.gif_fps = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Frame rate"),
                 ))
-                .child(inspector_row("Quality", None, combo("gif-quality", 150., "Best")))
-                .child(inspector_row("Maximum duration", None, combo("gif-max", 104., "30 s")))
+                .child(inspector_row("Quality", "", combo_box("gif-quality", "Best").w(px(150.)).aria_label("Quality")))
+                .child(inspector_row(
+                    "Maximum duration",
+                    "",
+                    combo_box("gif-max", "30 s").w(px(104.)).aria_label("Maximum duration"),
+                ))
         } else {
             options
                 .child(inspector_row(
                     "Format",
-                    None,
-                    segmented("format", &["MP4", "WebM"], self.format, cx, |this: &mut Self, i| this.format = i)
-                        .w(px(140.)),
+                    "",
+                    segmented(
+                        "format",
+                        &["MP4", "WebM"],
+                        Some(self.format),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.format = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Format")
+                    .w(px(140.)),
                 ))
                 .child(labeled(
                     "Frame rate",
-                    segmented("video-fps", &FPS, self.video_fps, cx, |this: &mut Self, i| this.video_fps = i),
+                    segmented(
+                        "video-fps",
+                        &FPS,
+                        Some(self.video_fps),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.video_fps = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Frame rate"),
                 ))
                 .child(inspector_row(
                     "Quality",
-                    Some("Higher is sharper and bigger. 50% is the balanced default."),
-                    combo("video-quality", 104., "50%"),
+                    "Higher is sharper and bigger. 50% is the balanced default.",
+                    combo_box("video-quality", "50%").w(px(104.)).aria_label("Quality"),
                 ))
-                .child(inspector_row("Maximum duration", None, combo("video-max", 104., "0 s")))
+                .child(inspector_row(
+                    "Maximum duration",
+                    "",
+                    combo_box("video-max", "0 s").w(px(104.)).aria_label("Maximum duration"),
+                ))
         };
-        let options = options.child(inspector_row(
-            "Include mouse cursor",
-            None,
-            Self::switch("cursor", self.cursor, |s| &mut s.cursor, cx),
-        ));
+        let options =
+            options.child(Self::switch_row("cursor", "Include mouse cursor", "", self.cursor, |s| &mut s.cursor, cx));
 
-        let more = aside_section(12., 10.).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
+        let more = inspector_section(COMPACT, false).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
         let more = if gif {
             more.child(
                 div()
@@ -202,12 +239,15 @@ impl Render for RecordPage {
                     .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            more.child(inspector_row(
+            more.child(Self::switch_row(
+                "system-audio",
                 "Record system audio",
-                None,
-                Self::switch("system-audio", self.system_audio, |s| &mut s.system_audio, cx),
+                "",
+                self.system_audio,
+                |s| &mut s.system_audio,
+                cx,
             ))
-            .child(inspector_row("Record microphone", None, Self::switch("mic", self.mic, |s| &mut s.mic, cx)))
+            .child(Self::switch_row("mic", "Record microphone", "", self.mic, |s| &mut s.mic, cx))
             // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
             .child(labeled(
                 "Application audio only",
@@ -215,16 +255,28 @@ impl Render for RecordPage {
                     .text_color(TEXT_TERTIARY)
                     .child("No application is playing audio. Start playback and it appears here."),
             ))
-            .child(inspector_row(
+            .child(Self::switch_row(
+                "tracks",
                 "Separate audio tracks",
-                Some(
-                    "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
-                ),
-                Self::switch("tracks", self.tracks, |s| &mut s.tracks, cx),
+                "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
+                self.tracks,
+                |s| &mut s.tracks,
+                cx,
             ))
-            .child(inspector_row("Replay length", None, combo("replay", 104., "30 s")))
+            .child(inspector_row(
+                "Replay length",
+                "",
+                combo_box("replay", "30 s").w(px(104.)).aria_label("Replay length"),
+            ))
         };
 
-        page(main, inspector("record-aside", [options, divider(), more]))
+        page(
+            main,
+            inspector("record-aside")
+                .aria_label("Recording options")
+                .child(options)
+                .child(inspector_divider())
+                .child(more),
+        )
     }
 }

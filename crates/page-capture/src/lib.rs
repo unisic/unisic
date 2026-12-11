@@ -1,9 +1,11 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
+const COMPACT: bool = true;
+
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, ElementId, Font, FontWeight,
-    LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, Stateful,
+    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight,
+    LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, Stateful,
     StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb,
     size,
 };
@@ -60,8 +62,8 @@ impl Render for CapturePage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(head_button("Open image", "line-image", None))
-                    .child(head_button("Paste", "line-clipboard", Some("Ctrl V"))),
+                    .child(header_button("openImage", "Open image", "line-image", ""))
+                    .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
         let shots = [
@@ -109,12 +111,13 @@ impl Render for CapturePage {
             let sub_text = txt(12.).text_color(TEXT_SECONDARY).overflow_hidden().whitespace_nowrap();
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
+            let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
             div()
                 .flex()
                 .items_center()
                 .gap(px(12.))
                 .py(px(6.))
-                .when(!enabled, |d| d.opacity(0.5))
+                .when(!enabled, |d| disabled(d, 0.5))
                 .child(marker)
                 .child(
                     div()
@@ -125,18 +128,16 @@ impl Render for CapturePage {
                         .child(field_label(label))
                         .child(sub_text.child(sub)),
                 )
-                .child(mini_switch(
-                    ("step", i),
-                    on,
-                    enabled,
-                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .child(mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
                         this.steps[i] = !this.steps[i];
                         cx.notify();
-                    }),
-                ))
+                    },
+                )))
         });
 
-        let after = aside_section(14., 12.)
+        let after = inspector_section(COMPACT, true)
+            .gap(px(12.))
             .child(
                 div()
                     .flex()
@@ -171,26 +172,30 @@ impl Render for CapturePage {
                     .children(step_rows),
             );
 
-        let capture = aside_section(12., 10.)
+        let capture = inspector_section(COMPACT, false)
             .child(section_label("Capture"))
             .child(labeled(
                 "Delay",
-                segmented("delay", &["Off", "3 s", "5 s", "10 s"], self.delay, cx, |this: &mut Self, i| {
-                    this.delay = i
-                }),
+                segmented(
+                    "delay",
+                    &["Off", "3 s", "5 s", "10 s"],
+                    Some(self.delay),
+                    cx.listener(|this, ix: &usize, _, cx| {
+                        this.delay = *ix;
+                        cx.notify();
+                    }),
+                )
+                .aria_label("Delay"),
             ))
             .child(inspector_row(
                 "Include mouse cursor",
-                None,
-                mini_switch(
-                    "cursor",
-                    self.cursor,
-                    true,
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                "",
+                mini_switch("cursor", self.cursor).aria_label("Include mouse cursor").on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
                         this.cursor = !this.cursor;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             ))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
@@ -210,7 +215,7 @@ impl Render for CapturePage {
                     .child(field_label("Repeat last region").min_w_0().truncate()),
             );
 
-        let upload = aside_section(12., 10.)
+        let upload = inspector_section(COMPACT, false)
             .child(
                 div()
                     .flex()
@@ -267,6 +272,7 @@ impl Render for CapturePage {
             );
 
         let status = div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(10.))
@@ -308,41 +314,18 @@ impl Render for CapturePage {
 
         page(
             main,
-            inspector(
-                "capture-aside",
-                [
-                    after,
-                    divider(),
-                    capture,
-                    divider(),
-                    upload,
-                    // Spycha linie statusu na dol wysokiej kolumny.
-                    div().flex_1(),
-                    status,
-                ],
-            ),
+            inspector("capture-aside")
+                .aria_label("Capture options")
+                .child(after)
+                .child(inspector_divider())
+                .child(capture)
+                .child(inspector_divider())
+                .child(upload)
+                // Spycha linie statusu na dol wysokiej kolumny.
+                .child(div().flex_1())
+                .child(status),
         )
     }
-}
-
-fn head_button(label: &'static str, icon_name: &'static str, key: Option<&'static str>) -> Stateful<Div> {
-    div()
-        .id(label)
-        .h(px(36.))
-        .flex()
-        .items_center()
-        .gap(px(if key.is_some() { 10. } else { 8. }))
-        .pl(px(13.))
-        .pr(px(if key.is_some() { 7. } else { 13. }))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .hover(|d| d.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .cursor_pointer()
-        .child(icon(icon_name, 16.).text_color(rgb(TEXT_PRIMARY)))
-        .child(field_label(label))
-        .when_some(key, |d, k| d.child(kbd(k)))
 }
 
 fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
@@ -364,219 +347,6 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
                     .child(n.to_string()),
             )
         })
-}
-
-pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
-    // Absolutnie: kontener strony w main.rs nie ma min_w_0, wiec nazwy plikow bez zawijania
-    // rozpychalyby go poza okno. Usunac, gdy powloka dostanie min_w_0 i min_h_0.
-    div()
-        .size_full()
-        .relative()
-        .child(div().absolute().inset_0().flex().font_family(FONT_FAMILY).child(main).child(aside))
-}
-
-/// Flickable z kolumna strony: marginesy 40 i 20, odstep 18.
-pub fn main_column(id: &'static str, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
-    div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
-        div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
-    )
-}
-
-pub fn section(label: &'static str, body: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(12.)).child(section_label(label)).child(body)
-}
-
-/// PageTitle.qml. Bez letter-spacing -0.52: gpui go nie obsluguje.
-pub fn page_title(text: &'static str) -> Div {
-    txt(26.).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).truncate().child(text)
-}
-
-/// SectionLabel.qml. Bez letter-spacing 0.88: gpui go nie obsluguje.
-pub fn section_label(text: &'static str) -> Div {
-    txt(11.).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(text.to_uppercase())
-}
-
-/// Etykieta pola 13 px Medium, jak w InspectorRow.qml.
-pub fn field_label(text: &'static str) -> Div {
-    txt(13.).font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT_PRIMARY)).child(text)
-}
-
-pub fn labeled(label: &'static str, body: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(8.)).child(field_label(label)).child(body)
-}
-
-/// Kbd.qml. Tlo to `inset`: PRIMARY, bo w tej palecie rozni sie od SURFACE.
-fn kbd(text: &'static str) -> Div {
-    div()
-        .h(px(22.))
-        .min_w(px(22.))
-        .px(px(5.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.18))
-        .child(
-            txt(11.)
-                .font_family(FONT_MONO)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(alpha(TEXT_PRIMARY, 0.85))
-                .child(text),
-        )
-}
-
-/// Link.qml.
-pub fn link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
-    txt(12.)
-        .id(id)
-        .flex_none()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(ACCENT))
-        .hover(|d| d.text_color(lighter(ACCENT, 1.12)))
-        .cursor_pointer()
-        .child(text)
-}
-
-/// MiniSwitch.qml.
-pub fn mini_switch(
-    id: impl Into<ElementId>,
-    on: bool,
-    enabled: bool,
-    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let knob = if on { 16. } else { 14. };
-    div()
-        .id(id)
-        .w(px(36.))
-        .h(px(20.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(10.))
-        // Wylaczony ma 1 px ramki w ukladzie, stad 2 zamiast 3 z QML.
-        .map(|d| {
-            if on {
-                d.pl(px(18.)).bg(rgb(ACCENT))
-            } else {
-                d.pl(px(2.)).bg(rgb(SECONDARY)).border_1().border_color(alpha(ACCENT, 0.24))
-            }
-        })
-        .when(enabled, |d| d.cursor_pointer().on_click(toggle))
-        .child(div().size(px(knob)).rounded_full().bg(if on { rgb(PRIMARY) } else { TEXT_SECONDARY }))
-}
-
-/// SegmentedControl.qml.
-pub fn segmented<V: 'static>(
-    id: &'static str,
-    labels: &[&'static str],
-    current: usize,
-    cx: &Context<V>,
-    pick: fn(&mut V, usize),
-) -> Div {
-    div()
-        .h(px(36.))
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(px(9.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .children(labels.iter().enumerate().map(|(i, &label)| {
-            let on = i == current;
-            div()
-                .id((id, i))
-                .flex_1()
-                .min_w_0()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(px(4.))
-                .rounded(px(6.))
-                .map(|d| if on { d.bg(rgb(SECONDARY)) } else { d.hover(|d| d.bg(rgb(SURFACE_TOP))) })
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    pick(this, i);
-                    cx.notify();
-                }))
-                .child(
-                    txt(12.)
-                        .truncate()
-                        .map(|d| {
-                            if on {
-                                d.font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY))
-                            } else {
-                                d.text_color(TEXT_SECONDARY)
-                            }
-                        })
-                        .child(label),
-                )
-        }))
-}
-
-/// Lico UComboBox / UValueCombo z kitu; lista sie nie otwiera.
-pub fn combo(id: &'static str, width: f32, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(px(width))
-        .h(px(40.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .hover(|d| d.bg(rgb(TERTIARY)))
-        .cursor_pointer()
-        .child(txt(14.).flex_1().min_w_0().truncate().text_color(rgb(TEXT_PRIMARY)).child(text))
-        .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY))
-}
-
-/// Inspector.qml: kolumna 300 px z wlasnym przewijaniem.
-pub fn inspector(id: &'static str, children: impl IntoIterator<Item = Div>) -> Div {
-    div()
-        .w(px(300.))
-        .h_full()
-        .flex_none()
-        .bg(rgb(SURFACE))
-        .border_l_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .child(
-            div()
-                .id(id)
-                .size_full()
-                .overflow_y_scroll()
-                .child(div().min_h_full().flex().flex_col().children(children)),
-        )
-}
-
-pub fn aside_section(top: f32, gap: f32) -> Div {
-    div().px(px(20.)).pt(px(top)).pb(px(12.)).flex().flex_col().gap(px(gap))
-}
-
-pub fn divider() -> Div {
-    div().h(px(1.)).flex_none().bg(alpha(ACCENT, 0.10))
-}
-
-/// InspectorRow.qml bez trybu `stacked` (zadna strona nie ustawia controlWidth).
-pub fn inspector_row(label: &'static str, sub: Option<&'static str>, control: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(
-            div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(field_label(label)).when_some(sub, |d, s| {
-                d.child(txt(12.).text_color(TEXT_SECONDARY).line_clamp(2).text_ellipsis().child(s))
-            }),
-        )
-        .child(div().flex_none().child(control))
 }
 
 fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {

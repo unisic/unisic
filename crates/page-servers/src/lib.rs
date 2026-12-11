@@ -474,16 +474,6 @@ mod tests {
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
 
-// PageTitle.
-fn page_title(text: &'static str) -> Div {
-    div().truncate().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(text)
-}
-
-// SectionLabel.
-fn section_label(text: &'static str) -> Div {
-    div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(text.to_uppercase())
-}
-
 // HeaderButton, enabled.
 fn header_button(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
     div()

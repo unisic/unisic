@@ -1,9 +1,8 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet. Local state only.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Stateful, Window, div, point,
+    AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Stateful, Window, div, point,
     prelude::*, px, relative, rgb,
 };
 
@@ -468,43 +467,6 @@ mod tests {
         );
         assert_eq!(super::var_runs("$5 $text$"), [("$5 ", false), ("$text$", true)]);
         assert_eq!(super::var_runs("$json:$"), [("$json:$", false)]);
-    }
-}
-
-// ---- Theme.qml tokens theme.rs does not carry yet (default "unisic" palette) ----
-
-const SURFACE: u32 = 0x1E1B4A;
-const SURFACE_TOP: u32 = 0x252158;
-const SURFACE_HI: u32 = 0x221F52;
-const TEXT_PRIMARY: u32 = 0xF3F0FA;
-const TEXT_ON_ACCENT: u32 = 0x1B1834;
-const MEDIA_BASE: u32 = 0x000000;
-const DANGER: u32 = 0xFF6B81;
-const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
-const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
-const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
-// Qt.lighter(c, 1.12), UButton's hover.
-const ACCENT_LIGHTER: u32 = 0xE0C1F0;
-const TERTIARY_LIGHTER: u32 = 0x4B449C;
-const RADIUS_S: f32 = 8.;
-const RADIUS_M: f32 = 12.;
-const RADIUS_XL: f32 = 26.;
-const SPACING_XS: f32 = 3.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_L: f32 = 20.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
-const FONT_XL: f32 = 22.;
-
-// Theme.alpha(): the colour at opacity `a`.
-const fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba {
-        r: ((c >> 16) & 0xFF) as f32 / 255.,
-        g: ((c >> 8) & 0xFF) as f32 / 255.,
-        b: (c & 0xFF) as f32 / 255.,
-        a,
     }
 }
 

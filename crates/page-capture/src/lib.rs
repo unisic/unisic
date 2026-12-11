@@ -15,12 +15,17 @@ pub struct CapturePage {
     delay: usize,
     cursor: bool,
     strip_top: [f32; 1],
+    destination: usize,
 }
+
+// The servers ServersPage lists, and what the face says under each name.
+const DESTINATIONS: &[&str] = &["catbox.moe", "Imgur (anonymous)", "my-sftp"];
+const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl command"];
 
 impl CapturePage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // Domyslne wartosci z unisic/src/Settings.h.
-        Self { steps: [true, true, false, true, true], delay: 0, cursor: false, strip_top: [0.] }
+        Self { steps: [true, true, false, true, true], delay: 0, cursor: false, strip_top: [0.], destination: 0 }
     }
 }
 
@@ -245,6 +250,7 @@ impl Render for CapturePage {
                     .child(field_label("Repeat last region").min_w_0().truncate()),
             );
 
+        let (name, kind) = (DESTINATIONS[self.destination], DESTINATION_KINDS[self.destination]);
         let upload = inspector_section(COMPACT, false)
             .child(
                 div()
@@ -255,18 +261,9 @@ impl Render for CapturePage {
                     .child(link("manage", "Manage")),
             )
             .child(
-                div()
-                    .id("destination")
-                    .group("destination")
-                    .h(px(48.))
-                    .rounded(px(8.))
-                    .bg(rgb(SURFACE_HI))
-                    .border_1()
-                    .border_color(alpha(ACCENT, 0.12))
-                    .hover(|d| d.bg(rgb(TERTIARY)))
-                    .cursor_pointer()
-                    // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                    .child(
+                // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
+                combo_box("destination", DESTINATIONS, self.destination)
+                    .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
                             .flex()
@@ -275,8 +272,7 @@ impl Render for CapturePage {
                             .pl(px(11.))
                             .pr(px(11.))
                             .rounded(px(7.))
-                            .bg(rgb(PRIMARY))
-                            .group_hover("destination", |s| s.bg(rgb(SURFACE_TOP)))
+                            .bg(mix(rgb(PRIMARY), rgb(SURFACE_TOP), hover))
                             .child(
                                 div()
                                     .size(px(28.))
@@ -294,11 +290,16 @@ impl Render for CapturePage {
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .child(field_label("catbox.moe").truncate())
-                                    .child(txt(12.).text_color(TEXT_SECONDARY).truncate().child("HTTP upload")),
+                                    .child(field_label(name).truncate())
+                                    .child(txt(12.).text_color(TEXT_SECONDARY).truncate().child(kind)),
                             )
-                            .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY)),
-                    ),
+                            .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
+                    })
+                    .on_select(assign(cx, |s| &mut s.destination))
+                    .w_full()
+                    .h(px(48.))
+                    .p_0()
+                    .rounded(px(8.)),
             );
 
         let status = div()

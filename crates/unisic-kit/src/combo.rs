@@ -7,10 +7,10 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    App, Bounds, Context, Div, ElementId, Entity, FocusHandle, Global, InteractiveElement, Interactivity, IntoElement,
+    AnyElement, App, Bounds, Context, Div, ElementId, Entity, FocusHandle, Global, InteractiveElement, Interactivity, IntoElement,
     KeyDownEvent, MouseButton, Pixels, RenderOnce, Role, ScrollHandle, Size, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Transformation, WeakEntity, Window, anchored, canvas, deferred, div, point,
-    prelude::*, px, radians, rgb, size,
+    prelude::*, px, radians, rgb, size, Rgba,
 };
 use std::{f32::consts::PI, rc::Rc, time::Instant};
 
@@ -143,7 +143,11 @@ pub struct ComboBox {
     options: &'static [&'static str],
     selected: usize,
     on_select: Option<OnSelect>,
+    face: Option<Face>,
 }
+
+// A page's own face for the closed field, given the hover fade; and the border at rest and open.
+struct Face(Box<dyn FnOnce(f32) -> AnyElement>, Rgba, Rgba);
 
 /// UComboBox (and UValueCombo, 130 wide), 220 wide by default: `options` with the one
 /// at `selected` shown. The list opens on a click, or on Space or Enter when the field
@@ -170,6 +174,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         options,
         selected,
         on_select: None,
+        face: None,
     }
 }
 
@@ -177,6 +182,13 @@ impl ComboBox {
     /// Called with the index the user picked, from the list or with Up and Down.
     pub fn on_select(mut self, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(f));
+        self
+    }
+
+    /// Draws `face(hover)` instead of the text and chevron, the way a QML page lays its
+    /// own face over a UComboBox, with the border at rest and while the list is open.
+    pub fn face<E: IntoElement>(mut self, border: Rgba, open_border: Rgba, face: impl FnOnce(f32) -> E + 'static) -> Self {
+        self.face = Some(Face(Box::new(move |h| face(h).into_any_element()), border, open_border));
         self
     }
 }
@@ -215,7 +227,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select } = self;
+        let ComboBox { id, base, options, selected, on_select, face } = self;
         let state = window.use_keyed_state(id.clone(), cx, |_, cx| ComboState::new(&id, cx));
         if state.read(cx).dev_open && state.read(cx).field != Bounds::default() {
             state.update(cx, |s, _| s.dev_open = false);
@@ -259,7 +271,10 @@ impl RenderOnce for ComboBox {
         let base = base
             .track_focus(&focus)
             .bg(mix(rgb(SURFACE_HI), rgb(TERTIARY), hover))
-            .border_color(if open { rgb(ACCENT) } else { DIVIDER })
+            .border_color(match &face {
+                Some(f) => if open { f.2 } else { f.1 },
+                None => if open { rgb(ACCENT) } else { DIVIDER },
+            })
             .on_hover(move |&h, _, cx| {
                 hover_state.update(cx, |s, cx| {
                     s.hovered = h;
@@ -326,12 +341,16 @@ impl RenderOnce for ComboBox {
                     f(&ix, window, cx);
                 }
             })
-            .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(text))
-            .child(
-                icon("chevron-down", 16.)
-                    .text_color(TEXT_SECONDARY)
-                    .with_transformation(Transformation::rotate(radians(PI * shown))),
-            )
+            .map(|d| match face {
+                Some(Face(face, ..)) => d.child(face(hover)),
+                None => d
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(text))
+                    .child(
+                        icon("chevron-down", 16.)
+                            .text_color(TEXT_SECONDARY)
+                            .with_transformation(Transformation::rotate(radians(PI * shown))),
+                    ),
+            })
             // The field's bounds for placing the list, taken where they are painted.
             .child(
                 canvas(

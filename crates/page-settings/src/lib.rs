@@ -573,7 +573,7 @@ impl SettingsPage {
                 .items_center()
                 .gap(px(SPACING_S))
                 .children(self.control(key, *a, live, cx))
-                .children(self.control(key, *b, live, cx))
+                .children(self.control(key + PAIR_SECOND, *b, live, cx))
                 .into_any_element(),
             Ctl::Inert(c) => return self.control(key, *c, false, cx).map(|e| disabled(div().child(e), 1.).into_any_element()),
             Ctl::Off(c) => disabled(div().children(self.control(key, *c, false, cx)), 0.4).into_any_element(),
@@ -610,6 +610,9 @@ impl Render for SettingsPage {
             )
     }
 }
+
+// A group holds fewer rows than this, so the second control of a Pair takes a key no row has.
+const PAIR_SECOND: usize = 500;
 
 fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
@@ -1862,3 +1865,23 @@ const HOTKEYS: &[Group] = &[
 ];
 
 const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo("Use global actions", 150.), &Ctl::Combo("Use active destination", 150.));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_control_key_is_unique() {
+        let mut keys = HashSet::new();
+        for (t, pane) in PANES.iter().enumerate() {
+            for (g, grp) in pane.iter().enumerate() {
+                for (i, r) in grp.rows.iter().enumerate() {
+                    assert!(keys.insert(key(t, g, i)), "{}", r.label);
+                    if let Ctl::Pair(..) = r.ctl {
+                        assert!(keys.insert(key(t, g, i) + PAIR_SECOND), "{}", r.label);
+                    }
+                }
+            }
+        }
+    }
+}

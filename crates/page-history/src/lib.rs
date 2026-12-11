@@ -1,7 +1,6 @@
 // History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with
 // kind filters, a selection bar and two confirmations. Local state only.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnchoredPositionMode, AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight,
     Rgba, ScrollHandle, SharedString, Stateful, TextRun, Window, anchored, deferred, div,
@@ -670,44 +669,6 @@ fn seg_width(window: &Window) -> f32 {
         })
         .fold(0., f32::max);
     widest.ceil() + 28.
-}
-
-// ---- Theme.qml tokens theme.rs does not carry yet (default "unisic" palette) ----
-
-const BACKGROUND: u32 = 0x100E2C;
-const SURFACE: u32 = 0x1E1B4A;
-const SURFACE_TOP: u32 = 0x252158;
-const SURFACE_HI: u32 = 0x221F52;
-const TEXT_PRIMARY: u32 = 0xF3F0FA;
-const MEDIA_BASE: u32 = 0x000000;
-const MEDIA_TEXT: u32 = 0xFFFFFF;
-const DANGER: u32 = 0xFF6B81;
-const DANGER_TEXT: u32 = 0x2B0E14;
-const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
-const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
-const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
-const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);
-const SHADOW: Rgba = alpha(0x000000, 0.45);
-// Qt.lighter(c, 1.12), UButton's hover.
-const TERTIARY_LIGHTER: u32 = 0x4B449C;
-const DANGER_LIGHTER: u32 = 0xFF8A9B;
-const RADIUS_M: f32 = 12.;
-const RADIUS_L: f32 = 18.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
-const FONT_L: f32 = 17.;
-
-// Theme.alpha(): the colour at opacity `a`.
-const fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba {
-        r: ((c >> 16) & 0xFF) as f32 / 255.,
-        g: ((c >> 8) & 0xFF) as f32 / 255.,
-        b: (c & 0xFF) as f32 / 255.,
-        a,
-    }
 }
 
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----

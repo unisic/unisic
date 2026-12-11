@@ -2,8 +2,7 @@
 // kind filters, a selection bar and two confirmations. Local state only.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnchoredPositionMode, AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight,
-    Rgba, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
 };
 
@@ -431,8 +430,8 @@ impl HistoryPage {
                                     .flex()
                                     .justify_end()
                                     .gap(px(SPACING_S))
-                                    .child(button("confirm-cancel", Variant::Ghost, "Cancel").on_click(cx.listener(close)))
-                                    .child(button("confirm-ok", Variant::Danger, ok).on_click(cx.listener(close))),
+                                    .child(button("confirm-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close)))
+                                    .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(close))),
                             ),
                     ),
             ),
@@ -601,7 +600,7 @@ impl Render for HistoryPage {
                         },
                     ))
                     .when(total > 0, |d| {
-                        d.child(button("reset-filters", Variant::Tonal, "Reset filters").on_click(
+                        d.child(button("reset-filters", "Reset filters", "", Variant::Tonal, true).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.kind = 0;
                                 this.starred = false;
@@ -706,49 +705,4 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.18))))
         .when(!enabled, |d| d.opacity(0.4))
         .child(icon("view-more", 18.))
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Tonal,
-    Ghost,
-    Danger,
-}
-
-// UButton, compact, in the variants this page uses.
-fn button(id: &'static str, variant: Variant, label: &'static str) -> Stateful<Div> {
-    let (bg, hover, fg) = match variant {
-        Variant::Tonal => (rgb(TERTIARY), rgb(TERTIARY_LIGHTER), rgb(TEXT_PRIMARY)),
-        Variant::Ghost => (alpha(0, 0.), alpha(ACCENT, 0.14), rgb(TEXT_PRIMARY)),
-        Variant::Danger => (rgb(DANGER), rgb(DANGER_LIGHTER), rgb(DANGER_TEXT)),
-    };
-    let bordered = variant != Variant::Danger;
-    div()
-        .id(id)
-        .h(px(34.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if bordered { 13. } else { 14. }))
-        .rounded_full()
-        .bg(bg)
-        .when(bordered, |d| d.border_1().border_color(DIVIDER))
-        // Approximates the MultiEffect drop shadow under the solid variants.
-        .when(!bordered, |d| {
-            d.shadow(vec![BoxShadow {
-                color: Rgba { a: SHADOW.a * 0.5, ..SHADOW }.into(),
-                offset: point(px(0.), px(3.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .text_size(px(FONT_S + 1.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(|s| s.bg(hover))
-        .child(label)
 }

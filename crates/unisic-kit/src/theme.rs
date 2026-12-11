@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use gpui::Rgba;
+use std::time::Duration;
 
 pub const PRIMARY: u32 = 0x17153B;
 pub const SECONDARY: u32 = 0x2E236C;
@@ -118,6 +119,39 @@ pub const FONT_MONO: &str = "Noto Sans Mono";
 // gpui's default of 1.618 would make every text row taller than the QML one.
 pub const LINE_HEIGHT: f32 = 1.362;
 
+// Theme.animFast and Theme.animMed.
+pub const ANIM_FAST: Duration = Duration::from_millis(130);
+pub const ANIM_MED: Duration = Duration::from_millis(220);
+// UTextField's caret: Qt's cursorFlashTime of 1000 ms, half on and half off.
+pub const CARET_BLINK: Duration = Duration::from_millis(500);
+
+/// An easing curve over 0..1, as QML's easing.type.
+pub type Ease = fn(f32) -> f32;
+/// Easing.Linear, the default of a NumberAnimation and a ColorAnimation.
+pub const LINEAR: Ease = linear;
+/// Easing.OutCubic: MiniSwitch's knob.
+pub const OUT_CUBIC: Ease = out_cubic;
+/// Easing.OutBack with overshoot 1.2: USwitch's knob.
+pub const SWITCH_EASE: Ease = out_back_12;
+
+fn linear(t: f32) -> f32 {
+    t
+}
+
+fn out_cubic(t: f32) -> f32 {
+    1. - (1. - t).powi(3)
+}
+
+/// Qt's easeOutBack: overshoots the end by an amount set by `s`, then settles.
+pub fn out_back(t: f32, s: f32) -> f32 {
+    let t = t - 1.;
+    t * t * ((s + 1.) * t + s) + 1.
+}
+
+fn out_back_12(t: f32) -> f32 {
+    out_back(t, 1.2)
+}
+
 pub const CHROME_TOP: f32 = 44.;
 pub const RAIL_WIDTH: f32 = 76.;
 pub const INSPECTOR_W: f32 = 300.;
@@ -135,5 +169,17 @@ mod tests {
         assert_eq!(hex(lighter(TERTIARY, 1.12)), TERTIARY_LIGHTER);
         assert_eq!(hex(lighter(ACCENT, 1.12)), ACCENT_LIGHTER);
         assert_eq!(hex(lighter(DANGER, 1.12)), DANGER_LIGHTER);
+    }
+
+    #[test]
+    fn easings_start_at_zero_and_end_at_one() {
+        for ease in [LINEAR, OUT_CUBIC, SWITCH_EASE] {
+            assert!(ease(0.).abs() < 1e-6);
+            assert!((ease(1.) - 1.).abs() < 1e-6);
+        }
+        assert!((OUT_CUBIC(0.5) - 0.875).abs() < 1e-6);
+        // OutBack passes the end before it settles; that is the knob's bounce.
+        let peak = (1..100).map(|i| SWITCH_EASE(i as f32 / 100.)).fold(0f32, f32::max);
+        assert!(peak > 1.01 && peak < 1.1, "{peak}");
     }
 }

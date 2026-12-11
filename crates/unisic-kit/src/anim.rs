@@ -1,0 +1,269 @@
+// QML's Behavior in gpui: a value that walks to each new target over a duration, so
+// the kit can ease a knob or fade a colour without each control keeping its own state.
+// Nothing requests a frame once the value has arrived.
+use crate::theme::*;
+use gpui::{
+    AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseMoveEvent, ParentElement,
+    Pixels, Rgba, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// A value on its way from `from` to `to`, started at `start`.
+#[derive(Clone, Copy, Debug)]
+pub struct Tween {
+    from: f32,
+    to: f32,
+    start: Instant,
+}
+
+impl Tween {
+    /// Already at `value`: the first frame of a control shows its state as is.
+    pub fn new(value: f32, now: Instant) -> Self {
+        Self { from: value, to: value, start: now }
+    }
+
+    pub fn target(&self) -> f32 {
+        self.to
+    }
+
+    fn progress(&self, now: Instant, dur: Duration) -> f32 {
+        if dur.is_zero() {
+            return 1.;
+        }
+        (now.saturating_duration_since(self.start).as_secs_f32() / dur.as_secs_f32()).min(1.)
+    }
+
+    pub fn value(&self, now: Instant, dur: Duration, ease: Ease) -> f32 {
+        let t = self.progress(now, dur);
+        if t >= 1. { self.to } else { self.from + (self.to - self.from) * ease(t) }
+    }
+
+    pub fn running(&self, now: Instant, dur: Duration) -> bool {
+        self.from != self.to && self.progress(now, dur) < 1.
+    }
+
+    /// Heads for `to`, starting from wherever the value is now, as a Behavior does
+    /// when its property changes in the middle of an animation.
+    pub fn set(&mut self, to: f32, now: Instant, dur: Duration, ease: Ease) {
+        if to != self.to {
+            self.from = self.value(now, dur, ease);
+            self.to = to;
+            self.start = now;
+        }
+    }
+}
+
+/// ColorAnimation's blend: each channel, alpha included, `t` of the way from `a` to `b`.
+pub fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let m = |x: f32, y: f32| x + (y - x) * t;
+    Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
+}
+
+/// Builds an `Animated` around any element.
+pub trait AnimateExt: IntoElement + Sized + 'static {
+    /// Eases a value toward `target` in `dur`, handing it to `apply` every frame.
+    fn ease_to(
+        self,
+        id: impl Into<ElementId>,
+        target: f32,
+        dur: Duration,
+        ease: Ease,
+        apply: impl FnOnce(Self, f32) -> Self + 'static,
+    ) -> Animated<Self> {
+        Animated {
+            id: id.into(),
+            child: Some(self),
+            target,
+            dur,
+            ease,
+            hover: false,
+            apply: Some(Box::new(move |e, v, _| apply(e, v))),
+        }
+    }
+
+    /// `ease_to` with linear easing plus a second value that goes 0 to 1 in animFast
+    /// while the pointer is over the element: a hover colour that fades, not snaps.
+    fn fade(
+        self,
+        id: impl Into<ElementId>,
+        target: f32,
+        dur: Duration,
+        apply: impl FnOnce(Self, f32, f32) -> Self + 'static,
+    ) -> Animated<Self> {
+        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, apply: Some(Box::new(apply)) }
+    }
+}
+
+impl<E: IntoElement + 'static> AnimateExt for E {}
+
+type Apply<E> = Box<dyn FnOnce(E, f32, f32) -> E>;
+
+/// The element `ease_to` and `fade` return. Styling and listeners pass through to the
+/// wrapped element, so a call site chains on it as before.
+pub struct Animated<E> {
+    id: ElementId,
+    child: Option<E>,
+    target: f32,
+    dur: Duration,
+    ease: Ease,
+    hover: bool,
+    apply: Option<Apply<E>>,
+}
+
+struct AnimState {
+    value: Tween,
+    hover: Tween,
+    hovered: Rc<Cell<bool>>,
+}
+
+impl<E: IntoElement + 'static> Element for Animated<E> {
+    type RequestLayoutState = (AnyElement, Rc<Cell<bool>>);
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let now = Instant::now();
+        let (target, dur, ease) = (self.target, self.dur, self.ease);
+        let calm = cx.reduce_motion();
+        let (v, h, hovered) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
+            let mut s = state.unwrap_or_else(|| AnimState {
+                value: Tween::new(target, now),
+                hover: Tween::new(0., now),
+                hovered: Rc::default(),
+            });
+            let hover_to = if s.hovered.get() { 1. } else { 0. };
+            s.value.set(target, now, dur, ease);
+            s.hover.set(hover_to, now, ANIM_FAST, LINEAR);
+            let out = if calm {
+                (target, hover_to, s.hovered.clone())
+            } else {
+                if s.value.running(now, dur) || s.hover.running(now, ANIM_FAST) {
+                    window.request_animation_frame();
+                }
+                (s.value.value(now, dur, ease), s.hover.value(now, ANIM_FAST, LINEAR), s.hovered.clone())
+            };
+            (out, s)
+        });
+        let apply = self.apply.take().expect("laid out once");
+        let mut el = apply(self.child.take().expect("laid out once"), v, h).into_any_element();
+        (el.request_layout(window, cx), (el, hovered))
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (el, _): &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Hitbox> {
+        // Under the child's own hitbox, so the child's clicks and hovers are untouched.
+        let hitbox = self.hover.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal));
+        el.prepaint(window, cx);
+        hitbox
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        (el, hovered): &mut Self::RequestLayoutState,
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        el.paint(window, cx);
+        if let Some(hitbox) = hitbox.take() {
+            let hovered = hovered.clone();
+            let view = window.current_view();
+            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && hitbox.is_hovered(window) != hovered.get() {
+                    hovered.set(!hovered.get());
+                    cx.notify(view);
+                }
+            });
+        }
+    }
+}
+
+impl<E: Styled> Styled for Animated<E> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.child.as_mut().expect("styled before layout").style()
+    }
+}
+
+impl<E: InteractiveElement> InteractiveElement for Animated<E> {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.child.as_mut().expect("built before layout").interactivity()
+    }
+}
+
+impl<E: StatefulInteractiveElement> StatefulInteractiveElement for Animated<E> {}
+
+impl<E: ParentElement> ParentElement for Animated<E> {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        if let Some(child) = self.child.as_mut() {
+            child.extend(elements);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tween_walks_to_target_and_stops() {
+        let t0 = Instant::now();
+        let mut t = Tween::new(0., t0);
+        assert!(!t.running(t0, ANIM_FAST));
+        t.set(10., t0, ANIM_FAST, LINEAR);
+        let mid = t0 + ANIM_FAST / 2;
+        assert!((t.value(mid, ANIM_FAST, LINEAR) - 5.).abs() < 0.01);
+        assert!(t.running(mid, ANIM_FAST));
+        let end = t0 + ANIM_FAST;
+        assert_eq!(t.value(end, ANIM_FAST, LINEAR), 10.);
+        assert!(!t.running(end, ANIM_FAST));
+    }
+
+    #[test]
+    fn tween_turns_back_from_where_it_is() {
+        let t0 = Instant::now();
+        let mut t = Tween::new(0., t0);
+        t.set(1., t0, ANIM_MED, LINEAR);
+        let mid = t0 + ANIM_MED / 2;
+        t.set(0., mid, ANIM_MED, LINEAR);
+        // No jump: the reversed walk starts at the half-way value.
+        assert!((t.value(mid, ANIM_MED, LINEAR) - 0.5).abs() < 0.01);
+        assert_eq!(t.value(mid + ANIM_MED, ANIM_MED, LINEAR), 0.);
+    }
+
+    #[test]
+    fn mix_blends_every_channel() {
+        let a = Rgba { r: 0., g: 0.2, b: 1., a: 0. };
+        let b = Rgba { r: 1., g: 0.4, b: 0., a: 1. };
+        let m = mix(a, b, 0.5);
+        assert_eq!((m.r, m.b, m.a), (0.5, 0.5, 0.5));
+        assert!((m.g - 0.3).abs() < 1e-6);
+    }
+}

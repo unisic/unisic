@@ -6,6 +6,8 @@ use gpui::{
     prelude::*, px, relative, rgb,
 };
 
+const BODY: &[&str] = &["Multipart form-data (upload the file)", "Custom JSON body"];
+
 #[derive(Clone, Copy)]
 struct Server {
     name: &'static str,
@@ -79,11 +81,12 @@ const SAMPLES: [Server; 3] = [
 pub struct ServersPage {
     failure_chain: bool,
     editing: Option<Server>,
+    body: usize,
 }
 
 impl ServersPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { failure_chain: true, editing: None }
+        Self { failure_chain: true, editing: None, body: 0 }
     }
 
     fn server_row(&self, ix: usize, s: Server, cx: &mut Context<Self>) -> Div {
@@ -178,11 +181,17 @@ impl ServersPage {
             .flex_col()
             .gap(px(SPACING_M))
             .child(labeled("Name", "", field(s.name, "e.g. my-server")))
-            // The list stays closed: picking a type is a backend round-trip in QML too.
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
-                combo_box("type", if s.curl { "curl" } else { "http" }).w_full(),
+                combo_box("type", &["http", "curl"], s.curl as usize)
+                    .on_select(cx.listener(|this, &ix: &usize, _, cx| {
+                        if let Some(s) = &mut this.editing {
+                            s.curl = ix == 1;
+                        }
+                        cx.notify();
+                    }))
+                    .w_full(),
             ))
             .child(labeled(
                 "Request URL",
@@ -203,7 +212,7 @@ impl ServersPage {
                 .w_full(),
             ))
             .when(http, |d| {
-                d.child(labeled("Request body", "", combo_box("body", "Multipart form-data (upload the file)").w_full()))
+                d.child(labeled("Request body", "", combo_box("body", BODY, self.body).on_select(assign(cx, |s| &mut s.body)).w_full()))
                     .child(labeled("File form field name", "", field(s.form_name, "file")))
                     .child(labeled("Extra form fields (JSON)", "", field(s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
             })

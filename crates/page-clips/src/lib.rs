@@ -8,8 +8,14 @@ use gpui::{
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
 const RECORDING_AVAILABLE: bool = true;
 const REPLAY_ACTIVE: bool = false;
-const REPLAY_SECONDS: u32 = 30;
-const REPLAY_AUTO: &str = "off";
+// Listy combo z ClipsPage.qml.
+const LENGTH_SECONDS: [u32; 9] = [10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
+const SOURCES: &[&str] = &["Whole screen", "Game window"];
+const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
+const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
+const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
+const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const CURRENT_GAME: &str = "";
 const HOTKEY_INSTANT_REPLAY: &[&str] = &["Meta", "Shift", "I"];
 // clips/recentGames, najnowsze pierwsze: nazwa i "Last played".
@@ -27,6 +33,12 @@ pub struct ClipsPage {
     keep_session: bool,
     open_replay: bool,
     game_filter: Option<&'static str>,
+    length: usize,
+    source: usize,
+    auto: usize,
+    style: usize,
+    frame: usize,
+    size: usize,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
 }
@@ -40,6 +52,12 @@ impl ClipsPage {
             keep_session: false,
             open_replay: false,
             game_filter: None,
+            length: 2,
+            source: 0,
+            auto: 0,
+            style: 0,
+            frame: 0,
+            size: 0,
             strip_tops: [0.; 2],
         }
     }
@@ -52,12 +70,10 @@ impl ClipsPage {
                 .fold(0., f32::max);
             (m.ceil() + 50.).max(least)
         };
-        let combo = |id: &'static str, label: &'static str, value: &str| {
-            combo_box(id, value.to_string()).aria_label(format!("{label}: {value}"))
+        let combo = |id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field| {
+            combo_box(id, options, at).on_select(assign(cx, field)).aria_label(format!("{label}: {}", options[at]))
         };
-        let combo_row = |id: &'static str, label: &'static str, value: &str, w: f32| {
-            inspector_row(label, "", combo(id, label, value).w(px(w)))
-        };
+        let combo_row = |id, label, options, at, field, w: f32| inspector_row(label, "", combo(id, label, options, at, field).w(px(w)));
         let switch = |id: &'static str, label: &'static str, on: bool, flip: fn(&mut Self)| {
             inspector_row(
                 label,
@@ -74,14 +90,16 @@ impl ClipsPage {
             .child(
                 inspector_section(compact, true)
                     .child(section_label("Instant replay").id("replayHeading").role(Role::Heading))
-                    .child(combo_row("length", "Replay length", &length_label(REPLAY_SECONDS), 104.))
+                    .child(combo_row("length", "Replay length", LENGTHS, self.length, |p| &mut p.length, 104.))
                     .child(combo_row(
                         "source",
                         "What to record",
-                        "Whole screen",
-                        combo_w(&["Whole screen", "Game window"], 150.),
+                        SOURCES,
+                        self.source,
+                        |p| &mut p.source,
+                        combo_w(SOURCES, 150.),
                     ))
-                    .child(labeled("Start automatically", combo("auto", "Start automatically", "Off").w_full()))
+                    .child(labeled("Start automatically", combo("auto", "Start automatically", AUTO, self.auto, |p| &mut p.auto).w_full()))
                     .child(switch("systemAudio", "Record system audio", self.system_audio, |p| {
                         p.system_audio = !p.system_audio
                     }))
@@ -95,8 +113,10 @@ impl ClipsPage {
                         combo_row(
                             "style",
                             "Indicator style",
-                            "Pill",
-                            combo_w(&["Pill", "Compact", "Dot", "Tinted"], 104.),
+                            STYLES,
+                            self.style,
+                            |p| &mut p.style,
+                            combo_w(STYLES, 104.),
                         )
                         .map(|r| if self.indicator { r } else { disabled(r, 0.5) }),
                     )
@@ -114,14 +134,18 @@ impl ClipsPage {
                     .child(combo_row(
                         "frame",
                         "Default frame",
-                        "As recorded",
-                        combo_w(&["As recorded", "16:9", "9:16", "1:1"], 130.),
+                        FRAMES,
+                        self.frame,
+                        |p| &mut p.frame,
+                        combo_w(FRAMES, 130.),
                     ))
                     .child(combo_row(
                         "size",
                         "Default clip size",
-                        "As recorded",
-                        combo_w(&["As recorded", "1080p", "720p", "480p"], 130.),
+                        SIZES,
+                        self.size,
+                        |p| &mut p.size,
+                        combo_w(SIZES, 130.),
                     ))
                     .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full()),
             )
@@ -136,7 +160,7 @@ impl Render for ClipsPage {
         let compact = page_h < 760. || w < 3. * 200. + 2. * 14.;
         let col_y = if compact { 20. } else { 28. };
         let spacing = if compact { 18. } else { 30. };
-        let len = length_label(REPLAY_SECONDS);
+        let len = length_label(LENGTH_SECONDS[self.length]);
 
         let lede: SharedString = if !RECORDING_AVAILABLE {
             "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
@@ -195,7 +219,7 @@ impl Render for ClipsPage {
         let played_note = if CURRENT_GAME != "" {
             Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
         } else if GAMES.is_empty() {
-            Some(if REPLAY_AUTO == "game" || REPLAY_ACTIVE {
+            Some(if self.auto == 2 || REPLAY_ACTIVE {
                 "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
             } else {
                 "Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.".into()

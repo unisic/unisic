@@ -7,6 +7,12 @@ use unisic_kit::{kit::*, theme::*};
 use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
+// The UComboBox and UValueCombo lists of RecordPage.qml.
+const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
+const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
+const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
+const VIDEO_MAX: &[&str] = &["0 s", "10 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
+const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 
 const GIF_TIPS: [&str; 4] = [
     "GIF has no audio track. For a clip with sound, switch to Video mode and record an MP4 or WebM instead.",
@@ -42,6 +48,11 @@ pub struct RecordPage {
     system_audio: bool,
     mic: bool,
     tracks: bool,
+    gif_quality: usize,
+    gif_max: usize,
+    video_quality: usize,
+    video_max: usize,
+    replay: usize,
     strip_top: [f32; 1],
 }
 
@@ -57,6 +68,11 @@ impl RecordPage {
             system_audio: false,
             mic: false,
             tracks: false,
+            gif_quality: 2,
+            gif_max: 4,
+            video_quality: 2,
+            video_max: 0,
+            replay: 2,
             strip_top: [0.],
         }
     }
@@ -218,11 +234,13 @@ impl Render for RecordPage {
                     )
                     .aria_label("Frame rate"),
                 ))
-                .child(inspector_row("Quality", "", combo_box("gif-quality", "Best").w(px(150.)).aria_label("Quality")))
+                .child(inspector_row("Quality", "", combo_box("gif-quality", GIF_QUALITY, self.gif_quality)
+                        .on_select(assign(cx, |s| &mut s.gif_quality))
+                        .w(px(150.)).aria_label("Quality")))
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    combo_box("gif-max", "30 s").w(px(104.)).aria_label("Maximum duration"),
+                    combo_box("gif-max", GIF_MAX, self.gif_max).on_select(assign(cx, |s| &mut s.gif_max)).w(px(104.)).aria_label("Maximum duration"),
                 ))
         } else {
             options
@@ -257,12 +275,14 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     "Quality",
                     "Higher is sharper and bigger. 50% is the balanced default.",
-                    combo_box("video-quality", "50%").w(px(104.)).aria_label("Quality"),
+                    combo_box("video-quality", VIDEO_QUALITY, self.video_quality)
+                        .on_select(assign(cx, |s| &mut s.video_quality))
+                        .w(px(104.)).aria_label("Quality"),
                 ))
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    combo_box("video-max", "0 s").w(px(104.)).aria_label("Maximum duration"),
+                    combo_box("video-max", VIDEO_MAX, self.video_max).on_select(assign(cx, |s| &mut s.video_max)).w(px(104.)).aria_label("Maximum duration"),
                 ))
         };
         let options =
@@ -305,7 +325,7 @@ impl Render for RecordPage {
             .child(inspector_row(
                 "Replay length",
                 "",
-                combo_box("replay", "30 s").w(px(104.)).aria_label("Replay length"),
+                combo_box("replay", REPLAY, self.replay).on_select(assign(cx, |s| &mut s.replay)).w(px(104.)).aria_label("Replay length"),
             ))
         };
 

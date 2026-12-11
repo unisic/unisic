@@ -3,6 +3,7 @@
 // hover tips are left out on purpose.
 #![allow(dead_code)]
 
+pub use crate::{anim::*, combo::*};
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Svg,
@@ -567,38 +568,6 @@ pub fn token_field<'a>(
                     }
                 }),
         )
-}
-
-/// UComboBox (and UValueCombo, 130 wide) in its closed state, 220 wide by default.
-/// Disable with `disabled(c, 1.)`: the QML one only stops reacting.
-pub fn combo_box(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
-    let text = text.into();
-    div()
-        .id(id)
-        .role(Role::ComboBox)
-        .w(px(220.))
-        .h(px(40.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .hover(|s| s.bg(rgb(TERTIARY)))
-        .border_1()
-        .border_color(DIVIDER)
-        .cursor_pointer()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(FONT_M))
-                .text_color(rgb(TEXT_PRIMARY))
-                .child(text),
-        )
-        .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY))
 }
 
 /// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while

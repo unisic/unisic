@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, WindowAppearance, div, img,
     prelude::*, px, relative, rgb,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -26,8 +26,8 @@ const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_
 enum Ctl {
     None,
     Switch(bool),
-    // Tekst, szerokosc (UComboBox: 220 domyslnie).
-    Combo(&'static str, f32),
+    // Lista, wybrana pozycja, szerokosc (UComboBox: 220 domyslnie).
+    Combo(&'static [&'static str], usize, f32),
     // Wartosc tylko do odczytu, klikalna (wersja programu).
     Value(&'static str),
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
@@ -51,7 +51,7 @@ enum Ctl {
     // Bez karty: pole sciezki na cala szerokosc i przycisk 110 px (tekst, podpowiedz, przycisk).
     PathRow(&'static str, &'static str, &'static str),
     // Bez karty: etykieta i combo w jednym rzedzie.
-    Labeled(&'static str, f32),
+    Labeled(&'static [&'static str], usize, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
     Note(Rgba),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
@@ -131,6 +131,8 @@ pub struct SettingsPage {
     pick: Option<(usize, f32)>,
     // Przelaczniki odwrocone wzgledem domyslnych.
     flipped: HashSet<usize>,
+    // Pozycje combo wybrane zamiast domyslnych.
+    picked: HashMap<usize, usize>,
 }
 
 impl SettingsPage {
@@ -140,7 +142,7 @@ impl SettingsPage {
             .ok()
             .and_then(|name| TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name))
             .unwrap_or(0);
-        Self { tab, scroll: Default::default(), pick: None, flipped: HashSet::new() }
+        Self { tab, scroll: Default::default(), pick: None, flipped: HashSet::new(), picked: HashMap::new() }
     }
 
     fn header(&self) -> Div {
@@ -384,13 +386,13 @@ impl SettingsPage {
                 return tray_tiles(key, dark).into_any_element();
             }
             Ctl::TrayMenu => return self.tray_menu(key, cx).into_any_element(),
-            Ctl::Labeled(text, w) => {
+            Ctl::Labeled(options, at, w) => {
                 return div()
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
                     .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(r.label))
-                    .child(combo_box(("combo", key), text).w(px(w)))
+                    .child(self.combo(key, options, at, cx).w(px(w)))
                     .into_any_element();
             }
             _ => {}
@@ -533,6 +535,14 @@ impl SettingsPage {
             }))
     }
 
+    fn combo(&self, key: usize, options: &'static [&'static str], at: usize, cx: &Context<Self>) -> ComboBox {
+        let at = self.picked.get(&key).copied().unwrap_or(at);
+        combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
+            this.picked.insert(key, ix);
+            cx.notify();
+        }))
+    }
+
     fn control(&self, key: usize, ctl: Ctl, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         Some(match ctl {
             Ctl::None => return None,
@@ -549,7 +559,7 @@ impl SettingsPage {
                     })
                     .into_any_element()
             }
-            Ctl::Combo(text, w) => combo_box(("combo", key), text).w(px(w)).into_any_element(),
+            Ctl::Combo(options, at, w) => self.combo(key, options, at, cx).w(px(w)).into_any_element(),
             Ctl::Value(text) => div()
                 .id(("value", key))
                 .h(px(44.))
@@ -653,7 +663,7 @@ const STACK_AT: f32 = (655. - SPACING_M) / 2.;
 fn ctl_width(ctl: Ctl) -> f32 {
     match ctl {
         Ctl::Switch(_) => 50.,
-        Ctl::Combo(_, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
+        Ctl::Combo(_, _, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) | Ctl::Inert(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
@@ -712,7 +722,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture behavior",
         rows: &[
-            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo("200 ms", 130.)).more(),
+            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 3, 130.)).more(),
             row(
                 "line-eye-off",
                 "Hide Unisic while capturing",
@@ -746,14 +756,14 @@ const CAPTURE: &[Group] = &[
                 "line-monitor",
                 "Full screen captures",
                 "What the full-screen capture takes: every monitor, or the one under the cursor.",
-                Ctl::Combo("All monitors", 200.),
+                Ctl::Combo(MONITORS, 0, 200.),
             )
             .more(),
             row(
                 "line-ruler",
                 "Measurement copy format",
                 "How the ruler's sizes are written when you press Ctrl+C.",
-                Ctl::Combo("Readable (842 × 317)", 200.),
+                Ctl::Combo(COLOR_FORMAT, 0, 200.),
             )
             .more(),
         ],
@@ -762,7 +772,7 @@ const CAPTURE: &[Group] = &[
         title: "Capture overlay",
         rows: &[
             row("", "", "", Ctl::Preview(0.5, 0., MEDIA_BASE)),
-            row("", "Preview mode", "", Ctl::Labeled("Screenshot", 200.)),
+            row("", "Preview mode", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
             note(
                 "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",
             ),
@@ -770,14 +780,14 @@ const CAPTURE: &[Group] = &[
                 "line-layout",
                 "Toolbar position",
                 "Where the annotation toolbar sits on the selection overlay.",
-                Ctl::Combo("Follow selection", 200.),
+                Ctl::Combo(TOOLBAR_POS, 0, 200.),
             )
             .more(),
             row(
                 "line-resize",
                 "Toolbar icon size",
                 "How big the tool icons on the selection overlay are.",
-                Ctl::Combo("24 px", 110.),
+                Ctl::Combo(MAGNIFIER_PX, 4, 110.),
             )
             .more(),
             row(
@@ -791,7 +801,7 @@ const CAPTURE: &[Group] = &[
                 "line-sliders",
                 "Mode indicator style",
                 "Name the mode in a badge at the top, or draw its icon faded in the middle.",
-                Ctl::Combo("Badge at the top", 200.),
+                Ctl::Combo(SIZE_HINT, 0, 200.),
             )
             .more(),
             row(
@@ -823,13 +833,13 @@ const CAPTURE: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more(),
-            row("line-sliders", "Stamp", "", Ctl::Combo("Text", 180.)).dim(),
+            row("line-sliders", "Stamp", "", Ctl::Combo(STAMP, 0, 180.)).dim(),
             row("line-text", "Text", "The label stamped onto the screenshot.", Ctl::Field("Unisic", "", 260.)).dim(),
             row(
                 "line-pencil",
                 "Pattern",
                 "One stamp, or a ready-made layout that covers the whole capture.",
-                Ctl::Combo("One stamp", 180.),
+                Ctl::Combo(PATTERN, 0, 180.),
             )
             .more()
             .dim(),
@@ -837,14 +847,14 @@ const CAPTURE: &[Group] = &[
                 "line-position",
                 "Position",
                 "Corner, center edge, or middle of the image for the watermark.",
-                Ctl::Combo("Bottom right", 180.),
+                Ctl::Combo(WATERMARK_POS, 5, 180.),
             )
             .dim(),
             row(
                 "line-resize",
                 "Size",
                 "How big the stamp is, against the size the pattern picks itself.",
-                Ctl::Combo("100%", 120.),
+                Ctl::Combo(STAMP_SIZE, 3, 120.),
             )
             .more()
             .dim(),
@@ -864,7 +874,7 @@ const CAPTURE: &[Group] = &[
                 "line-text-scan",
                 "OCR engine",
                 "Which recognizer reads the text in your captures.",
-                Ctl::Combo("PaddleOCR", 180.),
+                Ctl::Combo(OCR, 0, 180.),
             )
             .more(),
             row(
@@ -899,7 +909,7 @@ const GENERAL: &[Group] = &[
     Group {
         title: "General",
         rows: &[
-            row("line-globe", "Language", "Language of the Unisic interface.", Ctl::Combo("System", 180.)).more(),
+            row("line-globe", "Language", "Language of the Unisic interface.", Ctl::Combo(LANGUAGE, 0, 180.)).more(),
             row(
                 "line-tray",
                 "Closing the window minimizes to tray",
@@ -936,7 +946,7 @@ const GENERAL: &[Group] = &[
                 "line-branch",
                 "Update channel",
                 "Which releases to offer: stable only, or the newest including pre-releases.",
-                Ctl::Combo("Stable", 160.),
+                Ctl::Combo(CHANNEL, 0, 160.),
             )
             .more(),
             row(
@@ -999,26 +1009,26 @@ const RECORDING: &[Group] = &[
             "line-timer",
             "Countdown before recording",
             "Waits this many seconds before recording starts, showing a 3-2-1 cue.",
-            Ctl::Combo("0 s", 120.),
+            Ctl::Combo(COUNTDOWN, 0, 120.),
         )
         .more()],
     },
     Group {
         title: "Video",
         rows: &[
-            row("line-film", "Video frame rate", "Frames per second for video recordings.", Ctl::Combo("30 FPS", 130.)).more(),
+            row("line-film", "Video frame rate", "Frames per second for video recordings.", Ctl::Combo(FPS, 1, 130.)).more(),
             row(
                 "line-gauge",
                 "Video quality",
                 "How much detail the encoder keeps, from 0% to 100%.",
-                Ctl::Combo("50%", 120.),
+                Ctl::Combo(VIDEO_QUALITY, 2, 120.),
             )
             .more(),
             row(
                 "line-cpu",
                 "MP4 encoder",
                 "Automatic picks a working hardware encoder; it is much faster than software.",
-                Ctl::Combo("Automatic (recommended)", 240.),
+                Ctl::Combo(ENCODER, 0, 240.),
             )
             .more(),
         ],
@@ -1026,15 +1036,15 @@ const RECORDING: &[Group] = &[
     Group {
         title: "GIF",
         rows: &[
-            row("line-film", "GIF frame rate", "Frames per second sampled into the GIF.", Ctl::Combo("15 FPS", 130.)).more(),
+            row("line-film", "GIF frame rate", "Frames per second sampled into the GIF.", Ctl::Combo(FPS, 0, 130.)).more(),
             row(
                 "line-timer",
                 "GIF max duration",
                 "Auto-stops GIF recording after this many seconds. 0 = unlimited.",
-                Ctl::Combo("30 s", 120.),
+                Ctl::Combo(GIF_MAX, 4, 120.),
             )
             .more(),
-            row("line-gauge", "GIF quality", "Color fidelity of the generated GIF.", Ctl::Combo("Best", 180.)).more(),
+            row("line-gauge", "GIF quality", "Color fidelity of the generated GIF.", Ctl::Combo(GIF_QUALITY, 2, 180.)).more(),
         ],
     },
     Group {
@@ -1058,7 +1068,7 @@ const RECORDING: &[Group] = &[
                 "line-mic",
                 "Microphone input",
                 "Which input device the microphone track records from.",
-                Ctl::Pair(&Ctl::Combo("Default input", 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
+                Ctl::Pair(&Ctl::Combo(MIC, 0, 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
             )
             .more(),
             row(
@@ -1108,7 +1118,7 @@ const RECORDING: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more(),
-            row("line-sliders", "Stamp", "", Ctl::Combo("Text", 180.)).dim(),
+            row("line-sliders", "Stamp", "", Ctl::Combo(STAMP, 0, 180.)).dim(),
             row(
                 "line-text",
                 "Text",
@@ -1116,8 +1126,8 @@ const RECORDING: &[Group] = &[
                 Ctl::Field("Unisic", "", 260.),
             )
             .dim(),
-            row("line-position", "Position", "", Ctl::Combo("Bottom right", 180.)).dim(),
-            row("line-resize", "Size", "", Ctl::Combo("100%", 120.)).dim(),
+            row("line-position", "Position", "", Ctl::Combo(WATERMARK_POS, 5, 180.)).dim(),
+            row("line-resize", "Size", "", Ctl::Combo(REC_STAMP_SIZE, 2, 120.)).dim(),
             row("line-opacity", "Opacity: 80%", "", Ctl::Slider((80. - 10.) / 90., 200.)).dim(),
         ],
     },
@@ -1140,15 +1150,15 @@ const CLIPS: &[Group] = &[
                 "line-bolt",
                 "Start automatically",
                 "Keeps recording the screen in the background, ready to save the last moments.",
-                Ctl::Combo("Off", 220.),
+                Ctl::Combo(AUTO, 0, 220.),
             )
             .more(),
-            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo("30 s", 130.)).more(),
+            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo(REPLAY, 2, 130.)).more(),
             row(
                 "line-monitor",
                 "What to record",
                 "Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.",
-                Ctl::Combo("Whole screen", 220.),
+                Ctl::Combo(SOURCE, 0, 220.),
             )
             .more(),
             row(
@@ -1241,7 +1251,7 @@ const CLIPS: &[Group] = &[
                 "line-palette",
                 "Indicator style",
                 "Pill: icon, title and the file name. Compact: icon and title. Dot: the icon alone. Tinted: the pill with its edge and title in the colour of what happened.",
-                Ctl::Combo("Pill", 220.),
+                Ctl::Combo(INDICATOR, 0, 220.),
             ),
             row(
                 "line-record",
@@ -1266,13 +1276,13 @@ const CLIPS: &[Group] = &[
                 "line-crop",
                 "Default frame",
                 "The frame the trim window starts with. Vertical fits TikTok, Shorts and Reels.",
-                Ctl::Combo("As recorded", 200.),
+                Ctl::Combo(FRAME, 0, 200.),
             ),
             row(
                 "line-resize",
                 "Default clip size",
                 "Scales a saved clip so its shorter side has this many pixels. Never enlarges.",
-                Ctl::Combo("As recorded", 200.),
+                Ctl::Combo(CLIP_SIZE, 0, 200.),
             ),
         ],
     },
@@ -1282,7 +1292,7 @@ const EDITOR: &[Group] = &[
     Group {
         title: "Editor defaults",
         rows: &[
-            row("line-layout", "Layout", "How the editor arranges its tools around the image.", Ctl::Combo("Panels", 220.)).more(),
+            row("line-layout", "Layout", "How the editor arranges its tools around the image.", Ctl::Combo(LAYOUT, 0, 220.)).more(),
             row(
                 "line-palette",
                 "Stroke color",
@@ -1290,8 +1300,8 @@ const EDITOR: &[Group] = &[
                 Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 0),
             )
             .more(),
-            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo("4 px", 110.)).more(),
-            row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo("22 px", 110.)).more(),
+            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo(STROKE, 3, 110.)).more(),
+            row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo(TEXT_SIZE, 7, 110.)).more(),
             row(
                 "line-repeat",
                 "Always start with the default colors",
@@ -1348,7 +1358,7 @@ const EDITOR: &[Group] = &[
         title: "Editor tool icons",
         rows: &[
             note("Choose the icon set for the drawing tools only; the main app icons stay fixed."),
-            row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo("Custom (bundled)", 220.)).more(),
+            row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo(ICON_STYLE, 0, 220.)).more(),
         ],
     },
 ];
@@ -1405,7 +1415,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "line-timer",
                 "Give up after",
                 "How long the program may run before Unisic stops it.",
-                Ctl::Combo("120 s", 130.),
+                Ctl::Combo(GIVE_UP, 2, 130.),
             )
             .more(),
             row("line-bolt", "Run after capture", "", Ctl::Inert(&Ctl::Switch(false))),
@@ -1439,7 +1449,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "line-sliders",
                 "Shortener",
                 "is.gd refuses links to catbox.moe, so Catbox and Litterbox links stay long.",
-                Ctl::Inert(&Ctl::Combo("is.gd", 200.)),
+                Ctl::Inert(&Ctl::Combo(SHORTENER, 0, 200.)),
             )
             .more(),
             row(
@@ -1462,7 +1472,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "line-image",
                 "Image format",
                 "File format for saved captures: PNG, JPEG, WebP or GIF.",
-                Ctl::Combo("png", 150.),
+                Ctl::Combo(FORMAT, 0, 150.),
             )
             .more(),
             row(
@@ -1549,14 +1559,14 @@ const AFTER_CAPTURE: &[Group] = &[
                 Ctl::Slider((5. - 1.) / 49., 200.),
             )
             .dim(),
-            row("line-image", "Convert into", "Format for the over-size conversion.", Ctl::Combo("webp", 150.))
+            row("line-image", "Convert into", "Format for the over-size conversion.", Ctl::Combo(FORMAT, 2, 150.))
                 .more()
                 .dim(),
             row(
                 "line-upload",
                 "Upload format",
                 "Format for uploaded pictures, independent of what lands on disk.",
-                Ctl::Combo("Same as the saved file", 180.),
+                Ctl::Combo(UPLOAD_FORMAT, 0, 180.),
             )
             .more(),
         ],
@@ -1583,28 +1593,28 @@ const NOTIFICATIONS: &[Group] = &[
                 "line-palette",
                 "Notification style",
                 "How the capture card looks, from full card to tiny pill.",
-                Ctl::Combo("Casual", 180.),
+                Ctl::Combo(CARD, 0, 180.),
             )
             .more(),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
-                Ctl::Combo("Bottom right", 180.),
+                Ctl::Combo(POPUP_POS, 5, 180.),
             )
             .more(),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
                 "Gap between the capture card and the edge of the screen.",
-                Ctl::Combo("8 px", 120.),
+                Ctl::Combo(EDGE, 1, 120.),
             )
             .more(),
             row(
                 "line-timer",
                 "Hide after",
                 "How long the capture card stays on screen. 0 keeps it open.",
-                Ctl::Combo("8 s", 120.),
+                Ctl::Combo(HIDE_AFTER, 3, 120.),
             )
             .more(),
             row(
@@ -1623,21 +1633,21 @@ const NOTIFICATIONS: &[Group] = &[
                 "line-music",
                 "Capture sound",
                 "Plays a short sound when a screenshot is taken.",
-                Ctl::Pair(&Ctl::Combo("Shutter", 160.), SOUND_BUTTONS),
+                Ctl::Pair(&Ctl::Combo(SOUND, 1, 160.), SOUND_BUTTONS),
             )
             .more(),
             row(
                 "line-music",
                 "Recording sound",
                 "Plays a short sound when a recording or GIF is finished.",
-                Ctl::Pair(&Ctl::Combo("Ding", 160.), SOUND_BUTTONS),
+                Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
             )
             .more(),
             row(
                 "line-music",
                 "Recording start sound",
                 "Plays a short sound the moment recording begins (after the countdown).",
-                Ctl::Pair(&Ctl::Combo("Beep", 160.), SOUND_BUTTONS),
+                Ctl::Pair(&Ctl::Combo(SOUND, 3, 160.), SOUND_BUTTONS),
             )
             .more(),
             row(
@@ -1657,7 +1667,7 @@ const APPEARANCE: &[Group] = &[
     Group {
         title: "Appearance",
         rows: &[
-            row("line-palette", "Theme", "Color theme for the whole app.", Ctl::Combo("Unisic", 220.)).more(),
+            row("line-palette", "Theme", "Color theme for the whole app.", Ctl::Combo(THEME, 1, 220.)).more(),
             note("The System theme follows your desktop's light/dark mode and accent color."),
             row(
                 "line-folder",
@@ -1873,7 +1883,52 @@ const HOTKEYS: &[Group] = &[
     },
 ];
 
-const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo("Use global actions", 150.), &Ctl::Combo("Use active destination", 150.));
+// Listy combo z SettingsPage.qml (UComboBox model, UValueCombo values z suffix).
+const DELAY: &[&str] = &["0 ms", "50 ms", "100 ms", "200 ms", "300 ms", "500 ms", "1000 ms", "2000 ms", "3000 ms", "5000 ms", "10000 ms"];
+const MONITORS: &[&str] = &["All monitors", "Screen under cursor"];
+const COLOR_FORMAT: &[&str] = &["Readable (842 × 317)", "Plain (842x317)", "CSS"];
+const PREVIEW_MODES: &[&str] = &["Screenshot", "Measure", "Read text", "Record GIF", "Record video"];
+const TOOLBAR_POS: &[&str] = &["Follow selection", "Top left", "Top center", "Top right", "Middle left", "Middle center", "Middle right", "Bottom left", "Bottom center", "Bottom right"];
+const MAGNIFIER_PX: &[&str] = &["16 px", "18 px", "20 px", "22 px", "24 px", "26 px"];
+const SIZE_HINT: &[&str] = &["Badge at the top", "Icon in the middle"];
+const STAMP: &[&str] = &["Text", "Logo image"];
+const PATTERN: &[&str] = &["One stamp", "Tiled", "Diagonal tiled", "Four corners", "Diagonal band"];
+const WATERMARK_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right", "Center"];
+const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%", "250%", "300%", "400%"];
+const OCR: &[&str] = &["PaddleOCR", "Tesseract"];
+const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
+const CHANNEL: &[&str] = &["Stable", "Beta"];
+const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
+const FPS: &[&str] = &["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
+const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
+const ENCODER: &[&str] = &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC (unavailable)"];
+const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
+const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
+const MIC: &[&str] = &["Default input"];
+const REC_STAMP_SIZE: &[&str] = &["50%", "75%", "100%", "125%", "150%", "200%", "300%"];
+const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
+const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
+const SOURCE: &[&str] = &["Whole screen", "Game window"];
+const INDICATOR: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
+const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
+const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];
+const LAYOUT: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
+const STROKE: &[&str] = &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
+const TEXT_SIZE: &[&str] = &["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
+const ICON_STYLE: &[&str] = &["Custom (bundled)", "System (desktop theme)"];
+const GIVE_UP: &[&str] = &["30 s", "60 s", "120 s", "300 s", "600 s", "1800 s"];
+const SHORTENER: &[&str] = &["is.gd", "TinyURL"];
+const FORMAT: &[&str] = &["png", "jpg", "webp", "gif"];
+const UPLOAD_FORMAT: &[&str] = &["Same as the saved file", "PNG", "JPEG", "WebP", "GIF"];
+const CARD: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
+const POPUP_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
+const EDGE: &[&str] = &["0 px", "8 px", "16 px", "24 px", "48 px", "64 px", "96 px"];
+const HIDE_AFTER: &[&str] = &["0 s", "3 s", "5 s", "8 s", "10 s", "15 s", "30 s", "60 s"];
+const SOUND: &[&str] = &["Off", "Shutter", "Click", "Beep", "Ding", "Pop", "Chime", "Blip", "Snap", "Knock"];
+const THEME: &[&str] = &["System Theme", "Unisic", "Dark", "Light"];
+const TASK: &[&str] = &["Use global actions", "Copy only", "Edit only", "Save only", "Upload only", "Copy + save", "Copy + edit", "Copy + upload", "Save + upload", "Copy + save + upload", "All actions"];
+const TASK_DEST: &[&str] = &["Use active destination"];
+const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo(TASK, 0, 150.), &Ctl::Combo(TASK_DEST, 0, 150.));
 
 #[cfg(test)]
 mod tests {

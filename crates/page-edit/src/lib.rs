@@ -8,10 +8,22 @@ use gpui::{
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
 const CAP_VIDEO_PLAYBACK: bool = true;
 
+// Listy combo z EditPage.qml; 22 px (domyslne) dopisane, bo UValueCombo pokazuje wartosc spoza listy.
+const LAYOUTS: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
+const STROKE_WIDTHS: &[&str] =
+    &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
+const TEXT_SIZES: &[&str] = &[
+    "8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px",
+    "56 px", "64 px", "72 px", "96 px", "144 px",
+];
+
 pub struct EditPage {
     stroke_color: usize,
     reset_colors: bool,
     reset_tools: bool,
+    layout: usize,
+    stroke_width: usize,
+    text_size: usize,
     // y RecentStrip wzgledem kolumny, z poprzedniej klatki
     strip_top: [f32; 1],
 }
@@ -19,7 +31,15 @@ pub struct EditPage {
 impl EditPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // editor/strokeColor = #FF4757, pierwsza probka
-        Self { stroke_color: 0, reset_colors: false, reset_tools: false, strip_top: [0.] }
+        Self {
+            stroke_color: 0,
+            reset_colors: false,
+            reset_tools: false,
+            layout: 0,
+            stroke_width: 3,
+            text_size: 7,
+            strip_top: [0.],
+        }
     }
 
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
@@ -32,8 +52,9 @@ impl EditPage {
             ))
         });
 
-        let combo_row = |id: &'static str, label: &'static str, value: &'static str, w: f32| {
-            inspector_row(label, "", combo_box(id, value).w(px(w)).aria_label(format!("{label}: {value}")))
+        let combo_row = |id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field, w: f32| {
+            let combo = combo_box(id, options, at).on_select(assign(cx, field));
+            inspector_row(label, "", combo.w(px(w)).aria_label(format!("{label}: {}", options[at])))
         };
         let switch = |id: &'static str, label: &'static str, about: &'static str, on: bool, flip: fn(&mut Self)| {
             inspector_row(
@@ -66,7 +87,7 @@ impl EditPage {
                             )
                             .child(link("manage", "Manage").aria_description("Open Settings at Editor")),
                     )
-                    .child(combo_row("layout", "Layout", "Panels", 150.))
+                    .child(combo_row("layout", "Layout", LAYOUTS, self.layout, |s| &mut s.layout, 150.))
                     .child(inspector_row(
                         "Stroke color",
                         "",
@@ -78,8 +99,8 @@ impl EditPage {
                             .gap(px(6.))
                             .children(dots),
                     ))
-                    .child(combo_row("strokeWidth", "Stroke width", "4 px", 104.))
-                    .child(combo_row("textSize", "Text size", "22 px", 104.))
+                    .child(combo_row("strokeWidth", "Stroke width", STROKE_WIDTHS, self.stroke_width, |s| &mut s.stroke_width, 104.))
+                    .child(combo_row("textSize", "Text size", TEXT_SIZES, self.text_size, |s| &mut s.text_size, 104.))
                     .child(switch(
                         "resetColors",
                         "Always start with the default colors",

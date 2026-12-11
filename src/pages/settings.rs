@@ -16,6 +16,8 @@ const SURFACE_HI: u32 = 0x221F52FF;
 const TEXT_PRIMARY: u32 = 0xF3F0FAFF;
 const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
 const TEXT_TERTIARY: u32 = 0xF3F0FA66;
+const TEXT_25: u32 = 0xF3F0FA40;
+const TEXT_65: u32 = 0xF3F0FAA6;
 const TEXT_ON_ACCENT: u32 = 0x1B1834FF;
 const DIVIDER: u32 = 0xF3F0FA1F;
 const DANGER: u32 = 0xFF6B81FF;
@@ -56,7 +58,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, &[], &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, &[], &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -92,6 +94,10 @@ enum Ctl {
     Note(u32),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
     Keys(&'static str),
+    // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
+    Bare(&'static Ctl),
+    // Rzad ColorDot 26 px; zaznaczony indeks.
+    Dots(&'static [u32], usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -378,6 +384,19 @@ impl SettingsPage {
                     .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
+            Ctl::Bare(c) => {
+                return div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .when(!r.label.is_empty(), |d| d.h(px(40.)))
+                    .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
+                    .when(!r.label.is_empty(), |d| {
+                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgba(TEXT_PRIMARY)).child(r.label))
+                    })
+                    .children(self.control(key, *c, true, cx))
+                    .into_any_element();
+            }
             Ctl::Labeled(text, w) => {
                 return div()
                     .flex()
@@ -524,6 +543,11 @@ impl SettingsPage {
                 .into_any_element(),
             Ctl::Inert(c) => return self.control(key, *c, false, cx),
             Ctl::Off(c) => div().opacity(0.4).children(self.control(key, *c, false, cx)).into_any_element(),
+            Ctl::Dots(colors, active) => div()
+                .flex()
+                .gap(px(6.))
+                .children(colors.iter().enumerate().map(|(i, &c)| color_dot(key * 8 + i, c, i == active)))
+                .into_any_element(),
             _ => return None,
         })
     }
@@ -732,10 +756,24 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) | Ctl::Inert(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * 40. - 6.,
+        Ctl::Dots(c, _) => c.len() as f32 * 32. - 6.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
         _ => 0.,
     }
 }
+// unisic-kit ColorDot 26 px; powiekszenie 1.12 zaznaczonej kropki pominiete.
+fn color_dot(id: usize, color: u32, active: bool) -> Stateful<Div> {
+    div()
+        .id(("dot", id))
+        .size(px(26.))
+        .rounded_full()
+        .bg(rgb(color))
+        .border(px(if active { 3. } else { 1. }))
+        .border_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_25) })
+        .when(!active, |d| d.hover(|d| d.border_color(rgba(TEXT_65))))
+        .cursor_pointer()
+}
+
 fn small_text(text: &'static str, color: u32) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
 }
@@ -1422,3 +1460,82 @@ const CLIPS: &[Group] = &[
         ],
     },
 ];
+
+const EDITOR: &[Group] = &[
+    Group {
+        title: "Editor defaults",
+        rows: &[
+            row("line-layout", "Layout", "How the editor arranges its tools around the image.", Ctl::Combo("Panels", 220.)).more(),
+            row(
+                "line-palette",
+                "Stroke color",
+                "Default color for new annotations.",
+                Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 0),
+            )
+            .more(),
+            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo("4 px", 110.)).more(),
+            row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo("22 px", 110.)).more(),
+            row(
+                "line-repeat",
+                "Always start with the default colors",
+                "Color picks made while annotating last for that session only.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-repeat",
+                "Always start with the default tool options",
+                "Stroke width, text style and fill toggles last for that session only.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Editor tools",
+        rows: &[
+            note("Hide tools you don't use; they disappear from the editor and the capture overlay."),
+            tool("hand-pointing", "Edit shapes"),
+            tool("draw-freehand", "Pen"),
+            tool("draw-line", "Line"),
+            tool("draw-arrow", "Arrow"),
+            tool("measure", "Measure"),
+            tool("draw-rectangle", "Rectangle"),
+            tool("draw-ellipse", "Ellipse"),
+            tool("callout", "Callout"),
+            tool("draw-text", "Text"),
+            tool("draw-highlight", "Highlight"),
+            tool("blur", "Blur"),
+            tool("pixelate", "Pixelate"),
+            tool("draw-eraser", "Smart eraser"),
+            tool("magnify", "Magnifier"),
+            tool("spotlight", "Spotlight"),
+            tool("color-picker", "Eyedropper"),
+            tool("number", "Step marker"),
+            tool("transform-crop", "Crop"),
+            tool("cut", "Cut out"),
+            tool("sticker", "Sticker"),
+        ],
+    },
+    Group {
+        title: "Background removal",
+        rows: &[
+            note(
+                "\"Remove background\" in the editor's More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory.",
+            ),
+            caption("ONNX Runtime: not installed, it is downloaded with the model\nModel: not downloaded"),
+            row("", "", "", Ctl::Bare(&Ctl::Button("Download (183 MB)", "folder-cloud", Variant::Tonal, 0.))),
+        ],
+    },
+    Group {
+        title: "Editor tool icons",
+        rows: &[
+            note("Choose the icon set for the drawing tools only; the main app icons stay fixed."),
+            row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo("Custom (bundled)", 220.)).more(),
+        ],
+    },
+];
+
+const fn tool(icon: &'static str, label: &'static str) -> Row {
+    row(icon, label, "", Ctl::Bare(&Ctl::Switch(true)))
+}

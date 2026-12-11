@@ -324,9 +324,7 @@ impl ServersPage {
 
 impl Render for ServersPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // shortcut: the page's height is the window minus main.rs's 44 px header;
-        // measure the view instead if the shell grows other chrome.
-        let page_h = f32::from(window.viewport_size().height) - 44.;
+        let (_, page_h) = page_size(window);
         let compact = page_h < 760.;
         let top = if compact { 20. } else { 28. };
 

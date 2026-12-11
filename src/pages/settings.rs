@@ -306,7 +306,7 @@ impl SettingsPage {
     }
 
     // SettingsPage.currentSection: ostatnia grupa, ktorej tytul minal gorna tercje.
-    fn current_section(&self, count: usize) -> usize {
+    fn current_section(&self, sections: &[(usize, &'static str)]) -> usize {
         let s = &self.scroll[self.tab];
         let y = -s.offset().y;
         if let Some((ix, at)) = self.pick
@@ -314,23 +314,27 @@ impl SettingsPage {
         {
             return ix;
         }
+        let first = sections.first().map_or(0, |s| s.0);
         if y > px(0.) && y >= s.max_offset().y - px(1.) {
-            return count - 1;
+            return sections.last().map_or(0, |s| s.0);
         }
         let top = s.bounds().top();
         let third = s.bounds().size.height / 3.;
-        (0..count)
-            .take_while(|&i| s.bounds_for_item(i).is_some_and(|b| b.top() - top <= y + third))
+        sections
+            .iter()
+            .map(|s| s.0)
+            .take_while(|&c| s.bounds_for_item(c).is_some_and(|b| b.top() - top <= y + third))
             .last()
-            .unwrap_or(0)
+            .unwrap_or(first)
     }
 
     fn rail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let titles: Vec<&'static str> =
-            PANES[self.tab].iter().map(|g| g.title).filter(|t| !t.is_empty()).collect();
+        // (child index in the pane, title): the untitled banner group is a pane child too.
+        let titles: Vec<(usize, &'static str)> =
+            PANES[self.tab].iter().enumerate().filter(|(_, g)| !g.title.is_empty()).map(|(c, g)| (c, g.title)).collect();
         // Jedna grupa to nie lista: nie ma miedzy czym skakac.
         let sections = if titles.len() > 1 { titles } else { vec![] };
-        let current = self.current_section(sections.len().max(1));
+        let current = self.current_section(&sections);
         let mut col = div()
             .id("settings-rail")
             .w(px(200.))
@@ -343,8 +347,8 @@ impl SettingsPage {
         for tab in 0..TABS.len() {
             col = col.child(self.nav_item(tab, cx));
             if tab == self.tab {
-                for (i, t) in sections.iter().enumerate() {
-                    col = col.child(self.nav_section(i, t, i == current, cx));
+                for &(c, t) in &sections {
+                    col = col.child(self.nav_section(c, t, c == current, cx));
                 }
             }
         }

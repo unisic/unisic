@@ -394,7 +394,7 @@ impl Render for ServersPage {
                                     .child("Failure Chain")
                                     .on_click(cx.listener(toggle_chain)),
                             )
-                            .child(mini_switch("chain", self.failure_chain).on_click(cx.listener(toggle_chain))),
+                            .child(mini_switch("chain", self.failure_chain).aria_label("Failure Chain").on_click(cx.listener(toggle_chain))),
                     ),
             )
             .child(
@@ -473,31 +473,6 @@ mod tests {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// MiniSwitch. Flex places the knob, so the 1 px border of the off state
-// shifts nothing.
-fn mini_switch(id: &'static str, checked: bool) -> Stateful<Div> {
-    let knob = if checked { 16. } else { 14. };
-    div()
-        .id(id)
-        .w(px(36.))
-        .h(px(20.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(10.))
-        .cursor_pointer()
-        .when(checked, |d| d.bg(rgb(ACCENT)))
-        .when(!checked, |d| d.bg(rgb(SECONDARY)).border_1().border_color(alpha(ACCENT, 0.24)))
-        .child(
-            div()
-                .ml(px(if checked { 18. } else { 2. }))
-                .size(px(knob))
-                .rounded_full()
-                .when(checked, |d| d.bg(rgb(PRIMARY)))
-                .when(!checked, |d| d.bg(TEXT_SECONDARY)),
-        )
-}
 
 // The "Default" and "Needs …" chips on a server row.
 fn chip(text: &'static str, color: u32) -> Div {

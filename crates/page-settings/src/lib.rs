@@ -3,8 +3,8 @@
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, ScrollHandle, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
+    AnyElement, Context, Div, FontWeight, ScrollHandle, Stateful, Window, div, prelude::*, px,
+    relative, rgb, rgba,
 };
 use std::collections::HashSet;
 
@@ -20,8 +20,6 @@ const TEXT_65: u32 = 0xF3F0FAA6;
 const TEXT_ON_ACCENT: u32 = 0x1B1834FF;
 const DIVIDER: u32 = 0xF3F0FA1F;
 const DANGER: u32 = 0xFF6B81FF;
-const THUMB_TOP: u32 = 0xFFFFFFFF;
-const THUMB_BOTTOM: u32 = 0xDDD6ECFF;
 const MEDIA_BASE: u32 = 0x000000FF;
 const BACKGROUND_DEEP: u32 = 0x0B0921FF;
 // Theme.alpha(Theme.accent, a), nazwa = a w setnych.
@@ -392,7 +390,7 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(text_field(text, placeholder, 0.).flex_1())
+                    .child(text_field(text, placeholder, "").w_full().flex_1())
                     .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
@@ -426,7 +424,7 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(SPACING_S))
                     .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_SECONDARY)).child(r.label))
-                    .child(combo(key, text, w))
+                    .child(combo_box(("combo", key), text).w(px(w)))
                     .into_any_element();
             }
             _ => {}
@@ -585,7 +583,7 @@ impl SettingsPage {
                     })
                     .into_any_element()
             }
-            Ctl::Combo(text, w) => combo(key, text, w).into_any_element(),
+            Ctl::Combo(text, w) => combo_box(("combo", key), text).w(px(w)).into_any_element(),
             Ctl::Value(text) => div()
                 .id(("value", key))
                 .h(px(44.))
@@ -603,8 +601,10 @@ impl SettingsPage {
                 .gap(px(SPACING_S))
                 .children(names.iter().enumerate().map(|(i, n)| icon_button(key * 10 + i, n, 34., 15.)))
                 .into_any_element(),
-            Ctl::Slider(ratio, w) => slider(ratio, w).into_any_element(),
-            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, w).into_any_element(),
+            Ctl::Slider(ratio, w) => slider(("slider", key), ratio).w(px(w)).into_any_element(),
+            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, "")
+                .map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() })
+                .into_any_element(),
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
@@ -653,34 +653,6 @@ impl Render for SettingsPage {
 
 fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
-}
-
-// unisic-kit UComboBox, zamkniety.
-fn combo(key: usize, text: &'static str, w: f32) -> Stateful<Div> {
-    div()
-        .id(("combo", key))
-        .w(px(w))
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .pl(px(14.))
-        .pr(px(10.))
-        .rounded(px(RADIUS_M))
-        .bg(rgba(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .hover(|d| d.bg(rgb(TERTIARY)))
-        .cursor_pointer()
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(FONT_M))
-                .text_color(rgba(TEXT_PRIMARY))
-                .child(SharedString::new_static(text)),
-        )
-        .child(icon("chevron-down", 16.))
 }
 
 // unisic-kit UButton; tonal = tertiary z ramka, filled = akcent.
@@ -858,63 +830,6 @@ fn preview(ratio: f32, h: f32, bg: u32) -> Div {
         .bg(rgba(bg))
         .border_1()
         .border_color(rgba(DIVIDER))
-}
-
-// unisic-kit USlider: tor 5 px, kciuk 20 px, margines 10 px z obu stron.
-fn slider(ratio: f32, w: f32) -> Div {
-    let track = w - 20.;
-    div()
-        .relative()
-        .w(px(w))
-        .h(px(30.))
-        .child(
-            div()
-                .absolute()
-                .left(px(10.))
-                .top(px(12.5))
-                .w(px(track))
-                .h(px(5.))
-                .rounded(px(2.5))
-                .bg(rgba(SURFACE_HI))
-                .child(div().w(px(track * ratio)).h_full().rounded(px(2.5)).bg(rgb(ACCENT))),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(track * ratio))
-                .top(px(5.))
-                .size(px(20.))
-                .rounded_full()
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(rgba(THUMB_TOP), 0.),
-                    linear_color_stop(rgba(THUMB_BOTTOM), 1.),
-                )),
-        )
-}
-
-// unisic-kit UTextField, bez edycji.
-fn text_field(text: &'static str, placeholder: &'static str, w: f32) -> Div {
-    let empty = text.is_empty();
-    div()
-        .when(w > 0., |d| d.w(px(w)))
-        .when(w == 0., |d| d.w_full())
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .px(px(14.))
-        .rounded(px(RADIUS_M))
-        .bg(rgba(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .child(
-            div()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(FONT_M))
-                .text_color(rgba(if empty { TEXT_TERTIARY } else { TEXT_PRIMARY }))
-                .child(if empty { placeholder } else { text }),
-        )
 }
 
 const CAPTURE: &[Group] = &[

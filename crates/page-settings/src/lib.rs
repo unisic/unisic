@@ -3,8 +3,8 @@
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, div, prelude::*,
-    px, relative, rgb,
+    AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, WindowAppearance, div, img,
+    prelude::*, px, relative, rgb,
 };
 use std::collections::HashSet;
 
@@ -64,8 +64,8 @@ enum Ctl {
     Dots(&'static [u32], usize),
     // Bez karty: wiersze w kolumnie z podanym odstepem.
     Stack(&'static [Row], f32),
-    // Bez karty: kafle ikon zasobnika 62 px (pierwszy zaznaczony) i kafel "+".
-    Tiles(usize),
+    // Bez karty: kafle ikon zasobnika 62 px (Default zaznaczony, potem TRAY_ICONS) i kafel "+".
+    Tiles,
     // Bez karty: podglad menu zasobnika z TRAY_MENU.
     TrayMenu,
 }
@@ -379,7 +379,10 @@ impl SettingsPage {
                     .children(rows.iter().enumerate().map(|(i, r)| self.row(key * 8 + i, r, cx)))
                     .into_any_element();
             }
-            Ctl::Tiles(n) => return tray_tiles(key, n).into_any_element(),
+            Ctl::Tiles => {
+                let dark = matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark);
+                return tray_tiles(key, dark).into_any_element();
+            }
             Ctl::TrayMenu => return self.tray_menu(key, cx).into_any_element(),
             Ctl::Labeled(text, w) => {
                 return div()
@@ -660,8 +663,11 @@ fn ctl_width(ctl: Ctl) -> f32 {
     }
 }
 
+// Ikony z resources/icons/tray w kolejnosci QDir (po nazwie); App.trayIconThumb barwi je jednym kolorem.
+const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
+
 // Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
-fn tray_tiles(key: usize, n: usize) -> Div {
+fn tray_tiles(key: usize, dark: bool) -> Div {
     let tile = |i: usize, sel: bool| {
         div()
             .id(("tile", key * 16 + i))
@@ -679,8 +685,11 @@ fn tray_tiles(key: usize, n: usize) -> Div {
         .flex()
         .flex_wrap()
         .gap(px(SPACING_S))
-        .children((0..n).map(|i| tile(i, i == 0).child(icon("", 38.))))
-        .child(tile(n, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
+        .child(tile(0, true).child(img("unisic.svg").size(px(38.))))
+        .children(TRAY_ICONS.iter().enumerate().map(|(i, name)| {
+            tile(i + 1, false).child(icon(name, 38.).text_color(rgb(if dark { TRAY_ON_DARK } else { TRAY_ON_LIGHT })))
+        }))
+        .child(tile(TRAY_ICONS.len() + 1, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
 }
 
 fn small_text(text: &'static str, color: Rgba) -> Div {
@@ -1686,7 +1695,7 @@ const APPEARANCE: &[Group] = &[
                     note(
                         "Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.",
                     ),
-                    row("", "", "", Ctl::Tiles(6)),
+                    row("", "", "", Ctl::Tiles),
                     row("", "", "", Ctl::Bare(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.))),
                 ],
                 SPACING_M,

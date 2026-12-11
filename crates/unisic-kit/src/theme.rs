@@ -32,6 +32,9 @@ pub const MODE_OCR: u32 = 0x5AD17A;
 pub const MODE_GIF: u32 = 0xFFB020;
 pub const MODE_VIDEO: u32 = 0xFF4D4D;
 pub const SWATCHES: [u32; 7] = [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
+// Not Theme.qml: AppContext::trayContrastColor, the bundled tray icons' tint on a dark or light desktop.
+pub const TRAY_ON_DARK: u32 = 0xECECEC;
+pub const TRAY_ON_LIGHT: u32 = 0x2B2B2B;
 // Name the skeleton used before the port.
 pub const TEXT: u32 = TEXT_PRIMARY;
 

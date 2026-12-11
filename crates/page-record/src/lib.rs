@@ -1,15 +1,10 @@
 // Strona Record wg unisic/qml/pages/RecordPage.qml: zrodla po lewej, opcje w inspektorze.
-// Prymitywy wspolne z Capture siedza na dole capture.rs.
-use page_capture::{
-    Art, Recent, SourceTile, TEXT_SECONDARY, TEXT_TERTIARY, action_tile, aside_section, combo,
-    divider, inspector, inspector_row, labeled, main_column, mini_switch, page, page_title,
-    recent_strip, section, section_label, segmented, source_tile, txt,
-};
-use unisic_kit::theme::*;
-use gpui::{ClickEvent, Context, Div, Stateful, Window, div, prelude::*, px, rgb, rgba};
+// Geometria zawsze z galezi `compact` QML, jak na Capture.
+const COMPACT: bool = true;
 
-// Theme.danger, paleta "unisic".
-const DANGER: u32 = 0xFF6B81;
+use page_capture::{Art, tile_art};
+use unisic_kit::{kit::*, theme::*};
+use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 
@@ -20,20 +15,21 @@ const GIF_TIPS: [&str; 4] = [
     "Instant replay always saves a video, never a GIF - its length and audio options live in Video mode.",
 ];
 
-const VIDEOS: [Recent; 5] = [
-    Recent { name: "Unisic_2025-06-12_14-05-12.mp4", meta: "Just now · 1920×1080", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-12_13-41-30.mp4", meta: "31 min ago · 1280×720", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-12_09-17-44.webm", meta: "5 h ago · 2560×1440", badge: "WEBM", video: true },
-    Recent { name: "Unisic_2025-06-11_21-02-08.mp4", meta: "Yesterday · 1920×1080", badge: "MP4", video: true },
-    Recent { name: "Unisic_2025-06-11_16-55-19.mp4", meta: "Yesterday · 1366×768", badge: "MP4", video: true },
+// (nazwa, opis, plakietka)
+const VIDEOS: [(&str, &str, &str); 5] = [
+    ("Unisic_2025-06-12_14-05-12.mp4", "Just now · 1920×1080", "MP4"),
+    ("Unisic_2025-06-12_13-41-30.mp4", "31 min ago · 1280×720", "MP4"),
+    ("Unisic_2025-06-12_09-17-44.webm", "5 h ago · 2560×1440", "WEBM"),
+    ("Unisic_2025-06-11_21-02-08.mp4", "Yesterday · 1920×1080", "MP4"),
+    ("Unisic_2025-06-11_16-55-19.mp4", "Yesterday · 1366×768", "MP4"),
 ];
 
-const GIFS: [Recent; 5] = [
-    Recent { name: "Unisic_2025-06-12_14-08-51.gif", meta: "Just now · 640×360", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-12_12-30-02.gif", meta: "1 h ago · 800×450", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-12_11-14-37.gif", meta: "2 h ago · 480×320", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-11_19-48-26.gif", meta: "Yesterday · 720×405", badge: "GIF", video: true },
-    Recent { name: "Unisic_2025-06-10_10-03-55.gif", meta: "10/06/2025 · 600×400", badge: "GIF", video: true },
+const GIFS: [(&str, &str, &str); 5] = [
+    ("Unisic_2025-06-12_14-08-51.gif", "Just now · 640×360", "GIF"),
+    ("Unisic_2025-06-12_12-30-02.gif", "1 h ago · 800×450", "GIF"),
+    ("Unisic_2025-06-12_11-14-37.gif", "2 h ago · 480×320", "GIF"),
+    ("Unisic_2025-06-11_19-48-26.gif", "Yesterday · 720×405", "GIF"),
+    ("Unisic_2025-06-10_10-03-55.gif", "10/06/2025 · 600×400", "GIF"),
 ];
 
 pub struct RecordPage {
@@ -46,6 +42,7 @@ pub struct RecordPage {
     system_audio: bool,
     mic: bool,
     tracks: bool,
+    strip_top: [f32; 1],
 }
 
 impl RecordPage {
@@ -60,31 +57,35 @@ impl RecordPage {
             system_audio: false,
             mic: false,
             tracks: false,
+            strip_top: [0.],
         }
     }
 
-    fn switch(
+    fn switch_row(
         id: &'static str,
+        label: &'static str,
+        sub: &'static str,
         on: bool,
         field: fn(&mut Self) -> &mut bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        mini_switch(
-            id,
-            on,
-            true,
-            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let f = field(this);
-                *f = !*f;
-                cx.notify();
-            }),
-        )
+    ) -> Div {
+        let switch = mini_switch(id, on).aria_label(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            let f = field(this);
+            *f = !*f;
+            cx.notify();
+        }));
+        inspector_row(label, sub, switch)
     }
 }
 
 impl Render for RecordPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let gif = self.mode == 1;
+        let (page_w, page_h) = page_size(window);
+        let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
+        // Zrodla trzy w rzedzie albo jedno pod drugim, sterowanie zawsze w trzech kolumnach, jak w QML.
+        let cell_w = ((w - 2. * 14.) / 3.).floor();
+        let card_w = if w >= 3. * 130. + 2. * 14. { cell_w } else { w.floor() };
 
         let header = div()
             .flex()
@@ -98,136 +99,224 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(txt(13.).text_color(rgba(TEXT_SECONDARY)).child(if gif {
+                    .child(txt(13.).text_color(TEXT_SECONDARY).child(if gif {
                         "Press Screen or Region to start recording an optimized .gif."
                     } else {
                         "Press Screen, Region or Window to start recording to a video file."
                     })),
             )
             .child(
-                segmented("mode", &["Video", "GIF"], self.mode, cx, |this: &mut Self, i| this.mode = i)
-                    .w(px(180.))
-                    .flex_none()
-                    .mt(px(2.)),
+                segmented(
+                    "mode",
+                    &["Video", "GIF"],
+                    Some(self.mode),
+                    cx.listener(|this, ix: &usize, _, cx| {
+                        this.mode = *ix;
+                        cx.notify();
+                    }),
+                )
+                .aria_label("Recording mode")
+                .w(px(180.))
+                .flex_none()
+                .mt(px(2.)),
             );
 
         // Kafle stoja w miejscu; tryb zmienia tylko podpis, skrot i to, czy sa wlaczone.
         let sources = [
-            SourceTile {
-                art: Art::FullScreen,
-                rec: true,
-                title: "Screen",
-                sub: if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" },
-                hotkey: "",
-                bindable: true,
-                enabled: true,
-            },
-            SourceTile {
-                art: Art::Region,
-                rec: true,
-                title: "Region",
-                sub: if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" },
-                hotkey: if gif { "Meta+Shift+G" } else { "Meta+Shift+R" },
-                bindable: true,
-                enabled: true,
-            },
-            SourceTile {
-                art: Art::Window,
-                rec: true,
-                title: "Window",
-                sub: if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" },
-                hotkey: "",
-                bindable: !gif,
-                enabled: !gif,
-            },
+            (
+                "screen",
+                Art::FullScreen,
+                SourceTile {
+                    title: "Screen",
+                    sub: (if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" }).into(),
+                    hotkey: &[],
+                    bindable: true,
+                    sub_lines: 2,
+                    enabled: true,
+                },
+            ),
+            (
+                "region",
+                Art::Region,
+                SourceTile {
+                    title: "Region",
+                    sub: (if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" }).into(),
+                    hotkey: if gif { &["Meta", "Shift", "G"] } else { &["Meta", "Shift", "R"] },
+                    bindable: true,
+                    sub_lines: 2,
+                    enabled: true,
+                },
+            ),
+            (
+                "window",
+                Art::Window,
+                SourceTile {
+                    title: "Window",
+                    sub: (if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" })
+                        .into(),
+                    hotkey: &[],
+                    bindable: !gif,
+                    sub_lines: 2,
+                    enabled: !gif,
+                },
+            ),
         ]
-        .map(source_tile);
+        .map(|(id, art, t)| {
+            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT)
+        });
 
         // Bez nagrywania pauza i stop nie maja czego dotyczyc, wiec sa wylaczone.
         let controls = [
-            action_tile("pause", rgb(ACCENT), "Pause", "Not recording", false),
-            action_tile("stop", rgb(DANGER), "Stop", "Save the file", false),
-            action_tile("media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video", true),
-        ];
+            ("pause", "pause", rgb(ACCENT), "Pause", "Not recording", false),
+            ("stop", "stop", rgb(DANGER), "Stop", "Save the file", false),
+            ("replay", "media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video", true),
+        ]
+        .map(|(id, icon, icon_color, title, sub, enabled)| {
+            let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: &[], enabled };
+            action_tile(id, t, cell_w, COMPACT, window)
+        });
 
-        let main = main_column(
-            "record-main",
-            [
-                header,
-                section("Source", div().flex().gap(px(14.)).children(sources)),
-                section("While recording", div().flex().gap(px(14.)).children(controls)),
-                recent_strip(if gif { &GIFS } else { &VIDEOS }),
-            ],
-        );
+        let recent = (if gif { GIFS } else { VIDEOS }).map(|(name, meta, badge)| Recent {
+            name: name.into(),
+            meta: meta.into(),
+            badge: badge.into(),
+            video: true,
+        });
+        let col = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(header)
+            .child(section("Source", div().flex().flex_wrap().gap(px(14.)).children(sources)))
+            .child(section("While recording", div().flex().gap(px(14.)).children(controls)))
+            .child(recent_strip(
+                "recordRecentGrid",
+                "Recent",
+                "Recent recordings",
+                if gif { "Your GIFs will show up here." } else { "Your recordings will show up here." },
+                &recent,
+                w,
+                page_h - 2. * 20. - self.strip_top[0],
+                qt_line(window),
+            ));
+        // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
+        let main = main_column("record-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         // Tryb podmienia cale grupy wierszy, nigdy pojedyncze wiersze w grupie, ktora zostaje.
-        let options = aside_section(14., 10.).child(section_label(if gif { "GIF options" } else { "Video options" }));
+        let options = inspector_section(COMPACT, true).child(section_label(if gif { "GIF options" } else { "Video options" }));
         let options = if gif {
             options
                 .child(labeled(
                     "Frame rate",
-                    segmented("gif-fps", &FPS, self.gif_fps, cx, |this: &mut Self, i| this.gif_fps = i),
+                    segmented(
+                        "gif-fps",
+                        &FPS,
+                        Some(self.gif_fps),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.gif_fps = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Frame rate"),
                 ))
-                .child(inspector_row("Quality", None, combo("gif-quality", 150., "Best")))
-                .child(inspector_row("Maximum duration", None, combo("gif-max", 104., "30 s")))
+                .child(inspector_row("Quality", "", combo_box("gif-quality", "Best").w(px(150.)).aria_label("Quality")))
+                .child(inspector_row(
+                    "Maximum duration",
+                    "",
+                    combo_box("gif-max", "30 s").w(px(104.)).aria_label("Maximum duration"),
+                ))
         } else {
             options
                 .child(inspector_row(
                     "Format",
-                    None,
-                    segmented("format", &["MP4", "WebM"], self.format, cx, |this: &mut Self, i| this.format = i)
-                        .w(px(140.)),
+                    "",
+                    segmented(
+                        "format",
+                        &["MP4", "WebM"],
+                        Some(self.format),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.format = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Format")
+                    .w(px(140.)),
                 ))
                 .child(labeled(
                     "Frame rate",
-                    segmented("video-fps", &FPS, self.video_fps, cx, |this: &mut Self, i| this.video_fps = i),
+                    segmented(
+                        "video-fps",
+                        &FPS,
+                        Some(self.video_fps),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.video_fps = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .aria_label("Frame rate"),
                 ))
                 .child(inspector_row(
                     "Quality",
-                    Some("Higher is sharper and bigger. 50% is the balanced default."),
-                    combo("video-quality", 104., "50%"),
+                    "Higher is sharper and bigger. 50% is the balanced default.",
+                    combo_box("video-quality", "50%").w(px(104.)).aria_label("Quality"),
                 ))
-                .child(inspector_row("Maximum duration", None, combo("video-max", 104., "0 s")))
+                .child(inspector_row(
+                    "Maximum duration",
+                    "",
+                    combo_box("video-max", "0 s").w(px(104.)).aria_label("Maximum duration"),
+                ))
         };
-        let options = options.child(inspector_row(
-            "Include mouse cursor",
-            None,
-            Self::switch("cursor", self.cursor, |s| &mut s.cursor, cx),
-        ));
+        let options =
+            options.child(Self::switch_row("cursor", "Include mouse cursor", "", self.cursor, |s| &mut s.cursor, cx));
 
-        let more = aside_section(12., 10.).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
+        let more = inspector_section(COMPACT, false).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
         let more = if gif {
             more.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .children(GIF_TIPS.map(|t| txt(12.).text_color(rgba(TEXT_SECONDARY)).child(t))),
+                    .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            more.child(inspector_row(
+            more.child(Self::switch_row(
+                "system-audio",
                 "Record system audio",
-                None,
-                Self::switch("system-audio", self.system_audio, |s| &mut s.system_audio, cx),
+                "",
+                self.system_audio,
+                |s| &mut s.system_audio,
+                cx,
             ))
-            .child(inspector_row("Record microphone", None, Self::switch("mic", self.mic, |s| &mut s.mic, cx)))
+            .child(Self::switch_row("mic", "Record microphone", "", self.mic, |s| &mut s.mic, cx))
             // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
             .child(labeled(
                 "Application audio only",
                 txt(12.)
-                    .text_color(rgba(TEXT_TERTIARY))
+                    .text_color(TEXT_TERTIARY)
                     .child("No application is playing audio. Start playback and it appears here."),
             ))
-            .child(inspector_row(
+            .child(Self::switch_row(
+                "tracks",
                 "Separate audio tracks",
-                Some(
-                    "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
-                ),
-                Self::switch("tracks", self.tracks, |s| &mut s.tracks, cx),
+                "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
+                self.tracks,
+                |s| &mut s.tracks,
+                cx,
             ))
-            .child(inspector_row("Replay length", None, combo("replay", 104., "30 s")))
+            .child(inspector_row(
+                "Replay length",
+                "",
+                combo_box("replay", "30 s").w(px(104.)).aria_label("Replay length"),
+            ))
         };
 
-        page(main, inspector("record-aside", [options, divider(), more]))
+        page(
+            main,
+            inspector("record-aside")
+                .aria_label("Recording options")
+                .child(options)
+                .child(inspector_divider())
+                .child(more),
+        )
     }
 }

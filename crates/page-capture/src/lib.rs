@@ -1,12 +1,12 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+const COMPACT: bool = true;
+
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, ElementId, Font, FontWeight,
-    LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, Stateful,
-    StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb,
-    rgba, size,
+    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, LineCap, LineJoin,
+    PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
+    TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
 
 pub struct CapturePage {
@@ -14,12 +14,13 @@ pub struct CapturePage {
     steps: [bool; 5],
     delay: usize,
     cursor: bool,
+    strip_top: [f32; 1],
 }
 
 impl CapturePage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // Domyslne wartosci z unisic/src/Settings.h.
-        Self { steps: [true, true, false, true, true], delay: 0, cursor: false }
+        Self { steps: [true, true, false, true, true], delay: 0, cursor: false, strip_top: [0.] }
     }
 }
 
@@ -32,15 +33,22 @@ const STEPS: [(&str, &str, bool); 5] = [
     ("Open the editor", "Annotate and share from there", false),
 ];
 
-const RECENT: [Recent; 4] = [
-    Recent { name: "Unisic_2025-06-12_14-12-03.png", meta: "Just now · 1920×1080", badge: "Uploaded", video: false },
-    Recent { name: "Unisic_2025-06-12_13-58-47.png", meta: "14 min ago · 1280×720", badge: "", video: false },
-    Recent { name: "Unisic_2025-06-12_10-22-15.png", meta: "4 h ago · 2560×1440", badge: "", video: false },
-    Recent { name: "Unisic_2025-06-11_18-30-20.png", meta: "Yesterday · 840×560", badge: "", video: false },
+// (nazwa, opis, plakietka)
+const RECENT: [(&str, &str, &str); 4] = [
+    ("Unisic_2025-06-12_14-12-03.png", "Just now · 1920×1080", "Uploaded"),
+    ("Unisic_2025-06-12_13-58-47.png", "14 min ago · 1280×720", ""),
+    ("Unisic_2025-06-12_10-22-15.png", "4 h ago · 2560×1440", ""),
+    ("Unisic_2025-06-11_18-30-20.png", "Yesterday · 840×560", ""),
 ];
 
 impl Render for CapturePage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (page_w, page_h) = page_size(window);
+        let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
+        // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
+        let fits = ((w + 12.) / (130. + 12.)).floor();
+        let per_row: f32 = if fits >= 4. { 4. } else if fits >= 2. { 2. } else { 1. };
+        let card_w = ((w - (per_row - 1.) * 12.) / per_row).floor();
         let header = div()
             .flex()
             .items_end()
@@ -53,7 +61,7 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(txt(13.).text_color(rgba(TEXT_SECONDARY)).child(
+                    .child(txt(13.).text_color(TEXT_SECONDARY).child(
                         "Screenshots open in the editor, where you annotate, then save, copy or upload.",
                     )),
             )
@@ -61,37 +69,57 @@ impl Render for CapturePage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(head_button("Open image", "line-image", None))
-                    .child(head_button("Paste", "line-clipboard", Some("Ctrl V"))),
+                    .child(header_button("openImage", "Open image", "line-image", ""))
+                    .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
-        let shots = [
-            (Art::FullScreen, "Full screen", "Every monitor at once", "Meta+Shift+1"),
-            (Art::Region, "Region", "Select, then annotate live", "Meta+Shift+2"),
-            (Art::Window, "Window", "The active window, frame included", "Meta+Shift+3"),
-            (Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", ""),
-        ]
-        .map(|(art, title, sub, hotkey)| {
-            source_tile(SourceTile { art, rec: false, title, sub, hotkey, bindable: true, enabled: true })
+        let shots: [(&str, Art, &str, &str, &[&str]); 4] = [
+            ("fullScreen", Art::FullScreen, "Full screen", "Every monitor at once", &["Meta", "Shift", "1"]),
+            ("region", Art::Region, "Region", "Select, then annotate live", &["Meta", "Shift", "2"]),
+            ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
+            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
+        ];
+        let shots = shots.map(|(id, art, title, sub, hotkey)| {
+            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled: true };
+            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT)
         });
 
-        let more = [
-            ("line-text-scan", "Copy text", "OCR from a region"),
-            ("line-ruler", "Measure", "Distances and angles"),
-            ("line-film", "Record GIF", "Region, up to 30 s"),
-            ("line-record", "Record video", "Region, MP4"),
-        ]
-        .map(|(name, title, sub)| action_tile(name, rgb(ACCENT), title, sub, true));
+        let more: [(&str, &str, &str, &str, &[&str]); 4] = [
+            ("copyText", "line-text-scan", "Copy text", "OCR from a region", &["Meta", "Shift", "T"]),
+            ("measure", "line-ruler", "Measure", "Distances and angles", &[]),
+            ("recordGif", "line-film", "Record GIF", "Region, up to 30 s", &["Meta", "Shift", "G"]),
+            ("recordVideo", "line-record", "Record video", "Region, MP4", &["Meta", "Shift", "R"]),
+        ];
+        let more = more.map(|(id, icon, title, sub, hotkey)| {
+            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey, enabled: true };
+            action_tile(id, t, card_w, COMPACT, window)
+        });
 
-        let main = main_column(
-            "capture-main",
-            [
-                header,
-                section("Screenshot", div().flex().gap(px(12.)).children(shots)),
-                section("More ways to capture", div().flex().gap(px(12.)).children(more)),
-                recent_strip(&RECENT),
-            ],
-        );
+        let recent = RECENT.map(|(name, meta, badge)| Recent {
+            name: name.into(),
+            meta: meta.into(),
+            badge: badge.into(),
+            video: false,
+        });
+        let col = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .child(header)
+            .child(section("Screenshot", div().flex().flex_wrap().gap(px(12.)).children(shots)))
+            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(12.)).children(more)))
+            .child(recent_strip(
+                "captureRecentGrid",
+                "Recent",
+                "Recent captures",
+                "Your captures will show up here.",
+                &recent,
+                w,
+                page_h - 2. * 20. - self.strip_top[0],
+                qt_line(window),
+            ));
+        // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
+        let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         let mut number = 0;
         let steps = self.steps;
@@ -107,9 +135,20 @@ impl Render for CapturePage {
             } else {
                 step_marker(on, 24., Some(number))
             };
-            let sub_text = txt(12.).text_color(rgba(TEXT_SECONDARY)).overflow_hidden().whitespace_nowrap();
+            let sub_text = txt(12.).text_color(TEXT_SECONDARY).overflow_hidden().whitespace_nowrap();
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
+            let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
+            let switch = mini_switch(("step", i), on).aria_label(name);
+            // Nakladka na samym przelaczniku: jego pole klikniecia wystaje 6 px poza wiersz.
+            let switch = if enabled {
+                switch.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.steps[i] = !this.steps[i];
+                    cx.notify();
+                }))
+            } else {
+                disabled(switch, 1.)
+            };
             div()
                 .flex()
                 .items_center()
@@ -126,18 +165,11 @@ impl Render for CapturePage {
                         .child(field_label(label))
                         .child(sub_text.child(sub)),
                 )
-                .child(mini_switch(
-                    ("step", i),
-                    on,
-                    enabled,
-                    cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.steps[i] = !this.steps[i];
-                        cx.notify();
-                    }),
-                ))
+                .child(switch)
         });
 
-        let after = aside_section(14., 12.)
+        let after = inspector_section(COMPACT, true)
+            .gap(px(12.))
             .child(
                 div()
                     .flex()
@@ -151,7 +183,7 @@ impl Render for CapturePage {
                     )
                     .child(
                         txt(12.)
-                            .text_color(rgba(TEXT_SECONDARY))
+                            .text_color(TEXT_SECONDARY)
                             .child("Runs top to bottom after every screenshot."),
                     ),
             )
@@ -172,26 +204,30 @@ impl Render for CapturePage {
                     .children(step_rows),
             );
 
-        let capture = aside_section(12., 10.)
+        let capture = inspector_section(COMPACT, false)
             .child(section_label("Capture"))
             .child(labeled(
                 "Delay",
-                segmented("delay", &["Off", "3 s", "5 s", "10 s"], self.delay, cx, |this: &mut Self, i| {
-                    this.delay = i
-                }),
+                segmented(
+                    "delay",
+                    &["Off", "3 s", "5 s", "10 s"],
+                    Some(self.delay),
+                    cx.listener(|this, ix: &usize, _, cx| {
+                        this.delay = *ix;
+                        cx.notify();
+                    }),
+                )
+                .aria_label("Delay"),
             ))
             .child(inspector_row(
                 "Include mouse cursor",
-                None,
-                mini_switch(
-                    "cursor",
-                    self.cursor,
-                    true,
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                "",
+                mini_switch("cursor", self.cursor).aria_label("Include mouse cursor").on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
                         this.cursor = !this.cursor;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             ))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
@@ -211,7 +247,7 @@ impl Render for CapturePage {
                     .child(field_label("Repeat last region").min_w_0().truncate()),
             );
 
-        let upload = aside_section(12., 10.)
+        let upload = inspector_section(COMPACT, false)
             .child(
                 div()
                     .flex()
@@ -261,13 +297,14 @@ impl Render for CapturePage {
                                     .flex()
                                     .flex_col()
                                     .child(field_label("catbox.moe").truncate())
-                                    .child(txt(12.).text_color(rgba(TEXT_SECONDARY)).truncate().child("HTTP upload")),
+                                    .child(txt(12.).text_color(TEXT_SECONDARY).truncate().child("HTTP upload")),
                             )
-                            .child(icon("line-chevron-down", 16.).text_color(rgba(TEXT_SECONDARY))),
+                            .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY)),
                     ),
             );
 
         let status = div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(10.))
@@ -300,8 +337,8 @@ impl Render for CapturePage {
                     )
                     .child(
                         txt(11.)
-                            .font_family(MONO)
-                            .text_color(rgba(TEXT_SECONDARY))
+                            .font_family(FONT_MONO)
+                            .text_color(TEXT_SECONDARY)
                             .truncate()
                             .child("KWin ScreenShot2 · PipeWire"),
                     ),
@@ -309,41 +346,18 @@ impl Render for CapturePage {
 
         page(
             main,
-            inspector(
-                "capture-aside",
-                [
-                    after,
-                    divider(),
-                    capture,
-                    divider(),
-                    upload,
-                    // Spycha linie statusu na dol wysokiej kolumny.
-                    div().flex_1(),
-                    status,
-                ],
-            ),
+            inspector("capture-aside")
+                .aria_label("Capture options")
+                .child(after)
+                .child(inspector_divider())
+                .child(capture)
+                .child(inspector_divider())
+                .child(upload)
+                // Spycha linie statusu na dol wysokiej kolumny.
+                .child(div().flex_1())
+                .child(status),
         )
     }
-}
-
-fn head_button(label: &'static str, icon_name: &'static str, key: Option<&'static str>) -> Stateful<Div> {
-    div()
-        .id(label)
-        .h(px(36.))
-        .flex()
-        .items_center()
-        .gap(px(if key.is_some() { 10. } else { 8. }))
-        .pl(px(13.))
-        .pr(px(if key.is_some() { 7. } else { 13. }))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .hover(|d| d.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .cursor_pointer()
-        .child(icon(icon_name, 16.).text_color(rgb(TEXT_PRIMARY)))
-        .child(field_label(label))
-        .when_some(key, |d, k| d.child(kbd(k)))
 }
 
 fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
@@ -359,488 +373,12 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
         .when_some(number, |d, n| {
             d.child(
                 txt(11.)
-                    .font_family(MONO)
+                    .font_family(FONT_MONO)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { rgba(TEXT_SECONDARY) })
+                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY })
                     .child(n.to_string()),
             )
         })
-}
-
-// ---------------------------------------------------------------------------------------------
-// Prymitywy i tokeny, ktorych brak w kit.rs i theme.rs. Wspolne z record.rs; do kit.rs przy scalaniu.
-
-// Tokeny Theme.qml, paleta "unisic".
-pub const BACKGROUND: u32 = 0x100E2C;
-const BACKGROUND_DEEP: u32 = 0x0B0921;
-pub const SURFACE: u32 = 0x1E1B4A;
-pub const SURFACE_TOP: u32 = 0x252158;
-const SURFACE_HI: u32 = 0x221F52;
-pub const TEXT_PRIMARY: u32 = 0xF3F0FA;
-const TEXT_ON_ACCENT: u32 = 0x1B1834;
-const SUCCESS: u32 = 0x7BD88F;
-const REC_DOT: u32 = 0xFF4D4D;
-const REC_BADGE_TEXT: u32 = 0xFFFFFF;
-const MEDIA_BASE: u32 = 0x000000;
-const MEDIA_TEXT: u32 = 0xFFFFFF;
-// Polprzezroczyste, 0xRRGGBBAA dla rgba().
-pub const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-pub const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-const DIVIDER: u32 = 0xF3F0FA1F;
-const REC_BADGE_BG: u32 = 0x000000C7;
-
-// Qt rozwiazuje te nazwy przez fontconfig; gpui nie zna "monospace", a domyslnie bierze Adwaita Sans.
-// shortcut: rodziny z fc-match na tej maszynie, przeniesc do powloki aplikacji przy scalaniu.
-const SANS: &str = "Noto Sans";
-const MONO: &str = "Noto Sans Mono";
-
-/// Theme.alpha(c, a).
-pub fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba { a, ..rgb(c) }
-}
-
-// Qt.lighter mnozy jasnosc HSV; dopoki zaden kanal nie dojdzie do 1, to to samo co mnozenie RGB.
-fn lighter(c: u32, f: f32) -> Rgba {
-    let c = rgb(c);
-    Rgba { r: (c.r * f).min(1.), g: (c.g * f).min(1.), b: (c.b * f).min(1.), a: c.a }
-}
-
-/// Tekst o wysokosci linii jak Text w Qt dla Noto Sans: ceil(ascent + descent).
-pub fn txt(size: f32) -> Div {
-    div().text_size(px(size)).line_height(px((size * 1.362).ceil()))
-}
-
-pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
-    // Absolutnie: kontener strony w main.rs nie ma min_w_0, wiec nazwy plikow bez zawijania
-    // rozpychalyby go poza okno. Usunac, gdy powloka dostanie min_w_0 i min_h_0.
-    div()
-        .size_full()
-        .relative()
-        .child(div().absolute().inset_0().flex().font_family(SANS).child(main).child(aside))
-}
-
-/// Flickable z kolumna strony: marginesy 40 i 20, odstep 18.
-pub fn main_column(id: &'static str, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
-    div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
-        div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
-    )
-}
-
-pub fn section(label: &'static str, body: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(12.)).child(section_label(label)).child(body)
-}
-
-/// PageTitle.qml. Bez letter-spacing -0.52: gpui go nie obsluguje.
-pub fn page_title(text: &'static str) -> Div {
-    txt(26.).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).truncate().child(text)
-}
-
-/// SectionLabel.qml. Bez letter-spacing 0.88: gpui go nie obsluguje.
-pub fn section_label(text: &'static str) -> Div {
-    txt(11.).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_SECONDARY)).child(text.to_uppercase())
-}
-
-/// Etykieta pola 13 px Medium, jak w InspectorRow.qml.
-pub fn field_label(text: &'static str) -> Div {
-    txt(13.).font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT_PRIMARY)).child(text)
-}
-
-pub fn labeled(label: &'static str, body: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(8.)).child(field_label(label)).child(body)
-}
-
-/// Kbd.qml. Tlo to `inset`: PRIMARY, bo w tej palecie rozni sie od SURFACE.
-fn kbd(text: &'static str) -> Div {
-    div()
-        .h(px(22.))
-        .min_w(px(22.))
-        .px(px(5.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.18))
-        .child(
-            txt(11.)
-                .font_family(MONO)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(alpha(TEXT_PRIMARY, 0.85))
-                .child(text),
-        )
-}
-
-/// Link.qml.
-pub fn link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
-    txt(12.)
-        .id(id)
-        .flex_none()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(ACCENT))
-        .hover(|d| d.text_color(lighter(ACCENT, 1.12)))
-        .cursor_pointer()
-        .child(text)
-}
-
-/// MiniSwitch.qml.
-pub fn mini_switch(
-    id: impl Into<ElementId>,
-    on: bool,
-    enabled: bool,
-    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let knob = if on { 16. } else { 14. };
-    div()
-        .id(id)
-        .w(px(36.))
-        .h(px(20.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(10.))
-        // Wylaczony ma 1 px ramki w ukladzie, stad 2 zamiast 3 z QML.
-        .map(|d| {
-            if on {
-                d.pl(px(18.)).bg(rgb(ACCENT))
-            } else {
-                d.pl(px(2.)).bg(rgb(SECONDARY)).border_1().border_color(alpha(ACCENT, 0.24))
-            }
-        })
-        .when(enabled, |d| d.cursor_pointer().on_click(toggle))
-        .child(div().size(px(knob)).rounded_full().bg(if on { rgb(PRIMARY) } else { rgba(TEXT_SECONDARY) }))
-}
-
-/// SegmentedControl.qml.
-pub fn segmented<V: 'static>(
-    id: &'static str,
-    labels: &[&'static str],
-    current: usize,
-    cx: &Context<V>,
-    pick: fn(&mut V, usize),
-) -> Div {
-    div()
-        .h(px(36.))
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(px(9.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .children(labels.iter().enumerate().map(|(i, &label)| {
-            let on = i == current;
-            div()
-                .id((id, i))
-                .flex_1()
-                .min_w_0()
-                .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(px(4.))
-                .rounded(px(6.))
-                .map(|d| if on { d.bg(rgb(SECONDARY)) } else { d.hover(|d| d.bg(rgb(SURFACE_TOP))) })
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    pick(this, i);
-                    cx.notify();
-                }))
-                .child(
-                    txt(12.)
-                        .truncate()
-                        .map(|d| {
-                            if on {
-                                d.font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY))
-                            } else {
-                                d.text_color(rgba(TEXT_SECONDARY))
-                            }
-                        })
-                        .child(label),
-                )
-        }))
-}
-
-/// Lico UComboBox / UValueCombo z kitu; lista sie nie otwiera.
-pub fn combo(id: &'static str, width: f32, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(px(width))
-        .h(px(40.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .hover(|d| d.bg(rgb(TERTIARY)))
-        .cursor_pointer()
-        .child(txt(14.).flex_1().min_w_0().truncate().text_color(rgb(TEXT_PRIMARY)).child(text))
-        .child(icon("chevron-down", 16.).text_color(rgba(TEXT_SECONDARY)))
-}
-
-/// Inspector.qml: kolumna 300 px z wlasnym przewijaniem.
-pub fn inspector(id: &'static str, children: impl IntoIterator<Item = Div>) -> Div {
-    div()
-        .w(px(300.))
-        .h_full()
-        .flex_none()
-        .bg(rgb(SURFACE))
-        .border_l_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .child(
-            div()
-                .id(id)
-                .size_full()
-                .overflow_y_scroll()
-                .child(div().min_h_full().flex().flex_col().children(children)),
-        )
-}
-
-pub fn aside_section(top: f32, gap: f32) -> Div {
-    div().px(px(20.)).pt(px(top)).pb(px(12.)).flex().flex_col().gap(px(gap))
-}
-
-pub fn divider() -> Div {
-    div().h(px(1.)).flex_none().bg(alpha(ACCENT, 0.10))
-}
-
-/// InspectorRow.qml bez trybu `stacked` (zadna strona nie ustawia controlWidth).
-pub fn inspector_row(label: &'static str, sub: Option<&'static str>, control: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(
-            div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(field_label(label)).when_some(sub, |d, s| {
-                d.child(txt(12.).text_color(rgba(TEXT_SECONDARY)).line_clamp(2).text_ellipsis().child(s))
-            }),
-        )
-        .child(div().flex_none().child(control))
-}
-
-fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {
-    if enabled {
-        d.cursor_pointer().hover(|d| d.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-    } else {
-        d.opacity(0.5)
-    }
-}
-
-pub struct SourceTile {
-    pub art: Art,
-    pub rec: bool,
-    pub title: &'static str,
-    pub sub: &'static str,
-    pub hotkey: &'static str,
-    pub bindable: bool,
-    pub enabled: bool,
-}
-
-/// SourceTile.qml w wariancie compact (podpis w dwoch liniach).
-pub fn source_tile(t: SourceTile) -> Stateful<Div> {
-    let keys = keys_of(t.hotkey);
-    let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
-    let hotkey_row = if !keys.is_empty() {
-        hotkey_row.children(keys.into_iter().map(kbd))
-    } else if t.bindable {
-        hotkey_row
-            .child(txt(12.).min_w_0().truncate().text_color(rgba(TEXT_SECONDARY)).child("No hotkey yet,"))
-            .child(link("set-hotkey", "set one"))
-    } else {
-        hotkey_row
-    };
-    div()
-        .id(t.title)
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(10.))
-        .p(px(9.))
-        .pb(px(13.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .map(|d| interactive(d, t.enabled))
-        .child(
-            div()
-                .w_full()
-                .aspect_ratio(220. / 132.)
-                .max_h(px(132.))
-                .rounded(px(8.))
-                .bg(rgb(BACKGROUND))
-                .overflow_hidden()
-                .child(tile_art(t.art, t.rec).size_full()),
-        )
-        .child(
-            div()
-                .px(px(4.))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    txt(14.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .truncate()
-                        .child(t.title),
-                )
-                .child(
-                    txt(13.)
-                        .h(px(36.))
-                        .text_color(rgba(TEXT_SECONDARY))
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(t.sub),
-                ),
-        )
-        .child(hotkey_row)
-}
-
-/// ActionTile.qml w wariancie compact. Bez klawisza: QML chowa go, gdy scisnalby tytul,
-/// a przy 1060x700 sciska go w kazdym kaflu.
-pub fn action_tile(
-    icon_name: &'static str,
-    icon_color: Rgba,
-    title: &'static str,
-    sub: &'static str,
-    enabled: bool,
-) -> Stateful<Div> {
-    div()
-        .id(title)
-        .flex_1()
-        .min_w_0()
-        .h(px(56.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .pl(px(7.))
-        .pr(px(9.))
-        .rounded(px(10.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .map(|d| interactive(d, enabled))
-        .child(
-            div()
-                .size(px(28.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .bg(rgb(SECONDARY))
-                .child(icon(icon_name, 18.).text_color(icon_color)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(
-                    txt(13.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .truncate()
-                        .child(title),
-                )
-                .child(txt(12.).text_color(rgba(TEXT_SECONDARY)).truncate().child(sub)),
-        )
-}
-
-/// Hotkeys.js keysOf: klawisze pierwszego skrotu z listy "A+B, C".
-fn keys_of(hotkey: &str) -> Vec<&str> {
-    let first = hotkey.split(", ").next().unwrap_or("");
-    let mut keys: Vec<&str> = first.split('+').filter(|k| !k.is_empty()).collect();
-    if first.ends_with('+') {
-        keys.push("+");
-    }
-    keys
-}
-
-pub struct Recent {
-    pub name: &'static str,
-    pub meta: &'static str,
-    pub badge: &'static str,
-    pub video: bool,
-}
-
-/// RecentStrip.qml. Miniatury jeszcze sie nie laduja, wiec kazda pokazuje ikone zastepcza.
-// shortcut: jeden rzad po kaflu na element; QML liczy kafle i rzedy z wolnej wysokosci
-// (przy 1060x700: 4 na Capture, 5 na Record). Liczyc tak samo, gdy strona dostanie rozmiar okna.
-pub fn recent_strip(items: &[Recent]) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(section_label("Recent"))
-                .child(link("open-history", "Open History")),
-        )
-        .child(div().flex().gap(px(14.)).children(items.iter().enumerate().map(|(i, it)| {
-            div()
-                .id(("recent", i))
-                .group("recent")
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .cursor_pointer()
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .aspect_ratio(16. / 10.)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.))
-                        .bg(rgb(BACKGROUND))
-                        .border_1()
-                        .border_color(alpha(ACCENT, 0.12))
-                        .group_hover("recent", |s| s.border_color(alpha(ACCENT, 0.45)))
-                        .child(icon(if it.video { "camera-video" } else { "image" }, 24.).text_color(rgba(TEXT_TERTIARY)))
-                        .when(!it.badge.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .left(px(5.))
-                                    .top(px(5.))
-                                    .px(px(6.))
-                                    .py(px(2.))
-                                    .rounded(px(4.))
-                                    .bg(alpha(MEDIA_BASE, 0.72))
-                                    .child(
-                                        txt(10.)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(MEDIA_TEXT))
-                                            .child(it.badge.to_uppercase()),
-                                    ),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .h(px(48.))
-                        .pt(px(8.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(txt(11.).font_family(MONO).text_color(rgb(TEXT_PRIMARY)).truncate().child(it.name))
-                        .child(txt(12.).text_color(rgba(TEXT_SECONDARY)).truncate().child(it.meta)),
-                )
-        })))
 }
 
 #[derive(Clone, Copy)]
@@ -853,7 +391,7 @@ pub enum Art {
 
 /// Scena 220x132 z TileArt.qml, pomniejszona i wysrodkowana jak Loader w SourceTile.qml.
 /// Przycina ja overflow_hidden rodzica, prostokatnie jak clip w QML.
-fn tile_art(art: Art, rec: bool) -> Canvas<()> {
+pub fn tile_art(art: Art, rec: bool) -> Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, cx| {
@@ -1007,7 +545,7 @@ impl Pen {
 
     /// Napisy sceny: 9 px DemiBold monospace, skalowane razem z nia.
     fn shape(&self, window: &Window, text: &'static str, color: Rgba) -> ShapedLine {
-        let font = Font { weight: FontWeight::SEMIBOLD, ..gpui::font(MONO) };
+        let font = Font { weight: FontWeight::SEMIBOLD, ..gpui::font(FONT_MONO) };
         let run = TextRun {
             len: text.len(),
             font,
@@ -1028,7 +566,7 @@ impl Pen {
     fn rec_badge(&self, window: &mut Window, cx: &mut App, x: f32, y: f32) {
         let line = self.shape(window, "00:12", rgb(REC_BADGE_TEXT));
         let w = f32::from(line.width) / self.k;
-        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., rgba(REC_BADGE_BG));
+        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., REC_BADGE_BG);
         self.rect(window, [x + 6., y + 5., 6., 6.], 3., rgb(REC_DOT));
         self.text(window, cx, &line, x + 16., y + 1.5);
     }
@@ -1068,13 +606,6 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_split_like_hotkeys_js() {
-        assert_eq!(keys_of("Meta+Shift+1, Print"), ["Meta", "Shift", "1"]);
-        assert_eq!(keys_of("Ctrl++"), ["Ctrl", "+"]);
-        assert!(keys_of("").is_empty());
-    }
 
     #[test]
     fn dashes_run_on_through_corners() {

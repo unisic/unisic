@@ -1,0 +1,57 @@
+// Jedna strona = jeden plik = jeden widok. Widok powstaje przy nawigacji i ginie
+// przy nastepnej, jak Loader w unisic/qml/Main.qml.
+use gpui::{AnyView, App, AppContext as _};
+
+pub mod capture;
+pub mod clips;
+pub mod edit;
+pub mod history;
+pub mod record;
+pub mod servers;
+pub mod settings;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Page {
+    Capture,
+    Record,
+    Clips,
+    Edit,
+    History,
+    Servers,
+    Settings,
+}
+
+impl Page {
+    pub const RAIL: [Page; 6] = [
+        Page::Capture,
+        Page::Record,
+        Page::Clips,
+        Page::Edit,
+        Page::History,
+        Page::Servers,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::Capture => "Capture",
+            Page::Record => "Record",
+            Page::Clips => "Clips",
+            Page::Edit => "Edit",
+            Page::History => "History",
+            Page::Servers => "Servers",
+            Page::Settings => "Settings",
+        }
+    }
+
+    pub fn view(self, cx: &mut App) -> AnyView {
+        match self {
+            Page::Capture => cx.new(capture::CapturePage::new).into(),
+            Page::Record => cx.new(record::RecordPage::new).into(),
+            Page::Clips => cx.new(clips::ClipsPage::new).into(),
+            Page::Edit => cx.new(edit::EditPage::new).into(),
+            Page::History => cx.new(history::HistoryPage::new).into(),
+            Page::Servers => cx.new(servers::ServersPage::new).into(),
+            Page::Settings => cx.new(settings::SettingsPage::new).into(),
+        }
+    }
+}

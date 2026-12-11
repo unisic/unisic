@@ -1,0 +1,8 @@
+[package]
+name = "unisic-gpui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland"] }

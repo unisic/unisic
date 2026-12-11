@@ -352,12 +352,12 @@ impl Render for ServersPage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("add", "line-plus", "Add custom server").on_click(cx.listener(|this, _, _, cx| {
+                    .child(header_button("add", "Add custom server", "line-plus", "").on_click(cx.listener(|this, _, _, cx| {
                         this.editing = Some(NEW);
                         cx.notify();
                     })))
                     // Opens the system file dialog and imports through the backend.
-                    .child(header_button("import", "folder-open", "Import .sxcu")),
+                    .child(header_button("import", "Import .sxcu", "folder-open", "")),
             );
 
         fn toggle_chain(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
@@ -473,29 +473,6 @@ mod tests {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// HeaderButton, enabled.
-fn header_button(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(13.))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_PRIMARY))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .child(icon(icon_name, 16.))
-        .child(label)
-}
 
 // UIconButton at its default 38 px, 16 px glyph.
 fn icon_button(id: impl Into<ElementId>, icon_name: &'static str) -> Stateful<Div> {

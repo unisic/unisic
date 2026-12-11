@@ -3,7 +3,7 @@
 mod pages;
 
 use gpui::{
-    AnyView, App, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, FocusHandle,
+    AnyView, App, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
     FontWeight, KeyBinding, MouseButton, Pixels, Point, ResizeEdge, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, actions, div, img,
     prelude::*, px, relative, rgb, size,
@@ -15,7 +15,7 @@ use unisic_kit::{kit, theme::*};
 
 actions!(
     unisic,
-    [ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings]
+    [ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch]
 );
 
 // shortcut: reads assets from the source tree, so the binary runs only next to its
@@ -37,6 +37,7 @@ struct Unisic {
     page: Page,
     page_view: AnyView,
     focus: FocusHandle,
+    search: Entity<kit::TextInput>,
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
     press: Option<Point<Pixels>>,
     recording: bool,
@@ -124,32 +125,7 @@ impl Unisic {
             );
 
         // HeaderSearch is 440 px at every width the 880 px minimum allows.
-        let search = div()
-            .occlude()
-            .w(px(440.))
-            .h(px(30.))
-            .flex()
-            .items_center()
-            .pl(px(9.))
-            .pr(px(3.))
-            .rounded(px(8.))
-            .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(alpha(ACCENT, 0.10))
-            .hover(|s| s.border_color(alpha(ACCENT, 0.24)))
-            .cursor(CursorStyle::IBeam)
-            .child(kit::icon("line-search", 15.).text_color(TEXT_SECONDARY))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .mx(px(8.))
-                    .truncate()
-                    .text_size(px(13.))
-                    .text_color(TEXT_SECONDARY)
-                    .child("Search actions, settings and captures"),
-            )
-            .child(kit::kbd("Ctrl K"));
+        let search = kit::header_search(&self.search);
 
         let right = div()
             .flex()
@@ -289,6 +265,9 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.go(Page::History, cx)))
             .on_action(cx.listener(|this, _: &ShowServers, _, cx| this.go(Page::Servers, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| this.go(Page::Settings, cx)))
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.search.update(cx, |s, cx| s.focus_all(window, cx))
+            }))
             .relative()
             .size_full()
             .flex()
@@ -345,7 +324,9 @@ fn main() {
             KeyBinding::new("ctrl-6", ShowServers, None),
             KeyBinding::new("ctrl-7", ShowSettings, None),
             KeyBinding::new("ctrl-,", ShowSettings, None),
+            KeyBinding::new("ctrl-k", FocusSearch, None),
         ]);
+        kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -383,6 +364,7 @@ fn main() {
                         page: start,
                         page_view: start.view(cx),
                         focus,
+                        search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
                         press: None,
                         recording: false,
                     }

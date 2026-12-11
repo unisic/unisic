@@ -84,6 +84,8 @@ pub struct HistoryPage {
     // Row in the filtered list that Shift-click extends the selection from.
     anchor: Option<usize>,
     confirm: Option<Confirm>,
+    // The search field's text, lower-cased: a name or link has to contain it.
+    query: String,
     grid_scroll: ScrollHandle,
 }
 
@@ -95,6 +97,7 @@ impl HistoryPage {
             starred: false,
             uploaded: false,
             anchor: None,
+            query: String::new(),
             confirm: None,
             grid_scroll: ScrollHandle::new(),
         }
@@ -108,6 +111,7 @@ impl HistoryPage {
                 (kind.is_empty() || e.category == kind)
                     && (!self.starred || e.favorite)
                     && (!self.uploaded || !e.url.is_empty())
+                    && [e.file, e.url].iter().any(|s| s.to_lowercase().contains(&self.query))
             })
             .collect()
     }
@@ -488,7 +492,16 @@ impl Render for HistoryPage {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(text_field("", "Search name or link", "magnify").min_w(px(130.)).h(px(36.)))
+                    .child(
+                        text_field("history-search", "", "Search name or link", "magnify")
+                            .on_change(cx.listener(|this, text: &str, _, cx| {
+                                this.query = text.to_lowercase();
+                                this.anchor = None;
+                                cx.notify();
+                            }))
+                            .min_w(px(130.))
+                            .h(px(36.)),
+                    )
                     .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
                         if total == 0 {
                             return disabled(b, 0.45);

@@ -175,12 +175,12 @@ impl ServersPage {
             cx.notify();
         }
         let http = !s.curl;
-        let field = |text: &'static str, placeholder: &'static str| text_field(text, placeholder, "").w_full();
+        let field = |id: &'static str, text: &'static str, placeholder: &'static str| text_field(id, text, placeholder, "").w_full();
         let fields = div()
             .flex()
             .flex_col()
             .gap(px(SPACING_M))
-            .child(labeled("Name", "", field(s.name, "e.g. my-server")))
+            .child(labeled("Name", "", field("name", s.name, "e.g. my-server")))
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
@@ -201,6 +201,7 @@ impl ServersPage {
                     "%file% is replaced by the file name. Without it the address is sent exactly as typed."
                 },
                 text_field(
+                    "url",
                     s.url,
                     if s.curl {
                         "sftp://host/path/  or  https://host/upload/%file%"
@@ -213,8 +214,8 @@ impl ServersPage {
             ))
             .when(http, |d| {
                 d.child(labeled("Request body", "", combo_box("body", BODY, self.body).on_select(assign(cx, |s| &mut s.body)).w_full()))
-                    .child(labeled("File form field name", "", field(s.form_name, "file")))
-                    .child(labeled("Extra form fields (JSON)", "", field(s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
+                    .child(labeled("File form field name", "", field("form-name", s.form_name, "file")))
+                    .child(labeled("Extra form fields (JSON)", "", field("args", s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
             })
             .child(labeled(
                 "URL extractor",
@@ -223,29 +224,29 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                token_field(var_runs(s.url_path), "$text$, $json:files[0].url$ or $regex:…$", "").w_full(),
+                token_field("url-path", s.url_path, var_runs, "$text$, $json:files[0].url$ or $regex:…$", "").w_full(),
             ))
             .when(http && s.imgur, |d| {
-                d.child(labeled("Imgur Client-ID", "", field(s.client_id, "e.g. 1a2b3c4d5e6f7g8"))).child(
+                d.child(labeled("Imgur Client-ID", "", field("client-id", s.client_id, "e.g. 1a2b3c4d5e6f7g8"))).child(
                     div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(
                         "Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery.",
                     ),
                 )
             })
             .when(!s.imgur, |d| {
-                d.child(labeled("Headers (JSON)", "", field(s.headers, r#"e.g. {"Authorization":"Bearer x"}"#)))
+                d.child(labeled("Headers (JSON)", "", field("headers", s.headers, r#"e.g. {"Authorization":"Bearer x"}"#)))
             })
             .when(s.curl, |d| {
-                d.child(labeled("Credentials", "", field(s.user, "user:password (curl -u)")))
+                d.child(labeled("Credentials", "", field("user", s.user, "user:password (curl -u)")))
                     .child(labeled(
                         "S3 region (optional)",
                         "Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object's address unless a public URL base is set. A public object needs the store's own policy or an x-amz-acl header.",
-                        field(s.s3_region, "e.g. eu-central-1"),
+                        field("s3-region", s.s3_region, "e.g. eu-central-1"),
                     ))
                     .child(labeled(
                         "Public URL base (optional)",
                         "Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied.",
-                        field(s.public_base, "https://host/dir/"),
+                        field("public-base", s.public_base, "https://host/dir/"),
                     ))
             });
 

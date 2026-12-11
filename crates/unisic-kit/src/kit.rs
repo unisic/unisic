@@ -3,7 +3,11 @@
 // hover tips are left out on purpose.
 #![allow(dead_code)]
 
-pub use crate::{anim::*, combo::*};
+pub use crate::{
+    anim::*,
+    combo::*,
+    input::{TextField, TextInput, bind_text_keys, header_search, text_field, token_field},
+};
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Svg,
@@ -489,75 +493,6 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
                         .ml(px(-10.))
                         .size(px(20.)),
                 ),
-        )
-}
-
-/// UTextField, static, 260 wide by default: `value` "" shows the placeholder;
-/// `icon_name` "" for none.
-pub fn text_field(
-    value: impl Into<SharedString>,
-    placeholder: impl Into<SharedString>,
-    icon_name: &'static str,
-) -> Div {
-    let value: SharedString = value.into();
-    token_field([(value.as_ref(), false)], placeholder, icon_name)
-}
-
-/// UTextField with a tokenPattern: the runs of its value in order, those marked
-/// true painted as variable pills. No runs (or only empty ones) shows the placeholder.
-pub fn token_field<'a>(
-    runs: impl IntoIterator<Item = (&'a str, bool)>,
-    placeholder: impl Into<SharedString>,
-    icon_name: &'static str,
-) -> Div {
-    let runs: Vec<(SharedString, bool)> = runs
-        .into_iter()
-        .filter(|(t, _)| !t.is_empty())
-        .map(|(t, pill)| (SharedString::from(t.to_string()), pill))
-        .collect();
-    let empty = runs.is_empty();
-    div()
-        .w(px(260.))
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .pl(px(if icon_name.is_empty() { 13. } else { 11. }))
-        .pr(px(13.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .text_size(px(FONT_M))
-        .when(!icon_name.is_empty(), |d| {
-            d.child(icon(icon_name, 15.).text_color(TEXT_TERTIARY))
-        })
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .map(|d| {
-                    if empty {
-                        d.text_color(TEXT_TERTIARY).child(div().min_w_0().truncate().child(placeholder.into()))
-                    } else if let [(text, false)] = runs.as_slice() {
-                        d.text_color(rgb(TEXT_PRIMARY)).child(div().min_w_0().truncate().child(text.clone()))
-                    } else {
-                        d.text_color(rgb(TEXT_PRIMARY)).children(runs.into_iter().map(|(t, pill)| {
-                            // The pill reaches 3 px past the glyphs without moving them.
-                            div().flex_none().child(t).when(pill, |d| {
-                                d.mx(px(-3.))
-                                    .px(px(2.))
-                                    .rounded(px(RADIUS_S))
-                                    .bg(alpha(ACCENT, 0.18))
-                                    .border_1()
-                                    .border_color(alpha(ACCENT, 0.5))
-                            })
-                        }))
-                    }
-                }),
         )
 }
 

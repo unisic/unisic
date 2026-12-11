@@ -355,7 +355,7 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(text_field(text, placeholder, "").w_full().flex_1())
+                    .child(text_field(("path", key), text, placeholder, "").w_full().flex_1())
                     .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
@@ -578,7 +578,7 @@ impl SettingsPage {
                 .children(names.iter().enumerate().map(|(i, n)| icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.))))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => slider(("slider", key), ratio).w(px(w)).into_any_element(),
-            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, "")
+            Ctl::Field(text, placeholder, w) => text_field(("field", key), text, placeholder, "")
                 .map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() })
                 .into_any_element(),
             Ctl::Pair(a, b) => div()

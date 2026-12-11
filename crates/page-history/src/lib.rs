@@ -2,7 +2,8 @@
 // kind filters, a selection bar and two confirmations. Local state only.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ScrollHandle,
+    SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
 };
 
@@ -161,7 +162,15 @@ impl HistoryPage {
         let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
             if !(enabled && live) {
                 // Not kit disabled(): its overlay would eat the click, which QML lets fall through to the thumbnail.
-                return div().id((key, id)).size(px(30.)).flex_none().flex().items_center().justify_center().opacity(0.35).child(icon(name, 16.));
+                return div()
+                    .id((key, id))
+                    .size(px(30.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.35)
+                    .child(icon(name, 16.));
             }
             icon_button((key, id), name, 16., false).size(px(30.)).on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
         };

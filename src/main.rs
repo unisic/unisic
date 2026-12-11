@@ -51,7 +51,7 @@ impl Unisic {
         }
     }
 
-    fn rail_item(&self, page: Page, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn rail_item(&self, page: Page, cx: &mut Context<Self>) -> kit::Animated<Stateful<Div>> {
         let icon = match page {
             Page::Capture => "line-camera",
             Page::Record => "line-record",
@@ -214,7 +214,7 @@ impl Unisic {
 }
 
 /// The 38x30 minimize, maximize and close buttons of the frameless window.
-fn window_button(icon: &'static str, icon_size: f32) -> Stateful<Div> {
+fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<Div>> {
     kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
 

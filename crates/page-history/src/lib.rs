@@ -172,9 +172,12 @@ impl HistoryPage {
         let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
             if !(enabled && live) {
                 // Inert, not disabled(): QML lets the click fall through to the thumbnail.
-                return icon_button_inert((key, id), name, 16.).size(px(30.));
+                return icon_button_inert((key, id), name, 16.).size(px(30.)).into_any_element();
             }
-            icon_button((key, id), name, 16., false).size(px(30.)).on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            icon_button((key, id), name, 16., false)
+                .size(px(30.))
+                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .into_any_element()
         };
         let strip_buttons = vec![
             strip_button("copy", "content-copy", saved, cx),

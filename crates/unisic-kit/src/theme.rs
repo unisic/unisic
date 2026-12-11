@@ -133,6 +133,8 @@ pub const LINEAR: Ease = linear;
 pub const OUT_CUBIC: Ease = out_cubic;
 /// Easing.OutBack with overshoot 1.2: USwitch's knob.
 pub const SWITCH_EASE: Ease = out_back_12;
+/// Easing.OutBack with Qt's default overshoot.
+pub const OUT_BACK: Ease = out_back_qt;
 
 fn linear(t: f32) -> f32 {
     t
@@ -150,6 +152,10 @@ pub fn out_back(t: f32, s: f32) -> f32 {
 
 fn out_back_12(t: f32) -> f32 {
     out_back(t, 1.2)
+}
+
+fn out_back_qt(t: f32) -> f32 {
+    out_back(t, 1.70158)
 }
 
 pub const CHROME_TOP: f32 = 44.;

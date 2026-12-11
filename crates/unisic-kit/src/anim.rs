@@ -64,6 +64,24 @@ pub fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
     Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
 }
 
+/// `c` fully transparent: the start of a fade-in that keeps its hue instead of
+/// passing through black, which a fade from "transparent" would.
+pub fn clear(c: Rgba) -> Rgba {
+    Rgba { a: 0., ..c }
+}
+
+/// `x` eased by `ease` toward `on`, read off a linear 0..1 walk: one tween drives a
+/// colour linearly and a position with its own curve, both from the same clock.
+pub fn eased_toward(on: bool, x: f32, ease: Ease) -> f32 {
+    if on { ease(x) } else { 1. - ease(1. - x) }
+}
+
+/// A background that is clear at rest, `hover` under the pointer and `on` when
+/// selected, at `hovered` and `selected` of the way there.
+pub fn state_bg(selected: f32, hovered: f32, on: Rgba, hover: Rgba) -> Rgba {
+    mix(mix(clear(hover), hover, hovered), on, selected)
+}
+
 /// Builds an `Animated` around any element.
 pub trait AnimateExt: IntoElement + Sized + 'static {
     /// Eases a value toward `target` in `dur`, handing it to `apply` every frame.
@@ -176,10 +194,10 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Hitbox> {
-        // Under the child's own hitbox, so the child's clicks and hovers are untouched.
-        let hitbox = self.hover.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal));
         el.prepaint(window, cx);
-        hitbox
+        // Over the child, so an occluding child does not hide it; Normal lets the
+        // pointer through to the child's own hitbox.
+        self.hover.then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
     fn paint(
@@ -194,6 +212,11 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
     ) {
         el.paint(window, cx);
         if let Some(hitbox) = hitbox.take() {
+            // Content scrolled under a still pointer moves no mouse, so check here too.
+            if hitbox.is_hovered(window) != hovered.get() {
+                hovered.set(!hovered.get());
+                window.request_animation_frame();
+            }
             let hovered = hovered.clone();
             let view = window.current_view();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
@@ -265,5 +288,21 @@ mod tests {
         let m = mix(a, b, 0.5);
         assert_eq!((m.r, m.b, m.a), (0.5, 0.5, 0.5));
         assert!((m.g - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn eased_toward_keeps_the_curve_in_both_directions() {
+        // Off: the walk runs 1 to 0 and the knob still overshoots past its end.
+        assert_eq!((eased_toward(false, 1., SWITCH_EASE), eased_toward(false, 0., SWITCH_EASE)), (1., 0.));
+        assert!(eased_toward(false, 0.2, SWITCH_EASE) < 0.);
+        assert!(eased_toward(true, 0.8, SWITCH_EASE) > 1.);
+    }
+
+    #[test]
+    fn state_bg_selected_hides_hover() {
+        let (on, hover) = (Rgba { r: 1., g: 0., b: 0., a: 1. }, Rgba { r: 0., g: 0., b: 1., a: 0.5 });
+        assert_eq!(state_bg(0., 0., on, hover).a, 0.);
+        assert_eq!(state_bg(0., 1., on, hover), hover);
+        assert_eq!(state_bg(1., 1., on, hover), on);
     }
 }

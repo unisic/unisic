@@ -227,7 +227,8 @@ pub fn button(
     icon_name: &'static str,
     variant: Variant,
     compact: bool,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
+    let id = id.into();
     let label = label.into();
     let fg = rgb(match variant {
         Variant::Filled => TEXT_ON_ACCENT,
@@ -252,8 +253,9 @@ pub fn button(
         (_, true) => 16.,
         _ => 18.,
     };
+    let rest = if variant == Variant::Ghost { clear(hover) } else { rgb(base) };
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Button)
         .h(px(if compact { 34. } else { 42. }))
         .px(px(pad_x))
@@ -263,7 +265,6 @@ pub fn button(
         .justify_center()
         .gap(px(7.))
         .rounded_full()
-        .when(variant != Variant::Ghost, |d| d.bg(rgb(base)))
         .when(bordered, |d| {
             d.border_1().border_color(if variant == Variant::Outline {
                 alpha(ACCENT, 0.14)
@@ -277,7 +278,6 @@ pub fn button(
         .when(variant == Variant::Danger, |d| {
             d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))
         })
-        .hover(move |s| s.bg(hover))
         .cursor_pointer()
         .whitespace_nowrap()
         .text_color(fg)
@@ -291,6 +291,7 @@ pub fn button(
             d.child(icon(icon_name, icon_size).text_color(fg))
         })
         .when(!label.is_empty(), |d| d.child(label))
+        .fade(id, 0., ANIM_FAST, move |d, _, h| d.bg(mix(rest, hover, h)))
 }
 
 /// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`,
@@ -300,10 +301,12 @@ pub fn icon_button(
     icon_name: &'static str,
     icon_size: f32,
     active: bool,
-) -> Stateful<Div> {
-    icon_button_face(id, icon_name, icon_size, active)
+) -> Animated<Stateful<Div>> {
+    let id = id.into();
+    let hover = alpha(ACCENT, 0.16);
+    icon_button_face(id.clone(), icon_name, icon_size, active)
         .cursor_pointer()
-        .when(!active, |d| d.hover(|s| s.bg(alpha(ACCENT, 0.16))))
+        .fade(id, 0., ANIM_FAST, move |d, _, h| if active { d } else { d.bg(mix(clear(hover), hover, h)) })
 }
 
 /// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
@@ -331,7 +334,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
 }
 
 /// ToolChip, 40x40: the editor and capture tool buttons.
-pub fn tool_chip(icon_name: &'static str, active: bool) -> Stateful<Div> {
+pub fn tool_chip(icon_name: &'static str, active: bool) -> Animated<Stateful<Div>> {
     div()
         .id(icon_name)
         .size(px(40.))
@@ -341,26 +344,20 @@ pub fn tool_chip(icon_name: &'static str, active: bool) -> Stateful<Div> {
         .justify_center()
         .rounded(px(RADIUS_M))
         .cursor_pointer()
-        .map(|d| {
-            if active {
-                d.bg(rgb(ACCENT))
-            } else {
-                d.hover(|s| s.bg(alpha(ACCENT, 0.18)))
-            }
-        })
         .child(icon(icon_name, 18.).text_color(rgb(if active {
             TEXT_ON_ACCENT
         } else {
             TEXT_PRIMARY
         })))
+        .fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))))
 }
 
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border
 /// included, without moving its neighbours. That is selection state, not hover.
-pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Stateful<Div> {
-    let (inset, size, border) = if active { (-1.56, 29.12, 3.36) } else { (0., 26., 1.) };
+pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Animated<Stateful<Div>> {
+    let id = id.into();
     div()
-        .id(id)
+        .id(id.clone())
         .relative()
         .flex_none()
         .size(px(26.))
@@ -368,18 +365,22 @@ pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Stateful
         .role(Role::Button)
         .aria_label(format!("#{color:06x}"))
         .aria_toggled(toggled(active))
-        .child(
-            div()
-                .absolute()
-                .left(px(inset))
-                .top(px(inset))
-                .size(px(size))
-                .rounded_full()
-                .bg(rgb(color))
-                .border(px(border))
-                .border_color(if active { rgb(ACCENT) } else { TEXT_25 })
-                .when(!active, |d| d.hover(|s| s.border_color(TEXT_65))),
-        )
+        .fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+            // Border colour fades; the scale eases OutBack; the border width snaps.
+            let scale = 1. + 0.12 * eased_toward(active, t, OUT_BACK);
+            let size = 26. * scale;
+            d.child(
+                div()
+                    .absolute()
+                    .left(px((26. - size) / 2.))
+                    .top(px((26. - size) / 2.))
+                    .size(px(size))
+                    .rounded_full()
+                    .bg(rgb(color))
+                    .border(px(if active { 3. } else { 1. } * scale))
+                    .border_color(mix(mix(TEXT_25, TEXT_65, h), rgb(ACCENT), t)),
+            )
+        })
 }
 
 fn toggled(checked: bool) -> Toggled {
@@ -387,80 +388,70 @@ fn toggled(checked: bool) -> Toggled {
 }
 
 /// USwitch, 50x30. Name it with `.aria_label`, act with `.on_click`.
-pub fn switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
+pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>> {
+    let id = id.into();
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Switch)
         .aria_toggled(toggled(checked))
         .w(px(50.))
         .h(px(30.))
         .flex_none()
-        .p(px(2.))
-        .flex()
-        .items_center()
-        .when(checked, |d| d.justify_end())
         .rounded_full()
-        .bg(rgb(if checked { ACCENT } else { SURFACE_HI }))
         .border_1()
-        .map(|d| {
-            if checked {
-                d.border_color(rgb(ACCENT))
-            } else {
-                d.border_color(DIVIDER)
-            }
-        })
+        .border_color(if checked { rgb(ACCENT) } else { DIVIDER })
         .cursor_pointer()
-        .child(thumb().size(px(24.)))
+        .ease_to(id, f32::from(u8::from(checked)), ANIM_MED, LINEAR, move |d, t| {
+            let x = eased_toward(checked, t, SWITCH_EASE);
+            d.bg(mix(rgb(SURFACE_HI), rgb(ACCENT), t))
+                .child(thumb().absolute().top(px(2.)).left(px(2. + 20. * x)).size(px(24.)))
+        })
 }
 
 /// MiniSwitch, 36x20: the inspector and list switch. The padding cancelled by the
 /// margin is MouseArea's -6 margin, a larger hit area. Name it with `.aria_label`.
 /// Disabled, use `mini_switch_inert`: that margin reaches past its row's `disabled()` layer.
-pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
+pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>> {
     mini_switch_inert(id, checked).p(px(6.)).m(px(-6.)).cursor_pointer()
 }
 
 /// A disabled MiniSwitch: no hit margin and no pointer, so nothing around it reacts.
 /// Give it no listener; QML dims the row, not the switch.
-pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
-    let knob = if checked { 16. } else { 14. };
-    div()
-        .id(id)
-        .role(Role::Switch)
-        .aria_toggled(toggled(checked))
-        .flex_none()
-        .child(
-            div()
-                .relative()
-                .w(px(36.))
-                .h(px(20.))
-                .rounded(px(10.))
-                .map(|d| {
-                    if checked {
-                        d.bg(rgb(ACCENT))
-                    } else {
-                        d.bg(rgb(SECONDARY))
-                            .border_1()
-                            .border_color(alpha(ACCENT, 0.24))
-                    }
-                })
-                // Offsets count from inside the 1 px border the unchecked state has.
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(2.))
-                        .left(px(if checked { 18. } else { 2. }))
-                        .size(px(knob))
-                        .rounded_full()
-                        .map(|d| {
-                            if checked {
-                                d.bg(rgb(PRIMARY))
-                            } else {
-                                d.bg(TEXT_SECONDARY)
-                            }
-                        }),
-                ),
-        )
+pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>> {
+    let id = id.into();
+    div().id(id.clone()).role(Role::Switch).aria_toggled(toggled(checked)).flex_none().ease_to(
+        id,
+        f32::from(u8::from(checked)),
+        ANIM_FAST,
+        LINEAR,
+        move |d, t| {
+            // QML eases only the track colour and the knob's x; size, knob colour
+            // and the border (drawn here in the track colour when off) snap.
+            let x = eased_toward(checked, t, OUT_CUBIC);
+            let track = mix(rgb(SECONDARY), rgb(ACCENT), t);
+            let knob = if checked { 16. } else { 14. };
+            d.child(
+                div()
+                    .relative()
+                    .w(px(36.))
+                    .h(px(20.))
+                    .rounded(px(10.))
+                    .bg(track)
+                    .border_1()
+                    .border_color(if checked { track } else { alpha(ACCENT, 0.24) })
+                    // Offsets count from inside the border: QML's x 3..18 and y (20 - knob) / 2.
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px((20. - knob) / 2. - 1.))
+                            .left(px(2. + 15. * x))
+                            .size(px(knob))
+                            .rounded_full()
+                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY }),
+                    ),
+            )
+        },
+    )
 }
 
 /// USlider, 220x30 by default; `ratio` is the filled share, 0 to 1.
@@ -666,21 +657,20 @@ pub fn segmented(
                 .text_size(px(FONT_S))
                 .map(|d| {
                     if on {
-                        d.bg(rgb(SECONDARY))
-                            .text_color(rgb(TEXT_PRIMARY))
-                            .font_weight(FontWeight::SEMIBOLD)
+                        d.text_color(rgb(TEXT_PRIMARY)).font_weight(FontWeight::SEMIBOLD)
                     } else {
                         d.text_color(TEXT_SECONDARY)
-                            .hover(|s| s.bg(rgb(SURFACE_TOP)))
                     }
                 })
                 .child(div().truncate().child(label))
                 .on_click(move |_, window, cx| on_pick(&ix, window, cx))
+                // QML has no sliding highlight: each segment fades its own colour.
+                .fade(ix, f32::from(u8::from(on)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))
         }))
 }
 
 /// SidebarItem, stacked, with the overrides Main.qml's RailItem gives it.
-pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) -> Stateful<Div> {
+pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) -> Animated<Stateful<Div>> {
     div()
         .id(label)
         .w(px(60.))
@@ -694,13 +684,6 @@ pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) 
         .px(px(SPACING_XS))
         .rounded(px(10.))
         .cursor_pointer()
-        .map(|d| {
-            if active {
-                d.bg(rgb(SECONDARY))
-            } else {
-                d.hover(|s| s.bg(rgb(SURFACE_TOP)))
-            }
-        })
         .child(icon(icon_name, 20.).map(|i| {
             if active {
                 i.text_color(rgb(ACCENT))
@@ -724,6 +707,7 @@ pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) 
                 })
                 .child(label),
         )
+        .fade(label, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))
 }
 
 /// SettingsPage's SettingRow card. `icon_name` "" drops the tile. An unavailable row
@@ -1034,11 +1018,14 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
 
 /// The tiles' shared look: SURFACE_TOP and a stronger border on hover, half opacity
 /// when disabled.
-pub fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {
+pub fn interactive(mut d: Stateful<Div>, enabled: bool) -> Animated<Stateful<Div>> {
+    let id = d.interactivity().element_id.clone().expect("a tile has an id");
     if enabled {
-        d.cursor_pointer().hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(ACCENT_32))
+        d.cursor_pointer().fade(id, 0., ANIM_FAST, |d, _, h| {
+            d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(ACCENT_10, ACCENT_32, h))
+        })
     } else {
-        d.opacity(0.5)
+        d.opacity(0.5).ease_to(id, 0., ANIM_FAST, LINEAR, |d, _| d)
     }
 }
 
@@ -1069,7 +1056,7 @@ pub fn action_tile(
     width: f32,
     compact: bool,
     window: &Window,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
     let icon_x = if compact { 8. } else { 10. };
     let icon_w = if compact { 28. } else { 34. };
     let gap = if compact { 8. } else { 12. };
@@ -1144,7 +1131,7 @@ pub fn source_tile(
     art: impl FnOnce(f32) -> Div,
     width: f32,
     compact: bool,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
     let art_w = width - 20.;
     let art_h = if compact { (art_w * 132. / 220.).round().min(132.) } else { 132. };
     let k = (art_w / 220.).min(art_h / 132.).min(1.);
@@ -1376,11 +1363,12 @@ pub fn header_button(
     label: impl Into<SharedString>,
     icon_name: &'static str,
     kbd_text: &'static str,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
+    let id = id.into();
     let label = label.into();
     let has_kbd = !kbd_text.is_empty();
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::Button)
         .aria_label(label.clone())
         .text_color(rgb(TEXT_PRIMARY))
@@ -1392,10 +1380,7 @@ pub fn header_button(
         .pl(px(13.))
         .pr(px(if has_kbd { 7. } else { 13. }))
         .rounded(px(8.))
-        .bg(rgb(SURFACE))
         .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
         .cursor_pointer()
         .whitespace_nowrap()
         .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, 16.)))
@@ -1406,6 +1391,9 @@ pub fn header_button(
                 .child(label),
         )
         .when(has_kbd, |d| d.child(kbd(kbd_text)))
+        .fade(id, 0., ANIM_FAST, |d, _, h| {
+            d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(alpha(ACCENT, 0.14), ACCENT_32, h))
+        })
 }
 
 #[cfg(test)]

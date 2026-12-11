@@ -3,38 +3,10 @@
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, ScrollHandle, Stateful, Window, div, prelude::*, px,
-    relative, rgb, rgba,
+    AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, div, prelude::*,
+    px, relative, rgb,
 };
 use std::collections::HashSet;
-
-// Tokeny Theme.qml (paleta "unisic") spoza theme.rs, jako 0xRRGGBBAA dla rgba().
-const SURFACE: u32 = 0x1E1B4AFF;
-const SURFACE_TOP: u32 = 0x252158FF;
-const SURFACE_HI: u32 = 0x221F52FF;
-const TEXT_PRIMARY: u32 = 0xF3F0FAFF;
-const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-const DIVIDER: u32 = 0xF3F0FA1F;
-const DANGER: u32 = 0xFF6B81FF;
-const MEDIA_BASE: u32 = 0x000000FF;
-const BACKGROUND_DEEP: u32 = 0x0B0921FF;
-// Theme.alpha(Theme.accent, a), nazwa = a w setnych.
-const ACCENT_10: u32 = 0xC8ACD61A;
-const ACCENT_12: u32 = 0xC8ACD61F;
-const ACCENT_14: u32 = 0xC8ACD624;
-const ACCENT_18: u32 = 0xC8ACD62E;
-const ACCENT_45: u32 = 0xC8ACD673;
-const ACCENT_FULL: u32 = 0xC8ACD6FF;
-
-const RADIUS_S: f32 = 8.;
-const RADIUS_M: f32 = 12.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_L: f32 = 20.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -81,7 +53,7 @@ enum Ctl {
     // Bez karty: etykieta i combo w jednym rzedzie.
     Labeled(&'static str, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
-    Note(u32),
+    Note(Rgba),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
     Keys(&'static str),
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
@@ -179,13 +151,13 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(26.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba(TEXT_PRIMARY))
+                    .text_color(rgb(TEXT_PRIMARY))
                     .child("Settings"),
             )
             .child(
                 div()
                     .text_size(px(13.))
-                    .text_color(rgba(TEXT_SECONDARY))
+                    .text_color(TEXT_SECONDARY)
                     .child("Browse by category, or search every option at once."),
             );
         let search = div()
@@ -197,11 +169,11 @@ impl SettingsPage {
             .gap(px(7.))
             .pl(px(12.))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE_HI))
+            .bg(rgb(SURFACE_HI))
             .border_1()
-            .border_color(rgba(DIVIDER))
+            .border_color(DIVIDER)
             .child(icon("magnify", 15.))
-            .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_TERTIARY)).child("Search settings…"));
+            .child(div().text_size(px(FONT_M)).text_color(TEXT_TERTIARY).child("Search settings…"));
         div()
             .flex()
             .items_end()
@@ -230,7 +202,7 @@ impl SettingsPage {
             .pl(px(12.))
             .rounded(px(RADIUS_S))
             .when(active, |d| d.bg(rgb(SECONDARY)))
-            .when(!active, |d| d.hover(|d| d.bg(rgba(SURFACE_TOP))))
+            .when(!active, |d| d.hover(|d| d.bg(rgb(SURFACE_TOP))))
             .cursor_pointer()
             .child(icon(icon_name, 16.))
             .child(
@@ -241,7 +213,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(13.))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(rgba(if active { TEXT_PRIMARY } else { TEXT_SECONDARY }))
+                    .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY })
                     .child(label),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -261,7 +233,7 @@ impl SettingsPage {
             .items_center()
             .pl(px(38.))
             .rounded(px(RADIUS_S))
-            .hover(|d| d.bg(rgba(SURFACE_TOP)))
+            .hover(|d| d.bg(rgb(SURFACE_TOP)))
             .cursor_pointer()
             .when(active, |d| {
                 d.child(div().absolute().left(px(28.)).top(px(6.)).w(px(2.)).h(px(18.)).rounded(px(1.)).bg(rgb(ACCENT)))
@@ -274,7 +246,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(FONT_S))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_SECONDARY) })
+                    .text_color(if active { rgb(ACCENT) } else { TEXT_SECONDARY })
                     .child(title),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -389,7 +361,7 @@ impl SettingsPage {
                     .when(!r.label.is_empty(), |d| d.h(px(40.)))
                     .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
                     .when(!r.label.is_empty(), |d| {
-                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgba(TEXT_PRIMARY)).child(r.label))
+                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
                     .children(self.control(key, *c, true, cx))
                     .into_any_element();
@@ -409,7 +381,7 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
-                    .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_SECONDARY)).child(r.label))
+                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(r.label))
                     .child(combo_box(("combo", key), text).w(px(w)))
                     .into_any_element();
             }
@@ -435,7 +407,7 @@ impl SettingsPage {
                             .truncate()
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba(TEXT_PRIMARY))
+                            .text_color(rgb(TEXT_PRIMARY))
                             .when(!on, |d| d.opacity(0.5))
                             .child(r.label),
                     )
@@ -445,7 +417,7 @@ impl SettingsPage {
                 d.child(
                     div()
                         .text_size(px(FONT_S))
-                        .text_color(rgba(if warn { DANGER } else { TEXT_SECONDARY }))
+                        .text_color(if warn { rgb(DANGER) } else { TEXT_SECONDARY })
                         .child(detail),
                 )
             });
@@ -457,7 +429,7 @@ impl SettingsPage {
                 .items_center()
                 .justify_center()
                 .rounded(px(RADIUS_S))
-                .bg(rgba(ACCENT_14))
+                .bg(ACCENT_14)
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
@@ -490,9 +462,9 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE))
+            .bg(rgb(SURFACE))
             .border_1()
-            .border_color(rgba(ACCENT_10))
+            .border_color(ACCENT_10)
             .child(head)
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
             .when_some(
@@ -511,15 +483,15 @@ impl SettingsPage {
             .max_w(px(360.))
             .p(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE_HI))
+            .bg(rgb(SURFACE_HI))
             .border_1()
-            .border_color(rgba(DIVIDER))
+            .border_color(DIVIDER)
             .children(TRAY_MENU.iter().enumerate().map(|(i, &(icon_name, label, group, locked))| {
                 let id = key * 32 + i;
                 let shown = locked || !self.flipped.contains(&id);
                 let starts = i > 0 && TRAY_MENU[i - 1].2 != group;
                 div()
-                    .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(rgba(DIVIDER))))
+                    .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(DIVIDER)))
                     .child(
                         div()
                             .id(("tray", id))
@@ -536,13 +508,13 @@ impl SettingsPage {
                                     .min_w(px(0.))
                                     .truncate()
                                     .text_size(px(FONT_M))
-                                    .text_color(rgba(TEXT_PRIMARY))
+                                    .text_color(rgb(TEXT_PRIMARY))
                                     .when(!shown, |d| d.line_through().opacity(0.4))
                                     .child(label),
                             )
                             .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
                             .when(!locked, |d| {
-                                d.hover(|d| d.bg(rgba(ACCENT_18))).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                d.hover(|d| d.bg(ACCENT_18)).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.flipped.remove(&id) {
                                         this.flipped.insert(id);
                                     }
@@ -576,7 +548,7 @@ impl SettingsPage {
                 .flex()
                 .items_center()
                 .text_size(px(FONT_M))
-                .text_color(rgba(TEXT_SECONDARY))
+                .text_color(TEXT_SECONDARY)
                 .hover(|d| d.text_color(rgb(ACCENT)))
                 .cursor_pointer()
                 .child(text)
@@ -650,9 +622,9 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
         .items_center()
         .gap(px(SPACING_L))
         .rounded(px(RADIUS_M))
-        .bg(rgba(ACCENT_12))
+        .bg(ACCENT_12)
         .border_1()
-        .border_color(rgba(ACCENT_45))
+        .border_color(ACCENT_45)
         .child(
             div()
                 .flex_1()
@@ -660,8 +632,8 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .flex()
                 .flex_col()
                 .gap(px(3.))
-                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_PRIMARY)).child(r.label))
-                .child(div().text_size(px(FONT_S)).text_color(rgba(TEXT_SECONDARY)).child(r.help)),
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(r.help)),
         )
         .child(button(("button", key), text, icon_name, Variant::Filled, false))
 }
@@ -693,9 +665,9 @@ fn tray_tiles(key: usize, n: usize) -> Div {
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_M))
-            .bg(rgba(if sel { ACCENT_18 } else { SURFACE_HI }))
+            .bg(if sel { ACCENT_18 } else { rgb(SURFACE_HI) })
             .border(px(if sel { 2. } else { 1. }))
-            .border_color(if sel { rgb(ACCENT).into() } else { rgba(DIVIDER) })
+            .border_color(if sel { rgb(ACCENT) } else { DIVIDER })
             .cursor_pointer()
     };
     div()
@@ -703,11 +675,11 @@ fn tray_tiles(key: usize, n: usize) -> Div {
         .flex_wrap()
         .gap(px(SPACING_S))
         .children((0..n).map(|i| tile(i, i == 0).child(icon("", 38.))))
-        .child(tile(n, false).text_size(px(30.)).text_color(rgba(TEXT_SECONDARY)).child("+"))
+        .child(tile(n, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
 }
 
-fn small_text(text: &'static str, color: u32) -> Div {
-    div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
+fn small_text(text: &'static str, color: Rgba) -> Div {
+    div().w_full().text_size(px(FONT_S)).text_color(color).child(text)
 }
 
 // Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
@@ -717,9 +689,9 @@ fn preview(ratio: f32, h: f32, bg: u32) -> Div {
         .when(ratio > 0., |d| d.aspect_ratio(1. / ratio))
         .when(ratio == 0., |d| d.h(px(h)))
         .rounded(px(RADIUS_M))
-        .bg(rgba(bg))
+        .bg(rgb(bg))
         .border_1()
-        .border_color(rgba(DIVIDER))
+        .border_color(DIVIDER)
 }
 
 const CAPTURE: &[Group] = &[

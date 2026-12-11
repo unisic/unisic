@@ -476,7 +476,7 @@ impl Render for HistoryPage {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(text_field("magnify", "Search name or link").w(px(260.)).min_w(px(130.)).h(px(36.)))
+                    .child(text_field("", "Search name or link", "magnify").min_w(px(130.)).h(px(36.)))
                     .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
                         if total == 0 {
                             return disabled(b, 0.45);
@@ -677,24 +677,6 @@ fn seg_width(window: &Window) -> f32 {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// UTextField, empty and unfocused: gpui has no text input yet, so it shows
-// its placeholder and takes no typing.
-fn text_field(icon_name: &'static str, placeholder: &'static str) -> Div {
-    div()
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .pl(px(11.))
-        .pr(px(13.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .child(icon(icon_name, 15.))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(TEXT_TERTIARY).child(placeholder))
-}
 
 // SegmentedControl; the caller sizes it and hands in `segment`s.
 fn segmented(width: f32, segments: Vec<Stateful<Div>>) -> Div {

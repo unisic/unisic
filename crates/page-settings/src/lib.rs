@@ -15,9 +15,6 @@ const SURFACE_HI: u32 = 0x221F52FF;
 const TEXT_PRIMARY: u32 = 0xF3F0FAFF;
 const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
 const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-const TEXT_25: u32 = 0xF3F0FA40;
-const TEXT_65: u32 = 0xF3F0FAA6;
-const TEXT_ON_ACCENT: u32 = 0x1B1834FF;
 const DIVIDER: u32 = 0xF3F0FA1F;
 const DANGER: u32 = 0xFF6B81FF;
 const MEDIA_BASE: u32 = 0x000000FF;
@@ -26,14 +23,9 @@ const BACKGROUND_DEEP: u32 = 0x0B0921FF;
 const ACCENT_10: u32 = 0xC8ACD61A;
 const ACCENT_12: u32 = 0xC8ACD61F;
 const ACCENT_14: u32 = 0xC8ACD624;
-const ACCENT_16: u32 = 0xC8ACD629;
 const ACCENT_18: u32 = 0xC8ACD62E;
 const ACCENT_45: u32 = 0xC8ACD673;
-const ACCENT_55: u32 = 0xC8ACD68C;
 const ACCENT_FULL: u32 = 0xC8ACD6FF;
-// Qt.lighter(c, 1.12): hover przycisku UButton.
-const ACCENT_LIGHTER: u32 = 0xE0C1F0FF;
-const TERTIARY_LIGHTER: u32 = 0x4B449CFF;
 
 const RADIUS_S: f32 = 8.;
 const RADIUS_M: f32 = 12.;
@@ -104,12 +96,6 @@ enum Ctl {
     Tiles(usize),
     // Bez karty: podglad menu zasobnika z TRAY_MENU.
     TrayMenu,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Filled,
-    Tonal,
 }
 
 #[derive(Clone, Copy)]
@@ -391,7 +377,7 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(SPACING_M))
                     .child(text_field(text, placeholder, "").w_full().flex_1())
-                    .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
+                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
             Ctl::Bare(c) | Ctl::End(c) => {
@@ -511,7 +497,7 @@ impl SettingsPage {
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
             .when_some(
                 match r.ctl {
-                    Ctl::Keys(list) => Some(shortcut_list(key, list)),
+                    Ctl::Keys(list) => Some(shortcut_list(("keys", key), list, r.label)),
                     _ => None,
                 },
                 |d, l| d.child(l.when(!on, |d| d.opacity(0.45))),
@@ -595,11 +581,11 @@ impl SettingsPage {
                 .cursor_pointer()
                 .child(text)
                 .into_any_element(),
-            Ctl::Button(text, icon_name, variant, w) => button(key, text, icon_name, variant, true).min_w(px(w)).into_any_element(),
+            Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true).min_w(px(w)).into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                .children(names.iter().enumerate().map(|(i, n)| icon_button(key * 10 + i, n, 34., 15.)))
+                .children(names.iter().enumerate().map(|(i, n)| icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.))))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => slider(("slider", key), ratio).w(px(w)).into_any_element(),
             Ctl::Field(text, placeholder, w) => text_field(text, placeholder, "")
@@ -617,7 +603,7 @@ impl SettingsPage {
             Ctl::Dots(colors, active) => div()
                 .flex()
                 .gap(px(6.))
-                .children(colors.iter().enumerate().map(|(i, &c)| color_dot(key * 8 + i, c, i == active)))
+                .children(colors.iter().enumerate().map(|(i, &c)| color_dot(("dot", key * 8 + i), c, i == active)))
                 .into_any_element(),
             _ => return None,
         })
@@ -655,45 +641,6 @@ fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
 }
 
-// unisic-kit UButton; tonal = tertiary z ramka, filled = akcent.
-fn button(key: usize, text: &'static str, icon_name: &'static str, variant: Variant, compact: bool) -> Stateful<Div> {
-    let filled = variant == Variant::Filled;
-    div()
-        .id(("button", key))
-        .h(px(if compact { 34. } else { 42. }))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if compact { 14. } else { 20. }))
-        .rounded_full()
-        .bg(rgb(if filled { ACCENT } else { TERTIARY }))
-        .when(!filled, |d| d.border_1().border_color(rgba(DIVIDER)))
-        .hover(move |d| d.bg(rgba(if filled { ACCENT_LIGHTER } else { TERTIARY_LIGHTER })))
-        .cursor_pointer()
-        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(if filled { TEXT_ON_ACCENT } else { TEXT_PRIMARY }))
-        .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, if compact { 16. } else { 18. })))
-        .child(text)
-}
-
-// unisic-kit UIconButton; podpowiedz pod wskaznikiem pominieta.
-fn icon_button(key: usize, icon_name: &'static str, size: f32, icon_size: f32) -> Stateful<Div> {
-    div()
-        .id(("icon-button", key))
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .hover(|d| d.bg(rgba(ACCENT_16)))
-        .cursor_pointer()
-        .child(icon(icon_name, icon_size))
-}
-
 // Baner "Support Unisic" na gorze panelu General.
 fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static str) -> Div {
     div()
@@ -716,7 +663,7 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_PRIMARY)).child(r.label))
                 .child(div().text_size(px(FONT_S)).text_color(rgba(TEXT_SECONDARY)).child(r.help)),
         )
-        .child(button(key, text, icon_name, Variant::Filled, false))
+        .child(button(("button", key), text, icon_name, Variant::Filled, false))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -734,18 +681,6 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
         _ => 0.,
     }
-}
-// unisic-kit ColorDot 26 px; powiekszenie 1.12 zaznaczonej kropki pominiete.
-fn color_dot(id: usize, color: u32, active: bool) -> Stateful<Div> {
-    div()
-        .id(("dot", id))
-        .size(px(26.))
-        .rounded_full()
-        .bg(rgb(color))
-        .border(px(if active { 3. } else { 1. }))
-        .border_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_25) })
-        .when(!active, |d| d.hover(|d| d.border_color(rgba(TEXT_65))))
-        .cursor_pointer()
 }
 
 // Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
@@ -773,51 +708,6 @@ fn tray_tiles(key: usize, n: usize) -> Div {
 
 fn small_text(text: &'static str, color: u32) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
-}
-
-// unisic-kit UShortcutList: czipy 32 px z krzyzykiem i obramowany przycisk dodawania.
-fn shortcut_list(key: usize, list: &'static str) -> Div {
-    let n = list.split(", ").filter(|s| !s.is_empty()).count();
-    div()
-        .flex()
-        .flex_wrap()
-        .gap(px(6.))
-        .children(list.split(", ").filter(|s| !s.is_empty()).enumerate().map(|(i, s)| {
-            div()
-                .id(("chip", key * 4 + i))
-                .h(px(32.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .pl(px(10.))
-                .pr(px(2.))
-                .rounded(px(RADIUS_M))
-                .bg(rgba(SURFACE_HI))
-                .border_1()
-                .border_color(rgba(DIVIDER))
-                .text_size(px(FONT_S + 1.))
-                .text_color(rgba(TEXT_PRIMARY))
-                .child(s)
-                .child(icon_button(key, "close", 20., 10.))
-        }))
-        .when(n < 4, |d| {
-            d.child(
-                div()
-                    .id(("add-key", key))
-                    .h(px(32.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(RADIUS_M))
-                    .border_1()
-                    .border_color(rgba(ACCENT_55))
-                    .hover(|d| d.bg(rgba(ACCENT_10)))
-                    .cursor_pointer()
-                    .text_size(px(FONT_S + 1.))
-                    .text_color(rgb(ACCENT))
-                    .child(if n == 0 { "+ Add shortcut" } else { "+ Add alternative" }),
-            )
-        })
 }
 
 // Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.

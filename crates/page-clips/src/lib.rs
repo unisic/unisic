@@ -125,7 +125,7 @@ impl ClipsPage {
                         "As recorded",
                         combo_w(&["As recorded", "1080p", "720p", "480p"], 130.),
                     ))
-                    .child(tonal_button("allClipSettings", "All clip settings")),
+                    .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full()),
             )
     }
 }
@@ -399,28 +399,6 @@ fn game_card(
         )
 }
 
-// UButton, wariant tonal, compact.
-fn tonal_button(id: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w_full()
-        .h(px(34.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(17.))
-        .bg(rgb(TERTIARY))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .hover(|s| s.bg(rgb(TERTIARY_LIGHTER)))
-        .cursor_pointer()
-        .role(Role::Button)
-        .text_size(px(13.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(TEXT_PRIMARY))
-        .child(text)
-}
-
 // Tokeny Theme.qml (paleta "unisic") brakujace w src/theme.rs.
 pub const BACKGROUND: u32 = 0x100E2C;
 pub const BACKGROUND_DEEP: u32 = 0x0B0921;
@@ -440,8 +418,6 @@ const REC_BADGE_BG: u32 = 0x000000;
 const REC_BADGE_TEXT: u32 = 0xFFFFFF;
 pub const SWATCHES: [u32; 7] =
     [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
-// Qt.lighter(tertiary, 1.12): hover UButton tonal
-const TERTIARY_LIGHTER: u32 = 0x4B449B;
 
 // shortcut: "monospace" z QML; gpui na Linuksie dopasowuje rodzine dokladnie po nazwie
 // i nie zna aliasu, wiec to jest to, na co fontconfig go tu rozwiazuje. Do wymiany,

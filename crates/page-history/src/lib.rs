@@ -160,8 +160,11 @@ impl HistoryPage {
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
         let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
-            icon_button((key, id), name, 16., 30., enabled && live)
-                .when(enabled && live, |b| b.on_click(cx.listener(|_, _, _, cx| cx.stop_propagation())))
+            if !(enabled && live) {
+                // Not kit disabled(): its overlay would eat the click, which QML lets fall through to the thumbnail.
+                return div().id((key, id)).size(px(30.)).flex_none().flex().items_center().justify_center().opacity(0.35).child(icon(name, 16.));
+            }
+            icon_button((key, id), name, 16., false).size(px(30.)).on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
         };
         let strip_buttons = vec![
             strip_button("copy", "content-copy", saved, cx),
@@ -523,7 +526,7 @@ impl Render for HistoryPage {
                 )))
         } else {
             // Star, unstar, copy paths, upload and export all need the backend.
-            let noop = |id: &'static str, name: &'static str| icon_button(id, name, 16., 30., true);
+            let noop = |id: &'static str, name: &'static str| icon_button(id, name, 16., false).size(px(30.));
             div().flex().child(
                 div()
                     .h(px(36.))
@@ -548,14 +551,14 @@ impl Render for HistoryPage {
                     .child(noop("sel-copy", "content-copy"))
                     .child(noop("sel-upload", "upload-cloud"))
                     .child(noop("sel-zip", "document-save"))
-                    .child(icon_button("sel-delete", "edit-delete", 16., 30., true).on_click(cx.listener(
+                    .child(icon_button("sel-delete", "edit-delete", 16., false).size(px(30.)).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.confirm = Some(Confirm::DeleteSelected);
                             cx.notify();
                         },
                     )))
                     .child(div().w(px(1.)).h(px(18.)).bg(alpha(ACCENT, 0.18)))
-                    .child(icon_button("sel-cancel", "close", 16., 30., true).on_click(cx.listener(
+                    .child(icon_button("sel-cancel", "close", 16., false).size(px(30.)).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.clear_selection();
                             cx.notify();
@@ -688,21 +691,6 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
         .child(icon(icon_name, 14.))
         .child(label)
-}
-
-// UIconButton.
-fn icon_button(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, size: f32, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.16))))
-        .when(!enabled, |d| d.opacity(0.35))
-        .child(icon(icon_name, icon_size))
 }
 
 // UMenuButton, flat and icon-only at 30 px, menu closed.

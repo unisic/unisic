@@ -2,7 +2,7 @@
 // Prymitywy na dole pliku sa pub, bo uzywa ich tez edit.rs; docelowo ida do kit.rs.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, TextRun,
+    ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, TextRun,
     Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
     transparent_black,
 };
@@ -54,51 +54,36 @@ impl ClipsPage {
                 .fold(0., f32::max);
             (m.ceil() + 50.).max(least)
         };
+        let combo = |id: &'static str, label: &'static str, value: &str| {
+            combo_box(id, value.to_string()).aria_label(format!("{label}: {value}"))
+        };
+        let combo_row = |id: &'static str, label: &'static str, value: &str, w: f32| {
+            inspector_row(label, "", combo(id, label, value).w(px(w)))
+        };
         let switch = |id: &'static str, label: &'static str, on: bool, flip: fn(&mut Self)| {
             inspector_row(
                 label,
-                true,
-                mini_switch(id, label, on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                "",
+                mini_switch(id, on).aria_label(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     flip(this);
                     cx.notify();
                 })),
             )
         };
 
-        inspector("clipsAside", "Clip options")
+        inspector("clipsAside")
+            .aria_label("Clip options")
             .child(
                 inspector_section(compact, true)
                     .child(section_label("Instant replay").id("replayHeading").role(Role::Heading))
-                    .child(inspector_row(
-                        "Replay length",
-                        true,
-                        combo("length", "Replay length", length_label(REPLAY_SECONDS), Some(104.), true),
-                    ))
-                    .child(inspector_row(
+                    .child(combo_row("length", "Replay length", &length_label(REPLAY_SECONDS), 104.))
+                    .child(combo_row(
+                        "source",
                         "What to record",
-                        true,
-                        combo(
-                            "source",
-                            "What to record",
-                            "Whole screen",
-                            Some(combo_w(&["Whole screen", "Game window"], 150.)),
-                            true,
-                        ),
+                        "Whole screen",
+                        combo_w(&["Whole screen", "Game window"], 150.),
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child("Start automatically"),
-                            )
-                            .child(combo("auto", "Start automatically", "Off", None, true)),
-                    )
+                    .child(labeled("Start automatically", combo("auto", "Start automatically", "Off").w_full()))
                     .child(switch("systemAudio", "Record system audio", self.system_audio, |p| {
                         p.system_audio = !p.system_audio
                     }))
@@ -108,17 +93,15 @@ impl ClipsPage {
                     .child(switch("osd", "On-screen indicator", self.indicator, |p| {
                         p.indicator = !p.indicator
                     }))
-                    .child(inspector_row(
-                        "Indicator style",
-                        self.indicator,
-                        combo(
+                    .child(
+                        combo_row(
                             "style",
                             "Indicator style",
                             "Pill",
-                            Some(combo_w(&["Pill", "Compact", "Dot", "Tinted"], 104.)),
-                            self.indicator,
-                        ),
-                    ))
+                            combo_w(&["Pill", "Compact", "Dot", "Tinted"], 104.),
+                        )
+                        .map(|r| if self.indicator { r } else { disabled(r, 0.5) }),
+                    )
                     .child(switch("session", "Keep the whole session", self.keep_session, |p| {
                         p.keep_session = !p.keep_session
                     })),
@@ -130,27 +113,17 @@ impl ClipsPage {
                     .child(switch("openReplay", "Open saved clips in the editor", self.open_replay, |p| {
                         p.open_replay = !p.open_replay
                     }))
-                    .child(inspector_row(
+                    .child(combo_row(
+                        "frame",
                         "Default frame",
-                        true,
-                        combo(
-                            "frame",
-                            "Default frame",
-                            "As recorded",
-                            Some(combo_w(&["As recorded", "16:9", "9:16", "1:1"], 130.)),
-                            true,
-                        ),
+                        "As recorded",
+                        combo_w(&["As recorded", "16:9", "9:16", "1:1"], 130.),
                     ))
-                    .child(inspector_row(
+                    .child(combo_row(
+                        "size",
                         "Default clip size",
-                        true,
-                        combo(
-                            "size",
-                            "Default clip size",
-                            "As recorded",
-                            Some(combo_w(&["As recorded", "1080p", "720p", "480p"], 130.)),
-                            true,
-                        ),
+                        "As recorded",
+                        combo_w(&["As recorded", "1080p", "720p", "480p"], 130.),
                     ))
                     .child(tonal_button("allClipSettings", "All clip settings")),
             )
@@ -545,137 +518,6 @@ pub fn watch_tops<T: 'static, const N: usize>(
             .ok();
         });
     })
-}
-
-/// Inspector.qml: kolumna ustawien 300 px z wlosowa linia po lewej, przewijana osobno.
-pub fn inspector(id: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .w(px(INSPECTOR_W))
-        .h_full()
-        .flex()
-        .flex_col()
-        .bg(rgb(SURFACE))
-        .border_l_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .overflow_y_scroll()
-        .role(Role::Pane)
-        .aria_label(label)
-}
-
-/// Jedna sekcja inspektora (Column x: 20); pierwsza ma wiekszy gorny margines.
-pub fn inspector_section(compact: bool, first: bool) -> Div {
-    let top = match (first, compact) {
-        (true, true) => 14.,
-        (true, false) => 22.,
-        (false, true) => 12.,
-        (false, false) => 18.,
-    };
-    div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .px(px(20.))
-        .pt(px(top))
-        .pb(px(if compact { 12. } else { 18. }))
-        .gap(px(if compact { 10. } else { 14. }))
-}
-
-pub fn inspector_divider() -> Div {
-    div().flex_none().h(px(1.)).bg(alpha(ACCENT, 0.10))
-}
-
-/// InspectorRow.qml, uklad obok siebie: etykieta po lewej, kontrolka po prawej.
-pub fn inspector_row(label: &'static str, enabled: bool, control: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(TEXT_PRIMARY))
-                .child(label),
-        )
-        .child(div().flex_none().child(control))
-}
-
-/// MiniSwitch.qml (36x20). Pole klikniecia wychodzi 6 px poza tor, jak MouseArea.
-pub fn mini_switch(id: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
-    // Ramka 1 px zawsze (przezroczysta po wlaczeniu), wiec pozycje galki sa o 1 mniejsze niz w QML.
-    let (knob, x, y) = if checked { (16., 17., 1.) } else { (14., 2., 2.) };
-    div()
-        .id(id)
-        .flex_none()
-        .p(px(6.))
-        .m(px(-6.))
-        .cursor_pointer()
-        .role(Role::Switch)
-        .aria_label(label)
-        .aria_toggled(if checked { Toggled::True } else { Toggled::False })
-        .child(
-            div()
-                .relative()
-                .w(px(36.))
-                .h(px(20.))
-                .rounded(px(10.))
-                .bg(rgb(if checked { ACCENT } else { SECONDARY }))
-                .border_1()
-                .border_color(if checked { alpha(ACCENT, 0.) } else { alpha(ACCENT, 0.24) })
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(y))
-                        .size(px(knob))
-                        .rounded_full()
-                        .bg(if checked { rgb(PRIMARY) } else { rgba(TEXT_SECONDARY) }),
-                ),
-        )
-}
-
-/// Zamkniete pole UComboBox / UValueCombo; lista sie nie otwiera.
-pub fn combo(
-    id: impl Into<ElementId>,
-    label: &'static str,
-    value: impl Into<SharedString>,
-    width: Option<f32>,
-    enabled: bool,
-) -> Stateful<Div> {
-    let value = value.into();
-    div()
-        .id(id)
-        .h(px(40.))
-        .map(|d| match width {
-            Some(w) => d.flex_none().w(px(w)),
-            None => d.w_full(),
-        })
-        .flex()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(TERTIARY))))
-        .role(Role::ComboBox)
-        .aria_label(format!("{label}: {value}"))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(14.))
-                .text_color(rgb(TEXT_PRIMARY))
-                .child(value),
-        )
-        .child(icon("chevron-down", 16.).text_color(rgba(TEXT_SECONDARY)))
 }
 
 /// RecentStrip.qml bez historii: naglowek i jeden rzad pustego stanu. Wysokosc rzedu

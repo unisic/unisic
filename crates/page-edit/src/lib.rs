@@ -1,7 +1,6 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 use page_clips::{
-    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, alpha, combo, inspector, inspector_divider,
-    inspector_row, inspector_section, mini_switch, page_size, qt_line, recent_strip, watch_tops,
+    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, alpha, page_size, qt_line, recent_strip, watch_tops,
 };
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
@@ -36,7 +35,24 @@ impl EditPage {
             ))
         });
 
-        inspector("editAside", "Editor defaults")
+        let combo_row = |id: &'static str, label: &'static str, value: &'static str, w: f32| {
+            inspector_row(label, "", combo_box(id, value).w(px(w)).aria_label(format!("{label}: {value}")))
+        };
+        let switch = |id: &'static str, label: &'static str, about: &'static str, on: bool, flip: fn(&mut Self)| {
+            inspector_row(
+                label,
+                "",
+                mini_switch(id, on).aria_label(label).aria_description(about).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        flip(this);
+                        cx.notify();
+                    },
+                )),
+            )
+        };
+
+        inspector("editAside")
+            .aria_label("Editor defaults")
             .child(
                 inspector_section(compact, true)
                     .child(
@@ -53,10 +69,10 @@ impl EditPage {
                             )
                             .child(link("manage", "Manage").aria_description("Open Settings at Editor")),
                     )
-                    .child(inspector_row("Layout", true, combo("layout", "Layout", "Panels", Some(150.), true)))
+                    .child(combo_row("layout", "Layout", "Panels", 150.))
                     .child(inspector_row(
                         "Stroke color",
-                        true,
+                        "",
                         div()
                             .id("strokeColors")
                             .role(Role::Group)
@@ -65,35 +81,21 @@ impl EditPage {
                             .gap(px(6.))
                             .children(dots),
                     ))
-                    .child(inspector_row(
-                        "Stroke width",
-                        true,
-                        combo("strokeWidth", "Stroke width", "4 px", Some(104.), true),
-                    ))
-                    .child(inspector_row(
-                        "Text size",
-                        true,
-                        combo("textSize", "Text size", "22 px", Some(104.), true),
-                    ))
-                    .child(inspector_row(
+                    .child(combo_row("strokeWidth", "Stroke width", "4 px", 104.))
+                    .child(combo_row("textSize", "Text size", "22 px", 104.))
+                    .child(switch(
+                        "resetColors",
                         "Always start with the default colors",
-                        true,
-                        mini_switch("resetColors", "Always start with the default colors", self.reset_colors)
-                            .aria_description("Color picks made while annotating last for that session only.")
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.reset_colors = !this.reset_colors;
-                                cx.notify();
-                            })),
+                        "Color picks made while annotating last for that session only.",
+                        self.reset_colors,
+                        |p| p.reset_colors = !p.reset_colors,
                     ))
-                    .child(inspector_row(
+                    .child(switch(
+                        "resetTools",
                         "Always start with the default tool options",
-                        true,
-                        mini_switch("resetTools", "Always start with the default tool options", self.reset_tools)
-                            .aria_description("Stroke width, text style and fill toggles last for that session only.")
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.reset_tools = !this.reset_tools;
-                                cx.notify();
-                            })),
+                        "Stroke width, text style and fill toggles last for that session only.",
+                        self.reset_tools,
+                        |p| p.reset_tools = !p.reset_tools,
                     )),
             )
             .child(inspector_divider())

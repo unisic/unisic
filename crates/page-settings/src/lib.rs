@@ -1,52 +1,12 @@
 // Strona ustawien wg unisic/qml/pages/SettingsPage.qml: naglowek, lista kategorii
 // z grupami otwartej kategorii, po prawej przewijany panel kart. Kazdy wiersz to
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, ScrollHandle, SharedString, Stateful, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
+    AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, div, prelude::*,
+    px, relative, rgb,
 };
 use std::collections::HashSet;
-
-// Tokeny Theme.qml (paleta "unisic") spoza theme.rs, jako 0xRRGGBBAA dla rgba().
-const SURFACE: u32 = 0x1E1B4AFF;
-const SURFACE_TOP: u32 = 0x252158FF;
-const SURFACE_HI: u32 = 0x221F52FF;
-const TEXT_PRIMARY: u32 = 0xF3F0FAFF;
-const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-const TEXT_25: u32 = 0xF3F0FA40;
-const TEXT_65: u32 = 0xF3F0FAA6;
-const TEXT_ON_ACCENT: u32 = 0x1B1834FF;
-const DIVIDER: u32 = 0xF3F0FA1F;
-const DANGER: u32 = 0xFF6B81FF;
-const THUMB_TOP: u32 = 0xFFFFFFFF;
-const THUMB_BOTTOM: u32 = 0xDDD6ECFF;
-const MEDIA_BASE: u32 = 0x000000FF;
-const BACKGROUND_DEEP: u32 = 0x0B0921FF;
-// Theme.alpha(Theme.accent, a), nazwa = a w setnych.
-const ACCENT_10: u32 = 0xC8ACD61A;
-const ACCENT_12: u32 = 0xC8ACD61F;
-const ACCENT_14: u32 = 0xC8ACD624;
-const ACCENT_16: u32 = 0xC8ACD629;
-const ACCENT_18: u32 = 0xC8ACD62E;
-const ACCENT_32: u32 = 0xC8ACD652;
-const ACCENT_45: u32 = 0xC8ACD673;
-const ACCENT_55: u32 = 0xC8ACD68C;
-const ACCENT_FULL: u32 = 0xC8ACD6FF;
-// Qt.lighter(c, 1.12): hover przycisku UButton.
-const ACCENT_LIGHTER: u32 = 0xE0C1F0FF;
-const TERTIARY_LIGHTER: u32 = 0x4B449CFF;
-
-const RADIUS_S: f32 = 8.;
-const RADIUS_M: f32 = 12.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_L: f32 = 20.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -93,7 +53,7 @@ enum Ctl {
     // Bez karty: etykieta i combo w jednym rzedzie.
     Labeled(&'static str, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
-    Note(u32),
+    Note(Rgba),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
     Keys(&'static str),
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
@@ -108,12 +68,6 @@ enum Ctl {
     Tiles(usize),
     // Bez karty: podglad menu zasobnika z TRAY_MENU.
     TrayMenu,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Filled,
-    Tonal,
 }
 
 #[derive(Clone, Copy)]
@@ -181,7 +135,12 @@ pub struct SettingsPage {
 
 impl SettingsPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { tab: 0, scroll: Default::default(), pick: None, flipped: HashSet::new() }
+        // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane.
+        let tab = std::env::var("UNISIC_GPUI_PANE")
+            .ok()
+            .and_then(|name| TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name))
+            .unwrap_or(0);
+        Self { tab, scroll: Default::default(), pick: None, flipped: HashSet::new() }
     }
 
     fn header(&self) -> Div {
@@ -197,13 +156,13 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(26.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba(TEXT_PRIMARY))
+                    .text_color(rgb(TEXT_PRIMARY))
                     .child("Settings"),
             )
             .child(
                 div()
                     .text_size(px(13.))
-                    .text_color(rgba(TEXT_SECONDARY))
+                    .text_color(TEXT_SECONDARY)
                     .child("Browse by category, or search every option at once."),
             );
         let search = div()
@@ -215,11 +174,11 @@ impl SettingsPage {
             .gap(px(7.))
             .pl(px(12.))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE_HI))
+            .bg(rgb(SURFACE_HI))
             .border_1()
-            .border_color(rgba(DIVIDER))
+            .border_color(DIVIDER)
             .child(icon("magnify", 15.))
-            .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_TERTIARY)).child("Search settings…"));
+            .child(div().text_size(px(FONT_M)).text_color(TEXT_TERTIARY).child("Search settings…"));
         div()
             .flex()
             .items_end()
@@ -230,8 +189,8 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(8.))
                     .child(search)
-                    .child(header_button("folder-open", "Import"))
-                    .child(header_button("document-save", "Export")),
+                    .child(header_button("import", "Import", "folder-open", ""))
+                    .child(header_button("export", "Export", "document-save", "")),
             )
     }
 
@@ -248,7 +207,7 @@ impl SettingsPage {
             .pl(px(12.))
             .rounded(px(RADIUS_S))
             .when(active, |d| d.bg(rgb(SECONDARY)))
-            .when(!active, |d| d.hover(|d| d.bg(rgba(SURFACE_TOP))))
+            .when(!active, |d| d.hover(|d| d.bg(rgb(SURFACE_TOP))))
             .cursor_pointer()
             .child(icon(icon_name, 16.))
             .child(
@@ -259,7 +218,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(13.))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(rgba(if active { TEXT_PRIMARY } else { TEXT_SECONDARY }))
+                    .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY })
                     .child(label),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -279,7 +238,7 @@ impl SettingsPage {
             .items_center()
             .pl(px(38.))
             .rounded(px(RADIUS_S))
-            .hover(|d| d.bg(rgba(SURFACE_TOP)))
+            .hover(|d| d.bg(rgb(SURFACE_TOP)))
             .cursor_pointer()
             .when(active, |d| {
                 d.child(div().absolute().left(px(28.)).top(px(6.)).w(px(2.)).h(px(18.)).rounded(px(1.)).bg(rgb(ACCENT)))
@@ -292,7 +251,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(FONT_S))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_SECONDARY) })
+                    .text_color(if active { rgb(ACCENT) } else { TEXT_SECONDARY })
                     .child(title),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -379,7 +338,7 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .gap(px(SPACING_S))
-            .when(!grp.title.is_empty(), |d| d.child(section_title(grp.title)))
+            .when(!grp.title.is_empty(), |d| d.child(section_label(grp.title).pb(px(12. - SPACING_S))))
             .children(grp.rows.iter().enumerate().map(|(i, r)| self.row(key(tab, g, i), r, cx)))
     }
 
@@ -394,8 +353,8 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(text_field(text, placeholder, 0.).flex_1())
-                    .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
+                    .child(text_field(text, placeholder, "").w_full().flex_1())
+                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
             Ctl::Bare(c) | Ctl::End(c) => {
@@ -407,7 +366,7 @@ impl SettingsPage {
                     .when(!r.label.is_empty(), |d| d.h(px(40.)))
                     .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
                     .when(!r.label.is_empty(), |d| {
-                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgba(TEXT_PRIMARY)).child(r.label))
+                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
                     .children(self.control(key, *c, true, cx))
                     .into_any_element();
@@ -427,8 +386,8 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
-                    .child(div().text_size(px(FONT_M)).text_color(rgba(TEXT_SECONDARY)).child(r.label))
-                    .child(combo(key, text, w))
+                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(r.label))
+                    .child(combo_box(("combo", key), text).w(px(w)))
                     .into_any_element();
             }
             _ => {}
@@ -453,17 +412,17 @@ impl SettingsPage {
                             .truncate()
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba(TEXT_PRIMARY))
+                            .text_color(rgb(TEXT_PRIMARY))
                             .when(!on, |d| d.opacity(0.5))
                             .child(r.label),
                     )
-                    .when(r.more || warn, |d| d.child(help_badge(key))),
+                    .when(r.more || warn, |d| d.child(help_badge(("help", key)))),
             )
             .when(!detail.is_empty(), |d| {
                 d.child(
                     div()
                         .text_size(px(FONT_S))
-                        .text_color(rgba(if warn { DANGER } else { TEXT_SECONDARY }))
+                        .text_color(if warn { rgb(DANGER) } else { TEXT_SECONDARY })
                         .child(detail),
                 )
             });
@@ -475,13 +434,13 @@ impl SettingsPage {
                 .items_center()
                 .justify_center()
                 .rounded(px(RADIUS_S))
-                .bg(rgba(ACCENT_14))
+                .bg(ACCENT_14)
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
         let ctl = self
             .control(key, r.ctl, on, cx)
-            .map(|c| div().flex_none().when(!on, |d| d.opacity(0.5)).child(c));
+            .map(|c| div().flex_none().child(c).when(!on, |d| disabled(d, 0.5)));
         // Kontrolka szersza niz pol glowy schodzi pod etykiete, do prawej krawedzi.
         let stacked = ctl_width(r.ctl) > STACK_AT;
         let head = if stacked {
@@ -508,17 +467,17 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE))
+            .bg(rgb(SURFACE))
             .border_1()
-            .border_color(rgba(ACCENT_10))
+            .border_color(ACCENT_10)
             .child(head)
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
             .when_some(
                 match r.ctl {
-                    Ctl::Keys(list) => Some(shortcut_list(key, list)),
+                    Ctl::Keys(list) => Some(shortcut_list(("keys", key), list, r.label)),
                     _ => None,
                 },
-                |d, l| d.child(l.when(!on, |d| d.opacity(0.45))),
+                |d, l| d.child(l.when(!on, |l| disabled(l, 0.45))),
             )
             .into_any_element()
     }
@@ -529,15 +488,15 @@ impl SettingsPage {
             .max_w(px(360.))
             .p(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgba(SURFACE_HI))
+            .bg(rgb(SURFACE_HI))
             .border_1()
-            .border_color(rgba(DIVIDER))
+            .border_color(DIVIDER)
             .children(TRAY_MENU.iter().enumerate().map(|(i, &(icon_name, label, group, locked))| {
                 let id = key * 32 + i;
                 let shown = locked || !self.flipped.contains(&id);
                 let starts = i > 0 && TRAY_MENU[i - 1].2 != group;
                 div()
-                    .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(rgba(DIVIDER))))
+                    .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(DIVIDER)))
                     .child(
                         div()
                             .id(("tray", id))
@@ -554,13 +513,13 @@ impl SettingsPage {
                                     .min_w(px(0.))
                                     .truncate()
                                     .text_size(px(FONT_M))
-                                    .text_color(rgba(TEXT_PRIMARY))
+                                    .text_color(rgb(TEXT_PRIMARY))
                                     .when(!shown, |d| d.line_through().opacity(0.4))
                                     .child(label),
                             )
                             .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
                             .when(!locked, |d| {
-                                d.hover(|d| d.bg(rgba(ACCENT_18))).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                d.hover(|d| d.bg(ACCENT_18)).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                                     if !this.flipped.remove(&id) {
                                         this.flipped.insert(id);
                                     }
@@ -576,7 +535,7 @@ impl SettingsPage {
             Ctl::None => return None,
             Ctl::Switch(default) => {
                 let checked = default != self.flipped.contains(&key);
-                switch(key, checked)
+                switch(("switch", key), checked)
                     .when(live, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             if !this.flipped.remove(&key) {
@@ -587,26 +546,28 @@ impl SettingsPage {
                     })
                     .into_any_element()
             }
-            Ctl::Combo(text, w) => combo(key, text, w).into_any_element(),
+            Ctl::Combo(text, w) => combo_box(("combo", key), text).w(px(w)).into_any_element(),
             Ctl::Value(text) => div()
                 .id(("value", key))
                 .h(px(44.))
                 .flex()
                 .items_center()
                 .text_size(px(FONT_M))
-                .text_color(rgba(TEXT_SECONDARY))
+                .text_color(TEXT_SECONDARY)
                 .hover(|d| d.text_color(rgb(ACCENT)))
                 .cursor_pointer()
                 .child(text)
                 .into_any_element(),
-            Ctl::Button(text, icon_name, variant, w) => button(key, text, icon_name, variant, true).min_w(px(w)).into_any_element(),
+            Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true).min_w(px(w)).into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                .children(names.iter().enumerate().map(|(i, n)| icon_button(key * 10 + i, n, 34., 15.)))
+                .children(names.iter().enumerate().map(|(i, n)| icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.))))
                 .into_any_element(),
-            Ctl::Slider(ratio, w) => slider(ratio, w).into_any_element(),
-            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, w).into_any_element(),
+            Ctl::Slider(ratio, w) => slider(("slider", key), ratio).w(px(w)).into_any_element(),
+            Ctl::Field(text, placeholder, w) => text_field(text, placeholder, "")
+                .map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() })
+                .into_any_element(),
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
@@ -614,12 +575,12 @@ impl SettingsPage {
                 .children(self.control(key, *a, live, cx))
                 .children(self.control(key, *b, live, cx))
                 .into_any_element(),
-            Ctl::Inert(c) => return self.control(key, *c, false, cx),
-            Ctl::Off(c) => div().opacity(0.4).children(self.control(key, *c, false, cx)).into_any_element(),
+            Ctl::Inert(c) => return self.control(key, *c, false, cx).map(|e| disabled(div().child(e), 1.).into_any_element()),
+            Ctl::Off(c) => disabled(div().children(self.control(key, *c, false, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => div()
                 .flex()
                 .gap(px(6.))
-                .children(colors.iter().enumerate().map(|(i, &c)| color_dot(key * 8 + i, c, i == active)))
+                .children(colors.iter().enumerate().map(|(i, &c)| color_dot(("dot", key * 8 + i), c, i == active)))
                 .into_any_element(),
             _ => return None,
         })
@@ -628,12 +589,9 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // shortcut: page.compact liczony z okna minus naglowek 44 px z main.rs; zmierzyc strone, gdy naglowek sie zmieni.
-        let compact = window.viewport_size().height - px(44.) < px(760.);
-        // shortcut: absolute, bo slot strony w main.rs (flex_1 bez min_w/min_h 0) rosnie z trescia; zdjac, gdy powloka go ograniczy.
+        let compact = page_size(window).1 < 760.;
         div()
-            .absolute()
-            .inset_0()
+            .size_full()
             .flex()
             .flex_col()
             .pt(px(if compact { 20. } else { 28. }))
@@ -657,144 +615,6 @@ fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
 }
 
-// SectionLabel: 11 px, pogrubione, wersalikami; 12 px do pierwszej karty.
-fn section_title(text: &'static str) -> Div {
-    div()
-        .pb(px(12. - SPACING_S))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(TEXT_SECONDARY))
-        .child(text.to_uppercase())
-}
-
-// unisic/qml/components/HeaderButton.qml
-fn header_button(icon_name: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(text)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(14.))
-        .rounded(px(8.))
-        .bg(rgba(SURFACE))
-        .border_1()
-        .border_color(rgba(ACCENT_14))
-        .hover(|d| d.bg(rgba(SURFACE_TOP)).border_color(rgba(ACCENT_32)))
-        .cursor_pointer()
-        .child(icon(icon_name, 16.))
-        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgba(TEXT_PRIMARY)).child(text))
-}
-
-fn help_badge(key: usize) -> Stateful<Div> {
-    div()
-        .id(("help", key))
-        .size(px(16.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(rgba(TEXT_TERTIARY))
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(TEXT_TERTIARY))
-        .hover(|d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgba(TEXT_ON_ACCENT)))
-        .cursor_pointer()
-        .child("?")
-}
-
-// unisic-kit USwitch: 50x30, kciuk 24 px z gradientem.
-fn switch(key: usize, checked: bool) -> Stateful<Div> {
-    div()
-        .id(("switch", key))
-        .w(px(50.))
-        .h(px(30.))
-        .p(px(2.))
-        .flex()
-        .items_center()
-        .when(checked, |d| d.justify_end())
-        .rounded_full()
-        .border_1()
-        .bg(if checked { rgb(ACCENT).into() } else { rgba(SURFACE_HI) })
-        .border_color(if checked { rgb(ACCENT).into() } else { rgba(DIVIDER) })
-        .cursor_pointer()
-        .child(div().size(px(24.)).rounded_full().bg(linear_gradient(
-            180.,
-            linear_color_stop(rgba(THUMB_TOP), 0.),
-            linear_color_stop(rgba(THUMB_BOTTOM), 1.),
-        )))
-}
-
-// unisic-kit UComboBox, zamkniety.
-fn combo(key: usize, text: &'static str, w: f32) -> Stateful<Div> {
-    div()
-        .id(("combo", key))
-        .w(px(w))
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .pl(px(14.))
-        .pr(px(10.))
-        .rounded(px(RADIUS_M))
-        .bg(rgba(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .hover(|d| d.bg(rgb(TERTIARY)))
-        .cursor_pointer()
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(FONT_M))
-                .text_color(rgba(TEXT_PRIMARY))
-                .child(SharedString::new_static(text)),
-        )
-        .child(icon("chevron-down", 16.))
-}
-
-// unisic-kit UButton; tonal = tertiary z ramka, filled = akcent.
-fn button(key: usize, text: &'static str, icon_name: &'static str, variant: Variant, compact: bool) -> Stateful<Div> {
-    let filled = variant == Variant::Filled;
-    div()
-        .id(("button", key))
-        .h(px(if compact { 34. } else { 42. }))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if compact { 14. } else { 20. }))
-        .rounded_full()
-        .bg(rgb(if filled { ACCENT } else { TERTIARY }))
-        .when(!filled, |d| d.border_1().border_color(rgba(DIVIDER)))
-        .hover(move |d| d.bg(rgba(if filled { ACCENT_LIGHTER } else { TERTIARY_LIGHTER })))
-        .cursor_pointer()
-        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(if filled { TEXT_ON_ACCENT } else { TEXT_PRIMARY }))
-        .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, if compact { 16. } else { 18. })))
-        .child(text)
-}
-
-// unisic-kit UIconButton; podpowiedz pod wskaznikiem pominieta.
-fn icon_button(key: usize, icon_name: &'static str, size: f32, icon_size: f32) -> Stateful<Div> {
-    div()
-        .id(("icon-button", key))
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .hover(|d| d.bg(rgba(ACCENT_16)))
-        .cursor_pointer()
-        .child(icon(icon_name, icon_size))
-}
-
 // Baner "Support Unisic" na gorze panelu General.
 fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static str) -> Div {
     div()
@@ -804,9 +624,9 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
         .items_center()
         .gap(px(SPACING_L))
         .rounded(px(RADIUS_M))
-        .bg(rgba(ACCENT_12))
+        .bg(ACCENT_12)
         .border_1()
-        .border_color(rgba(ACCENT_45))
+        .border_color(ACCENT_45)
         .child(
             div()
                 .flex_1()
@@ -814,10 +634,10 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .flex()
                 .flex_col()
                 .gap(px(3.))
-                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba(TEXT_PRIMARY)).child(r.label))
-                .child(div().text_size(px(FONT_S)).text_color(rgba(TEXT_SECONDARY)).child(r.help)),
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(r.help)),
         )
-        .child(button(key, text, icon_name, Variant::Filled, false))
+        .child(button(("button", key), text, icon_name, Variant::Filled, false))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -836,18 +656,6 @@ fn ctl_width(ctl: Ctl) -> f32 {
         _ => 0.,
     }
 }
-// unisic-kit ColorDot 26 px; powiekszenie 1.12 zaznaczonej kropki pominiete.
-fn color_dot(id: usize, color: u32, active: bool) -> Stateful<Div> {
-    div()
-        .id(("dot", id))
-        .size(px(26.))
-        .rounded_full()
-        .bg(rgb(color))
-        .border(px(if active { 3. } else { 1. }))
-        .border_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_25) })
-        .when(!active, |d| d.hover(|d| d.border_color(rgba(TEXT_65))))
-        .cursor_pointer()
-}
 
 // Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
 fn tray_tiles(key: usize, n: usize) -> Div {
@@ -859,9 +667,9 @@ fn tray_tiles(key: usize, n: usize) -> Div {
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_M))
-            .bg(rgba(if sel { ACCENT_18 } else { SURFACE_HI }))
+            .bg(if sel { ACCENT_18 } else { rgb(SURFACE_HI) })
             .border(px(if sel { 2. } else { 1. }))
-            .border_color(if sel { rgb(ACCENT).into() } else { rgba(DIVIDER) })
+            .border_color(if sel { rgb(ACCENT) } else { DIVIDER })
             .cursor_pointer()
     };
     div()
@@ -869,56 +677,11 @@ fn tray_tiles(key: usize, n: usize) -> Div {
         .flex_wrap()
         .gap(px(SPACING_S))
         .children((0..n).map(|i| tile(i, i == 0).child(icon("", 38.))))
-        .child(tile(n, false).text_size(px(30.)).text_color(rgba(TEXT_SECONDARY)).child("+"))
+        .child(tile(n, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
 }
 
-fn small_text(text: &'static str, color: u32) -> Div {
-    div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
-}
-
-// unisic-kit UShortcutList: czipy 32 px z krzyzykiem i obramowany przycisk dodawania.
-fn shortcut_list(key: usize, list: &'static str) -> Div {
-    let n = list.split(", ").filter(|s| !s.is_empty()).count();
-    div()
-        .flex()
-        .flex_wrap()
-        .gap(px(6.))
-        .children(list.split(", ").filter(|s| !s.is_empty()).enumerate().map(|(i, s)| {
-            div()
-                .id(("chip", key * 4 + i))
-                .h(px(32.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .pl(px(10.))
-                .pr(px(2.))
-                .rounded(px(RADIUS_M))
-                .bg(rgba(SURFACE_HI))
-                .border_1()
-                .border_color(rgba(DIVIDER))
-                .text_size(px(FONT_S + 1.))
-                .text_color(rgba(TEXT_PRIMARY))
-                .child(s)
-                .child(icon_button(key, "close", 20., 10.))
-        }))
-        .when(n < 4, |d| {
-            d.child(
-                div()
-                    .id(("add-key", key))
-                    .h(px(32.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(RADIUS_M))
-                    .border_1()
-                    .border_color(rgba(ACCENT_55))
-                    .hover(|d| d.bg(rgba(ACCENT_10)))
-                    .cursor_pointer()
-                    .text_size(px(FONT_S + 1.))
-                    .text_color(rgb(ACCENT))
-                    .child(if n == 0 { "+ Add shortcut" } else { "+ Add alternative" }),
-            )
-        })
+fn small_text(text: &'static str, color: Rgba) -> Div {
+    div().w_full().text_size(px(FONT_S)).text_color(color).child(text)
 }
 
 // Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
@@ -928,66 +691,9 @@ fn preview(ratio: f32, h: f32, bg: u32) -> Div {
         .when(ratio > 0., |d| d.aspect_ratio(1. / ratio))
         .when(ratio == 0., |d| d.h(px(h)))
         .rounded(px(RADIUS_M))
-        .bg(rgba(bg))
+        .bg(rgb(bg))
         .border_1()
-        .border_color(rgba(DIVIDER))
-}
-
-// unisic-kit USlider: tor 5 px, kciuk 20 px, margines 10 px z obu stron.
-fn slider(ratio: f32, w: f32) -> Div {
-    let track = w - 20.;
-    div()
-        .relative()
-        .w(px(w))
-        .h(px(30.))
-        .child(
-            div()
-                .absolute()
-                .left(px(10.))
-                .top(px(12.5))
-                .w(px(track))
-                .h(px(5.))
-                .rounded(px(2.5))
-                .bg(rgba(SURFACE_HI))
-                .child(div().w(px(track * ratio)).h_full().rounded(px(2.5)).bg(rgb(ACCENT))),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(track * ratio))
-                .top(px(5.))
-                .size(px(20.))
-                .rounded_full()
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(rgba(THUMB_TOP), 0.),
-                    linear_color_stop(rgba(THUMB_BOTTOM), 1.),
-                )),
-        )
-}
-
-// unisic-kit UTextField, bez edycji.
-fn text_field(text: &'static str, placeholder: &'static str, w: f32) -> Div {
-    let empty = text.is_empty();
-    div()
-        .when(w > 0., |d| d.w(px(w)))
-        .when(w == 0., |d| d.w_full())
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .px(px(14.))
-        .rounded(px(RADIUS_M))
-        .bg(rgba(SURFACE_HI))
-        .border_1()
-        .border_color(rgba(DIVIDER))
-        .child(
-            div()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(FONT_M))
-                .text_color(rgba(if empty { TEXT_TERTIARY } else { TEXT_PRIMARY }))
-                .child(if empty { placeholder } else { text }),
-        )
+        .border_color(DIVIDER)
 }
 
 const CAPTURE: &[Group] = &[

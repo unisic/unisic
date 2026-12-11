@@ -1,8 +1,7 @@
 // Strona ustawien wg unisic/qml/pages/SettingsPage.qml: naglowek, lista kategorii
 // z grupami otwartej kategorii, po prawej przewijany panel kart. Kazdy wiersz to
 // dane (Row), rysowane przez jeden pomocnik jak SettingRow w QML.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnyElement, Context, Div, FontWeight, ScrollHandle, SharedString, Stateful, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
@@ -31,7 +30,6 @@ const ACCENT_12: u32 = 0xC8ACD61F;
 const ACCENT_14: u32 = 0xC8ACD624;
 const ACCENT_16: u32 = 0xC8ACD629;
 const ACCENT_18: u32 = 0xC8ACD62E;
-const ACCENT_32: u32 = 0xC8ACD652;
 const ACCENT_45: u32 = 0xC8ACD673;
 const ACCENT_55: u32 = 0xC8ACD68C;
 const ACCENT_FULL: u32 = 0xC8ACD6FF;
@@ -230,8 +228,8 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(8.))
                     .child(search)
-                    .child(header_button("folder-open", "Import"))
-                    .child(header_button("document-save", "Export")),
+                    .child(header_button("import", "Import", "folder-open", ""))
+                    .child(header_button("export", "Export", "document-save", "")),
             )
     }
 
@@ -379,7 +377,7 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .gap(px(SPACING_S))
-            .when(!grp.title.is_empty(), |d| d.child(section_title(grp.title)))
+            .when(!grp.title.is_empty(), |d| d.child(section_label(grp.title).pb(px(12. - SPACING_S))))
             .children(grp.rows.iter().enumerate().map(|(i, r)| self.row(key(tab, g, i), r, cx)))
     }
 
@@ -457,7 +455,7 @@ impl SettingsPage {
                             .when(!on, |d| d.opacity(0.5))
                             .child(r.label),
                     )
-                    .when(r.more || warn, |d| d.child(help_badge(key))),
+                    .when(r.more || warn, |d| d.child(help_badge(("help", key)))),
             )
             .when(!detail.is_empty(), |d| {
                 d.child(
@@ -576,7 +574,7 @@ impl SettingsPage {
             Ctl::None => return None,
             Ctl::Switch(default) => {
                 let checked = default != self.flipped.contains(&key);
-                switch(key, checked)
+                switch(("switch", key), checked)
                     .when(live, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             if !this.flipped.remove(&key) {
@@ -655,77 +653,6 @@ impl Render for SettingsPage {
 
 fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
-}
-
-// SectionLabel: 11 px, pogrubione, wersalikami; 12 px do pierwszej karty.
-fn section_title(text: &'static str) -> Div {
-    div()
-        .pb(px(12. - SPACING_S))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(TEXT_SECONDARY))
-        .child(text.to_uppercase())
-}
-
-// unisic/qml/components/HeaderButton.qml
-fn header_button(icon_name: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(text)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(14.))
-        .rounded(px(8.))
-        .bg(rgba(SURFACE))
-        .border_1()
-        .border_color(rgba(ACCENT_14))
-        .hover(|d| d.bg(rgba(SURFACE_TOP)).border_color(rgba(ACCENT_32)))
-        .cursor_pointer()
-        .child(icon(icon_name, 16.))
-        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgba(TEXT_PRIMARY)).child(text))
-}
-
-fn help_badge(key: usize) -> Stateful<Div> {
-    div()
-        .id(("help", key))
-        .size(px(16.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(rgba(TEXT_TERTIARY))
-        .text_size(px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(TEXT_TERTIARY))
-        .hover(|d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgba(TEXT_ON_ACCENT)))
-        .cursor_pointer()
-        .child("?")
-}
-
-// unisic-kit USwitch: 50x30, kciuk 24 px z gradientem.
-fn switch(key: usize, checked: bool) -> Stateful<Div> {
-    div()
-        .id(("switch", key))
-        .w(px(50.))
-        .h(px(30.))
-        .p(px(2.))
-        .flex()
-        .items_center()
-        .when(checked, |d| d.justify_end())
-        .rounded_full()
-        .border_1()
-        .bg(if checked { rgb(ACCENT).into() } else { rgba(SURFACE_HI) })
-        .border_color(if checked { rgb(ACCENT).into() } else { rgba(DIVIDER) })
-        .cursor_pointer()
-        .child(div().size(px(24.)).rounded_full().bg(linear_gradient(
-            180.,
-            linear_color_stop(rgba(THUMB_TOP), 0.),
-            linear_color_stop(rgba(THUMB_BOTTOM), 1.),
-        )))
 }
 
 // unisic-kit UComboBox, zamkniety.

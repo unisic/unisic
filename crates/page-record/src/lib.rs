@@ -1,15 +1,12 @@
 // Strona Record wg unisic/qml/pages/RecordPage.qml: zrodla po lewej, opcje w inspektorze.
 // Prymitywy wspolne z Capture siedza na dole capture.rs.
 use page_capture::{
-    Art, Recent, SourceTile, TEXT_SECONDARY, TEXT_TERTIARY, action_tile, aside_section, combo,
-    divider, inspector, inspector_row, labeled, main_column, mini_switch, page, page_title,
-    recent_strip, section, section_label, segmented, source_tile, txt,
+    Art, Recent, SourceTile, action_tile, aside_section, combo, divider, inspector, inspector_row,
+    labeled, main_column, mini_switch, page, page_title, recent_strip, section, section_label,
+    segmented, source_tile,
 };
-use unisic_kit::theme::*;
-use gpui::{ClickEvent, Context, Div, Stateful, Window, div, prelude::*, px, rgb, rgba};
-
-// Theme.danger, paleta "unisic".
-const DANGER: u32 = 0xFF6B81;
+use unisic_kit::{kit::*, theme::*};
+use gpui::{ClickEvent, Context, Div, Stateful, Window, div, prelude::*, px, rgb};
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 
@@ -98,7 +95,7 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(txt(13.).text_color(rgba(TEXT_SECONDARY)).child(if gif {
+                    .child(txt(13.).text_color(TEXT_SECONDARY).child(if gif {
                         "Press Screen or Region to start recording an optimized .gif."
                     } else {
                         "Press Screen, Region or Window to start recording to a video file."
@@ -202,7 +199,7 @@ impl Render for RecordPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .children(GIF_TIPS.map(|t| txt(12.).text_color(rgba(TEXT_SECONDARY)).child(t))),
+                    .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
             more.child(inspector_row(
@@ -215,7 +212,7 @@ impl Render for RecordPage {
             .child(labeled(
                 "Application audio only",
                 txt(12.)
-                    .text_color(rgba(TEXT_TERTIARY))
+                    .text_color(TEXT_TERTIARY)
                     .child("No application is playing audio. Start playback and it appears here."),
             ))
             .child(inspector_row(

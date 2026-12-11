@@ -60,7 +60,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, HOTKEYS];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -98,6 +98,8 @@ enum Ctl {
     Keys(&'static str),
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
     Bare(&'static Ctl),
+    // Jak Bare, ale kontrolka przy prawej krawedzi (anchors.right).
+    End(&'static Ctl),
     // Rzad ColorDot 26 px; zaznaczony indeks.
     Dots(&'static [u32], usize),
     // Bez karty: wiersze w kolumnie z podanym odstepem.
@@ -392,11 +394,12 @@ impl SettingsPage {
                     .child(button(key, label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
-            Ctl::Bare(c) => {
+            Ctl::Bare(c) | Ctl::End(c) => {
                 return div()
                     .flex()
                     .items_center()
                     .gap(px(10.))
+                    .when(matches!(r.ctl, Ctl::End(_)), |d| d.justify_end())
                     .when(!r.label.is_empty(), |d| d.h(px(40.)))
                     .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
                     .when(!r.label.is_empty(), |d| {
@@ -2010,3 +2013,140 @@ const TRAY_MENU: &[(&str, &str, u8, bool)] = &[
     ("monitor", "Open Unisic", 4, true),
     ("close", "Quit", 4, true),
 ];
+
+const HOTKEYS: &[Group] = &[
+    Group {
+        title: "Global hotkeys",
+        rows: &[
+            note(
+                "Registered through KDE global shortcuts (KGlobalAccel). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.",
+            ),
+            row("", "", "", Ctl::End(&Ctl::Button("Apply hotkeys", "", Variant::Filled, 0.))),
+            note(
+                "Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.",
+            ),
+        ],
+    },
+    Group {
+        title: "Screenshots",
+        rows: &[
+            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys("Meta+Shift+1")).more(),
+            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys("Meta+Shift+2")).more(),
+            row(
+                "line-scroll",
+                "Scrolling region",
+                "Hotkey: capture a scrolling region (long screenshot).",
+                Ctl::Keys(""),
+            )
+            .more(),
+            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys("Meta+Shift+3")).more(),
+            row(
+                "line-text-scan",
+                "OCR region (copy text)",
+                "Hotkey: select a region, its text lands in the clipboard.",
+                Ctl::Keys("Meta+Shift+T"),
+            )
+            .more(),
+            row(
+                "line-copy",
+                "Copy last capture",
+                "Hotkey: puts the most recent screenshot back on the clipboard.",
+                Ctl::Keys("Meta+Shift+C"),
+            )
+            .more(),
+            row(
+                "line-ruler",
+                "Measure",
+                "Hotkey: select a region and measure distances and angles in it.",
+                Ctl::Keys(""),
+            ),
+        ],
+    },
+    Group {
+        title: "Recording",
+        rows: &[
+            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys("Meta+Shift+R")).more(),
+            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys("Meta+Shift+G")).more(),
+            row(
+                "line-monitor",
+                "Video of the full screen",
+                "Hotkey: start or stop a video of the whole screen.",
+                Ctl::Keys(""),
+            ),
+            row(
+                "line-monitor",
+                "GIF of the full screen",
+                "Hotkey: start or stop a GIF of the whole screen.",
+                Ctl::Keys(""),
+            ),
+            row(
+                "line-window",
+                "Video of a window",
+                "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
+                Ctl::Keys(""),
+            ),
+            row(
+                "line-pause",
+                "Pause or resume recording",
+                "Hotkey: pause the running recording, or resume it.",
+                Ctl::Keys(""),
+            ),
+        ],
+    },
+    Group {
+        title: "Clips",
+        rows: &[
+            row(
+                "line-save",
+                "Save clip",
+                "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
+                Ctl::Keys("Meta+Shift+I"),
+            )
+            .more(),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys("")),
+            row(
+                "line-cut",
+                "Open in the clip editor",
+                "Hotkey: pick a recording and cut it in the clip editor.",
+                Ctl::Keys(""),
+            ),
+        ],
+    },
+    Group {
+        title: "Files and sharing",
+        rows: &[
+            row(
+                "line-pencil",
+                "Edit an image",
+                "Hotkey: pick an image file and open it in the editor.",
+                Ctl::Keys(""),
+            ),
+            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys("")),
+            row(
+                "line-clipboard",
+                "Upload clipboard",
+                "Hotkey: upload the copied file, image or text.",
+                Ctl::Keys(""),
+            ),
+            row(
+                "line-qr",
+                "QR code of copied text",
+                "Hotkey: show the copied text as a QR code.",
+                Ctl::Keys(""),
+            ),
+        ],
+    },
+    Group {
+        title: "Per-hotkey task presets",
+        rows: &[
+            note(
+                "Each screenshot hotkey can run its own action profile without changing the global After capture switches.",
+            ),
+            row("line-monitor", "Full screen hotkey", "", TASK_PAIR),
+            row("line-rect", "Region hotkey", "", TASK_PAIR),
+            row("line-window", "Window hotkey", "", TASK_PAIR),
+        ],
+    },
+];
+
+const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo("Use global actions", 150.), &Ctl::Combo("Use active destination", 150.));

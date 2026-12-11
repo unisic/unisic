@@ -6,7 +6,7 @@
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Svg,
-    TextRun, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
+    TextRun, Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
 };
 use std::rc::Rc;
 
@@ -324,10 +324,16 @@ pub fn color_dot(color: u32, active: bool) -> Stateful<Div> {
         })
 }
 
-/// USwitch, 50x30.
+fn toggled(checked: bool) -> Toggled {
+    if checked { Toggled::True } else { Toggled::False }
+}
+
+/// USwitch, 50x30. Name it with `.aria_label`, act with `.on_click`.
 pub fn switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
     div()
         .id(id)
+        .role(Role::Switch)
+        .aria_toggled(toggled(checked))
         .w(px(50.))
         .h(px(30.))
         .flex_none()
@@ -349,41 +355,49 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
         .child(thumb().size(px(24.)))
 }
 
-/// MiniSwitch, 36x20: the inspector and list switch.
+/// MiniSwitch, 36x20: the inspector and list switch. The padding cancelled by the
+/// margin is MouseArea's -6 margin, a larger hit area. Name it with `.aria_label`.
 pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
     let knob = if checked { 16. } else { 14. };
     div()
         .id(id)
-        .relative()
-        .w(px(36.))
-        .h(px(20.))
+        .role(Role::Switch)
+        .aria_toggled(toggled(checked))
         .flex_none()
-        .rounded(px(10.))
+        .p(px(6.))
+        .m(px(-6.))
         .cursor_pointer()
-        .map(|d| {
-            if checked {
-                d.bg(rgb(ACCENT))
-            } else {
-                d.bg(rgb(SECONDARY))
-                    .border_1()
-                    .border_color(alpha(ACCENT, 0.24))
-            }
-        })
-        // Offsets count from inside the 1 px border the unchecked state has.
         .child(
             div()
-                .absolute()
-                .top(px(2.))
-                .left(px(if checked { 18. } else { 2. }))
-                .size(px(knob))
-                .rounded_full()
+                .relative()
+                .w(px(36.))
+                .h(px(20.))
+                .rounded(px(10.))
                 .map(|d| {
                     if checked {
-                        d.bg(rgb(PRIMARY))
+                        d.bg(rgb(ACCENT))
                     } else {
-                        d.bg(TEXT_SECONDARY)
+                        d.bg(rgb(SECONDARY))
+                            .border_1()
+                            .border_color(alpha(ACCENT, 0.24))
                     }
-                }),
+                })
+                // Offsets count from inside the 1 px border the unchecked state has.
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .left(px(if checked { 18. } else { 2. }))
+                        .size(px(knob))
+                        .rounded_full()
+                        .map(|d| {
+                            if checked {
+                                d.bg(rgb(PRIMARY))
+                            } else {
+                                d.bg(TEXT_SECONDARY)
+                            }
+                        }),
+                ),
         )
 }
 
@@ -425,14 +439,30 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
         )
 }
 
-/// UTextField, static: `value` "" shows the placeholder; `icon_name` "" for none.
+/// UTextField, static, 260 wide by default: `value` "" shows the placeholder;
+/// `icon_name` "" for none.
 pub fn text_field(
     value: impl Into<SharedString>,
     placeholder: impl Into<SharedString>,
     icon_name: &'static str,
 ) -> Div {
-    let value = value.into();
-    let empty = value.is_empty();
+    let value: SharedString = value.into();
+    token_field([(value.as_ref(), false)], placeholder, icon_name)
+}
+
+/// UTextField with a tokenPattern: the runs of its value in order, those marked
+/// true painted as variable pills. No runs (or only empty ones) shows the placeholder.
+pub fn token_field<'a>(
+    runs: impl IntoIterator<Item = (&'a str, bool)>,
+    placeholder: impl Into<SharedString>,
+    icon_name: &'static str,
+) -> Div {
+    let runs: Vec<(SharedString, bool)> = runs
+        .into_iter()
+        .filter(|(t, _)| !t.is_empty())
+        .map(|(t, pill)| (SharedString::from(t.to_string()), pill))
+        .collect();
+    let empty = runs.is_empty();
     div()
         .w(px(260.))
         .h(px(40.))
@@ -453,22 +483,38 @@ pub fn text_field(
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
+                .flex()
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .map(|d| {
                     if empty {
-                        d.text_color(TEXT_TERTIARY).child(placeholder.into())
+                        d.text_color(TEXT_TERTIARY).child(div().min_w_0().truncate().child(placeholder.into()))
+                    } else if let [(text, false)] = runs.as_slice() {
+                        d.text_color(rgb(TEXT_PRIMARY)).child(div().min_w_0().truncate().child(text.clone()))
                     } else {
-                        d.text_color(rgb(TEXT_PRIMARY)).child(value)
+                        d.text_color(rgb(TEXT_PRIMARY)).children(runs.into_iter().map(|(t, pill)| {
+                            // The pill reaches 3 px past the glyphs without moving them.
+                            div().flex_none().child(t).when(pill, |d| {
+                                d.mx(px(-3.))
+                                    .px(px(2.))
+                                    .rounded(px(RADIUS_S))
+                                    .bg(alpha(ACCENT, 0.18))
+                                    .border_1()
+                                    .border_color(alpha(ACCENT, 0.5))
+                            })
+                        }))
                     }
                 }),
         )
 }
 
-/// UComboBox (and UValueCombo, 130 wide) in its closed state. The text doubles as the id.
-pub fn combo_box(text: impl Into<SharedString>) -> Stateful<Div> {
+/// UComboBox (and UValueCombo, 130 wide) in its closed state, 220 wide by default.
+/// Disable with `disabled(c, 1.)`: the QML one only stops reacting.
+pub fn combo_box(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
     let text = text.into();
     div()
-        .id(text.clone())
+        .id(id)
+        .role(Role::ComboBox)
         .w(px(220.))
         .h(px(40.))
         .flex()
@@ -494,14 +540,16 @@ pub fn combo_box(text: impl Into<SharedString>) -> Stateful<Div> {
 }
 
 /// SegmentedControl: `current` None lights no segment; `on_pick` gets the index.
-/// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`.
+/// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`. Segments share the width.
 pub fn segmented(
+    id: impl Into<ElementId>,
     labels: &[&'static str],
     current: Option<usize>,
     on_pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
-) -> Div {
+) -> Stateful<Div> {
     let on_pick = Rc::new(on_pick);
     div()
+        .id(id)
         .h(px(36.))
         .p(px(3.))
         .flex()
@@ -514,7 +562,7 @@ pub fn segmented(
             let on = current == Some(ix);
             let on_pick = on_pick.clone();
             div()
-                .id(label)
+                .id(ix)
                 .flex_1()
                 .min_w_0()
                 .h(px(28.))

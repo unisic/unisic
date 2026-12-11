@@ -172,7 +172,7 @@ impl ServersPage {
             cx.notify();
         }
         let http = !s.curl;
-        let field = |text: &'static str, placeholder: &'static str| text_field(text, placeholder, false);
+        let field = |text: &'static str, placeholder: &'static str| text_field(text, placeholder, "").w_full();
         let fields = div()
             .flex()
             .flex_col()
@@ -198,8 +198,9 @@ impl ServersPage {
                     } else {
                         "https://host/api/upload  or  https://host/put/%file%"
                     },
-                    false,
-                ),
+                    "",
+                )
+                .w_full(),
             ))
             .when(http, |d| {
                 d.child(labeled("Request body", "", combo("body", "Multipart form-data (upload the file)")))
@@ -213,7 +214,7 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                text_field(s.url_path, "$text$, $json:files[0].url$ or $regex:…$", true),
+                token_field(var_runs(s.url_path), "$text$, $json:files[0].url$ or $regex:…$", "").w_full(),
             ))
             .when(http && s.imgur, |d| {
                 d.child(labeled("Imgur Client-ID", "", field(s.client_id, "e.g. 1a2b3c4d5e6f7g8"))).child(
@@ -501,42 +502,6 @@ fn labeled(label: &'static str, hint: &'static str, control: impl IntoElement) -
         .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(label))
         .child(control)
         .when(!hint.is_empty(), |d| d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(hint)))
-}
-
-// UTextField, unfocused: gpui has no text input yet, so it shows its value
-// (or placeholder) and takes no typing. `pills` draws the template-variable
-// pills a VarField carries.
-fn text_field(text: &'static str, placeholder: &'static str, pills: bool) -> Div {
-    let base = div()
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .px(px(13.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_size(px(FONT_M));
-    if text.is_empty() {
-        return base.child(div().flex_1().min_w_0().truncate().text_color(TEXT_TERTIARY).child(placeholder));
-    }
-    let runs = if pills { var_runs(text) } else { vec![(text, false)] };
-    base.text_color(rgb(TEXT_PRIMARY)).children(runs.into_iter().map(|(t, var)| {
-        // The pill reaches 3 px past the glyphs on each side without moving them.
-        div()
-            .flex_none()
-            .when(var, |d| {
-                d.mx(px(-3.))
-                    .px(px(2.))
-                    .rounded(px(RADIUS_S))
-                    .bg(alpha(ACCENT, 0.18))
-                    .border_1()
-                    .border_color(alpha(ACCENT, 0.5))
-            })
-            .child(t)
-    }))
 }
 
 // UComboBox with its list closed.

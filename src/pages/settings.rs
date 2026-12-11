@@ -59,7 +59,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -766,7 +766,7 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Combo(_, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) | Ctl::Inert(c) => ctl_width(*c),
-        Ctl::Icons(n) => n.len() as f32 * 40. - 6.,
+        Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
         Ctl::Dots(c, _) => c.len() as f32 * 32. - 6.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
         _ => 0.,
@@ -1757,3 +1757,93 @@ const AFTER_CAPTURE: &[Group] = &[
         ],
     },
 ];
+
+const NOTIFICATIONS: &[Group] = &[
+    Group {
+        title: "Notifications",
+        rows: &[
+            row("", "", "", Ctl::Preview(0., 196., BACKGROUND_DEEP)),
+            note(
+                "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
+            ),
+            row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true)).more(),
+            row(
+                "line-card",
+                "Show Unisic's own card",
+                "Draws capture notifications as Unisic's own themed card.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-palette",
+                "Notification style",
+                "How the capture card looks, from full card to tiny pill.",
+                Ctl::Combo("Casual", 180.),
+            )
+            .more(),
+            row(
+                "line-position",
+                "Notification position",
+                "Screen corner where the capture card appears.",
+                Ctl::Combo("Bottom right", 180.),
+            )
+            .more(),
+            row(
+                "line-ruler",
+                "Distance from the screen edge",
+                "Gap between the capture card and the edge of the screen.",
+                Ctl::Combo("8 px", 120.),
+            )
+            .more(),
+            row(
+                "line-timer",
+                "Hide after",
+                "How long the capture card stays on screen. 0 keeps it open.",
+                Ctl::Combo("8 s", 120.),
+            )
+            .more(),
+            row(
+                "line-moon",
+                "Hide during fullscreen and Do Not Disturb",
+                "Mutes capture cards while a fullscreen app or DND is active.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Sounds",
+        rows: &[
+            row(
+                "line-music",
+                "Capture sound",
+                "Plays a short sound when a screenshot is taken.",
+                Ctl::Pair(&Ctl::Combo("Shutter", 160.), SOUND_BUTTONS),
+            )
+            .more(),
+            row(
+                "line-music",
+                "Recording sound",
+                "Plays a short sound when a recording or GIF is finished.",
+                Ctl::Pair(&Ctl::Combo("Ding", 160.), SOUND_BUTTONS),
+            )
+            .more(),
+            row(
+                "line-music",
+                "Recording start sound",
+                "Plays a short sound the moment recording begins (after the countdown).",
+                Ctl::Pair(&Ctl::Combo("Beep", 160.), SOUND_BUTTONS),
+            )
+            .more(),
+            row(
+                "line-volume",
+                "Sound volume: 75 %",
+                "Playback volume for the capture and recording sound cues.",
+                Ctl::Slider(0.75, 200.),
+            )
+            .more(),
+        ],
+    },
+];
+
+const SOUND_BUTTONS: &Ctl = &Ctl::Icons(&["play", "list-add"]);

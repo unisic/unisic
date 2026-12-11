@@ -505,8 +505,7 @@ impl Render for HistoryPage {
                             cx.notify();
                         }),
                     )
-                    .w(px(8. + 6. * seg_w + 5. * 2.))
-                    .flex_none(),
+                    .w(px(8. + 6. * seg_w + 5. * 2.)),
                 )
                 .child(div().w(px(4.)).h(px(36.)))
                 .child(filter_toggle("starred", "star-filled", "Starred", self.starred).on_click(cx.listener(

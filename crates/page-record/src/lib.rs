@@ -117,7 +117,6 @@ impl Render for RecordPage {
                 )
                 .aria_label("Recording mode")
                 .w(px(180.))
-                .flex_none()
                 .mt(px(2.)),
             );
 

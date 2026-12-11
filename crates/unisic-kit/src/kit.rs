@@ -622,6 +622,7 @@ pub fn segmented(
     let on_pick = Rc::new(on_pick);
     div()
         .id(id)
+        .flex_none()
         .h(px(36.))
         .p(px(3.))
         .flex()

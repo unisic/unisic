@@ -33,6 +33,7 @@ const ACCENT_16: u32 = 0xC8ACD629;
 const ACCENT_32: u32 = 0xC8ACD652;
 const ACCENT_45: u32 = 0xC8ACD673;
 const ACCENT_55: u32 = 0xC8ACD68C;
+const ACCENT_FULL: u32 = 0xC8ACD6FF;
 // Qt.lighter(c, 1.12): hover przycisku UButton.
 const ACCENT_LIGHTER: u32 = 0xE0C1F0FF;
 const TERTIARY_LIGHTER: u32 = 0x4B449CFF;
@@ -58,7 +59,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -98,6 +99,8 @@ enum Ctl {
     Bare(&'static Ctl),
     // Rzad ColorDot 26 px; zaznaczony indeks.
     Dots(&'static [u32], usize),
+    // Bez karty: wiersze w kolumnie z odstepem 4 px.
+    Stack(&'static [Row]),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -395,6 +398,14 @@ impl SettingsPage {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgba(TEXT_PRIMARY)).child(r.label))
                     })
                     .children(self.control(key, *c, true, cx))
+                    .into_any_element();
+            }
+            Ctl::Stack(rows) => {
+                return div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(rows.iter().enumerate().map(|(i, r)| self.row(key * 8 + i, r, cx)))
                     .into_any_element();
             }
             Ctl::Labeled(text, w) => {
@@ -872,7 +883,8 @@ fn slider(ratio: f32, w: f32) -> Div {
 fn text_field(text: &'static str, placeholder: &'static str, w: f32) -> Div {
     let empty = text.is_empty();
     div()
-        .w(px(w))
+        .when(w > 0., |d| d.w(px(w)))
+        .when(w == 0., |d| d.w_full())
         .h(px(40.))
         .flex()
         .items_center()
@@ -1539,3 +1551,209 @@ const EDITOR: &[Group] = &[
 const fn tool(icon: &'static str, label: &'static str) -> Row {
     row(icon, label, "", Ctl::Bare(&Ctl::Switch(true)))
 }
+
+const AFTER_CAPTURE: &[Group] = &[
+    Group {
+        title: "Each capture",
+        rows: &[
+            note(
+                "Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.",
+            ),
+            row(
+                "line-save",
+                "Save to disk automatically",
+                "Saves every capture into your save folder without asking.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-clipboard",
+                "Copy image to clipboard",
+                "Puts every capture on the clipboard automatically.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-upload",
+                "Upload to the server",
+                "Uploads every capture immediately after taking it.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row("line-pencil", "Open the editor", "Opens every capture in the annotation editor.", Ctl::Switch(true)).more(),
+        ],
+    },
+    Group {
+        title: "Run a program",
+        rows: &[
+            note(
+                "Run one program after each capture. Use $input for the capture file and $output for an optional result file. Commands are launched directly, without a shell.",
+            ),
+            row(
+                "line-terminal",
+                "Command",
+                "Example: oxipng -o 4 $input --out $output",
+                Ctl::Field("", "program $input $output", 420.),
+            )
+            .more(),
+            row(
+                "line-timer",
+                "Give up after",
+                "How long the program may run before Unisic stops it.",
+                Ctl::Combo("120 s", 130.),
+            )
+            .more(),
+            row("line-bolt", "Run after capture", "", Ctl::Inert(&Ctl::Switch(false))),
+        ],
+    },
+    Group {
+        title: "After upload",
+        rows: &[
+            row(
+                "line-link",
+                "Copy link to clipboard",
+                "Copies the upload URL once the upload finishes.",
+                Ctl::Switch(true),
+            )
+            .more(),
+            row(
+                "line-globe",
+                "Open link in browser",
+                "Opens the uploaded file's URL in your browser.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-cut",
+                "Shorten the link",
+                "Swaps the link for a short one before it is copied or opened.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-sliders",
+                "Shortener",
+                "is.gd refuses links to catbox.moe, so Catbox and Litterbox links stay long.",
+                Ctl::Inert(&Ctl::Combo("is.gd", 200.)),
+            )
+            .more(),
+            row(
+                "line-trash",
+                "Move the file to the trash",
+                "After a capture or recording uploads on its own, its local file goes to the trash.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Storage & file naming",
+        rows: &[
+            caption("Screenshots folder"),
+            row("", "", "", Ctl::PathRow("~/Pictures/Unisic", "", "Open")),
+            caption("Recordings folder (GIF and video)"),
+            row("", "", "", Ctl::PathRow("~/Videos/Unisic", "", "Open")),
+            row(
+                "line-image",
+                "Image format",
+                "File format for saved captures: PNG, JPEG, WebP or GIF.",
+                Ctl::Combo("png", 150.),
+            )
+            .more(),
+            row(
+                "line-gauge",
+                "Quality (JPEG/WebP/GIF): 90",
+                "Compression quality for lossy formats.",
+                Ctl::Slider((90. - 10.) / 90., 200.),
+            )
+            .more(),
+            row(
+                "",
+                "",
+                "",
+                Ctl::Stack(&[
+                    note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)"),
+                    row("", "", "", Ctl::Bare(&Ctl::Field("Unisic_%date%_%time%", "", 0.))),
+                    row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)),
+                ]),
+            ),
+            row(
+                "line-folder",
+                "Open file after saving",
+                "Opens each capture in your image viewer after saving.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-folder",
+                "Ask where to save",
+                "Prompts for a location for each capture instead of saving straight to the folder.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-calendar",
+                "Date subfolders",
+                "Organizes saved screenshots and recordings into per-month subfolders (yyyy-MM).",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-shield",
+                "Strip image metadata",
+                "Removes text, DPI and description metadata from saved files.",
+                Ctl::Switch(true),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Upload from a folder",
+        rows: &[row(
+            "line-folder",
+            "Watched folder",
+            "Uploads every new file that lands in this folder. Empty is off.",
+            Ctl::Field("", "No folder", 420.),
+        )
+        .more()],
+    },
+    Group {
+        title: "Image conversion",
+        rows: &[
+            note(
+                "Re-encodes pictures into another format on the way in, on the way out, or when one turns out too big. The quality slider above applies to every conversion.",
+            ),
+            row(
+                "line-image",
+                "Convert files I bring in",
+                "A picture dropped, pasted or opened here is saved in the format above instead of the one it arrived in.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-resize",
+                "Convert files over a size",
+                "A saved capture larger than the limit below is re-encoded into a lighter format.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-resize",
+                "Convert over: 5 MB",
+                "Size at which a saved capture is converted.",
+                Ctl::Slider((5. - 1.) / 49., 200.),
+            )
+            .dim(),
+            row("line-image", "Convert into", "Format for the over-size conversion.", Ctl::Combo("webp", 150.))
+                .more()
+                .dim(),
+            row(
+                "line-upload",
+                "Upload format",
+                "Format for uploaded pictures, independent of what lands on disk.",
+                Ctl::Combo("Same as the saved file", 180.),
+            )
+            .more(),
+        ],
+    },
+];

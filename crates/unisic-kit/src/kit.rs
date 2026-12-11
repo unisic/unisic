@@ -538,9 +538,69 @@ pub fn combo_box(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Sta
                 .min_w_0()
                 .truncate()
                 .text_size(px(FONT_M))
+                .text_color(rgb(TEXT_PRIMARY))
                 .child(text),
         )
         .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY))
+}
+
+/// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while
+/// there are fewer than four. The recorder itself is not ported; the add button shows
+/// its idle state.
+pub fn shortcut_list(id: impl Into<ElementId>, list: &str, name: &'static str) -> Stateful<Div> {
+    let keys: Vec<SharedString> =
+        list.split(", ").filter(|s| !s.is_empty()).map(|s| s.to_string().into()).collect();
+    let n = keys.len();
+    div()
+        .id(id)
+        .flex()
+        .flex_wrap()
+        .gap(px(6.))
+        .children(keys.into_iter().enumerate().map(|(i, k)| {
+            // QML: text at 10, close button 20 wide at 2 from the right, all inside the border.
+            div()
+                .id(("chip", i))
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .pl(px(9.))
+                .pr(px(1.))
+                .rounded(px(RADIUS_M))
+                .bg(rgb(SURFACE_HI))
+                .border_1()
+                .border_color(DIVIDER)
+                .role(Role::ListItem)
+                .aria_label(k.clone())
+                .aria_description(name)
+                .child(txt(FONT_S + 1.).text_color(rgb(TEXT_PRIMARY)).child(k))
+                .child(
+                    icon_button("remove", "close", 10., false)
+                        .size(px(20.))
+                        .aria_label("Remove this binding")
+                        .aria_description(name),
+                )
+        }))
+        .when(n < 4, |d| {
+            d.child(
+                div()
+                    .id("add")
+                    .h(px(32.))
+                    .px(px(13.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(RADIUS_M))
+                    .border_1()
+                    .border_color(ACCENT_55)
+                    .hover(|s| s.bg(ACCENT_10))
+                    .cursor_pointer()
+                    .role(Role::Button)
+                    .aria_description(name)
+                    .text_size(px(FONT_S + 1.))
+                    .text_color(rgb(ACCENT))
+                    .child(if n == 0 { "+ Add shortcut" } else { "+ Add alternative" }),
+            )
+        })
 }
 
 /// SegmentedControl: `current` None lights no segment; `on_pick` gets the index.
@@ -1275,8 +1335,9 @@ pub fn recent_strip(
 }
 
 /// HeaderButton: the 36 px page-header action, optional key cap (`kbd` "" for none).
-/// The label doubles as the id. Disable with `disabled(b, 0.45)`.
+/// Disable with `disabled(b, 0.45)`.
 pub fn header_button(
+    id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     icon_name: &'static str,
     kbd_text: &'static str,
@@ -1284,8 +1345,10 @@ pub fn header_button(
     let label = label.into();
     let has_kbd = !kbd_text.is_empty();
     div()
-        .id(label.clone())
+        .id(id)
         .role(Role::Button)
+        .aria_label(label.clone())
+        .text_color(rgb(TEXT_PRIMARY))
         .h(px(36.))
         .flex()
         .flex_none()

@@ -71,6 +71,51 @@ pub fn text_width(
     weight: FontWeight,
     family: Option<&'static str>,
 ) -> f32 {
+    f32::from(shape_line(window, text, size, weight, family).width)
+}
+
+/// Qt's Text.ElideMiddle on one line `width` wide. gpui's own middle truncation gives
+/// the head two thirds of the room; Qt keeps as many characters at each end.
+pub fn elide_middle(
+    window: &Window,
+    text: &str,
+    width: f32,
+    size: f32,
+    weight: FontWeight,
+    family: Option<&'static str>,
+) -> SharedString {
+    let line = shape_line(window, text, size, weight, family);
+    if f32::from(line.width) <= width {
+        return SharedString::from(text.to_string());
+    }
+    // shortcut: steps by char, not grapheme; fine for file names and links, not for combining marks.
+    let mut bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    bounds.push(text.len());
+    let edges: Vec<f32> = bounds.iter().map(|&i| f32::from(line.x_for_index(i))).collect();
+    let room = width - text_width(window, "…", size, weight, family);
+    let (head, tail) = middle_split(&edges, room);
+    format!("{}…{}", &text[..bounds[head]], &text[bounds[tail]..]).into()
+}
+
+/// The ends ElideMiddle keeps, as indices into `edges` (the x of every character
+/// boundary): one more character at each end for as long as both fit in `room`.
+fn middle_split(edges: &[f32], room: f32) -> (usize, usize) {
+    let n = edges.len() - 1;
+    let (mut head, mut tail) = (0, n);
+    while head + 1 < n && tail > 1 && edges[head + 1] + edges[n] - edges[tail - 1] < room {
+        head += 1;
+        tail -= 1;
+    }
+    (head, tail)
+}
+
+fn shape_line(
+    window: &Window,
+    text: &str,
+    size: f32,
+    weight: FontWeight,
+    family: Option<&'static str>,
+) -> std::sync::Arc<gpui::LineLayout> {
     let mut font = window.text_style().font();
     font.weight = weight;
     if let Some(f) = family {
@@ -85,7 +130,7 @@ pub fn text_width(
         strikethrough: None,
     };
     let text = SharedString::from(text.to_string());
-    f32::from(window.text_system().layout_line(text, px(size), &[run], None).width)
+    window.text_system().layout_line(text, px(size), &[run], None)
 }
 
 /// Stores the y of the given children of `col` (relative to the first) in a page
@@ -1406,5 +1451,14 @@ mod tests {
         assert_eq!(recent_grid(600., 900., LINE_HEIGHT, 0).3, 1.);
         // Room for more rows than the items need: only the needed ones.
         assert_eq!(recent_grid(600., 900., LINE_HEIGHT, 4).3, 2.);
+    }
+
+    #[test]
+    fn middle_split_keeps_both_ends_alike() {
+        // 34 monospace characters of 6 px in 200 px: 16 at each end, as Qt.
+        let edges: Vec<f32> = (0..=34).map(|i| i as f32 * 6.).collect();
+        assert_eq!(middle_split(&edges, 200.), (16, 18));
+        // No room for even one character at each end.
+        assert_eq!(middle_split(&edges, 10.), (0, 34));
     }
 }

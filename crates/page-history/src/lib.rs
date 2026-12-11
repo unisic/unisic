@@ -142,7 +142,17 @@ impl HistoryPage {
         }
     }
 
-    fn tile(&self, row: usize, id: usize, cell: (f32, f32), thumb_h: f32, selecting: bool, cx: &mut Context<Self>) -> Div {
+    #[allow(clippy::too_many_arguments)]
+    fn tile(
+        &self,
+        row: usize,
+        id: usize,
+        cell: (f32, f32),
+        thumb_h: f32,
+        selecting: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let e = self.entries[id];
         let saved = !e.file.is_empty();
         let badge: SharedString = if e.kind == "gif" {
@@ -349,8 +359,7 @@ impl HistoryPage {
                                 .text_color(if e.url.is_empty() { rgb(TEXT_PRIMARY) } else { rgb(ACCENT) })
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .text_ellipsis_middle()
-                                .child(name),
+                                .child(elide_middle(window, name, thumb_w, 11., FontWeight::NORMAL, Some(FONT_MONO))),
                         )
                         .child(
                             div()
@@ -576,7 +585,7 @@ impl Render for HistoryPage {
         let tiles = shown
             .iter()
             .enumerate()
-            .map(|(row, &id)| self.tile(row, id, (cell_w, cell_h), thumb_h, selected > 0, cx))
+            .map(|(row, &id)| self.tile(row, id, (cell_w, cell_h), thumb_h, selected > 0, window, cx))
             .collect::<Vec<_>>();
 
         let empty = (total == 0 || shown.is_empty()).then(|| {

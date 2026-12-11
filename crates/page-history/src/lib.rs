@@ -442,11 +442,8 @@ impl HistoryPage {
 
 impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let vp = window.viewport_size();
-        // shortcut: the page's size is the window minus main.rs's 44 px header and
-        // 76 px rail; measure the view instead if the shell grows other chrome.
-        let page_w = f32::from(vp.width) - 76.;
-        let compact = f32::from(vp.height) - 44. < 760.;
+        let (page_w, page_h) = page_size(window);
+        let compact = page_h < 760.;
 
         let total = self.entries.len();
         let shown = self.shown();

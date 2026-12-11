@@ -2,7 +2,7 @@
 // failure-chain switch and the edit sheet. Local state only.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, BoxShadow, ClickEvent, Context, Div, FontWeight, Stateful, Window, div, point,
+    AnyElement, ClickEvent, Context, Div, FontWeight, Window, div,
     prelude::*, px, relative, rgb,
 };
 
@@ -307,13 +307,13 @@ impl ServersPage {
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .child(button("test", Variant::Tonal, Some("upload-cloud"), "Test upload", complete))
+                                    .child(button("test", "Test upload", "upload-cloud", Variant::Tonal, false).when(!complete, |b| disabled(b, 0.4)))
                                     .child(
                                         div()
                                             .flex()
                                             .gap(px(SPACING_M))
-                                            .child(button("cancel", Variant::Ghost, None, "Cancel", true).on_click(cx.listener(close)))
-                                            .child(button("save", Variant::Filled, None, "Save", complete && !s.name.is_empty())),
+                                            .child(button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)))
+                                            .child(button("save", "Save", "", Variant::Filled, false).when(!complete || s.name.is_empty(), |b| disabled(b, 0.4))),
                                     ),
                             ),
                     ),
@@ -502,56 +502,4 @@ fn labeled(label: &'static str, hint: &'static str, control: impl IntoElement) -
         .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(label))
         .child(control)
         .when(!hint.is_empty(), |d| d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(hint)))
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Filled,
-    Tonal,
-    Ghost,
-}
-
-// UButton at its full 42 px, in the variants this page uses.
-fn button(
-    id: &'static str,
-    variant: Variant,
-    icon_name: Option<&'static str>,
-    label: &'static str,
-    enabled: bool,
-) -> Stateful<Div> {
-    let (bg, hover, fg) = match variant {
-        Variant::Filled => (rgb(ACCENT), rgb(ACCENT_LIGHTER), rgb(TEXT_ON_ACCENT)),
-        Variant::Tonal => (rgb(TERTIARY), rgb(TERTIARY_LIGHTER), rgb(TEXT_PRIMARY)),
-        Variant::Ghost => (alpha(0, 0.), alpha(ACCENT, 0.14), rgb(TEXT_PRIMARY)),
-    };
-    let filled = variant == Variant::Filled;
-    div()
-        .id(id)
-        .h(px(42.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if filled { 20. } else { 19. }))
-        .rounded_full()
-        .bg(bg)
-        .when(!filled, |d| d.border_1().border_color(DIVIDER))
-        // Approximates the MultiEffect accent glow under the filled variant.
-        .when(filled, |d| {
-            d.shadow(vec![BoxShadow {
-                color: alpha(ACCENT, 0.45 * 0.5).into(),
-                offset: point(px(0.), px(3.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .text_size(px(FONT_M))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(hover)))
-        .when(!enabled, |d| d.opacity(0.4))
-        .when_some(icon_name, |d, n| d.child(icon(n, 18.)))
-        .child(label)
 }

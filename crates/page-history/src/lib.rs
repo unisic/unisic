@@ -477,7 +477,10 @@ impl Render for HistoryPage {
                     .items_center()
                     .gap(px(8.))
                     .child(text_field("magnify", "Search name or link").w(px(260.)).min_w(px(130.)).h(px(36.)))
-                    .child(header_button("clear-all", "line-trash", "Clear all", total > 0).when(total > 0, |b| {
+                    .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
+                        if total == 0 {
+                            return disabled(b, 0.45);
+                        }
                         b.on_click(cx.listener(|this, _, _, cx| {
                             this.confirm = Some(Confirm::ClearAll);
                             cx.notify();
@@ -674,29 +677,6 @@ fn seg_width(window: &Window) -> f32 {
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// HeaderButton.
-fn header_button(id: &'static str, icon_name: &'static str, label: &'static str, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(13.))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_PRIMARY))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32))))
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(icon(icon_name, 16.))
-        .child(label)
-}
 
 // UTextField, empty and unfocused: gpui has no text input yet, so it shows
 // its placeholder and takes no typing.

@@ -741,12 +741,26 @@ pub fn help_badge(id: impl Into<ElementId>) -> Stateful<Div> {
         .child("?")
 }
 
+/// A page: the main column, then the inspector at the right edge. The shell's slot
+/// bounds it, so either side scrolls on its own.
+pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
+    div().size_full().flex().child(main).child(aside)
+}
+
+/// The page's own Flickable: margins 40 and 20, children 18 apart.
+pub fn main_column(id: impl Into<ElementId>, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
+    div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
+        div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
+    )
+}
+
 /// Inspector: the 300 px option column at a page's right edge. Fill it with
-/// inspector_section()s split by inspector_divider()s.
+/// inspector_section()s split by inspector_divider()s; name it with `.aria_label`.
 pub fn inspector(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
-        .w(px(300.))
+        .role(Role::Pane)
+        .w(px(INSPECTOR_W))
         .h_full()
         .flex_none()
         .flex()
@@ -757,14 +771,21 @@ pub fn inspector(id: impl Into<ElementId>) -> Stateful<Div> {
         .border_color(alpha(ACCENT, 0.10))
 }
 
-/// One inspector section: 20 px sides, the pages' compact and roomy paddings.
-pub fn inspector_section(compact: bool) -> Div {
+/// One inspector section: 20 px sides, the pages' compact and roomy paddings; the
+/// first section sits lower.
+pub fn inspector_section(compact: bool, first: bool) -> Div {
+    let top = match (first, compact) {
+        (true, true) => 14.,
+        (true, false) => 22.,
+        (false, true) => 12.,
+        (false, false) => 18.,
+    };
     div()
         .flex()
         .flex_none()
         .flex_col()
         .px(px(20.))
-        .pt(px(if compact { 14. } else { 22. }))
+        .pt(px(top))
         .pb(px(if compact { 12. } else { 18. }))
         .gap(px(if compact { 10. } else { 14. }))
 }
@@ -796,7 +817,9 @@ pub fn inspector_heading(title: impl Into<SharedString>, sub: impl Into<SharedSt
         })
 }
 
-/// InspectorRow: label and optional sub on the left, the control on the right.
+/// InspectorRow: label and optional sub ("" for none) on the left, the control on the
+/// right. The sub keeps to two lines, as in QML's compact mode, the only one ported.
+/// Disable with `disabled(row, 0.5)`.
 pub fn inspector_row(
     label: impl Into<SharedString>,
     sub: impl Into<SharedString>,
@@ -826,6 +849,8 @@ pub fn inspector_row(
                         div()
                             .text_size(px(FONT_S))
                             .text_color(TEXT_SECONDARY)
+                            .line_clamp(2)
+                            .text_ellipsis()
                             .child(sub),
                     )
                 }),

@@ -1,7 +1,6 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 // Prymitywy na dole pliku sa pub, bo uzywa ich tez edit.rs; docelowo ida do kit.rs.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, TextRun,
     Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
@@ -466,8 +465,7 @@ const REC_BADGE_BG: u32 = 0x000000;
 const REC_BADGE_TEXT: u32 = 0xFFFFFF;
 pub const SWATCHES: [u32; 7] =
     [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
-// Qt.lighter(accent, 1.12) i Qt.lighter(tertiary, 1.12): hover Link i UButton tonal
-const ACCENT_LIGHTER: u32 = 0xDFC0EF;
+// Qt.lighter(tertiary, 1.12): hover UButton tonal
 const TERTIARY_LIGHTER: u32 = 0x4B449B;
 
 // shortcut: "monospace" z QML; gpui na Linuksie dopasowuje rodzine dokladnie po nazwie
@@ -547,64 +545,6 @@ pub fn watch_tops<T: 'static, const N: usize>(
             .ok();
         });
     })
-}
-
-/// PageTitle.qml.
-pub fn page_title(text: &'static str) -> Stateful<Div> {
-    div()
-        .id(text)
-        .role(Role::Heading)
-        .truncate()
-        .text_size(px(26.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(TEXT_PRIMARY))
-        .child(text)
-}
-
-/// SectionLabel.qml.
-pub fn section_label(text: &'static str) -> Div {
-    div()
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgba(TEXT_SECONDARY))
-        .child(text.to_uppercase())
-}
-
-/// Link.qml. Padding z ujemnym marginesem powieksza pole klikniecia o 4 px jak MouseArea.
-pub fn link(id: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .p(px(4.))
-        .m(px(-4.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(ACCENT))
-        .hover(|s| s.text_color(rgb(ACCENT_LIGHTER)))
-        .cursor_pointer()
-        .role(Role::Link)
-        .child(text)
-}
-
-/// Kbd.qml: jeden klawisz skrotu.
-pub fn kbd(text: impl Into<SharedString>) -> Div {
-    div()
-        .flex_none()
-        .h(px(22.))
-        .min_w(px(22.))
-        .px(px(5.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(5.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.18))
-        .text_size(px(11.))
-        .font_weight(FontWeight::MEDIUM)
-        .font_family(MONO)
-        .text_color(alpha(TEXT_PRIMARY, 0.85))
-        .child(text.into())
 }
 
 pub struct Tile {

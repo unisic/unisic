@@ -54,7 +54,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, &[], &[], &[], &[], &[], &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, &[], &[], &[], &[], &[], &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -72,6 +72,10 @@ enum Ctl {
     Slider(f32, f32),
     // UTextField: tekst, podpowiedz, szerokosc.
     Field(&'static str, &'static str, f32),
+    // Dwie kontrolki obok siebie, odstep 6 px.
+    Pair(&'static Ctl, &'static Ctl),
+    // Kontrolka z enabled: false, ktora QML rysuje bez zmian.
+    Inert(&'static Ctl),
     // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
     // Bez karty: makieta podgladu o proporcji wysokosc/szerokosc.
@@ -99,6 +103,8 @@ struct Row {
     dim: bool,
     // Powod niedostepnosci, czerwony zamiast help.
     hint: &'static str,
+    // Stopka karty pod etykieta i kontrolka (tekst objasnienia).
+    foot: &'static str,
     ctl: Ctl,
 }
 
@@ -108,7 +114,7 @@ struct Group {
 }
 
 const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: Ctl) -> Row {
-    Row { icon, label, help, more: false, dim: false, hint: "", ctl }
+    Row { icon, label, help, more: false, dim: false, hint: "", foot: "", ctl }
 }
 
 const fn note(text: &'static str) -> Row {
@@ -118,6 +124,10 @@ const fn note(text: &'static str) -> Row {
 impl Row {
     const fn more(mut self) -> Self {
         self.more = true;
+        self
+    }
+    const fn foot(mut self, text: &'static str) -> Self {
+        self.foot = text;
         self
     }
     const fn dim(mut self) -> Self {
@@ -404,34 +414,50 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
-        let ctl = self.control(key, r.ctl, on, cx);
+        let ctl = self
+            .control(key, r.ctl, on, cx)
+            .map(|c| div().flex_none().when(!on, |d| d.opacity(0.5)).child(c));
+        // Kontrolka szersza niz pol glowy schodzi pod etykiete, do prawej krawedzi.
+        let stacked = ctl_width(r.ctl) > STACK_AT;
+        let head = if stacked {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(SPACING_S))
+                .child(div().flex().items_start().gap(px(SPACING_M)).children(tile).child(label))
+                .child(div().flex().justify_end().children(ctl))
+        } else {
+            div()
+                .min_h(px(44.))
+                .flex()
+                .items_center()
+                .gap(px(SPACING_M))
+                .children(tile)
+                .child(label)
+                .children(ctl)
+        };
         div()
             .w_full()
             .p(px(SPACING_M))
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_S))
             .rounded(px(RADIUS_M))
             .bg(rgba(SURFACE))
             .border_1()
             .border_color(rgba(ACCENT_10))
-            .child(
-                div()
-                    .min_h(px(44.))
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACING_M))
-                    .children(tile)
-                    .child(label)
-                    .children(ctl),
-            )
+            .child(head)
+            .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
             .into_any_element()
     }
 
-    fn control(&self, key: usize, ctl: Ctl, on: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let el = match ctl {
+    fn control(&self, key: usize, ctl: Ctl, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        Some(match ctl {
             Ctl::None => return None,
             Ctl::Switch(default) => {
                 let checked = default != self.flipped.contains(&key);
                 switch(key, checked)
-                    .when(on, |d| {
+                    .when(live, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             if !this.flipped.remove(&key) {
                                 this.flipped.insert(key);
@@ -461,9 +487,16 @@ impl SettingsPage {
                 .into_any_element(),
             Ctl::Slider(ratio, w) => slider(ratio, w).into_any_element(),
             Ctl::Field(text, placeholder, w) => text_field(text, placeholder, w).into_any_element(),
+            Ctl::Pair(a, b) => div()
+                .flex()
+                .items_center()
+                .gap(px(SPACING_S))
+                .children(self.control(key, *a, live, cx))
+                .children(self.control(key, *b, live, cx))
+                .into_any_element(),
+            Ctl::Inert(c) => return self.control(key, *c, false, cx),
             Ctl::Banner(..) | Ctl::Preview(_) | Ctl::Labeled(..) | Ctl::Note => return None,
-        };
-        Some(div().flex_none().when(!on, |d| d.opacity(0.5)).child(el).into_any_element())
+        })
     }
 }
 
@@ -659,6 +692,21 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
         .child(button(key, text, icon_name, Variant::Filled, false))
 }
 
+// shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
+const STACK_AT: f32 = (655. - SPACING_M) / 2.;
+
+// Nominalna szerokosc kontrolki; przyciski szacowane po 7 px na znak.
+fn ctl_width(ctl: Ctl) -> f32 {
+    match ctl {
+        Ctl::Switch(_) => 50.,
+        Ctl::Combo(_, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
+        Ctl::Button(t, i, _) => t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. },
+        Ctl::Icons(n) => n.len() as f32 * 40. - 6.,
+        Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
+        Ctl::Inert(c) => ctl_width(*c),
+        _ => 0.,
+    }
+}
 fn small_text(text: &'static str, color: u32) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(rgba(color)).child(text)
 }
@@ -1010,6 +1058,137 @@ const GENERAL: &[Group] = &[
                 Ctl::Icons(&["magnify", "edit-copy", "folder-open"]),
             )
             .more(),
+        ],
+    },
+];
+
+const RECORDING: &[Group] = &[
+    Group {
+        title: "Recording",
+        rows: &[row(
+            "line-timer",
+            "Countdown before recording",
+            "Waits this many seconds before recording starts, showing a 3-2-1 cue.",
+            Ctl::Combo("0 s", 120.),
+        )
+        .more()],
+    },
+    Group {
+        title: "Video",
+        rows: &[
+            row("line-film", "Video frame rate", "Frames per second for video recordings.", Ctl::Combo("30 FPS", 130.)).more(),
+            row(
+                "line-gauge",
+                "Video quality",
+                "How much detail the encoder keeps, from 0% to 100%.",
+                Ctl::Combo("50%", 120.),
+            )
+            .more(),
+            row(
+                "line-cpu",
+                "MP4 encoder",
+                "Automatic picks a working hardware encoder; it is much faster than software.",
+                Ctl::Combo("Automatic (recommended)", 240.),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "GIF",
+        rows: &[
+            row("line-film", "GIF frame rate", "Frames per second sampled into the GIF.", Ctl::Combo("15 FPS", 130.)).more(),
+            row(
+                "line-timer",
+                "GIF max duration",
+                "Auto-stops GIF recording after this many seconds. 0 = unlimited.",
+                Ctl::Combo("30 s", 120.),
+            )
+            .more(),
+            row("line-gauge", "GIF quality", "Color fidelity of the generated GIF.", Ctl::Combo("Best", 180.)).more(),
+        ],
+    },
+    Group {
+        title: "Audio",
+        rows: &[
+            row(
+                "line-volume",
+                "Record system audio",
+                "Captures what you hear (system output) into video recordings.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-mic",
+                "Record microphone",
+                "Captures your microphone into video recordings.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row(
+                "line-mic",
+                "Microphone input",
+                "Which input device the microphone track records from.",
+                Ctl::Pair(&Ctl::Combo("Default input", 170.), &Ctl::Button("Refresh", "", Variant::Tonal)),
+            )
+            .more(),
+            row(
+                "line-window",
+                "Application audio only",
+                "Record only the applications you tick, one or several.",
+                Ctl::None,
+            )
+            .more()
+            .foot("No application is playing audio. Start playback and it appears here."),
+            row(
+                "line-layers",
+                "Separate audio tracks",
+                "Writes every source as its own named track instead of mixing them together.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            note("Applies to video recordings (MP4/WebM); GIFs have no audio."),
+        ],
+    },
+    Group {
+        title: "Overlays in recordings",
+        rows: &[
+            row(
+                "line-cursor",
+                "Highlight the cursor",
+                "Unisic draws the pointer itself, so it can be styled, enlarged and highlighted.",
+                Ctl::Inert(&Ctl::Switch(false)),
+            )
+            .more(),
+            row(
+                "line-keyboard",
+                "Show pressed keys",
+                "Draws a badge with each key press (“Ctrl+Shift+T”) into recordings.",
+                Ctl::Switch(false),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Watermark",
+        rows: &[
+            row(
+                "line-stamp",
+                "Stamp recordings",
+                "Puts your text or logo on every recording, GIF and instant replay clip.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            row("line-sliders", "Stamp", "", Ctl::Combo("Text", 180.)).dim(),
+            row(
+                "line-text",
+                "Text",
+                "%game% puts in the game you play, %date% today's date.",
+                Ctl::Field("Unisic", "", 260.),
+            )
+            .dim(),
+            row("line-position", "Position", "", Ctl::Combo("Bottom right", 180.)).dim(),
+            row("line-resize", "Size", "", Ctl::Combo("100%", 120.)).dim(),
+            row("line-opacity", "Opacity: 80%", "", Ctl::Slider((80. - 10.) / 90., 200.)).dim(),
         ],
     },
 ];

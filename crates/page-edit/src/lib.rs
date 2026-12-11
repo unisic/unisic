@@ -1,15 +1,13 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 use page_clips::{
-    BACKGROUND, BACKGROUND_DEEP, INSPECTOR_W, MONO, SURFACE, SURFACE_TOP, SWATCHES, TEXT_ON_ACCENT,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_TERTIARY, Tile, action_tile, alpha, combo, inspector,
-    inspector_divider, inspector_row, inspector_section, kbd, link, mini_switch, page_size,
-    page_title, qt_line, recent_strip, section_label, watch_tops,
+    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, Tile, action_tile, alpha, combo, inspector, inspector_divider,
+    inspector_row, inspector_section, link, mini_switch, page_size, page_title, qt_line,
+    recent_strip, section_label, watch_tops,
 };
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
-    StrokeOptions, Toggled, Window, canvas, div, point, prelude::*, px, relative, rgb, rgba,
+    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, rgb, rgba,
 };
 
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
@@ -31,7 +29,7 @@ impl EditPage {
 
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
         let dots = SWATCHES[..5].iter().enumerate().map(|(i, &c)| {
-            color_dot(i, c, i == self.stroke_color).on_click(cx.listener(
+            color_dot(("swatch", i), c, i == self.stroke_color).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     this.stroke_color = i;
                     cx.notify();
@@ -140,6 +138,10 @@ impl Render for EditPage {
             let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: &[], enabled: true };
             action_tile(id, tile, cell_w, compact, window)
         });
+        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str| {
+            let t = SourceTile { title, sub: sub.into(), hotkey: &[], bindable: true, sub_lines: 1, enabled: true };
+            source_tile(id, t, art, card_w, compact)
+        };
 
         let col = div()
             .flex()
@@ -165,13 +167,10 @@ impl Render for EditPage {
                                 "Open a picture or a video you already have - the same editor and trim window your captures use.",
                             )),
                     )
-                    .child(header_button(
-                        "paste",
-                        "line-clipboard",
-                        "Paste",
-                        "Ctrl V",
-                        "Open the image on the clipboard in the editor, Ctrl+V",
-                    )),
+                    .child(
+                        header_button("paste", "Paste", "line-clipboard", "Ctrl V")
+                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V"),
+                    ),
             )
             .child(
                 div()
@@ -185,8 +184,8 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(source_tile("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", &[], card_w, compact))
-                            .child(source_tile("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", &[], card_w, compact)),
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur"))
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end")),
                     ),
             )
             .child(
@@ -224,160 +223,6 @@ impl Render for EditPage {
             )
             .child(self.aside(cx, compact))
     }
-}
-
-// HeaderButton.qml z klawiszem: lewy margines 14, prawy 8 (minus ramka 1 px).
-fn header_button(
-    id: &'static str,
-    icon_name: &'static str,
-    text: &'static str,
-    key: &'static str,
-    description: &'static str,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .h(px(36.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .pl(px(13.))
-        .pr(px(7.))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .cursor_pointer()
-        .role(Role::Button)
-        .aria_label(text)
-        .aria_description(description)
-        .child(icon(icon_name, 16.).text_color(rgb(TEXT_PRIMARY)))
-        .child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(TEXT_PRIMARY))
-                .child(text),
-        )
-        .child(kbd(key))
-}
-
-// SourceTile.qml z subLines 1. Rysunek 220x132 skaluje sie w dol (k <= 1), jak Loader w QML.
-fn source_tile(
-    id: &'static str,
-    art: fn(f32) -> Div,
-    title: &'static str,
-    sub: &'static str,
-    hotkey: &'static [&'static str],
-    width: f32,
-    compact: bool,
-) -> Stateful<Div> {
-    let art_w = width - 20.;
-    let art_h = if compact { (art_w * 132. / 220.).round().min(132.) } else { 132. };
-    let k = (art_w / 220.).min(art_h / 132.).min(1.);
-    let name = if hotkey.is_empty() {
-        format!("{title}, {sub}")
-    } else {
-        format!("{title}, {sub}, shortcut {}", hotkey.join("+"))
-    };
-    div()
-        .id(id)
-        .flex_none()
-        .w(px(width))
-        .flex()
-        .flex_col()
-        .gap(px(if compact { 10. } else { 14. }))
-        .px(px(9.))
-        .pt(px(9.))
-        .pb(px(13.))
-        .rounded(px(12.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .cursor_pointer()
-        .role(Role::Button)
-        .aria_label(name)
-        .child(
-            div()
-                .h(px(art_h))
-                .rounded(px(8.))
-                .bg(rgb(BACKGROUND))
-                .overflow_hidden()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(art(k)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .px(px(4.))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(TEXT_PRIMARY))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(13.))
-                        .text_color(rgba(TEXT_SECONDARY))
-                        .child(sub),
-                ),
-        )
-        .child(
-            div()
-                .h(px(22.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .when(!hotkey.is_empty(), |d| d.children(hotkey.iter().map(|&k| kbd(k))))
-                .when(hotkey.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(rgba(TEXT_SECONDARY))
-                            .child("No hotkey yet,"),
-                    )
-                    .child(link("setHotkey", "set one").aria_description("Open Settings at Hotkeys"))
-                }),
-        )
-}
-
-// ColorDot.qml. Wybrana probka rosnie do 1.12 wokol srodka (stan, nie hover).
-fn color_dot(ix: usize, color: u32, active: bool) -> Stateful<Div> {
-    let (inset, size, border) = if active { (-1.56, 29.12, 3.36) } else { (0., 26., 1.) };
-    div()
-        .id(("swatch", ix))
-        .relative()
-        .flex_none()
-        .size(px(26.))
-        .cursor_pointer()
-        .role(Role::Button)
-        .aria_label(format!("#{color:06x}"))
-        .aria_toggled(if active { Toggled::True } else { Toggled::False })
-        .child(
-            div()
-                .absolute()
-                .left(px(inset))
-                .top(px(inset))
-                .size(px(size))
-                .rounded_full()
-                .bg(rgb(color))
-                .border(px(border))
-                .border_color(if active { rgb(ACCENT) } else { alpha(TEXT_PRIMARY, 0.25) })
-                .when(!active, |d| d.hover(|s| s.border_color(alpha(TEXT_PRIMARY, 0.65)))),
-        )
 }
 
 // TileArt.qml: Box, Framed, Stroke i podpis w skali k. Framed rosnie o pol obrysu jak w SVG.

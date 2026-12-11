@@ -10,7 +10,7 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, FontWeight, Rgba, Role, SharedString, Stateful, Svg,
+    App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, MouseButton, Rgba, Role, SharedString, Stateful, Svg,
     TextRun, Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
 };
 use std::rc::Rc;
@@ -485,15 +485,48 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
                         .bg(rgb(SURFACE_HI))
                         .child(div().h_full().w(relative(ratio)).rounded(px(2.5)).bg(rgb(ACCENT))),
                 )
-                .child(
-                    thumb()
-                        .absolute()
-                        .top(px(5.))
-                        .left(relative(ratio))
-                        .ml(px(-10.))
-                        .size(px(20.)),
-                ),
+                .child(Handle { ratio }),
         )
+}
+
+/// USlider's handle, which grows to 1.15 while the pointer holds the slider. The value
+/// itself does not follow the drag yet.
+#[derive(IntoElement)]
+struct Handle {
+    ratio: f32,
+}
+
+impl RenderOnce for Handle {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let held = window.use_keyed_state("handle", cx, |_, _| false);
+        let hold = |held: &Entity<bool>, v: bool| {
+            let held = held.clone();
+            move |cx: &mut App| held.update(cx, |h, cx| if *h != v { *h = v; cx.notify() })
+        };
+        let (down, up, out) = (hold(&held, true), hold(&held, false), hold(&held, false));
+        div()
+            .id("press")
+            .absolute()
+            .left(px(-10.))
+            .right(px(-10.))
+            .top_0()
+            .bottom_0()
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
+            .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| out(cx))
+            .child(
+                div().absolute().left(px(10.)).right(px(10.)).top_0().bottom_0().child(
+                    thumb().absolute().left(relative(self.ratio)).ease_to(
+                        "scale",
+                        if *held.read(cx) { 1.15 } else { 1. },
+                        ANIM_FAST,
+                        LINEAR,
+                        // Grows about its centre, as Item.scale does.
+                        |t, s| t.size(px(20. * s)).top(px(15. - 10. * s)).ml(px(-10. * s)),
+                    ),
+                ),
+            )
+    }
 }
 
 /// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while

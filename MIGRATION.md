@@ -14,6 +14,9 @@ a later `.w(..)`, `.h(..)` or `.size(..)` on the returned element wins over the 
 default. Disable any control with `disabled(el, opacity)`, which dims it and lays an
 occluding overlay on it, so hover and clicks stop.
 
+To look at one page, start the binary with `UNISIC_GPUI_PAGE=capture|record|clips|edit|history|servers|settings`.
+The shell does not read `UNISIC_GPUI_PANE`; the settings page may read it to pick a pane.
+
 ## Everywhere
 
 | Delete | Use |

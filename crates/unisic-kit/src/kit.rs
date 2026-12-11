@@ -301,27 +301,31 @@ pub fn tool_chip(icon_name: &'static str, active: bool) -> Stateful<Div> {
         })))
 }
 
-/// ColorDot, 26 px. The active dot draws 12% larger without moving its neighbours.
-pub fn color_dot(color: u32, active: bool) -> Stateful<Div> {
+/// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border
+/// included, without moving its neighbours. That is selection state, not hover.
+pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Stateful<Div> {
+    let (inset, size, border) = if active { (-1.56, 29.12, 3.36) } else { (0., 26., 1.) };
     div()
-        .id(color as usize)
-        .size(px(26.))
+        .id(id)
+        .relative()
         .flex_none()
-        .rounded_full()
-        .bg(rgb(color))
+        .size(px(26.))
         .cursor_pointer()
-        .map(|d| {
-            if active {
-                d.size(px(26. * 1.12))
-                    .m(px(-26. * 0.06))
-                    .border(px(3.))
-                    .border_color(rgb(ACCENT))
-            } else {
-                d.border_1()
-                    .border_color(alpha(TEXT_PRIMARY, 0.25))
-                    .hover(|s| s.border_color(alpha(TEXT_PRIMARY, 0.65)))
-            }
-        })
+        .role(Role::Button)
+        .aria_label(format!("#{color:06x}"))
+        .aria_toggled(toggled(active))
+        .child(
+            div()
+                .absolute()
+                .left(px(inset))
+                .top(px(inset))
+                .size(px(size))
+                .rounded_full()
+                .bg(rgb(color))
+                .border(px(border))
+                .border_color(if active { rgb(ACCENT) } else { TEXT_25 })
+                .when(!active, |d| d.hover(|s| s.border_color(TEXT_65))),
+        )
 }
 
 fn toggled(checked: bool) -> Toggled {
@@ -939,6 +943,335 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
         .text_color(alpha(TEXT_PRIMARY, 0.85))
         .whitespace_nowrap()
         .child(text.into())
+}
+
+/// The tiles' shared look: SURFACE_TOP and a stronger border on hover, half opacity
+/// when disabled.
+pub fn interactive(d: Stateful<Div>, enabled: bool) -> Stateful<Div> {
+    if enabled {
+        d.cursor_pointer().hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(ACCENT_32))
+    } else {
+        d.opacity(0.5)
+    }
+}
+
+fn tile_name(title: &str, sub: &str, hotkey: &[&str]) -> String {
+    if hotkey.is_empty() {
+        format!("{title}, {sub}")
+    } else {
+        format!("{title}, {sub}, shortcut {}", hotkey.join("+"))
+    }
+}
+
+/// What an ActionTile shows. `hotkey` holds the keys of one shortcut, [] for none.
+pub struct Tile {
+    pub icon: &'static str,
+    pub icon_color: Rgba,
+    pub title: &'static str,
+    pub sub: SharedString,
+    pub hotkey: &'static [&'static str],
+    pub enabled: bool,
+}
+
+/// ActionTile, 56 px high and `width` wide. The key cap gives way before it would
+/// clip the title; the shortcut stays in the accessible name. The 1 px border sits
+/// inside the box in gpui, hence paddings 1 px under QML's.
+pub fn action_tile(
+    id: impl Into<ElementId>,
+    t: Tile,
+    width: f32,
+    compact: bool,
+    window: &Window,
+) -> Stateful<Div> {
+    let icon_x = if compact { 8. } else { 10. };
+    let icon_w = if compact { 28. } else { 34. };
+    let gap = if compact { 8. } else { 12. };
+    let keys = t.hotkey.join(" ");
+    let key_w = (text_width(window, &keys, 11., FontWeight::MEDIUM, Some(FONT_MONO)) + 12.).max(22.);
+    let show_key = !keys.is_empty()
+        && width - icon_x - icon_w - gap - 32. - key_w
+            >= text_width(window, t.title, 13., FontWeight::SEMIBOLD, None);
+    div()
+        .id(id)
+        .flex_none()
+        .w(px(width))
+        .h(px(56.))
+        .flex()
+        .items_center()
+        .pl(px(icon_x - 1.))
+        .pr(px(9.))
+        .rounded(px(10.))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(ACCENT_10)
+        .role(Role::Button)
+        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .map(|d| interactive(d, t.enabled))
+        .child(
+            div()
+                .flex_none()
+                .size(px(icon_w))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(rgb(SECONDARY))
+                .child(icon(t.icon, 18.).text_color(t.icon_color)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .ml(px(gap))
+                .when(show_key, |d| d.mr(px(12.)))
+                .flex()
+                .flex_col()
+                .child(
+                    txt(13.)
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(t.title),
+                )
+                .child(txt(FONT_S).truncate().text_color(TEXT_SECONDARY).child(t.sub)),
+        )
+        .when(show_key, |d| d.child(kbd(keys)))
+}
+
+/// What a SourceTile shows. `sub_lines` is QML's subLines: 2 wraps the sub and keeps
+/// room for both lines (QML's compact default), 1 elides it on one line.
+pub struct SourceTile {
+    pub title: &'static str,
+    pub sub: SharedString,
+    pub hotkey: &'static [&'static str],
+    pub bindable: bool,
+    pub sub_lines: usize,
+    pub enabled: bool,
+}
+
+/// SourceTile, `width` wide. `art(k)` draws the 220x132 TileArt at scale k <= 1, the
+/// Loader scale in QML; the kit centres it in the art box.
+pub fn source_tile(
+    id: impl Into<ElementId>,
+    t: SourceTile,
+    art: impl FnOnce(f32) -> Div,
+    width: f32,
+    compact: bool,
+) -> Stateful<Div> {
+    let art_w = width - 20.;
+    let art_h = if compact { (art_w * 132. / 220.).round().min(132.) } else { 132. };
+    let k = (art_w / 220.).min(art_h / 132.).min(1.);
+    let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
+    let hotkey_row = if !t.hotkey.is_empty() {
+        hotkey_row.children(t.hotkey.iter().map(|&k| kbd(k)))
+    } else if t.bindable {
+        hotkey_row
+            .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
+            .child(link("setHotkey", "set one").aria_description("Open Settings at Hotkeys"))
+    } else {
+        hotkey_row
+    };
+    let sub = txt(13.).text_color(TEXT_SECONDARY);
+    let sub = if t.sub_lines > 1 {
+        sub.h(px((t.sub_lines as f32 * 13. * LINE_HEIGHT).ceil()))
+            .line_clamp(t.sub_lines)
+            .text_ellipsis()
+    } else {
+        sub.truncate()
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .w(px(width))
+        .flex()
+        .flex_col()
+        .gap(px(if compact { 10. } else { 14. }))
+        .px(px(9.))
+        .pt(px(9.))
+        .pb(px(13.))
+        .rounded(px(12.))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(ACCENT_10)
+        .role(Role::Button)
+        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .map(|d| interactive(d, t.enabled))
+        .child(
+            div()
+                .h(px(art_h))
+                .rounded(px(8.))
+                .bg(rgb(BACKGROUND))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(art(k)),
+        )
+        .child(
+            div()
+                .px(px(4.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    txt(14.)
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(t.title),
+                )
+                .child(sub.child(t.sub)),
+        )
+        .child(hotkey_row)
+}
+
+/// One RecentStrip entry. `badge` is "" for none and is drawn upper-case.
+pub struct Recent {
+    pub name: SharedString,
+    pub meta: SharedString,
+    pub badge: SharedString,
+    pub video: bool,
+}
+
+/// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
+/// `width` and the `available` height the way QML's GridView does, or `empty` when
+/// there are no items. `lh` is qt_line(window). Thumbnails do not load yet, so each
+/// shows its stand-in icon.
+pub fn recent_strip(
+    id: impl Into<ElementId>,
+    title: &str,
+    list_name: &'static str,
+    empty: &'static str,
+    items: &[Recent],
+    width: f32,
+    available: f32,
+    lh: f32,
+) -> Stateful<Div> {
+    let spacing = 14.;
+    // The GridView is one gap wider: a cell is the tile plus the gap after it.
+    let view_w = width + spacing;
+    // The heading is one 12 px line (the Link), then the column's 12 px spacing.
+    let room = available - 12. * lh - 12.;
+    let fit_cell_w = ((room - 8. - 40.) * 16. / 10.).floor();
+    let mut per_row = (view_w / (150. + spacing)).floor().max(1.);
+    if fit_cell_w > 80. {
+        per_row = per_row.max((view_w / (fit_cell_w + spacing)).ceil().min(6.));
+    }
+    let cell_w = (view_w / per_row).floor() - spacing;
+    let thumb_h = (cell_w * 10. / 16.).round();
+    let base_h = thumb_h + 8. + 40.;
+    let fit_rows = ((room + spacing) / (base_h + spacing)).floor().max(1.);
+    let rows = fit_rows.min((items.len() as f32 / per_row).ceil()).max(1.);
+    let shown = (per_row * rows) as usize;
+    let tile = |(i, it): (usize, &Recent)| {
+        let name: Vec<&str> =
+            [&*it.name, &*it.badge, &*it.meta].into_iter().filter(|p| !p.is_empty()).collect();
+        div().w(px(view_w / per_row)).h(px(base_h + spacing)).child(
+            div()
+                .id(i)
+                .group("recent")
+                .w(px(cell_w))
+                .h(px(base_h))
+                .flex()
+                .flex_col()
+                .cursor_pointer()
+                .role(Role::Button)
+                .aria_label(name.join(", "))
+                .child(
+                    div()
+                        .relative()
+                        .h(px(thumb_h))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(BACKGROUND))
+                        .border_1()
+                        .border_color(ACCENT_12)
+                        .group_hover("recent", |s| s.border_color(ACCENT_45))
+                        .child(
+                            icon(if it.video { "camera-video" } else { "image" }, 24.)
+                                .text_color(TEXT_TERTIARY),
+                        )
+                        .when(!it.badge.is_empty(), |d| {
+                            // 6 px from the outer edge, 5 inside the border.
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(5.))
+                                    .top(px(5.))
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .rounded(px(4.))
+                                    .bg(alpha(MEDIA_BASE, 0.72))
+                                    .child(
+                                        txt(10.)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(MEDIA_TEXT))
+                                            .child(it.badge.to_uppercase()),
+                                    ),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .pt(px(8.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .child(
+                            txt(11.)
+                                .font_family(FONT_MONO)
+                                .text_color(rgb(TEXT_PRIMARY))
+                                .truncate()
+                                .child(it.name.clone()),
+                        )
+                        .child(txt(FONT_S).text_color(TEXT_SECONDARY).truncate().child(it.meta.clone())),
+                ),
+        )
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(section_label(title))
+                .child(link("openHistory", "Open History")),
+        )
+        .child(
+            div()
+                .id("list")
+                .role(Role::List)
+                .aria_label(list_name)
+                .w(px(width))
+                .h(px(rows * (base_h + spacing) - spacing))
+                .map(|d| {
+                    if items.is_empty() {
+                        d.flex().items_center().justify_center().child(
+                            div()
+                                .w(px((width - 48.).max(0.)))
+                                .text_center()
+                                .text_size(px(FONT_M))
+                                .text_color(TEXT_TERTIARY)
+                                .child(empty),
+                        )
+                    } else {
+                        d.child(
+                            div()
+                                .w(px(view_w))
+                                .flex()
+                                .flex_wrap()
+                                .children(items.iter().take(shown).enumerate().map(tile)),
+                        )
+                    }
+                }),
+        )
 }
 
 /// HeaderButton: the 36 px page-header action, optional key cap (`kbd` "" for none).

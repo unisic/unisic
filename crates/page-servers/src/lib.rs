@@ -182,7 +182,7 @@ impl ServersPage {
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
-                combo("type", if s.curl { "curl" } else { "http" }),
+                combo_box("type", if s.curl { "curl" } else { "http" }).w_full(),
             ))
             .child(labeled(
                 "Request URL",
@@ -203,7 +203,7 @@ impl ServersPage {
                 .w_full(),
             ))
             .when(http, |d| {
-                d.child(labeled("Request body", "", combo("body", "Multipart form-data (upload the file)")))
+                d.child(labeled("Request body", "", combo_box("body", "Multipart form-data (upload the file)").w_full()))
                     .child(labeled("File form field name", "", field(s.form_name, "file")))
                     .child(labeled("Extra form fields (JSON)", "", field(s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
             })
@@ -502,25 +502,6 @@ fn labeled(label: &'static str, hint: &'static str, control: impl IntoElement) -
         .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(label))
         .child(control)
         .when(!hint.is_empty(), |d| d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(hint)))
-}
-
-// UComboBox with its list closed.
-fn combo(id: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(TERTIARY)))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(text))
-        .child(icon("chevron-down", 16.))
 }
 
 #[derive(Clone, Copy, PartialEq)]

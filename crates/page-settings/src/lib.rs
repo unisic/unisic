@@ -440,7 +440,7 @@ impl SettingsPage {
         });
         let ctl = self
             .control(key, r.ctl, on, cx)
-            .map(|c| div().flex_none().when(!on, |d| d.opacity(0.5)).child(c));
+            .map(|c| div().flex_none().child(c).when(!on, |d| disabled(d, 0.5)));
         // Kontrolka szersza niz pol glowy schodzi pod etykiete, do prawej krawedzi.
         let stacked = ctl_width(r.ctl) > STACK_AT;
         let head = if stacked {
@@ -477,7 +477,7 @@ impl SettingsPage {
                     Ctl::Keys(list) => Some(shortcut_list(("keys", key), list, r.label)),
                     _ => None,
                 },
-                |d, l| d.child(l.when(!on, |d| d.opacity(0.45))),
+                |d, l| d.child(l.when(!on, |l| disabled(l, 0.45))),
             )
             .into_any_element()
     }
@@ -575,8 +575,8 @@ impl SettingsPage {
                 .children(self.control(key, *a, live, cx))
                 .children(self.control(key, *b, live, cx))
                 .into_any_element(),
-            Ctl::Inert(c) => return self.control(key, *c, false, cx),
-            Ctl::Off(c) => div().opacity(0.4).children(self.control(key, *c, false, cx)).into_any_element(),
+            Ctl::Inert(c) => return self.control(key, *c, false, cx).map(|e| disabled(div().child(e), 1.).into_any_element()),
+            Ctl::Off(c) => disabled(div().children(self.control(key, *c, false, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => div()
                 .flex()
                 .gap(px(6.))

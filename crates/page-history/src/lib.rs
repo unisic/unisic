@@ -161,16 +161,8 @@ impl HistoryPage {
         let live = !selecting;
         let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
             if !(enabled && live) {
-                // Not kit disabled(): its overlay would eat the click, which QML lets fall through to the thumbnail.
-                return div()
-                    .id((key, id))
-                    .size(px(30.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .opacity(0.35)
-                    .child(icon(name, 16.));
+                // Inert, not disabled(): QML lets the click fall through to the thumbnail.
+                return icon_button_inert((key, id), name, 16.).size(px(30.));
             }
             icon_button((key, id), name, 16., false).size(px(30.)).on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
         };

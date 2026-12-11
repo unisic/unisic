@@ -116,6 +116,8 @@ pub fn watch_tops<T: 'static, const N: usize>(
 }
 
 /// A control that does not apply: it stays, dimmed, and the pointer passes it by.
+/// Its layer eats the click; where QML lets it reach what lies under the control,
+/// build the control inert instead (`icon_button_inert`, `mini_switch_inert`).
 pub fn disabled<E: ParentElement + Styled>(e: E, opacity: f32) -> E {
     e.relative()
         .opacity(opacity)
@@ -245,13 +247,26 @@ pub fn button(
         .when(!label.is_empty(), |d| d.child(label))
 }
 
-/// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`.
+/// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`,
+/// or use `icon_button_inert`.
 pub fn icon_button(
     id: impl Into<ElementId>,
     icon_name: &'static str,
     icon_size: f32,
     active: bool,
 ) -> Stateful<Div> {
+    icon_button_face(id, icon_name, icon_size, active)
+        .cursor_pointer()
+        .when(!active, |d| d.hover(|s| s.bg(alpha(ACCENT, 0.16))))
+}
+
+/// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
+/// goes on to whatever lies under it. Give it no listener.
+pub fn icon_button_inert(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32) -> Stateful<Div> {
+    icon_button_face(id, icon_name, icon_size, false).opacity(0.35)
+}
+
+fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, active: bool) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -261,14 +276,7 @@ pub fn icon_button(
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
-        .cursor_pointer()
-        .map(|d| {
-            if active {
-                d.bg(rgb(ACCENT))
-            } else {
-                d.hover(|s| s.bg(alpha(ACCENT, 0.16)))
-            }
-        })
+        .when(active, |d| d.bg(rgb(ACCENT)))
         .child(icon(icon_name, icon_size).text_color(rgb(if active {
             TEXT_ON_ACCENT
         } else {

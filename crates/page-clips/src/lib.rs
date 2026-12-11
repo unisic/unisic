@@ -1,10 +1,8 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
-// Prymitywy na dole pliku sa pub, bo uzywa ich tez edit.rs; docelowo ida do kit.rs.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, TextRun,
-    Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
-    transparent_black,
+    ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, transparent_black,
 };
 
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
@@ -238,7 +236,7 @@ impl Render for ClipsPage {
                     .gap(px(6.))
                     .child(page_title("Clips"))
                     .child(div().text_size(px(13.)).text_color(if RECORDING_AVAILABLE {
-                        rgba(TEXT_SECONDARY)
+                        TEXT_SECONDARY
                     } else {
                         rgb(DANGER)
                     }).child(lede)),
@@ -258,7 +256,7 @@ impl Render for ClipsPage {
                     .gap(px(10.))
                     .child(section_label("Recently played"))
                     .children(played_note.map(|t| {
-                        div().text_size(px(13.)).text_color(rgba(TEXT_SECONDARY)).child(t)
+                        div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(t)
                     }))
                     .when(!GAMES.is_empty(), |d| d.child(div().flex().gap(px(10.)).children(cards))),
             )
@@ -284,10 +282,8 @@ impl Render for ClipsPage {
                 lh,
             ));
 
-        // Slot strony w main.rs nie ma min_w_0, wiec niezawiniety tekst poszerzalby strone poza okno.
         div()
-            .w(px(page_w))
-            .h(px(page_h))
+            .size_full()
             .flex()
             .line_height(relative(lh))
             .child(
@@ -369,7 +365,7 @@ fn game_card(
                         .bg(linear_gradient(
                             180.,
                             linear_color_stop(transparent_black(), 0.),
-                            linear_color_stop(alpha(REC_BADGE_BG, 0.88), 1.),
+                            linear_color_stop(Rgba { a: 0.88, ..REC_BADGE_BG }, 1.),
                         )),
                 )
                 .child(
@@ -397,103 +393,4 @@ fn game_card(
                     })
                 }),
         )
-}
-
-// Tokeny Theme.qml (paleta "unisic") brakujace w src/theme.rs.
-pub const BACKGROUND: u32 = 0x100E2C;
-pub const BACKGROUND_DEEP: u32 = 0x0B0921;
-pub const SURFACE: u32 = 0x1E1B4A;
-pub const SURFACE_TOP: u32 = 0x252158;
-pub const SURFACE_HI: u32 = 0x221F52;
-pub const TEXT_PRIMARY: u32 = 0xF3F0FA;
-// textSecondary, textTertiary i divider to textPrimary z alfa 0.62, 0.40 i 0.12 (RGBA)
-pub const TEXT_SECONDARY: u32 = 0xF3F0FA9E;
-pub const TEXT_TERTIARY: u32 = 0xF3F0FA66;
-pub const DIVIDER: u32 = 0xF3F0FA1F;
-pub const TEXT_ON_ACCENT: u32 = 0x1B1834;
-const DANGER: u32 = 0xFF6B81;
-const REC_DOT: u32 = 0xFF4D4D;
-// recBadgeBg ma alfa 0.78, ale GameCard i tak podmienia ja przez Theme.alpha
-const REC_BADGE_BG: u32 = 0x000000;
-const REC_BADGE_TEXT: u32 = 0xFFFFFF;
-pub const SWATCHES: [u32; 7] =
-    [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
-
-// shortcut: "monospace" z QML; gpui na Linuksie dopasowuje rodzine dokladnie po nazwie
-// i nie zna aliasu, wiec to jest to, na co fontconfig go tu rozwiazuje. Do wymiany,
-// gdy kit dostanie wlasny font mono.
-pub const MONO: &str = "Noto Sans Mono";
-
-pub const INSPECTOR_W: f32 = 300.;
-
-/// Theme.alpha(c, a).
-pub fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba { a, ..rgb(c) }
-}
-
-/// Rozmiar strony: okno minus naglowek 44 px i szyna 76 px z main.rs.
-pub fn page_size(window: &Window) -> (f32, f32) {
-    let v = window.viewport_size();
-    (f32::from(v.width) - 76., f32::from(v.height) - 44.)
-}
-
-/// Wysokosc linii jak w Qt Text (ascent + descent fontu), jako ulamek rozmiaru.
-/// gpui trzyma descent jako liczbe ujemna, stad odejmowanie.
-/// Domyslne phi() z gpui wypycha obie strony ponizej linii zgiecia przy 1060x700.
-pub fn qt_line(window: &Window) -> f32 {
-    let ts = window.text_system();
-    let id = ts.resolve_font(&window.text_style().font());
-    f32::from(ts.ascent(id, px(100.)) - ts.descent(id, px(100.))) / 100.
-}
-
-/// Szerokosc tekstu w jednej linii (FontMetrics.advanceWidth).
-pub fn text_width(
-    window: &Window,
-    text: &str,
-    size: f32,
-    weight: FontWeight,
-    family: Option<&'static str>,
-) -> f32 {
-    let mut font = window.text_style().font();
-    font.weight = weight;
-    if let Some(f) = family {
-        font.family = f.into();
-    }
-    let run = TextRun {
-        len: text.len(),
-        font,
-        color: gpui::black(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let text = SharedString::from(text.to_string());
-    f32::from(window.text_system().layout_line(text, px(size), &[run], None).width)
-}
-
-/// Zapisuje y wskazanych dzieci kolumny (wzgledem pierwszego) do pola strony
-/// i odswieza ja, gdy sie zmienily. Uklad gpui znamy dopiero po klatce, wiec
-/// pierwsza klatka rysuje RecentStrip z poprzednia wartoscia.
-pub fn watch_tops<T: 'static, const N: usize>(
-    col: Div,
-    cx: &Context<T>,
-    children: [usize; N],
-    field: fn(&mut T) -> &mut [f32; N],
-) -> Div {
-    let page = cx.entity().downgrade();
-    col.on_children_prepainted(move |bounds, _, cx| {
-        let tops = children.map(|i| f32::from(bounds[i].origin.y - bounds[0].origin.y));
-        let page = page.clone();
-        // notify w trakcie rysowania nie planuje nowej klatki, stad defer
-        cx.defer(move |cx| {
-            page.update(cx, |p, cx| {
-                let old = field(p);
-                if old.iter().zip(&tops).any(|(a, b)| (a - b).abs() > 0.5) {
-                    *old = tops;
-                    cx.notify();
-                }
-            })
-            .ok();
-        });
-    })
 }

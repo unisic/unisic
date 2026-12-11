@@ -1,11 +1,8 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
-use page_clips::{
-    BACKGROUND_DEEP, INSPECTOR_W, MONO, SWATCHES, TEXT_ON_ACCENT, TEXT_SECONDARY, TEXT_TERTIARY, alpha, page_size, qt_line, watch_tops,
-};
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
-    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, rgb, rgba,
+    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, rgb,
 };
 
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
@@ -102,11 +99,11 @@ impl EditPage {
             .child(
                 inspector_section(compact, false)
                     .child(section_label("Good to know"))
-                    .child(div().text_size(px(12.)).text_color(rgba(TEXT_SECONDARY)).child(
+                    .child(div().text_size(px(12.)).text_color(TEXT_SECONDARY).child(
                         "Editing an image never touches the original: the editor saves where your captures go, under a new name, unless you overwrite it yourself. Trimming always writes a new file next to the source.",
                     ))
                     .when(!CAP_VIDEO_PLAYBACK, |d| {
-                        d.child(div().text_size(px(12.)).text_color(rgba(TEXT_TERTIARY)).child(
+                        d.child(div().text_size(px(12.)).text_color(TEXT_TERTIARY).child(
                             "Install qt6-qtmultimedia for a video preview while trimming; without it the trim window falls back to a slider-only range picker.",
                         ))
                     }),
@@ -164,7 +161,7 @@ impl Render for EditPage {
                             .flex_col()
                             .gap(px(6.))
                             .child(page_title("Edit"))
-                            .child(div().text_size(px(13.)).text_color(rgba(TEXT_SECONDARY)).child(
+                            .child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
                                 "Open a picture or a video you already have - the same editor and trim window your captures use.",
                             )),
                     )
@@ -208,10 +205,8 @@ impl Render for EditPage {
                 lh,
             ));
 
-        // Slot strony w main.rs nie ma min_w_0, wiec niezawiniety tekst poszerzalby strone poza okno.
         div()
-            .w(px(page_w))
-            .h(px(page_h))
+            .size_full()
             .flex()
             .line_height(relative(lh))
             .child(
@@ -277,7 +272,7 @@ fn art_label(k: f32, size: f32, weight: FontWeight, text: &'static str) -> Div {
     div()
         .text_size(px(size * k))
         .font_weight(weight)
-        .font_family(MONO)
+        .font_family(FONT_MONO)
         .text_color(rgb(TEXT_ON_ACCENT))
         .child(text)
 }

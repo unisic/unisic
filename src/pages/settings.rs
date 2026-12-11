@@ -30,6 +30,7 @@ const ACCENT_10: u32 = 0xC8ACD61A;
 const ACCENT_12: u32 = 0xC8ACD61F;
 const ACCENT_14: u32 = 0xC8ACD624;
 const ACCENT_16: u32 = 0xC8ACD629;
+const ACCENT_18: u32 = 0xC8ACD62E;
 const ACCENT_32: u32 = 0xC8ACD652;
 const ACCENT_45: u32 = 0xC8ACD673;
 const ACCENT_55: u32 = 0xC8ACD68C;
@@ -59,7 +60,7 @@ const TABS: [(&str, &str); 9] = [
     ("Hotkeys", "line-keyboard"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, &[], &[]];
+const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, &[]];
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -99,8 +100,12 @@ enum Ctl {
     Bare(&'static Ctl),
     // Rzad ColorDot 26 px; zaznaczony indeks.
     Dots(&'static [u32], usize),
-    // Bez karty: wiersze w kolumnie z odstepem 4 px.
-    Stack(&'static [Row]),
+    // Bez karty: wiersze w kolumnie z podanym odstepem.
+    Stack(&'static [Row], f32),
+    // Bez karty: kafle ikon zasobnika 62 px (pierwszy zaznaczony) i kafel "+".
+    Tiles(usize),
+    // Bez karty: podglad menu zasobnika z TRAY_MENU.
+    TrayMenu,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -400,14 +405,16 @@ impl SettingsPage {
                     .children(self.control(key, *c, true, cx))
                     .into_any_element();
             }
-            Ctl::Stack(rows) => {
+            Ctl::Stack(rows, gap) => {
                 return div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(px(gap))
                     .children(rows.iter().enumerate().map(|(i, r)| self.row(key * 8 + i, r, cx)))
                     .into_any_element();
             }
+            Ctl::Tiles(n) => return tray_tiles(key, n).into_any_element(),
+            Ctl::TrayMenu => return self.tray_menu(key, cx).into_any_element(),
             Ctl::Labeled(text, w) => {
                 return div()
                     .flex()
@@ -507,6 +514,54 @@ impl SettingsPage {
                 |d, l| d.child(l.when(!on, |d| d.opacity(0.45))),
             )
             .into_any_element()
+    }
+
+    fn tray_menu(&self, key: usize, cx: &mut Context<Self>) -> Div {
+        div()
+            .w_full()
+            .max_w(px(360.))
+            .p(px(SPACING_S))
+            .rounded(px(RADIUS_M))
+            .bg(rgba(SURFACE_HI))
+            .border_1()
+            .border_color(rgba(DIVIDER))
+            .children(TRAY_MENU.iter().enumerate().map(|(i, &(icon_name, label, group, locked))| {
+                let id = key * 32 + i;
+                let shown = locked || !self.flipped.contains(&id);
+                let starts = i > 0 && TRAY_MENU[i - 1].2 != group;
+                div()
+                    .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(rgba(DIVIDER))))
+                    .child(
+                        div()
+                            .id(("tray", id))
+                            .h(px(34.))
+                            .px(px(SPACING_M))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .rounded(px(RADIUS_S))
+                            .child(div().when(!shown, |d| d.opacity(0.35)).child(icon(icon_name, 18.)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(px(FONT_M))
+                                    .text_color(rgba(TEXT_PRIMARY))
+                                    .when(!shown, |d| d.line_through().opacity(0.4))
+                                    .child(label),
+                            )
+                            .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
+                            .when(!locked, |d| {
+                                d.hover(|d| d.bg(rgba(ACCENT_18))).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                    if !this.flipped.remove(&id) {
+                                        this.flipped.insert(id);
+                                    }
+                                    cx.notify();
+                                }))
+                            }),
+                    )
+            }))
     }
 
     fn control(&self, key: usize, ctl: Ctl, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -783,6 +838,29 @@ fn color_dot(id: usize, color: u32, active: bool) -> Stateful<Div> {
         .border_color(if active { rgb(ACCENT).into() } else { rgba(TEXT_25) })
         .when(!active, |d| d.hover(|d| d.border_color(rgba(TEXT_65))))
         .cursor_pointer()
+}
+
+// Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
+fn tray_tiles(key: usize, n: usize) -> Div {
+    let tile = |i: usize, sel: bool| {
+        div()
+            .id(("tile", key * 16 + i))
+            .size(px(62.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(RADIUS_M))
+            .bg(rgba(if sel { ACCENT_18 } else { SURFACE_HI }))
+            .border(px(if sel { 2. } else { 1. }))
+            .border_color(if sel { rgb(ACCENT).into() } else { rgba(DIVIDER) })
+            .cursor_pointer()
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(SPACING_S))
+        .children((0..n).map(|i| tile(i, i == 0).child(icon("", 38.))))
+        .child(tile(n, false).text_size(px(30.)).text_color(rgba(TEXT_SECONDARY)).child("+"))
 }
 
 fn small_text(text: &'static str, color: u32) -> Div {
@@ -1675,7 +1753,7 @@ const AFTER_CAPTURE: &[Group] = &[
                     note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)"),
                     row("", "", "", Ctl::Bare(&Ctl::Field("Unisic_%date%_%time%", "", 0.))),
                     row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)),
-                ]),
+                ], 4.),
             ),
             row(
                 "line-folder",
@@ -1847,3 +1925,88 @@ const NOTIFICATIONS: &[Group] = &[
 ];
 
 const SOUND_BUTTONS: &Ctl = &Ctl::Icons(&["play", "list-add"]);
+
+const APPEARANCE: &[Group] = &[
+    Group {
+        title: "Appearance",
+        rows: &[
+            row("line-palette", "Theme", "Color theme for the whole app.", Ctl::Combo("Unisic", 220.)).more(),
+            note("The System theme follows your desktop's light/dark mode and accent color."),
+            row(
+                "line-folder",
+                "Custom themes",
+                "Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.",
+                Ctl::Pair(
+                    &Ctl::Button("Open themes folder", "", Variant::Tonal, 0.),
+                    &Ctl::Button("Reload", "", Variant::Tonal, 0.),
+                ),
+            )
+            .more(),
+        ],
+    },
+    Group {
+        title: "Window decoration",
+        rows: &[
+            row(
+                "line-window",
+                "Use system window decoration",
+                "Uses the desktop's normal title bar and borders.",
+                Ctl::Switch(false),
+            )
+            .more(),
+            note("Off = Unisic draws its own title bar with themed minimize/maximize/close buttons."),
+        ],
+    },
+    Group {
+        title: "System tray icon",
+        rows: &[row(
+            "",
+            "",
+            "",
+            Ctl::Stack(
+                &[
+                    note(
+                        "Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.",
+                    ),
+                    row("", "", "", Ctl::Tiles(6)),
+                    row("", "", "", Ctl::Bare(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.))),
+                ],
+                SPACING_M,
+            ),
+        )],
+    },
+    Group {
+        title: "System tray menu",
+        rows: &[
+            note("Choose which entries the tray menu shows. Open Unisic and Quit always stay."),
+            row("", "", "", Ctl::TrayMenu),
+        ],
+    },
+];
+
+// AppContext trayEntryTable: ikona, etykieta, grupa, zablokowany.
+const TRAY_MENU: &[(&str, &str, u8, bool)] = &[
+    ("region", "Capture region", 0, false),
+    ("monitor", "Capture full screen", 0, false),
+    ("monitor", "Capture screen under cursor", 0, false),
+    ("monitor", "Capture monitor", 0, false),
+    ("window", "Capture window", 0, false),
+    ("chevron-down", "Capture scrolling region", 0, false),
+    ("region", "Re-capture last region", 0, false),
+    ("measure", "Measure", 0, false),
+    ("ocr", "Select text…", 0, false),
+    ("media-record", "Record video (region)", 1, false),
+    ("media-record", "Record video (full screen)", 1, false),
+    ("media-record", "Record video (window)", 1, false),
+    ("gif", "Record GIF (region)", 1, false),
+    ("gif", "Record GIF (full screen)", 1, false),
+    ("media-record", "Start instant replay", 1, false),
+    ("document-save", "Save instant replay", 1, false),
+    ("stop", "Stop recording", 1, false),
+    ("content-copy", "Copy last capture", 2, false),
+    ("upload-cloud", "Upload a file…", 2, false),
+    ("document-send", "Upload clipboard", 2, false),
+    ("view-preview", "QR code of copied text", 2, false),
+    ("monitor", "Open Unisic", 4, true),
+    ("close", "Quit", 4, true),
+];

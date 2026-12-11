@@ -584,12 +584,9 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // shortcut: page.compact liczony z okna minus naglowek 44 px z main.rs; zmierzyc strone, gdy naglowek sie zmieni.
-        let compact = window.viewport_size().height - px(44.) < px(760.);
-        // shortcut: absolute, bo slot strony w main.rs (flex_1 bez min_w/min_h 0) rosnie z trescia; zdjac, gdy powloka go ograniczy.
+        let compact = page_size(window).1 < 760.;
         div()
-            .absolute()
-            .inset_0()
+            .size_full()
             .flex()
             .flex_col()
             .pt(px(if compact { 20. } else { 28. }))

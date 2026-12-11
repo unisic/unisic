@@ -685,7 +685,7 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(icon(icon_name, 14.))
+        .child(icon(icon_name, 14.).when(checked, |i| i.text_color(rgb(ACCENT))))
         .child(label)
 }
 

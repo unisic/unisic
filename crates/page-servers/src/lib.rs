@@ -1,9 +1,8 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet. Local state only.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight, Rgba, Stateful, Window, div, point,
+    AnyElement, ClickEvent, Context, Div, FontWeight, Window, div,
     prelude::*, px, relative, rgb,
 };
 
@@ -159,8 +158,8 @@ impl ServersPage {
                     .justify_end()
                     .gap(px(2.))
                     // Deleting a server is the backend's job.
-                    .when(!s.builtin, |d| d.child(icon_button(("delete", ix), "line-trash")))
-                    .child(icon_button(("edit", ix), "line-pencil").on_click(cx.listener(move |this, _, _, cx| {
+                    .when(!s.builtin, |d| d.child(icon_button(("delete", ix), "line-trash", 16., false)))
+                    .child(icon_button(("edit", ix), "line-pencil", 16., false).on_click(cx.listener(move |this, _, _, cx| {
                         this.editing = Some(s);
                         cx.notify();
                     }))),
@@ -173,7 +172,7 @@ impl ServersPage {
             cx.notify();
         }
         let http = !s.curl;
-        let field = |text: &'static str, placeholder: &'static str| text_field(text, placeholder, false);
+        let field = |text: &'static str, placeholder: &'static str| text_field(text, placeholder, "").w_full();
         let fields = div()
             .flex()
             .flex_col()
@@ -183,7 +182,7 @@ impl ServersPage {
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
-                combo("type", if s.curl { "curl" } else { "http" }),
+                combo_box("type", if s.curl { "curl" } else { "http" }).w_full(),
             ))
             .child(labeled(
                 "Request URL",
@@ -199,11 +198,12 @@ impl ServersPage {
                     } else {
                         "https://host/api/upload  or  https://host/put/%file%"
                     },
-                    false,
-                ),
+                    "",
+                )
+                .w_full(),
             ))
             .when(http, |d| {
-                d.child(labeled("Request body", "", combo("body", "Multipart form-data (upload the file)")))
+                d.child(labeled("Request body", "", combo_box("body", "Multipart form-data (upload the file)").w_full()))
                     .child(labeled("File form field name", "", field(s.form_name, "file")))
                     .child(labeled("Extra form fields (JSON)", "", field(s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
             })
@@ -214,7 +214,7 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                text_field(s.url_path, "$text$, $json:files[0].url$ or $regex:…$", true),
+                token_field(var_runs(s.url_path), "$text$, $json:files[0].url$ or $regex:…$", "").w_full(),
             ))
             .when(http && s.imgur, |d| {
                 d.child(labeled("Imgur Client-ID", "", field(s.client_id, "e.g. 1a2b3c4d5e6f7g8"))).child(
@@ -307,13 +307,13 @@ impl ServersPage {
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .child(button("test", Variant::Tonal, Some("upload-cloud"), "Test upload", complete))
+                                    .child(button("test", "Test upload", "upload-cloud", Variant::Tonal, false).when(!complete, |b| disabled(b, 0.4)))
                                     .child(
                                         div()
                                             .flex()
                                             .gap(px(SPACING_M))
-                                            .child(button("cancel", Variant::Ghost, None, "Cancel", true).on_click(cx.listener(close)))
-                                            .child(button("save", Variant::Filled, None, "Save", complete && !s.name.is_empty())),
+                                            .child(button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)))
+                                            .child(button("save", "Save", "", Variant::Filled, false).when(!complete || s.name.is_empty(), |b| disabled(b, 0.4))),
                                     ),
                             ),
                     ),
@@ -324,9 +324,7 @@ impl ServersPage {
 
 impl Render for ServersPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // shortcut: the page's height is the window minus main.rs's 44 px header;
-        // measure the view instead if the shell grows other chrome.
-        let page_h = f32::from(window.viewport_size().height) - 44.;
+        let (_, page_h) = page_size(window);
         let compact = page_h < 760.;
         let top = if compact { 20. } else { 28. };
 
@@ -353,12 +351,12 @@ impl Render for ServersPage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("add", "line-plus", "Add custom server").on_click(cx.listener(|this, _, _, cx| {
+                    .child(header_button("add", "Add custom server", "line-plus", "").on_click(cx.listener(|this, _, _, cx| {
                         this.editing = Some(NEW);
                         cx.notify();
                     })))
                     // Opens the system file dialog and imports through the backend.
-                    .child(header_button("import", "folder-open", "Import .sxcu")),
+                    .child(header_button("import", "Import .sxcu", "folder-open", "")),
             );
 
         fn toggle_chain(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
@@ -395,7 +393,7 @@ impl Render for ServersPage {
                                     .child("Failure Chain")
                                     .on_click(cx.listener(toggle_chain)),
                             )
-                            .child(mini_switch("chain", self.failure_chain).on_click(cx.listener(toggle_chain))),
+                            .child(mini_switch("chain", self.failure_chain).aria_label("Failure Chain").on_click(cx.listener(toggle_chain))),
                     ),
             )
             .child(
@@ -471,119 +469,9 @@ mod tests {
     }
 }
 
-// ---- Theme.qml tokens theme.rs does not carry yet (default "unisic" palette) ----
-
-const SURFACE: u32 = 0x1E1B4A;
-const SURFACE_TOP: u32 = 0x252158;
-const SURFACE_HI: u32 = 0x221F52;
-const TEXT_PRIMARY: u32 = 0xF3F0FA;
-const TEXT_ON_ACCENT: u32 = 0x1B1834;
-const MEDIA_BASE: u32 = 0x000000;
-const DANGER: u32 = 0xFF6B81;
-const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
-const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
-const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
-// Qt.lighter(c, 1.12), UButton's hover.
-const ACCENT_LIGHTER: u32 = 0xE0C1F0;
-const TERTIARY_LIGHTER: u32 = 0x4B449C;
-const RADIUS_S: f32 = 8.;
-const RADIUS_M: f32 = 12.;
-const RADIUS_XL: f32 = 26.;
-const SPACING_XS: f32 = 3.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_L: f32 = 20.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
-const FONT_XL: f32 = 22.;
-
-// Theme.alpha(): the colour at opacity `a`.
-const fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba {
-        r: ((c >> 16) & 0xFF) as f32 / 255.,
-        g: ((c >> 8) & 0xFF) as f32 / 255.,
-        b: (c & 0xFF) as f32 / 255.,
-        a,
-    }
-}
-
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// PageTitle.
-fn page_title(text: &'static str) -> Div {
-    div().truncate().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(text)
-}
-
-// SectionLabel.
-fn section_label(text: &'static str) -> Div {
-    div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(text.to_uppercase())
-}
-
-// HeaderButton, enabled.
-fn header_button(id: &'static str, icon_name: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(13.))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_PRIMARY))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32)))
-        .child(icon(icon_name, 16.))
-        .child(label)
-}
-
-// UIconButton at its default 38 px, 16 px glyph.
-fn icon_button(id: impl Into<ElementId>, icon_name: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(38.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .cursor_pointer()
-        .hover(|s| s.bg(alpha(ACCENT, 0.16)))
-        .child(icon(icon_name, 16.))
-}
-
-// MiniSwitch. Flex places the knob, so the 1 px border of the off state
-// shifts nothing.
-fn mini_switch(id: &'static str, checked: bool) -> Stateful<Div> {
-    let knob = if checked { 16. } else { 14. };
-    div()
-        .id(id)
-        .w(px(36.))
-        .h(px(20.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .rounded(px(10.))
-        .cursor_pointer()
-        .when(checked, |d| d.bg(rgb(ACCENT)))
-        .when(!checked, |d| d.bg(rgb(SECONDARY)).border_1().border_color(alpha(ACCENT, 0.24)))
-        .child(
-            div()
-                .ml(px(if checked { 18. } else { 2. }))
-                .size(px(knob))
-                .rounded_full()
-                .when(checked, |d| d.bg(rgb(PRIMARY)))
-                .when(!checked, |d| d.bg(TEXT_SECONDARY)),
-        )
-}
 
 // The "Default" and "Needs …" chips on a server row.
 fn chip(text: &'static str, color: u32) -> Div {
@@ -612,111 +500,4 @@ fn labeled(label: &'static str, hint: &'static str, control: impl IntoElement) -
         .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_SECONDARY).child(label))
         .child(control)
         .when(!hint.is_empty(), |d| d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(hint)))
-}
-
-// UTextField, unfocused: gpui has no text input yet, so it shows its value
-// (or placeholder) and takes no typing. `pills` draws the template-variable
-// pills a VarField carries.
-fn text_field(text: &'static str, placeholder: &'static str, pills: bool) -> Div {
-    let base = div()
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .px(px(13.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_size(px(FONT_M));
-    if text.is_empty() {
-        return base.child(div().flex_1().min_w_0().truncate().text_color(TEXT_TERTIARY).child(placeholder));
-    }
-    let runs = if pills { var_runs(text) } else { vec![(text, false)] };
-    base.text_color(rgb(TEXT_PRIMARY)).children(runs.into_iter().map(|(t, var)| {
-        // The pill reaches 3 px past the glyphs on each side without moving them.
-        div()
-            .flex_none()
-            .when(var, |d| {
-                d.mx(px(-3.))
-                    .px(px(2.))
-                    .rounded(px(RADIUS_S))
-                    .bg(alpha(ACCENT, 0.18))
-                    .border_1()
-                    .border_color(alpha(ACCENT, 0.5))
-            })
-            .child(t)
-    }))
-}
-
-// UComboBox with its list closed.
-fn combo(id: &'static str, text: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .pl(px(13.))
-        .pr(px(9.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(TERTIARY)))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(text))
-        .child(icon("chevron-down", 16.))
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Filled,
-    Tonal,
-    Ghost,
-}
-
-// UButton at its full 42 px, in the variants this page uses.
-fn button(
-    id: &'static str,
-    variant: Variant,
-    icon_name: Option<&'static str>,
-    label: &'static str,
-    enabled: bool,
-) -> Stateful<Div> {
-    let (bg, hover, fg) = match variant {
-        Variant::Filled => (rgb(ACCENT), rgb(ACCENT_LIGHTER), rgb(TEXT_ON_ACCENT)),
-        Variant::Tonal => (rgb(TERTIARY), rgb(TERTIARY_LIGHTER), rgb(TEXT_PRIMARY)),
-        Variant::Ghost => (alpha(0, 0.), alpha(ACCENT, 0.14), rgb(TEXT_PRIMARY)),
-    };
-    let filled = variant == Variant::Filled;
-    div()
-        .id(id)
-        .h(px(42.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if filled { 20. } else { 19. }))
-        .rounded_full()
-        .bg(bg)
-        .when(!filled, |d| d.border_1().border_color(DIVIDER))
-        // Approximates the MultiEffect accent glow under the filled variant.
-        .when(filled, |d| {
-            d.shadow(vec![BoxShadow {
-                color: alpha(ACCENT, 0.45 * 0.5).into(),
-                offset: point(px(0.), px(3.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .text_size(px(FONT_M))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(hover)))
-        .when(!enabled, |d| d.opacity(0.4))
-        .when_some(icon_name, |d, n| d.child(icon(n, 18.)))
-        .child(label)
 }

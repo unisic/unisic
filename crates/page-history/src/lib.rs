@@ -1,10 +1,9 @@
 // History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with
 // kind filters, a selection bar and two confirmations. Local state only.
-use unisic_kit::kit::icon;
-use unisic_kit::theme::*;
+use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnchoredPositionMode, AnyElement, BoxShadow, ClickEvent, Context, Div, ElementId, FontWeight,
-    Rgba, ScrollHandle, SharedString, Stateful, TextRun, Window, anchored, deferred, div,
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ScrollHandle,
+    SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
 };
 
@@ -161,8 +160,19 @@ impl HistoryPage {
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
         let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
-            icon_button((key, id), name, 16., 30., enabled && live)
-                .when(enabled && live, |b| b.on_click(cx.listener(|_, _, _, cx| cx.stop_propagation())))
+            if !(enabled && live) {
+                // Not kit disabled(): its overlay would eat the click, which QML lets fall through to the thumbnail.
+                return div()
+                    .id((key, id))
+                    .size(px(30.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .opacity(0.35)
+                    .child(icon(name, 16.));
+            }
+            icon_button((key, id), name, 16., false).size(px(30.)).on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
         };
         let strip_buttons = vec![
             strip_button("copy", "content-copy", saved, cx),
@@ -342,7 +352,7 @@ impl HistoryPage {
                             div()
                                 .h(px(NAME_LINE))
                                 .line_height(px(NAME_LINE))
-                                .font_family("monospace")
+                                .font_family(FONT_MONO)
                                 .text_size(px(11.))
                                 .text_color(if e.url.is_empty() { rgb(TEXT_PRIMARY) } else { rgb(ACCENT) })
                                 .whitespace_nowrap()
@@ -429,8 +439,8 @@ impl HistoryPage {
                                     .flex()
                                     .justify_end()
                                     .gap(px(SPACING_S))
-                                    .child(button("confirm-cancel", Variant::Ghost, "Cancel").on_click(cx.listener(close)))
-                                    .child(button("confirm-ok", Variant::Danger, ok).on_click(cx.listener(close))),
+                                    .child(button("confirm-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close)))
+                                    .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(close))),
                             ),
                     ),
             ),
@@ -441,11 +451,8 @@ impl HistoryPage {
 
 impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let vp = window.viewport_size();
-        // shortcut: the page's size is the window minus main.rs's 44 px header and
-        // 76 px rail; measure the view instead if the shell grows other chrome.
-        let page_w = f32::from(vp.width) - 76.;
-        let compact = f32::from(vp.height) - 44. < 760.;
+        let (page_w, page_h) = page_size(window);
+        let compact = page_h < 760.;
 
         let total = self.entries.len();
         let shown = self.shown();
@@ -477,8 +484,11 @@ impl Render for HistoryPage {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(text_field("magnify", "Search name or link").w(px(260.)).min_w(px(130.)).h(px(36.)))
-                    .child(header_button("clear-all", "line-trash", "Clear all", total > 0).when(total > 0, |b| {
+                    .child(text_field("", "Search name or link", "magnify").min_w(px(130.)).h(px(36.)))
+                    .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
+                        if total == 0 {
+                            return disabled(b, 0.45);
+                        }
                         b.on_click(cx.listener(|this, _, _, cx| {
                             this.confirm = Some(Confirm::ClearAll);
                             cx.notify();
@@ -488,22 +498,24 @@ impl Render for HistoryPage {
 
         let filters = if selected == 0 {
             let seg_w = seg_width(window);
-            let segments = KINDS
-                .iter()
-                .enumerate()
-                .map(|(i, (label, _))| {
-                    segment(i, label, i == self.kind).on_click(cx.listener(move |this, _, _, cx| {
-                        this.kind = i;
-                        cx.notify();
-                    }))
-                })
-                .collect::<Vec<_>>();
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(px(8.))
-                .child(segmented(8. + 6. * seg_w + 5. * 2., segments))
+                .child(
+                    segmented(
+                        "kinds",
+                        &KINDS.map(|k| k.0),
+                        Some(self.kind),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.kind = *ix;
+                            cx.notify();
+                        }),
+                    )
+                    .w(px(8. + 6. * seg_w + 5. * 2.))
+                    .flex_none(),
+                )
                 .child(div().w(px(4.)).h(px(36.)))
                 .child(filter_toggle("starred", "star-filled", "Starred", self.starred).on_click(cx.listener(
                     |this, _, _, cx| {
@@ -519,7 +531,7 @@ impl Render for HistoryPage {
                 )))
         } else {
             // Star, unstar, copy paths, upload and export all need the backend.
-            let noop = |id: &'static str, name: &'static str| icon_button(id, name, 16., 30., true);
+            let noop = |id: &'static str, name: &'static str| icon_button(id, name, 16., false).size(px(30.));
             div().flex().child(
                 div()
                     .h(px(36.))
@@ -544,14 +556,14 @@ impl Render for HistoryPage {
                     .child(noop("sel-copy", "content-copy"))
                     .child(noop("sel-upload", "upload-cloud"))
                     .child(noop("sel-zip", "document-save"))
-                    .child(icon_button("sel-delete", "edit-delete", 16., 30., true).on_click(cx.listener(
+                    .child(icon_button("sel-delete", "edit-delete", 16., false).size(px(30.)).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.confirm = Some(Confirm::DeleteSelected);
                             cx.notify();
                         },
                     )))
                     .child(div().w(px(1.)).h(px(18.)).bg(alpha(ACCENT, 0.18)))
-                    .child(icon_button("sel-cancel", "close", 16., 30., true).on_click(cx.listener(
+                    .child(icon_button("sel-cancel", "close", 16., false).size(px(30.)).on_click(cx.listener(
                         |this, _, _, cx| {
                             this.clear_selection();
                             cx.notify();
@@ -594,7 +606,7 @@ impl Render for HistoryPage {
                         },
                     ))
                     .when(total > 0, |d| {
-                        d.child(button("reset-filters", Variant::Tonal, "Reset filters").on_click(
+                        d.child(button("reset-filters", "Reset filters", "", Variant::Tonal, true).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.kind = 0;
                                 this.starred = false;
@@ -653,157 +665,16 @@ impl Render for HistoryPage {
 
 // The kind segments share one width, the widest label's, as QML's segWidth.
 fn seg_width(window: &Window) -> f32 {
-    let mut font = window.text_style().font();
-    font.weight = FontWeight::SEMIBOLD;
     let widest = KINDS
         .iter()
-        .map(|(label, _)| {
-            let run = TextRun {
-                len: label.len(),
-                font: font.clone(),
-                color: rgb(TEXT_PRIMARY).into(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            f32::from(window.text_system().shape_line((*label).into(), px(FONT_S), &[run], None).width)
-        })
+        .map(|(label, _)| text_width(window, label, FONT_S, FontWeight::SEMIBOLD, None))
         .fold(0., f32::max);
     widest.ceil() + 28.
-}
-
-// ---- Theme.qml tokens theme.rs does not carry yet (default "unisic" palette) ----
-
-const BACKGROUND: u32 = 0x100E2C;
-const SURFACE: u32 = 0x1E1B4A;
-const SURFACE_TOP: u32 = 0x252158;
-const SURFACE_HI: u32 = 0x221F52;
-const TEXT_PRIMARY: u32 = 0xF3F0FA;
-const MEDIA_BASE: u32 = 0x000000;
-const MEDIA_TEXT: u32 = 0xFFFFFF;
-const DANGER: u32 = 0xFF6B81;
-const DANGER_TEXT: u32 = 0x2B0E14;
-const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
-const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
-const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
-const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);
-const SHADOW: Rgba = alpha(0x000000, 0.45);
-// Qt.lighter(c, 1.12), UButton's hover.
-const TERTIARY_LIGHTER: u32 = 0x4B449C;
-const DANGER_LIGHTER: u32 = 0xFF8A9B;
-const RADIUS_M: f32 = 12.;
-const RADIUS_L: f32 = 18.;
-const SPACING_S: f32 = 6.;
-const SPACING_M: f32 = 12.;
-const SPACING_XL: f32 = 32.;
-const FONT_S: f32 = 12.;
-const FONT_M: f32 = 14.;
-const FONT_L: f32 = 17.;
-
-// Theme.alpha(): the colour at opacity `a`.
-const fn alpha(c: u32, a: f32) -> Rgba {
-    Rgba {
-        r: ((c >> 16) & 0xFF) as f32 / 255.,
-        g: ((c >> 8) & 0xFF) as f32 / 255.,
-        b: (c & 0xFF) as f32 / 255.,
-        a,
-    }
 }
 
 // ---- unisic-kit primitives this page needs that kit.rs does not have yet ----
 // gpui borders take layout space and QML's do not, so paddings below are the
 // QML inset minus the 1 px border.
-
-// PageTitle.
-fn page_title(text: &'static str) -> Div {
-    div().truncate().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(text)
-}
-
-// SectionLabel. Keeps its line when the text is empty.
-fn section_label(text: &'static str) -> Div {
-    div()
-        .min_h(px(15.))
-        .truncate()
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(TEXT_SECONDARY)
-        .child(text.to_uppercase())
-}
-
-// HeaderButton.
-fn header_button(id: &'static str, icon_name: &'static str, label: &'static str, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .px(px(13.))
-        .rounded(px(8.))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.14))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(TEXT_PRIMARY))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(SURFACE_TOP)).border_color(alpha(ACCENT, 0.32))))
-        .when(!enabled, |d| d.opacity(0.45))
-        .child(icon(icon_name, 16.))
-        .child(label)
-}
-
-// UTextField, empty and unfocused: gpui has no text input yet, so it shows
-// its placeholder and takes no typing.
-fn text_field(icon_name: &'static str, placeholder: &'static str) -> Div {
-    div()
-        .h(px(40.))
-        .flex()
-        .items_center()
-        .gap(px(7.))
-        .pl(px(11.))
-        .pr(px(13.))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .child(icon(icon_name, 15.))
-        .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(TEXT_TERTIARY).child(placeholder))
-}
-
-// SegmentedControl; the caller sizes it and hands in `segment`s.
-fn segmented(width: f32, segments: Vec<Stateful<Div>>) -> Div {
-    div()
-        .w(px(width))
-        .h(px(36.))
-        .flex_none()
-        .flex()
-        .gap(px(2.))
-        .p(px(3.))
-        .rounded(px(9.))
-        .bg(rgb(PRIMARY))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.10))
-        .children(segments)
-}
-
-fn segment(ix: usize, label: &'static str, pressed: bool) -> Stateful<Div> {
-    div()
-        .id(("segment", ix))
-        .flex_1()
-        .min_w_0()
-        .h(px(28.))
-        .px(px(4.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .text_size(px(FONT_S))
-        .cursor_pointer()
-        .when(pressed, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)).font_weight(FontWeight::SEMIBOLD))
-        .when(!pressed, |d| d.text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(div().truncate().child(label))
-}
 
 // FilterToggle.
 fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
@@ -823,23 +694,8 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(icon(icon_name, 14.))
+        .child(icon(icon_name, 14.).when(checked, |i| i.text_color(rgb(ACCENT))))
         .child(label)
-}
-
-// UIconButton.
-fn icon_button(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, size: f32, enabled: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS_M))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.16))))
-        .when(!enabled, |d| d.opacity(0.35))
-        .child(icon(icon_name, icon_size))
 }
 
 // UMenuButton, flat and icon-only at 30 px, menu closed.
@@ -855,49 +711,4 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.18))))
         .when(!enabled, |d| d.opacity(0.4))
         .child(icon("view-more", 18.))
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Variant {
-    Tonal,
-    Ghost,
-    Danger,
-}
-
-// UButton, compact, in the variants this page uses.
-fn button(id: &'static str, variant: Variant, label: &'static str) -> Stateful<Div> {
-    let (bg, hover, fg) = match variant {
-        Variant::Tonal => (rgb(TERTIARY), rgb(TERTIARY_LIGHTER), rgb(TEXT_PRIMARY)),
-        Variant::Ghost => (alpha(0, 0.), alpha(ACCENT, 0.14), rgb(TEXT_PRIMARY)),
-        Variant::Danger => (rgb(DANGER), rgb(DANGER_LIGHTER), rgb(DANGER_TEXT)),
-    };
-    let bordered = variant != Variant::Danger;
-    div()
-        .id(id)
-        .h(px(34.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .px(px(if bordered { 13. } else { 14. }))
-        .rounded_full()
-        .bg(bg)
-        .when(bordered, |d| d.border_1().border_color(DIVIDER))
-        // Approximates the MultiEffect drop shadow under the solid variants.
-        .when(!bordered, |d| {
-            d.shadow(vec![BoxShadow {
-                color: Rgba { a: SHADOW.a * 0.5, ..SHADOW }.into(),
-                offset: point(px(0.), px(3.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-        .text_size(px(FONT_S + 1.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(|s| s.bg(hover))
-        .child(label)
 }

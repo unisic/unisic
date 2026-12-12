@@ -3,81 +3,24 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{Animation, AnimationExt, App, ClipboardEntry, FontWeight, Global, PathPromptOptions, Role, Window, div, prelude::*, px, rgb};
+use gpui::{App, ClipboardEntry, FontWeight, Global, PathPromptOptions, div, prelude::*, px};
 use image::RgbaImage;
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
 use unisic_kit::{kit::*, theme::*};
 
-/// The sentence at the bottom of the main window, and which showing of it this is.
-#[derive(Default)]
-pub struct Toast {
-    text: String,
-    serial: u64,
-    shown: bool,
-    // It came up from nothing, so it fades in; one that replaces another just swaps the text.
-    fresh: bool,
-}
-
-impl Global for Toast {}
-
-const TOAST_TIME: Duration = Duration::from_millis(4000);
-
-// shortcut: every toast shows and none is logged or held for the tray, where the original
-// drops the plain ones with "show notifications" off and holds an important one while the
-// window is hidden. Take an `important` flag once there is a settings store to ask.
+/// The sentence at the bottom of the main window: the kit's toast, the one every crate shares.
 pub fn show_toast(text: impl Into<String>, cx: &mut App) {
-    let text = text.into();
-    if text.is_empty() {
-        return;
-    }
-    let toast = cx.default_global::<Toast>();
-    toast.fresh = !toast.shown;
-    (toast.text, toast.serial, toast.shown) = (text, toast.serial + 1, true);
-    let serial = toast.serial;
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(TOAST_TIME).await;
-        cx.update(|cx| {
-            // A later toast has its own timer.
-            if cx.global::<Toast>().serial == serial {
-                cx.global_mut::<Toast>().shown = false;
-            }
-        });
-    })
-    .detach();
+    unisic_kit::feedback::show_toast(cx, text.into(), false)
 }
 
-/// The toast as a late child of the main window; it redraws by observing the `Toast` global.
-pub fn toast(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
-    let toast = cx.try_global::<Toast>().filter(|t| !t.text.is_empty())?;
-    let (shown, fresh, serial) = (toast.shown, toast.fresh, toast.serial);
-    let room = (f32::from(window.viewport_size().width) - 80.).max(0.);
-    // QML's border lies inside the 22 x 12 padding; gpui adds it outside.
-    let card = div()
-        .id("toast")
-        .role(Role::Alert)
-        .aria_label(toast.text.clone())
-        .min_h(px(46.))
-        .max_w(px(room))
-        .px(px(21.))
-        .py(px(11.))
-        .flex()
-        .items_center()
-        .rounded(px(23.))
-        .bg(rgb(SURFACE_HI))
-        .border_1()
-        .border_color(DIVIDER)
-        .shadow(drop_shadow(SHADOW, 4., 24.))
-        .child(txt(FONT_M).min_w_0().text_center().line_clamp(3).text_ellipsis().child(toast.text.clone()));
-    let fade = move |card: gpui::Stateful<gpui::Div>, t: f32| card.opacity(if shown { t } else { 1. - t });
-    let card = if shown && !fresh {
-        card.into_any_element()
-    } else {
-        card.with_animation(("toast", serial * 2 + shown as u64), Animation::new(ANIM_MED), fade).into_any_element()
-    };
-    Some(div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(card))
+/// Where a recording goes (AppContext::openTrimRecording): the trim window, named by the
+/// crate that has it, which sits above this one.
+struct Recordings(fn(PathBuf, &mut App));
+
+impl Global for Recordings {}
+
+pub fn set_recordings(open: fn(PathBuf, &mut App), cx: &mut App) {
+    cx.set_global(Recordings(open));
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -126,8 +69,7 @@ pub fn load(path: &Path) -> Result<RgbaImage, String> {
     Ok(image.into_rgba8())
 }
 
-// The original opens its trim window here. There is none in this port yet, and saying
-// "cannot edit this file type" about a recording would be wrong twice.
+// What a recording gets when no crate has named a trim window (set_recordings).
 const NO_TRIM: &str = "Trimming a recording is not part of this build yet";
 
 fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
@@ -153,6 +95,12 @@ fn route(path: &Path) -> Result<RgbaImage, String> {
 pub fn open_path(path: PathBuf, cx: &mut App) {
     if path.as_os_str().is_empty() {
         return;
+    }
+    if let Some(open) = cx.try_global::<Recordings>().map(|r| r.0)
+        && path.is_file()
+        && editable_kind(&path) == Some(Kind::Video)
+    {
+        return open(path, cx);
     }
     cx.spawn(async move |cx| {
         let loading = path.clone();

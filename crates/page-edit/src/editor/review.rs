@@ -195,7 +195,7 @@ pub fn render(
                     .min_w_0()
                     .mr(px(SPACING_S))
                     .truncate()
-                    .text_color(if *found > 0 || *is_on { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY })
+                    .text_color(if *found > 0 || *is_on { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY.rgba() })
                     .child(kind_title(kind)),
             )
             .when(!busy, |d| d.child(txt(FONT_S).flex_none().text_color(TEXT_SECONDARY).child(count_text(*found))))
@@ -214,7 +214,7 @@ pub fn render(
                     .mr(px(SPACING_S + SPACING_M))
                     .whitespace_nowrap()
                     .overflow_hidden()
-                    .text_color(if *covered { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY })
+                    .text_color(if *covered { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY.rgba() })
                     .child(elide_middle(window, text, inner - SPACING_L - SPACING_S - SPACING_M - SWITCH_W, FONT_S, FontWeight::NORMAL, None)),
             )
             .child(switch_for(("redact-finding", *group), *covered, true, format!("{}: {text}", kind_name(kind)), ReviewEvent::Finding(*group, !covered))),

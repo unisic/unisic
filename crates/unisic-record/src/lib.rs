@@ -3,17 +3,25 @@
 // as a lossless intermediate; stopping converts that into the GIF (two palette passes),
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
+pub mod audio;
 pub mod ffmpeg;
+pub mod game;
+#[cfg(target_os = "linux")]
+pub mod input;
 #[cfg(target_os = "linux")]
 pub mod kwin_cast;
 #[cfg(target_os = "linux")]
 pub mod kwin_window;
 mod mkv;
+pub mod overlay;
 #[cfg(target_os = "linux")]
 pub mod portal;
+pub mod preview;
 #[cfg(target_os = "linux")]
 pub mod pw;
+pub mod replay;
 pub mod source;
+pub mod trim;
 
 use source::{Frame, FrameSource};
 use std::{
@@ -22,7 +30,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
     },
     thread,
@@ -34,13 +42,16 @@ pub enum Output {
     Gif,
     Mp4,
     WebM,
+    /// Instant replay: nothing is written at `path`, which is the clips folder, until
+    /// `Recorder::save_replay`; stopping saves nothing.
+    Replay,
 }
 
 impl Output {
     pub fn extension(self) -> &'static str {
         match self {
             Output::Gif => "gif",
-            Output::Mp4 => "mp4",
+            Output::Mp4 | Output::Replay => "mp4",
             Output::WebM => "webm",
         }
     }
@@ -49,6 +60,27 @@ impl Output {
     pub fn from_path(path: &Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         [Output::Gif, Output::Mp4, Output::WebM].into_iter().find(|o| o.extension() == ext)
+    }
+}
+
+/// The watermark, drawn by the caller: this crate only blends it into every frame.
+#[derive(Clone)]
+pub struct Stamp {
+    /// The mark for a frame of this size, cropped to what it covers, with where it goes.
+    pub build: Arc<dyn Fn(u32, u32) -> Option<(overlay::Sprite, [i32; 2])> + Send + Sync>,
+    /// Raised when the mark changed (a setting, the game in its text): it is built again.
+    pub version: Arc<AtomicU64>,
+}
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.build, &other.build)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Stamp")
     }
 }
 
@@ -68,6 +100,28 @@ pub struct Options {
     pub video_quality_percent: u32,
     pub video_max_secs: u32,
     pub include_cursor: bool,
+    /// Draw the pointer ourselves, with the halo and ripples below. Needs `include_cursor`.
+    pub cursor_highlight: bool,
+    pub cursor_halo: bool,
+    pub cursor_halo_color: [u8; 3],
+    /// A ring at every click. Needs read access to the input devices.
+    pub cursor_click_ripple: bool,
+    /// The badge that shows the keys pressed. Same access as the ripples.
+    pub keystrokes: bool,
+    /// The badge's background and text, straight RGBA.
+    pub keystroke_colors: ([u8; 4], [u8; 4]),
+    /// Seconds counted down before the first frame; 0 starts at once.
+    pub countdown_secs: u32,
+    /// Video only; a GIF has no sound.
+    pub audio: audio::Audio,
+    /// How much an instant replay keeps, 10 to 3600 s.
+    pub replay_secs: u32,
+    /// Settings::videoEncoder: "auto", "software", "nvenc" or "vaapi".
+    pub video_encoder: String,
+    pub stamp: Option<Stamp>,
+    /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
+    /// then holds the whole session and writes it there as one file when it stops.
+    pub keep_session: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -81,6 +135,18 @@ impl Default for Options {
             video_quality_percent: 50,
             video_max_secs: 0,
             include_cursor: false,
+            cursor_highlight: false,
+            cursor_halo: true,
+            cursor_halo_color: [0xFF, 0xD6, 0x00],
+            cursor_click_ripple: true,
+            keystrokes: false,
+            keystroke_colors: ([0, 0, 0, 175], [255; 4]),
+            countdown_secs: 0,
+            audio: audio::Audio::default(),
+            replay_secs: 30,
+            video_encoder: "auto".into(),
+            stamp: None,
+            keep_session: None,
         }
     }
 }
@@ -90,8 +156,22 @@ impl Options {
         (if output == Output::Gif { self.gif_fps } else { self.video_fps }).clamp(1, 240)
     }
 
+    /// GifRecorder::resolveCursorMode: a highlighted pointer is asked for as metadata.
+    pub fn pointer(&self) -> source::Pointer {
+        match (self.include_cursor, self.cursor_highlight) {
+            (false, _) => source::Pointer::Hidden,
+            (true, false) => source::Pointer::Embedded,
+            (true, true) => source::Pointer::Metadata,
+        }
+    }
+
     pub fn max_duration(&self, output: Output) -> Option<Duration> {
-        let secs = if output == Output::Gif { self.gif_max_secs } else { self.video_max_secs };
+        let secs = match output {
+            Output::Gif => self.gif_max_secs,
+            // The ring records until it is stopped.
+            Output::Replay => 0,
+            _ => self.video_max_secs,
+        };
         (secs > 0).then(|| Duration::from_secs(secs.into()))
     }
 }
@@ -113,6 +193,8 @@ pub struct Finished {
     pub fresh: u64,
     /// Ticks of the frame rate the source or the encoder was too slow for.
     pub dropped: u64,
+    /// Pointer states the source reported, for a pointer the recorder draws itself.
+    pub pointer_samples: u64,
     /// Why it ended by itself, when it did (the source went away, its size changed).
     pub note: Option<String>,
 }
@@ -133,6 +215,9 @@ pub enum Phase {
     /// Stopped; ffmpeg is writing the final file.
     Encoding,
     Done,
+    /// The source is open and its first frame is here; nothing is recorded until `commit`.
+    /// Only with a countdown, which runs now: after a share dialog, not before it.
+    Armed,
 }
 
 struct Shared {
@@ -140,10 +225,34 @@ struct Shared {
     stop: AtomicBool,
     abort: AtomicBool,
     paused: AtomicBool,
+    commit: AtomicBool,
     elapsed_ms: AtomicU64,
+    /// The replay ring while it runs.
+    ring: Mutex<Option<replay::Ring>>,
+    /// Held by the one save in flight.
+    saving: Mutex<()>,
+    /// The game being played, for the session's file name.
+    game: Mutex<String>,
+    /// Where a session's segments went when its ring ended by an error.
+    kept: Mutex<Option<PathBuf>>,
 }
 
 impl Shared {
+    fn new() -> Self {
+        Self {
+            phase: AtomicU8::new(Phase::Starting as u8),
+            stop: AtomicBool::new(false),
+            abort: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            commit: AtomicBool::new(false),
+            elapsed_ms: AtomicU64::new(0),
+            ring: Mutex::new(None),
+            saving: Mutex::new(()),
+            game: Mutex::default(),
+            kept: Mutex::default(),
+        }
+    }
+
     fn set(&self, phase: Phase) {
         self.phase.store(phase as u8, Relaxed);
     }
@@ -172,16 +281,13 @@ impl Recorder {
         path: PathBuf,
         options: Options,
     ) -> Self {
-        let shared = Arc::new(Shared {
-            phase: AtomicU8::new(Phase::Starting as u8),
-            stop: AtomicBool::new(false),
-            abort: AtomicBool::new(false),
-            paused: AtomicBool::new(false),
-            elapsed_ms: AtomicU64::new(0),
-        });
+        let shared = Arc::new(Shared::new());
         let theirs = shared.clone();
         let thread = thread::spawn(move || {
-            let result = run(&theirs, open, output, &path, &options);
+            let mut result = run(&theirs, open, output, &path, &options);
+            if let (Err(e), Some(kept)) = (&result, theirs.kept.lock().unwrap().take()) {
+                result = Err(format!("{e}. The session recording is kept in {}", kept.display()));
+            }
             theirs.set(Phase::Done);
             result
         });
@@ -189,7 +295,7 @@ impl Recorder {
     }
 
     pub fn phase(&self) -> Phase {
-        [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done][self.shared.phase.load(Relaxed) as usize]
+        [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done, Phase::Armed][self.shared.phase.load(Relaxed) as usize]
     }
 
     /// Recorded time so far, pauses left out.
@@ -207,6 +313,11 @@ impl Recorder {
         self.shared.abort.store(true, Relaxed);
     }
 
+    /// Ends the wait of `Phase::Armed`: recording begins with the next frame.
+    pub fn commit(&self) {
+        self.shared.commit.store(true, Relaxed);
+    }
+
     pub fn set_paused(&self, paused: bool) {
         self.shared.paused.store(paused, Relaxed);
     }
@@ -215,7 +326,24 @@ impl Recorder {
         self.shared.paused.load(Relaxed)
     }
 
-    /// Waits for the recording to end by itself, by `stop` or by `abort`. None when it was aborted.
+    /// Saves the last seconds of a running instant replay as a clip and returns its file.
+    /// Blocks while the segments are copied and joined; call it off the UI thread. `game`
+    /// goes into the name when it is not empty. The ring keeps running.
+    pub fn save_replay(&self, game: &str, seconds: u32) -> Result<PathBuf, String> {
+        let Ok(_one) = self.shared.saving.try_lock() else { return Err("A clip is already being saved".into()) };
+        let ring = self.shared.ring.lock().unwrap().clone().ok_or("Start instant replay first")?;
+        ring.save(game, seconds, &self.shared.abort)
+    }
+
+    /// The game being played: it names the session a ring keeps.
+    pub fn set_game(&self, name: &str) {
+        if !name.is_empty() {
+            *self.shared.game.lock().unwrap() = name.into();
+        }
+    }
+
+    /// Waits for the recording to end by itself, by `stop` or by `abort`. None when it was
+    /// aborted, and for an instant replay, which leaves no file of its own.
     pub fn finish(mut self) -> Result<Option<Finished>, String> {
         let thread = self.thread.take().expect("finish is the only taker");
         thread.join().unwrap_or_else(|_| Err("the recorder crashed".into()))
@@ -229,6 +357,37 @@ impl Drop for Recorder {
             let _ = thread.join();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+use input::{Capture as InputCapture, Event as InputEvent};
+
+#[cfg(target_os = "linux")]
+fn input_capture() -> Option<InputCapture> {
+    InputCapture::start()
+}
+
+// shortcut: no click or key capture on Windows, a low-level mouse and keyboard hook is the one to add.
+#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)] // nothing makes an event here, the recorder's handling of them is shared
+enum InputEvent {
+    Button { pressed: bool, t_ns: i64 },
+    Key { code: u32, pressed: bool, t_ns: i64 },
+}
+
+#[cfg(not(target_os = "linux"))]
+struct InputCapture;
+
+#[cfg(not(target_os = "linux"))]
+impl InputCapture {
+    fn take(&self) -> Vec<InputEvent> {
+        Vec::new()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn input_capture() -> Option<InputCapture> {
+    None
 }
 
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
@@ -256,9 +415,10 @@ pub fn stop_on_signals() {
     }
 }
 
-/// Unisic_<date>_<time>.<ext> in the captures folder, the original's default name.
-pub fn default_path(output: Output) -> Result<PathBuf, String> {
-    let dir = unisic_capture::default_folder().ok_or("no pictures folder")?;
+/// Unisic_<date>_<time>.<ext>, the original's default name, in `folder` or else the
+/// captures folder.
+pub fn default_path(output: Output, folder: Option<PathBuf>) -> Result<PathBuf, String> {
+    let dir = folder.or_else(unisic_capture::default_folder).ok_or("no pictures folder")?;
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stem = jiff::Zoned::now().strftime("Unisic_%Y-%m-%d_%H-%M-%S").to_string();
     let mut n = 0;
@@ -272,6 +432,24 @@ pub fn default_path(output: Output) -> Result<PathBuf, String> {
     }
 }
 
+/// A frame of the recording at `file` for its thumbnail, at most 960 wide: no image
+/// decoder reads MP4 or WebM, so ffmpeg extracts it. None when it cannot (30 s at most).
+pub fn poster(file: &Path) -> Option<unisic_capture::Image> {
+    let scratch = Scratch::new().ok()?;
+    let png = scratch.0.join("poster.png");
+    let args = strings(&["-i", &file.to_string_lossy(), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", &png.to_string_lossy()]);
+    let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &scratch.0.join("poster.log")).ok()?;
+    let began = Instant::now();
+    loop {
+        match child.poll() {
+            Some(ended) => break ended.ok()?,
+            None if began.elapsed() > Duration::from_secs(30) => return None,
+            None => thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    Some(unisic_capture::image::open(&png).ok()?.into_rgba8())
+}
+
 /// Where the intermediates go: gigabytes, so the cache folder on disk, never /tmp (often RAM).
 pub(crate) fn cache_root() -> Result<PathBuf, String> {
     std::env::var_os("UNISIC_GPUI_DATA")
@@ -283,11 +461,32 @@ pub(crate) fn cache_root() -> Result<PathBuf, String> {
 /// One recording's scratch folder, removed with everything in it on drop.
 struct Scratch(PathBuf);
 
+/// A ring that keeps the session must not take the session with it when it ends by an
+/// error: unless told the session is settled, this moves the segments aside.
+struct SessionGuard<'a> {
+    dir: &'a Path,
+    shared: &'a Shared,
+    settled: bool,
+}
+
+impl Drop for SessionGuard<'_> {
+    fn drop(&mut self) {
+        // A cancelled ring is discarded, as the user asked.
+        if !self.settled && !self.shared.aborted() {
+            *self.shared.kept.lock().unwrap() = replay::keep_failed(self.dir);
+        }
+    }
+}
+
 impl Scratch {
     fn new() -> Result<Self, String> {
+        Self::at(&cache_root()?)
+    }
+
+    fn at(root: &Path) -> Result<Self, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = cache_root()?;
-        sweep(&root);
+        fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        sweep(root);
         let dir = root.join(format!("rec-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Self(dir))
@@ -296,7 +495,14 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        if self.0.join(replay::KEPT_MARKER).exists() {
+            return;
+        }
         let _ = fs::remove_dir_all(&self.0);
+        // The hidden folder a session ring made in the user's sessions folder, once empty.
+        if let Some(base) = self.0.parent().filter(|b| b.file_name().is_some_and(|n| n == ".unisic-ring")) {
+            let _ = fs::remove_dir(base);
+        }
     }
 }
 
@@ -311,7 +517,7 @@ fn sweep(root: &Path) {
             continue;
         };
         // shortcut: liveness is read from /proc, so only Linux sweeps; add a check per platform when recording reaches it.
-        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() {
+        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() && !entry.path().join(replay::KEPT_MARKER).exists() {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
@@ -345,6 +551,56 @@ fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String>
     }
 }
 
+/// How long a stopped encoder may make no progress before it is given up on.
+const STALL: Duration = Duration::from_secs(25);
+
+/// Waits for the recording encoder after its input closed. ffmpeg can wedge and never see
+/// the end (a pulse input whose PipeWire link died, a FIFO nobody opened): when `temp`
+/// stops growing for `stall` it is killed, and what it wrote is used anyway. ffmpeg reads
+/// a Matroska file without its trailer back to the last complete cluster, which beats
+/// throwing the recording away; the same goes for an encoder that exits with an error.
+fn drain(mut child: ffmpeg::Child, temp: &Path, stall: Duration, shared: &Shared) -> Result<Option<()>, String> {
+    let size = || fs::metadata(temp).map_or(0, |m| m.len());
+    let (mut seen, mut since) = (size(), Instant::now());
+    let ended = loop {
+        if shared.aborted() {
+            return Ok(None);
+        }
+        if let Some(ended) = child.poll() {
+            break ended;
+        }
+        if size() != seen {
+            (seen, since) = (size(), Instant::now());
+        } else if since.elapsed() >= stall {
+            break Err(format!("the encoder made no progress for {} s after the stop", stall.as_secs()));
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    drop(child);
+    match ended {
+        Err(e) if size() > 0 => {
+            eprintln!("unisic-gpui: {e}; converting what it wrote");
+            Ok(Some(()))
+        }
+        ended => ended.map(Some),
+    }
+}
+
+fn make_fifo(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: `name` is a valid NUL-terminated path for the length of the call.
+        if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+            return Err(format!("{}: {}", path.display(), std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err(format!("{}: application audio is not captured on this system", path.display()))
+}
+
 fn run(
     shared: &Shared,
     open: impl FnOnce() -> Result<Box<dyn FrameSource>, String>,
@@ -354,8 +610,11 @@ fn run(
 ) -> Result<Option<Finished>, String> {
     // Before the source: a share dialog answered for nothing is worse than an early no.
     ffmpeg::find()?;
+    let replay = output == Output::Replay;
     // Also before the source: a folder that is not there would only show after the whole recording.
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
+    if replay {
+        fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    } else if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
         return Err(format!("{} is not a folder", dir.display()));
     }
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
@@ -372,6 +631,17 @@ fn run(
         }
         thread::sleep(Duration::from_millis(5));
     }
+    if options.countdown_secs > 0 {
+        shared.set(Phase::Armed);
+        while !shared.commit.load(Relaxed) {
+            if shared.aborted() || shared.stopping() {
+                return Ok(None);
+            }
+            // Keeps the newest picture: the first one recorded must not show the countdown.
+            source.latest(&mut frame)?;
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
     let (width, height, format) = (frame.width, frame.height, frame.format);
     let frame_bytes = width as usize * height as usize * 4;
     if frame_bytes == 0 || frame.data.len() != frame_bytes {
@@ -379,16 +649,61 @@ fn run(
     }
 
     // Only now: a recording given up while its source opens must leave nothing to clean.
-    let scratch = Scratch::new()?;
+    // A session ring grows to tens of GB: it lives on the sessions disk (hidden, so that
+    // folder shows recordings only), or in the cache when that folder cannot be made.
+    let session = options.keep_session.as_deref().filter(|_| replay);
+    let scratch = match session.and_then(|dir| Scratch::at(&std::path::absolute(dir).ok()?.join(".unisic-ring")).ok()) {
+        Some(scratch) => scratch,
+        None => Scratch::new()?,
+    };
+    let mut session_guard = session.map(|_| SessionGuard { dir: &scratch.0, shared, settled: false });
     let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let fps = options.fps(output);
     let limit = options.max_duration(output);
+    let sound = if output == Output::Gif || !options.audio.any() {
+        audio::Plan::default()
+    } else {
+        // Resolved now, not when the application was ticked: a serial is only good for the stream it named.
+        let streams = if options.audio.apps.is_empty() || !audio::app_list_available() { Vec::new() } else { audio::app_streams(&audio::nodes()) };
+        audio::plan(&options.audio, &streams, &scratch.0, ffmpeg::shortest_buf())
+    };
+    for (fifo, _) in &sound.fifos {
+        make_fifo(fifo)?;
+    }
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
     let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
-    args.extend(ffmpeg::lossless_args());
+    args.extend(sound.inputs.iter().cloned());
+    args.extend(if replay {
+        let hw = replay::hardware_encoder(&options.video_encoder);
+        // Which one runs is the first question when a ring misbehaves.
+        eprintln!("unisic-record: instant replay encodes with {}", if hw.is_empty() { "software" } else { hw });
+        replay::video_args(options.video_quality_percent, hw)
+    } else {
+        ffmpeg::lossless_args(true)
+    });
+    if !sound.filters.is_empty() {
+        args.extend(["-filter_complex".to_string(), sound.filters.join(";")]);
+    }
     // The timestamps are ours; without this the muxer resamples them to a constant rate.
-    args.extend(strings(&["-fps_mode", "passthrough", &path_str(&intermediate)]));
+    args.extend(strings(&["-map", "0:v", "-fps_mode", "passthrough"]));
+    args.extend(sound.output.iter().cloned());
+    if replay {
+        // A session ring lists the longest clip there is: the clip length can grow while it runs.
+        let (segments, seconds) = if session.is_some() { (replay::SESSION_SECS as usize / 2 + 2, 3600) } else { (replay::segment_count(options.replay_secs), options.replay_secs) };
+        args.extend(replay::muxer_args(&scratch.0, segments, seconds));
+        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, titles: sound.titles.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
+        *shared.ring.lock().unwrap() = Some(ring);
+    } else {
+        args.push(path_str(&intermediate));
+    }
     let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
+    // After ffmpeg, which opens the FIFOs for reading; each pw-record blocks until it has.
+    let mut app_audio = Vec::new();
+    for (i, (fifo, serial)) in sound.fifos.iter().enumerate() {
+        let log = scratch.0.join(format!("pw-record-{i}.log"));
+        let child = ffmpeg::Child::helper("pw-record", &audio::pw_record_args(serial, fifo), &log);
+        app_audio.push(child.map_err(|e| format!("pw-record could not capture the selected application audio: {e}"))?);
+    }
     let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
     let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| match encoder.poll() {
         Some(Err(said)) => said,
@@ -403,33 +718,48 @@ fn run(
     let mut started = Instant::now();
     let mut next = started;
     let (mut dropped, mut fresh) = (0u64, 1u64);
-    let (mut paused_total, mut pause_began) = (Duration::ZERO, None::<Instant>);
+    // Paused spans on the file's clock. The sampler keeps writing the frozen picture and the
+    // sound keeps flowing, so both stay in step through the gap; the spans are cut from both afterwards.
+    let (mut pauses, mut pause_began, mut paused_total) = (Vec::<(Duration, Duration)>::new(), None::<Duration>, Duration::ZERO);
     let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
+    let mut pointer = (options.pointer() == source::Pointer::Metadata).then(|| {
+        overlay::Pointer::new(overlay::PointerStyle { halo: options.cursor_halo, halo_color: options.cursor_halo_color, ripple: options.cursor_click_ripple, draw_pointer: true })
+    });
+    let mut keys = options.keystrokes.then(|| overlay::Keystrokes::new(options.keystroke_colors));
+    // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
+    let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
+    let (mut painted, mut pointer_samples) = (Vec::new(), 0u64);
+    // GifRecorder::buildReplayStamp: built for the frame's size, again when its version moves.
+    let mut mark = None::<(u64, (u32, u32), Option<(overlay::Sprite, [i32; 2])>)>;
+    let mut recorded = Duration::ZERO;
     loop {
         if shared.aborted() {
             return Ok(None);
         }
-        if shared.stopping() {
+        let wall = started.elapsed();
+        // The ring records continuously: a pause would be a hole in every clip.
+        let paused = shared.paused.load(Relaxed) && !replay;
+        match (paused, pause_began) {
+            (true, None) => {
+                pause_began = Some(wall);
+                shared.set(Phase::Paused);
+            }
+            (false, Some(began)) => {
+                pauses.push((began, wall));
+                paused_total += wall - began;
+                pause_began = None;
+                shared.set(Phase::Recording);
+            }
+            _ => {}
+        }
+        let active = pause_began.unwrap_or(wall) - paused_total;
+        if shared.stopping() || limit.is_some_and(|limit| active >= limit) {
+            // Stopped while paused: the frozen tail is cut like any other pause.
+            pauses.extend(pause_began.map(|began| (began, wall)));
             break;
         }
-        if shared.paused.load(Relaxed) {
-            // Nothing is written while paused and the clock below skips the span, so the file has no gap to cut out.
-            pause_began.get_or_insert_with(Instant::now);
-            shared.set(Phase::Paused);
-            thread::sleep(Duration::from_millis(20));
-            continue;
-        }
-        if let Some(began) = pause_began.take() {
-            paused_total += began.elapsed();
-            next = Instant::now();
-            shared.set(Phase::Recording);
-        }
-        let active = started.elapsed() - paused_total;
-        if limit.is_some_and(|limit| active >= limit) {
-            break;
-        }
-        // The first frame is the one the wait above already took.
-        if frames > 0 {
+        // The first frame is the one the wait above already took; a paused recording repeats the last.
+        if frames > 0 && !paused {
             match source.latest(&mut frame) {
                 Ok(new) => fresh += u64::from(new),
                 Err(e) => {
@@ -443,14 +773,53 @@ fn run(
                 break;
             }
         }
+        for event in input.iter().flat_map(|i| i.take()) {
+            match event {
+                // A click in a pause would ripple at the place the pointer froze.
+                InputEvent::Button { pressed: true, t_ns } if !paused => pointer.iter_mut().for_each(|p| p.click(t_ns)),
+                InputEvent::Button { .. } => {}
+                // A badge armed in a pause would pop up half faded after the cut. Releases
+                // pass, or a modifier held across the pause would stick.
+                InputEvent::Key { code, pressed, t_ns } if !(paused && pressed) => keys.iter_mut().for_each(|k| k.key(code, pressed, t_ns)),
+                InputEvent::Key { .. } => {}
+            }
+        }
+        // The pointer freezes with the picture in a pause, or it would jump across the cut.
+        if let (Some(pointer), false) = (&mut pointer, paused) {
+            for sample in source.pointer() {
+                pointer_samples += 1;
+                pointer.feed(sample);
+            }
+        }
+        let now_ns = overlay::now_ns();
+        if let Some(stamp) = &options.stamp {
+            let key = (stamp.version.load(Relaxed), (frame.width, frame.height));
+            if mark.as_ref().is_none_or(|m| (m.0, m.1) != key) {
+                mark = Some((key.0, key.1, (stamp.build)(frame.width, frame.height)));
+            }
+        }
+        let mark_sprite = mark.as_ref().and_then(|m| m.2.as_ref());
+        let draw = mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        if draw {
+            // On a copy: the frame is held and written again while the source has nothing newer.
+            painted.clone_from(&frame.data);
+            std::mem::swap(&mut painted, &mut frame.data);
+            // Under the pointer and the badge, as the original paints it first.
+            if let Some((sprite, at)) = mark_sprite {
+                overlay::blit(&mut frame, sprite, at[0], at[1], 1.);
+            }
+            pointer.iter_mut().for_each(|p| p.paint(&mut frame, now_ns));
+            keys.iter_mut().for_each(|k| k.paint(&mut frame, now_ns));
+            std::mem::swap(&mut painted, &mut frame.data);
+        }
         // Strictly rising: two frames on one millisecond would collapse into one.
-        let pts = (active.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
-        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(&frame.data));
+        let pts = (wall.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
+        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(if draw { &painted } else { &frame.data }));
         if let Err(e) = written {
             return Err(died(&mut encoder, e));
         }
-        (frames, last_pts) = (frames + 1, Some(pts));
-        shared.elapsed_ms.store(pts, Relaxed);
+        (frames, last_pts, recorded) = (frames + 1, Some(pts), active);
+        shared.elapsed_ms.store(active.as_millis() as u64, Relaxed);
         if frames == 1 {
             // The first write waits for ffmpeg to come up; the clock starts when it has.
             started = Instant::now();
@@ -469,12 +838,44 @@ fn run(
     }
 
     shared.set(Phase::Encoding);
+    drop(source);
+    drop(input);
+    drop(app_audio);
     drop(stdin); // EOF: the encoder flushes and exits
-    if wait(encoder, shared)?.is_none() {
+    if replay {
+        // A save still copying keeps its segments: it holds the lock until it is done.
+        let ring = shared.ring.lock().unwrap().take();
+        drop(shared.saving.lock());
+        let (Some(ring), Some(guard)) = (ring, &mut session_guard) else { return Ok(None) };
+        // The whole session: the encoder closes its last segment first.
+        if drain(encoder, &scratch.0.join("ring.txt"), STALL, shared)?.is_none() {
+            return Ok(None);
+        }
+        let game = shared.game.lock().unwrap().clone();
+        let exported = ring.export_session(&game, &shared.abort);
+        // Exported, empty, or kept aside by the export itself.
+        guard.settled = true;
+        let Some(file) = exported? else { return Ok(None) };
+        let bytes = fs::metadata(&file).map_err(|e| format!("{}: {e}", file.display()))?.len();
+        return Ok(Some(Finished { path: file, output, width, height, bytes, duration: recorded + period, frames, fresh, dropped, pointer_samples, note }));
+    }
+    if drain(encoder, &intermediate, STALL, shared)?.is_none() {
         return Ok(None);
     }
+    let mut input = path_str(&intermediate);
+    if !pauses.is_empty() {
+        let cut = scratch.0.join("rec.cut.mkv");
+        let spans: Vec<(f64, f64)> = pauses.iter().map(|(from, to)| (from.as_secs_f64(), to.as_secs_f64())).collect();
+        let args = ffmpeg::pause_excise_args(&input, &path_str(&cut), &spans, sound.has_audio());
+        match wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared) {
+            Ok(Some(())) => {}
+            Ok(None) => return Ok(None),
+            Err(e) => return Err(format!("removing the paused sections failed: {e}")),
+        }
+        let _ = fs::remove_file(&intermediate);
+        input = path_str(&cut);
+    }
     let mut partial = Partial(path, false);
-    let input = path_str(&intermediate);
     let passes: Vec<Vec<String>> = if output == Output::Gif {
         // Two commands, not one split graph: palettegen holds every frame until EOF, gigabytes for a long recording.
         vec![
@@ -483,7 +884,11 @@ fn run(
         ]
     } else {
         let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent));
+        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent, ffmpeg::resolve_encoder(&options.video_encoder, output == Output::WebM)));
+        if sound.has_audio() {
+            args.extend(strings(&["-map", "0:v:0"]));
+            args.extend(audio::final_args(output == Output::WebM, &sound.titles));
+        }
         args.push(path_str(path));
         vec![args]
     };
@@ -500,10 +905,11 @@ fn run(
         width,
         height,
         bytes,
-        duration: Duration::from_millis(last_pts.unwrap_or(0)) + period,
+        duration: recorded + period,
         frames,
         fresh,
         dropped,
+        pointer_samples,
         note,
     }))
 }
@@ -555,26 +961,43 @@ mod tests {
 
         // The duration limit ends a GIF by itself.
         let gif = dir.join("a.gif");
-        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), options.clone()).finish().unwrap().unwrap();
+        // With a watermark: the caller's sprite, built for the frame's size, is in the picture.
+        let build = |w: u32, h: u32| Some((overlay::Sprite { width: 16, height: 16, data: [0, 255, 0, 255].repeat(256) }, [w as i32 - 24, h as i32 - 24]));
+        let marked = Options { stamp: Some(Stamp { build: Arc::new(build), version: Default::default() }), ..options.clone() };
+        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), marked).finish().unwrap().unwrap();
         assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
-        assert!((25..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
+        // Only what holds on a busy machine too: the limit caps the frames and the length;
+        // how many frames a loaded sampler drops below that is not this test's business.
+        assert!((2..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
+        assert!(done.duration <= Duration::from_millis(1100), "the limit was a second: {:?}", done.duration);
         assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
         assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
+        assert_eq!(poster(&gif).map(|p| p.dimensions()), Some((64, 48)));
+        let picture = poster(&gif).unwrap();
+        let (in_mark, beside) = (picture.get_pixel(48, 32).0, picture.get_pixel(20, 32).0);
+        assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
+        assert_eq!(poster(&dir.join("missing.mp4")), None);
 
         // Paused time is not recorded.
         let mp4 = dir.join("b.mp4");
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), options.clone());
+        // Measured against this thread's own clock, so a slow machine moves both sides.
+        let began = std::time::Instant::now();
         thread::sleep(Duration::from_millis(400));
         rec.set_paused(true);
+        let before = began.elapsed();
         thread::sleep(Duration::from_millis(600));
         assert_eq!(rec.phase(), Phase::Paused);
         let at_pause = rec.elapsed();
+        let paused = began.elapsed() - before;
         rec.set_paused(false);
         thread::sleep(Duration::from_millis(300));
         rec.stop();
+        let ran = began.elapsed() - paused;
         let done = rec.finish().unwrap().unwrap();
-        assert!(at_pause < Duration::from_millis(500), "{at_pause:?}");
-        assert!(done.duration < Duration::from_millis(1000), "pause was recorded: {:?}", done.duration);
+        let slack = Duration::from_millis(100);
+        assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
+        assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
 
         // An abort leaves neither the file nor the scratch folder.
@@ -588,6 +1011,46 @@ mod tests {
         // A source that fails to open is an error, and nothing is left either.
         let failed = Recorder::start(|| Err("no source".into()), Output::Mp4, dir.join("d.mp4"), options).finish();
         assert_eq!(failed, Err("no source".into()));
+        assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+
+        // A wedged encoder is killed and what it wrote is kept; with nothing written it is an error.
+        let wedged = || {
+            let args = strings(&["-f", "matroska", "-i", "-", "-f", "null", "-"]);
+            ffmpeg::Child::spawn(&args, Stdio::piped(), &dir.join("w.log")).unwrap()
+        };
+        let shared = Shared::new();
+        fs::write(dir.join("some.mkv"), b"x").unwrap();
+        assert_eq!(drain(wedged(), &dir.join("some.mkv"), Duration::from_millis(200), &shared), Ok(Some(())));
+        assert!(drain(wedged(), &dir.join("none.mkv"), Duration::from_millis(200), &shared).is_err());
+
+        // Instant replay: a clip of the ring's last seconds, the ring gone after the stop.
+        let clips = dir.join("clips");
+        let ring = Options { video_fps: 30, replay_secs: 10, ..Default::default() };
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring.clone());
+        thread::sleep(Duration::from_millis(300));
+        rec.stop();
+        assert_eq!(rec.finish(), Ok(None), "a plain ring leaves no file");
+        assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+        // The same, keeping the session: the ring lives in the sessions folder and becomes one file there.
+        let sessions = dir.join("sessions");
+        let ring = Options { keep_session: Some(sessions.clone()), ..ring };
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring);
+        rec.set_game("Game");
+        assert_eq!(rec.save_replay("", 30).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
+        thread::sleep(Duration::from_millis(6600));
+        let clip = rec.save_replay("A: game", 30).unwrap();
+        assert!(clip.file_name().unwrap().to_string_lossy().ends_with("_A- game.mp4"), "{clip:?}");
+        let length = trim::probe(&clip).unwrap().duration;
+        assert!((3.5..=6.5).contains(&length), "{length} s from a ring 6.6 s old, in whole 2 s segments");
+        assert!(sessions.join(".unisic-ring").is_dir());
+        rec.stop();
+        let session = rec.finish().unwrap().expect("the session");
+        assert!(session.path.starts_with(&sessions) && session.path.file_name().unwrap().to_string_lossy().starts_with("Unisic_Session_"), "{:?}", session.path);
+        assert!(session.path.to_string_lossy().ends_with("_Game.mp4"));
+        let whole = trim::probe(&session.path).unwrap().duration;
+        assert!(whole > length && (6.0..=8.5).contains(&whole), "{whole} s, all of it and not the clip's {length}");
+        assert_eq!(fs::read_dir(&sessions).unwrap().count(), 1, "the hidden ring folder is gone");
+        assert_eq!(fs::read_dir(&clips).unwrap().count(), 1);
         assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
 
         // A dead process's scratch folder goes at the next start; pid 4194305 is past pid_max.

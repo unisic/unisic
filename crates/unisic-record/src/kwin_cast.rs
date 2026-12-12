@@ -28,13 +28,12 @@ struct State(Option<Result<u32, String>>);
 /// The connection is the session: KWin ends the stream when it goes.
 struct Session(#[allow(dead_code)] Connection, #[allow(dead_code)] ZkdeScreencastStreamUnstableV1);
 
-pub fn open(what: What, cursor: bool, fps: u32) -> Result<pw::Stream, String> {
+pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::Stream, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let cast: ZkdeScreencastUnstableV1 = globals.bind(&qh, 3..=4, ()).map_err(|_| "KWin does not offer its screencast to this app")?;
-    // 2 draws the pointer into the frames, 1 leaves it out.
-    let pointer = if cursor { 2 } else { 1 };
+    let pointer = cursor.mode();
     let stream = match what {
         What::Region([x, y, w, h], scale) => cast.stream_region(x, y, w.max(1) as u32, h.max(1) as u32, scale, pointer, &qh, ()),
         What::Window(uuid) => cast.stream_window(uuid, pointer, &qh, ()),
@@ -48,7 +47,7 @@ pub fn open(what: What, cursor: bool, fps: u32) -> Result<pw::Stream, String> {
         queue.blocking_dispatch(&mut state).map_err(|e| format!("Wayland: {e}"))?;
     }
     let node = state.0.take().expect("set by the loop above")?;
-    Ok(pw::Stream::open(node, None, fps, Box::new(Session(conn, stream))))
+    Ok(pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream))))
 }
 
 impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {

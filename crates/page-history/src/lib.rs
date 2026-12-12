@@ -1,18 +1,74 @@
-// History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with
-// kind filters, a selection bar and two confirmations. The captures come from the
-// shared history; stars, selection and the dialogs are local state only.
-use unisic_kit::{kit::*, theme::*};
+// History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with a
+// search field, kind filters, a selection bar and two confirmations. The captures
+// are the shared history; what the page keeps of its own is keyed by entry id,
+// because a filter change renumbers every row.
+pub mod actions;
+
 use gpui::{
-    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, Entity, FontWeight, ScrollHandle,
-    SharedString, Stateful, Window, anchored, deferred, div,
+    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, ExternalDragPayload, FileDragPaths,
+    FocusHandle, FontWeight, KeyDownEvent, ObjectFit, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, img,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all, rgb,
 };
-use std::{path::Path, sync::Arc};
-use unisic_history::label;
+use page_capture::{after, files, preview};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use unisic_history::{
+    Id,
+    filter::{Filter, rows_between},
+    label,
+};
+use unisic_kit::{
+    feedback::{show_toast, tip},
+    input::{TextInput, text_field},
+    kit::*,
+    theme::*,
+};
 
-// Flip to see the page with no history at all; else the samples fill it until the
-// first real capture, as their made-up dates would not sort among real ones.
-const SHOW_EMPTY: bool = false;
+type Capture = unisic_history::Entry;
+
+/// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
+/// is written, so a capture the command line took shows without a restart. Between
+/// writes nothing runs: a thread sleeps in the store's watch.
+pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
+    let (loaded, lists) = async_channel::unbounded();
+    std::thread::spawn(move || {
+        let run = || -> std::io::Result<()> {
+            let store = unisic_history::Store::default_location()?;
+            let watch = store.watch()?;
+            let mut seen = None;
+            loop {
+                // The time first: a write between the two is then picked up next round.
+                let at = store.modified();
+                if at != seen || seen.is_none() {
+                    // load() tidies the file, which wakes the watch once more; the time says it is ours.
+                    let list = store.load()?;
+                    seen = store.modified();
+                    if loaded.send_blocking(list).is_err() {
+                        return Ok(());
+                    }
+                }
+                watch.wait()?;
+            }
+        };
+        if let Err(e) = run() {
+            eprintln!("unisic-gpui: capture history: {e}");
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(list) = lists.recv().await {
+            history.update(cx, |shown, cx| {
+                if *shown != list {
+                    *shown = list;
+                    cx.notify();
+                }
+            });
+        }
+    })
+    .detach();
+}
 
 // (label, HistoryFilterModel.kindFilter). Clips and Sessions are recordings
 // told apart by the entry's origin.
@@ -30,86 +86,11 @@ const KINDS: [(&str, &str); 6] = [
 const NAME_LINE: f32 = 15.;
 const META_LINE: f32 = 17.;
 
-#[derive(Clone)]
-struct Entry {
-    kind: &'static str,
-    category: &'static str,
-    file: SharedString,
-    url: SharedString,
-    group: SharedString,
-    time: SharedString,
-    dims: SharedString,
-    size: SharedString,
-    thumb: Option<Arc<Path>>,
-    favorite: bool,
-    selected: bool,
-}
-
-impl Entry {
-    /// A capture from the history, its texts worded for `now`.
-    fn real(e: &unisic_history::Entry, now: &label::Zoned) -> Self {
-        let kind = match e.kind.as_str() {
-            "gif" => "gif",
-            "video" => "video",
-            _ => "image",
-        };
-        Self {
-            kind,
-            category: kind,
-            file: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
-            url: SharedString::default(),
-            group: label::date_group(e.time, now).into(),
-            time: label::tile_time(e.time, now).into(),
-            dims: if kind == "image" { format!("{}×{}", e.width, e.height).into() } else { SharedString::default() },
-            size: label::size_text(e.size).into(),
-            thumb: e.thumb.as_deref().map(Into::into),
-            favorite: false,
-            selected: false,
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-const fn entry(
-    kind: &'static str,
-    category: &'static str,
-    file: &'static str,
-    url: &'static str,
-    group: &'static str,
-    time: &'static str,
-    dims: &'static str,
-    size: &'static str,
-    favorite: bool,
-) -> Entry {
-    Entry {
-        kind,
-        category,
-        file: SharedString::new_static(file),
-        url: SharedString::new_static(url),
-        group: SharedString::new_static(group),
-        time: SharedString::new_static(time),
-        dims: SharedString::new_static(dims),
-        size: SharedString::new_static(size),
-        thumb: None,
-        favorite,
-        selected: false,
-    }
-}
-
-const SAMPLES: [Entry; 12] = [
-    entry("image", "image", "Screenshot_2025-06-14_14-32-08.png", "", "Today", "14:32", "1920×1080", "1.2 MiB", false),
-    entry("image", "image", "Screenshot_2025-06-14_13-58-11.png", "https://i.imgur.com/Xk3d9Qa.png", "Today", "13:58", "2560×1440", "2.4 MiB", true),
-    entry("gif", "gif", "Recording_2025-06-14_11-05-41.gif", "", "Today", "11:05", "", "3.8 MiB", false),
-    entry("video", "video", "Recording_2025-06-14_09-12-03.mp4", "", "Today", "09:12", "", "48 MiB", false),
-    entry("video", "replay", "Replay_2025-06-14_08-40-17.mp4", "", "Today", "08:40", "", "21 MiB", false),
-    entry("image", "image", "", "", "Yesterday", "Yesterday 23:10", "", "", false),
-    entry("image", "image", "Screenshot_2025-06-13_22-47-15.png", "", "Yesterday", "Yesterday 22:47", "1366×768", "412 KiB", true),
-    entry("video", "session", "Session_2025-06-13_20-03-12.mkv", "", "Yesterday", "Yesterday 20:03", "", "1.6 GiB", false),
-    entry("image", "image", "Screenshot_2025-06-11_16-20-44.png", "https://files.catbox.moe/8f2k1d.png", "Earlier this week", "11 Jun 16:20", "1280×720", "684 KiB", false),
-    entry("gif", "gif", "Recording_2025-06-10_09-33-55.gif", "", "Earlier this week", "10 Jun 09:33", "", "7.1 MiB", false),
-    entry("image", "image", "Screenshot_2025-05-28_10-02-31.png", "", "May", "28 May 10:02", "3840×2160", "5.9 MiB", false),
-    entry("video", "video", "Recording_2025-05-21_18-19-47.mp4", "", "May", "21 May 18:19", "", "132 MiB", false),
-];
+/// UNISIC_GPUI_HISTORY="select=0,2;star;menu=1": what a pointer would do, half a second
+/// after the page is up. Steps: select=<rows>, all, star, unstar, copy-paths, zip=<file>,
+/// delete, confirm, clear, menu=<row>, pick=<label>, search=<text>, kind=<kind>,
+/// starred, focus, key=<key>, ctrl=<key>, open=<row>, copy=<row>, fav=<row>.
+const DEV: &str = "UNISIC_GPUI_HISTORY";
 
 #[derive(Clone, Copy)]
 enum Confirm {
@@ -117,151 +98,626 @@ enum Confirm {
     DeleteSelected,
 }
 
+/// What a row of the More menu does.
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    CopyAs(&'static str),
+    Upload,
+    Qr,
+    Pin,
+    Ocr,
+    Print,
+    Convert(&'static str),
+    Delete,
+}
+
+struct MenuItem {
+    label: SharedString,
+    icon: &'static str,
+    enabled: bool,
+    hint: &'static str,
+    separator: bool,
+    act: Act,
+}
+
+/// The thumbnail under the pointer while a tile is dragged out to another app.
+struct DragOut(Option<PathBuf>);
+
+impl Render for DragOut {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(120.)).h(px(75.)).rounded(px(6.)).overflow_hidden().bg(rgb(BACKGROUND)).opacity(0.85).children(
+            self.0.clone().map(|thumb| img(thumb).size_full().object_fit(ObjectFit::Cover)),
+        )
+    }
+}
+
 pub struct HistoryPage {
-    entries: Vec<Entry>,
-    kind: usize,
-    starred: bool,
-    uploaded: bool,
+    history: Entity<Vec<Capture>>,
+    filter: Filter,
+    search: Entity<TextInput>,
+    selection: HashSet<Id>,
     // Row in the filtered list that Shift-click extends the selection from.
     anchor: Option<usize>,
+    // GridView.currentIndex: the row the keyboard acts on, ringed while the grid has focus.
+    cursor: usize,
+    focus: FocusHandle,
+    // The entry whose More menu is open, and the row the keyboard is on in it.
+    menu: Option<(Id, Option<usize>)>,
     confirm: Option<Confirm>,
-    // The search field's text, lower-cased: a name or link has to contain it.
-    query: String,
     grid_scroll: ScrollHandle,
+    // Columns and cell height as last drawn, for the arrow keys.
+    layout: (usize, f32),
+    // The dev script, until the first frame starts it.
+    dev: Option<String>,
 }
 
 impl HistoryPage {
-    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<Capture>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |this, history, cx| {
-            this.sync(history.read(cx));
+            // An entry deleted elsewhere (the capture card) is no longer selected.
+            let ids: HashSet<Id> = history.read(cx).iter().map(Capture::id).collect();
+            this.selection.retain(|id| ids.contains(id));
             cx.notify();
         })
         .detach();
-        let mut page = Self {
-            entries: Vec::new(),
-            kind: 0,
-            starred: false,
-            uploaded: false,
+        Self {
+            history,
+            filter: Filter::default(),
+            search: cx.new(|cx| TextInput::new(&"history-search".into(), "", cx)),
+            selection: HashSet::new(),
             anchor: None,
-            query: String::new(),
+            cursor: 0,
+            focus: cx.focus_handle().tab_stop(true),
+            menu: None,
             confirm: None,
             grid_scroll: ScrollHandle::new(),
-        };
-        page.sync(history.read(cx));
-        page
-    }
-
-    /// Takes the history's list, which drops the selection.
-    fn sync(&mut self, list: &[unisic_history::Entry]) {
-        let now = label::Zoned::now();
-        self.entries = list.iter().map(|e| Entry::real(e, &now)).collect();
-        if self.entries.is_empty() && !SHOW_EMPTY {
-            self.entries = SAMPLES.to_vec();
+            layout: (1, 1.),
+            dev: std::env::var(DEV).ok(),
         }
-        self.anchor = None;
     }
 
-    fn shown(&self) -> Vec<usize> {
-        let kind = KINDS[self.kind].1;
-        (0..self.entries.len())
-            .filter(|&i| {
-                let e = &self.entries[i];
-                (kind.is_empty() || e.category == kind)
-                    && (!self.starred || e.favorite)
-                    && (!self.uploaded || !e.url.is_empty())
-                    && [&e.file, &e.url].iter().any(|s| s.to_lowercase().contains(&self.query))
-            })
-            .collect()
+    fn dev_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, arg) = step.split_once('=').unwrap_or((step, ""));
+        let shown = self.shown(cx);
+        let row = |arg: &str| arg.parse::<usize>().ok().and_then(|r| shown.get(r).cloned());
+        match name.trim() {
+            "select" => self.selection.extend(arg.split(',').filter_map(row).map(|e| e.id())),
+            "all" => self.selection.extend(shown.iter().map(Capture::id)),
+            "star" => self.star_selected(true, cx),
+            "unstar" => self.star_selected(false, cx),
+            "copy-paths" => self.copy_paths(cx),
+            "zip" => self.export_zip(Some(arg.into()), cx),
+            "delete" => self.confirm = Some(Confirm::DeleteSelected),
+            "clear" => self.confirm = Some(Confirm::ClearAll),
+            "confirm" => self.accept(cx),
+            "menu" => self.menu = row(arg).map(|e| (e.id(), None)),
+            "pick" => {
+                let open = self.menu.take().and_then(|(id, _)| shown.iter().find(|e| e.id() == id));
+                if let Some(e) = open
+                    && let Some(item) = menu_items(e).into_iter().find(|i| i.label.as_ref() == arg && i.enabled)
+                {
+                    self.run(item.act, e, cx);
+                }
+            }
+            "search" => self.filter.search = arg.trim().into(),
+            "kind" => self.filter.kind = arg.into(),
+            "starred" => self.filter.favorites ^= true,
+            "key" => drop(self.key(arg, false, window, cx)),
+            "ctrl" => drop(self.key(arg, true, window, cx)),
+            "focus" => window.focus(&self.focus, cx),
+            "open" => row(arg).iter().for_each(|e| activate(e, cx)),
+            "copy" => row(arg).iter().for_each(|e| copy_one(e, cx)),
+            "fav" => row(arg).iter().for_each(|e| self.set_favorite(vec![e.id()], !e.favorite, cx)),
+            other => eprintln!("{DEV}: unknown step {other}"),
+        }
+        cx.notify();
     }
 
-    fn selection_count(&self) -> usize {
-        self.entries.iter().filter(|e| e.selected).count()
+    /// The entries the filter lets through, in the list's order.
+    fn shown(&self, cx: &App) -> Vec<Capture> {
+        let list = self.history.read(cx);
+        self.filter.rows(list).into_iter().map(|i| list[i].clone()).collect()
+    }
+
+    fn selected(&self, cx: &App) -> Vec<Capture> {
+        self.history.read(cx).iter().filter(|e| self.selection.contains(&e.id())).cloned().collect()
+    }
+
+    fn toggle_select(&mut self, id: Id) {
+        if !self.selection.remove(&id) {
+            self.selection.insert(id);
+        }
     }
 
     fn clear_selection(&mut self) {
-        self.entries.iter_mut().for_each(|e| e.selected = false);
+        self.selection.clear();
         self.anchor = None;
     }
 
-    // The thumbnail's click: Shift extends from the anchor, Ctrl or a staged
-    // batch toggles, a plain click would open the capture (backend, so nothing).
-    fn click_tile(&mut self, row: usize, id: usize, ev: &ClickEvent) {
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |input, cx| input.clear(window, cx));
+        self.filter.search.clear();
+    }
+
+    // The thumbnail's click: Shift extends from the anchor, Ctrl or a staged batch
+    // toggles, a plain click opens the capture.
+    fn click_tile(&mut self, row: usize, e: &Capture, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.cursor = row;
+        window.focus(&self.focus, cx);
         let m = ev.modifiers();
         if m.shift {
             match self.anchor {
-                Some(a) => {
-                    let shown = self.shown();
-                    for &i in &shown[a.min(row)..=a.max(row).min(shown.len() - 1)] {
-                        self.entries[i].selected = true;
-                    }
+                Some(anchor) => {
+                    let shown = self.shown(cx);
+                    let range = rows_between(anchor as isize, row as isize, shown.len());
+                    self.selection.extend(shown[range].iter().map(Capture::id));
                 }
-                None => self.entries[id].selected ^= true,
+                None => self.toggle_select(e.id()),
             }
             self.anchor = Some(row);
-        } else if m.control || self.selection_count() > 0 {
-            self.entries[id].selected ^= true;
+        } else if m.control || !self.selection.is_empty() {
+            // A staged batch turns plain clicks into toggles: opening a preview
+            // mid-batch would be a surprise, and the batch is one Escape away.
+            self.toggle_select(e.id());
             self.anchor = Some(row);
+        } else {
+            activate(e, cx);
         }
+    }
+
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        if k.modifiers.alt || k.modifiers.platform {
+            return;
+        }
+        if self.key(&k.key, k.modifiers.control, window, cx) {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    /// The grid's keys. True when the key was one of them.
+    fn key(&mut self, key: &str, ctrl: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let shown = self.shown(cx);
+        if self.confirm.is_some() {
+            // Cancel is the focused choice of a destructive dialog, so Return is not Delete.
+            if key == "escape" {
+                self.confirm = None;
+            }
+            return true;
+        }
+        if let Some((id, at)) = self.menu {
+            let items = shown.iter().find(|e| e.id() == id).map(menu_items).unwrap_or_default();
+            let live: Vec<usize> = (0..items.len()).filter(|&i| items[i].enabled).collect();
+            let walk = |delta: isize| {
+                let n = live.len() as isize;
+                let here = at.and_then(|at| live.iter().position(|&i| i == at));
+                let next = here.map_or(if delta > 0 { 0 } else { n - 1 }, |h| (h as isize + delta + n) % n);
+                live.get(next.max(0) as usize).copied()
+            };
+            match key {
+                "escape" => self.menu = None,
+                "down" => self.menu = Some((id, walk(1))),
+                "up" => self.menu = Some((id, walk(-1))),
+                "enter" | "space" => {
+                    self.menu = None;
+                    if let (Some(at), Some(e)) = (at, shown.iter().find(|e| e.id() == id)) {
+                        self.run(items[at].act, e, cx);
+                    }
+                }
+                _ => return false,
+            }
+            return true;
+        }
+        self.cursor = self.cursor.min(shown.len().saturating_sub(1));
+        let cur = shown.get(self.cursor);
+        let (cols, _) = self.layout;
+        let step = |cursor: usize, by: isize| {
+            let to = cursor as isize + by;
+            if to >= 0 && (to as usize) < shown.len() { to as usize } else { cursor }
+        };
+        match (key, ctrl) {
+            ("escape", _) => {
+                if !self.selection.is_empty() {
+                    self.clear_selection();
+                } else if !self.search.read(cx).text().is_empty() {
+                    self.clear_search(window, cx);
+                }
+            }
+            ("a", true) => self.selection.extend(shown.iter().map(Capture::id)),
+            ("space", _) if cur.is_some() => {
+                self.toggle_select(cur.unwrap().id());
+                self.anchor = Some(self.cursor);
+            }
+            ("enter", _) if cur.is_some() => activate(cur.unwrap(), cx),
+            ("c", true) if cur.is_some() => copy_one(cur.unwrap(), cx),
+            ("delete", _) => {
+                // Selection first: Delete on a staged batch must not silently delete
+                // only the focused tile instead.
+                if !self.selection.is_empty() {
+                    self.confirm = Some(Confirm::DeleteSelected);
+                } else if let Some(e) = cur {
+                    page_capture::delete(vec![e.clone()], self.history.clone(), cx);
+                }
+            }
+            ("left", false) => self.cursor = step(self.cursor, -1),
+            ("right", false) => self.cursor = step(self.cursor, 1),
+            ("up", false) => self.cursor = step(self.cursor, -(cols as isize)),
+            ("down", false) => self.cursor = step(self.cursor, cols as isize),
+            _ => return false,
+        }
+        if matches!(key, "left" | "right" | "up" | "down") {
+            self.reveal_cursor();
+        }
+        true
+    }
+
+    // Scrolls just far enough for the cursor's row to be whole, as GridView does.
+    fn reveal_cursor(&self) {
+        let (cols, cell_h) = self.layout;
+        let view = f32::from(self.grid_scroll.bounds().size.height);
+        let top = (self.cursor / cols) as f32 * cell_h;
+        let mut offset = self.grid_scroll.offset();
+        let scrolled = -f32::from(offset.y);
+        if top < scrolled {
+            offset.y = px(-top);
+        } else if top + cell_h > scrolled + view {
+            offset.y = px(-(top + cell_h - view));
+        } else {
+            return;
+        }
+        self.grid_scroll.set_offset(offset);
+    }
+
+    /// The store and the list at once: the page shows the star before the file is written.
+    fn set_favorite(&mut self, ids: Vec<Id>, favorite: bool, cx: &mut Context<Self>) {
+        self.history.update(cx, |list, cx| {
+            list.iter_mut().filter(|e| ids.contains(&e.id())).for_each(|e| e.favorite = favorite);
+            cx.notify();
+        });
+        cx.background_spawn(async move {
+            if let Err(e) = unisic_history::Store::default_location().and_then(|store| store.set_favorite(&ids, favorite)) {
+                eprintln!("unisic-gpui: capture history: {e}");
+            }
+        })
+        .detach();
+    }
+
+    fn star_selected(&mut self, favorite: bool, cx: &mut Context<Self>) {
+        self.set_favorite(self.selection.iter().copied().collect(), favorite, cx);
+    }
+
+    fn copy_paths(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<String> = self.selected(cx).iter().filter(|e| saved(e)).map(|e| e.file.to_string_lossy().into_owned()).collect();
+        if paths.is_empty() {
+            return show_toast(cx, "Nothing to copy: none of the selected captures has a local file", false);
+        }
+        let count = paths.len();
+        files::copy_text(paths.join("\n"), cx);
+        show_toast(cx, format!("Copied {count} file paths"), false);
+    }
+
+    fn upload_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(upload) = after::UPLOAD_FILE else { return };
+        let files: Vec<PathBuf> = self.selected(cx).iter().filter(|e| saved(e)).map(|e| e.file.clone()).collect();
+        if files.is_empty() {
+            return show_toast(cx, "Nothing to upload: none of the selected captures has a local file", false);
+        }
+        files.iter().for_each(|file| upload(file, cx));
+    }
+
+    /// App.exportEntriesToZipDialog. `dest` skips the dialog, for the dev switch.
+    fn export_zip(&mut self, dest: Option<PathBuf>, cx: &mut Context<Self>) {
+        // Resolved first, so the dialog only opens when there is something to archive.
+        let files: Vec<PathBuf> = self.selected(cx).iter().filter(|e| saved(e) && e.file.exists()).map(|e| e.file.clone()).collect();
+        if files.is_empty() {
+            return show_toast(cx, "None of the selected captures are saved on disk.", true);
+        }
+        let home = std::env::home_dir().unwrap_or_default();
+        let asked = dest.is_none().then(|| cx.prompt_for_new_path(&home, Some("unisic-captures.zip")));
+        cx.spawn(async move |_, cx| {
+            let dest = match (dest, asked) {
+                (Some(dest), _) => dest,
+                (None, Some(asked)) => match asked.await {
+                    Ok(Ok(Some(dest))) => dest,
+                    // Cancelled, or no dialog to ask with.
+                    _ => return,
+                },
+                (None, None) => return,
+            };
+            cx.update(|cx| show_toast(cx, format!("Exporting {} captures…", files.len()), false));
+            let done = cx.background_spawn(async move { actions::export_zip(&files, &dest) }).await;
+            cx.update(|cx| match done {
+                Ok(said) => show_toast(cx, said, false),
+                Err(said) => show_toast(cx, said, true),
+            });
+        })
+        .detach();
+    }
+
+    /// The confirmation's destructive button.
+    fn accept(&mut self, cx: &mut Context<Self>) {
+        let gone = match self.confirm.take() {
+            // Starred captures stay, both the entry and the file: the store keeps them.
+            Some(Confirm::ClearAll) => self.history.read(cx).clone(),
+            Some(Confirm::DeleteSelected) => self.selected(cx),
+            None => return,
+        };
+        self.clear_selection();
+        page_capture::delete(gone, self.history.clone(), cx);
+    }
+
+    fn run(&mut self, act: Act, e: &Capture, cx: &mut Context<Self>) {
+        let file = e.file.clone();
+        let hook = |hook: after::FileHook, cx: &mut Context<Self>| {
+            if let Some(hook) = hook {
+                hook(&file, cx);
+            }
+        };
+        match act {
+            Act::CopyAs(format) => match actions::copy_as_text(&e.file, &e.url, format) {
+                Ok(text) => {
+                    files::copy_text(text, cx);
+                    show_toast(cx, "Copied to clipboard", false);
+                }
+                Err(said) => show_toast(cx, said, true),
+            },
+            Act::Upload => hook(after::UPLOAD_FILE, cx),
+            Act::Qr => {
+                if let Some(qr) = after::SHOW_QR {
+                    qr(&e.url, cx);
+                }
+            }
+            Act::Pin => preview::open(&e.file, cx),
+            Act::Ocr => hook(after::OCR_FILE, cx),
+            Act::Print => hook(after::PRINT_FILE, cx),
+            Act::Convert(format) => {
+                let quality = page_capture::options(cx).quality;
+                let history = self.history.clone();
+                let converted = cx.background_spawn(async move {
+                    // Each conversion is a second file beside the original, so the tile it makes is its own.
+                    actions::convert(&file, format, quality).map(|(out, image)| unisic_history::record(&out, &image))
+                });
+                cx.spawn(async move |_, cx| {
+                    let converted = converted.await;
+                    cx.update(|cx| match converted {
+                        Ok(entry) => {
+                            show_toast(cx, format!("Saved {}", files::file_name(&entry.file)), false);
+                            history.update(cx, |list, cx| {
+                                list.insert(0, entry);
+                                list.truncate(unisic_history::LIMIT);
+                                cx.notify();
+                            });
+                        }
+                        Err(said) => {
+                            let important = !said.starts_with("Already a");
+                            show_toast(cx, said, important);
+                        }
+                    });
+                })
+                .detach();
+            }
+            Act::Delete => page_capture::delete(vec![e.clone()], self.history.clone(), cx),
+        }
+    }
+
+    fn menu(&self, e: &Capture, at: Option<usize>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let items = menu_items(e);
+        // measureContentWidth: the widest row, never under 220.
+        let width = items
+            .iter()
+            .map(|i| {
+                let hint = if i.hint.is_empty() { 0. } else { 12. + text_width(window, i.hint, FONT_S, FontWeight::NORMAL, None) };
+                10. + 17. + 10. + text_width(window, &i.label, FONT_M, FontWeight::NORMAL, None) + hint + 10. + 14.
+            })
+            .fold(220f32, f32::max)
+            .ceil();
+        let rows = items.into_iter().enumerate().map(|(ix, item)| {
+            let (act, entry) = (item.act, e.clone());
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .when(item.separator, |d| d.child(div().mx(px(6.)).h(px(1.)).bg(DIVIDER)))
+                .child(
+                    div()
+                        .id(("menu-row", ix))
+                        .role(gpui::Role::MenuItem)
+                        .aria_label(item.label.clone())
+                        .h(px(36.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .rounded(px(RADIUS_S))
+                        .text_size(px(FONT_M))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .when(!item.enabled, |d| d.opacity(0.4))
+                        .when(item.enabled, |d| {
+                            d.cursor_pointer().hover(|s| s.bg(rgb(TERTIARY))).on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.menu = None;
+                                this.run(act, &entry, cx);
+                                cx.notify();
+                            }))
+                        })
+                        // The keyboard's row, ringed as UFocusRing does.
+                        .when(at == Some(ix), |d| d.border_1().border_color(rgb(ACCENT)).px(px(9.)))
+                        .child(icon(item.icon, 17.))
+                        .child(div().flex_1().min_w_0().truncate().child(item.label))
+                        .when(!item.hint.is_empty(), |d| d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(item.hint))),
+                )
+        });
+        let room = f32::from(window.viewport_size().height) - 16.;
+        deferred(
+            // Up when there is room, as UFlyout: the strip sits at the tile's bottom edge.
+            anchored().anchor(gpui::Anchor::BottomLeft).offset(point(px(0.), px(-4.))).snap_to_window_with_margin(px(8.)).child(
+                div()
+                    .id("more-menu")
+                    .occlude()
+                    .w(px(width))
+                    .max_h(px(room))
+                    .overflow_y_scroll()
+                    .p(px(5.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .rounded(px(RADIUS_M))
+                    .bg(rgb(SURFACE_HI))
+                    .border_1()
+                    .border_color(DIVIDER)
+                    .line_height(relative(1.36))
+                    .font_weight(FontWeight::NORMAL)
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.menu = None;
+                        cx.notify();
+                    }))
+                    .children(rows),
+            ),
+        )
+        .with_priority(1)
+        .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
     fn tile(
         &self,
         row: usize,
-        id: usize,
+        e: &Capture,
         cell: (f32, f32),
         thumb_h: f32,
-        selecting: bool,
+        current: bool,
         load_thumb: bool,
+        now: &label::Zoned,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let e = &self.entries[id];
-        let saved = !e.file.is_empty();
-        let badge: SharedString = if e.kind == "gif" {
+        let id = e.id() as u64 as usize;
+        let saved = saved(e);
+        let selected = self.selection.contains(&e.id());
+        let selecting = !self.selection.is_empty();
+        let kind = e.kind.as_str();
+        let file_name = files::file_name(&e.file);
+        let badge: SharedString = if kind == "gif" {
             "GIF".into()
-        } else if e.kind == "video" {
-            if saved { e.file.rsplit('.').next().unwrap_or("").to_uppercase().into() } else { "VIDEO".into() }
+        } else if kind == "video" {
+            if saved { file_name.rsplit('.').next().unwrap_or("").to_uppercase().into() } else { "VIDEO".into() }
         } else if !e.url.is_empty() {
             "UPLOADED".into()
         } else {
             "".into()
         };
-        let name = if !e.url.is_empty() { &e.url } else if saved { &e.file } else { "(not saved)" };
-        let meta = [&e.time, &e.dims, &e.size].map(|s| s.as_ref()).into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let name: String = if !e.url.is_empty() {
+            e.url.clone()
+        } else if saved {
+            file_name
+        } else {
+            "(not saved)".into()
+        };
+        let time = label::tile_time(e.time, now);
+        let dims = if kind == "image" && e.width > 0 { format!("{}×{}", e.width, e.height) } else { String::new() };
+        let size = if e.size > 0 { label::size_text(e.size) } else { String::new() };
+        let meta = [&time, &dims, &size].into_iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+        let kind_label = match kind {
+            "image" => "Image",
+            "gif" => "GIF",
+            "video" => "Recording",
+            other => other,
+        };
+        // The tile's spoken identity: file name or link, kind, time.
+        let spoken = if time.is_empty() { format!("{name}, {kind_label}") } else { format!("{name}, {kind_label}, {time}") };
         let thumb_w = cell.0 - 16.;
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
-        let strip_button = |key: &'static str, name: &'static str, enabled: bool, cx: &mut Context<Self>| {
+        let strip_button = |key: &'static str, glyph: &'static str, name: &'static str, enabled: bool, run: fn(&mut Self, &Capture, &mut Context<Self>), cx: &mut Context<Self>| {
             if !(enabled && live) {
                 // Inert, not disabled(): QML lets the click fall through to the thumbnail.
-                return icon_button_inert((key, id), name, 16.).size(px(30.)).into_any_element();
+                return icon_button_inert((key, id), glyph, 16.).size(px(30.)).into_any_element();
             }
-            icon_button((key, id), name, 16., false)
-                .size(px(30.))
-                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            let entry = e.clone();
+            div()
+                .id((key, id.wrapping_add(1)))
+                .tooltip(tip(name))
+                .child(icon_button((key, id), glyph, 16., false).size(px(30.)).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    run(this, &entry, cx);
+                })))
                 .into_any_element()
         };
-        let strip_buttons = vec![
-            strip_button("copy", "content-copy", saved, cx),
-            strip_button("link", "globe", !e.url.is_empty(), cx),
-            strip_button("open", "folder-open", saved, cx),
+        let mut strip_buttons = vec![
+            strip_button("copy", "content-copy", if kind == "image" { "Copy image" } else { "Copy file" }, saved, |_, e, cx| copy_one(e, cx), cx),
+            strip_button(
+                "link",
+                "globe",
+                "Copy link",
+                !e.url.is_empty(),
+                |_, e, cx| {
+                    files::copy_text(e.url.clone(), cx);
+                    show_toast(cx, "Link copied", false);
+                },
+                cx,
+            ),
+            strip_button("open", "folder-open", "Open file", saved, |_, e, cx| cx.open_with_system(&e.file), cx),
         ];
+        if kind == "image" && saved {
+            strip_buttons.push(strip_button(
+                "edit",
+                "edit",
+                "Edit (overwrites the file on save)",
+                after::EDIT_FILE.is_some(),
+                |_, e, cx| after::EDIT_FILE.iter().for_each(|edit| edit(&e.file, cx)),
+                cx,
+            ));
+        }
+        if kind != "image" && saved {
+            strip_buttons.push(strip_button(
+                "trim",
+                "cut",
+                "Trim recording",
+                after::TRIM_FILE.is_some(),
+                |_, e, cx| after::TRIM_FILE.iter().for_each(|trim| trim(&e.file, cx)),
+                cx,
+            ));
+        }
+        let menu_open = self.menu.filter(|(open, _)| *open == e.id());
+        let entry_id = e.id();
+        let more = div()
+            .relative()
+            .child(
+                menu_button(("more", id), live)
+                    .when(live, |b| {
+                        b.tooltip(tip("More")).on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.menu = if this.menu.is_some_and(|(open, _)| open == entry_id) { None } else { Some((entry_id, None)) };
+                            // The menu's keys come through the grid.
+                            window.focus(&this.focus, cx);
+                            cx.notify();
+                        }))
+                    })
+                    .when(menu_open.is_some(), |b| b.bg(alpha(ACCENT, 0.18))),
+            )
+            .children(menu_open.map(|(_, at)| div().absolute().top_0().left_0().child(self.menu(e, at, window, cx))));
 
-        let thumb = div()
-            .id(("thumb", id))
+        let (entry, drag_file, drag_thumb) = (e.clone(), e.file.clone(), e.thumb.clone());
+        let thumb = mark(div().id(("thumb", id)), "thumb", row)
             .relative()
             .w_full()
             .h(px(thumb_h))
             .rounded(px(8.))
             .bg(rgb(BACKGROUND))
             .border_1()
-            .border_color(alpha(ACCENT, 0.12))
+            .border_color(alpha(ACCENT, if menu_open.is_some() { 0.45 } else { 0.12 }))
             .group_hover("tile", |s| s.border_color(alpha(ACCENT, 0.45)))
-            .when(saved, |d| d.cursor_pointer())
-            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            .when(saved, |d| {
+                // Dragged past the window's edge it becomes a real file drag, for a file
+                // manager or a video editor to take.
+                d.cursor_pointer()
+                    .on_drag(drag_file, move |_: &PathBuf, _, _, cx| cx.new(|_| DragOut(drag_thumb.clone())))
+                    .external_drag_payload(|file: &PathBuf, _, _| Some(ExternalDragPayload::Files(FileDragPaths::new([(file.clone(), false)]))))
+            })
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.click_tile(row, id, ev);
+                this.click_tile(row, &entry, ev, window, cx);
                 cx.notify();
             }))
             // The glyph shows until the thumbnail is in, and for good without one,
@@ -274,10 +730,10 @@ impl HistoryPage {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon(if e.kind == "image" { "image" } else { "camera-video" }, 24.)),
+                    .child(icon(if kind == "image" { "image" } else { "camera-video" }, 24.).text_color(TEXT_TERTIARY)),
             )
-            .children(e.thumb.clone().filter(|_| load_thumb).map(thumbnail))
-            .when(e.selected, |d| {
+            .children(e.thumb.as_deref().filter(|_| load_thumb).map(|t| thumbnail(Arc::<Path>::from(t))))
+            .when(selected, |d| {
                 d.child(
                     div()
                         .absolute()
@@ -310,8 +766,9 @@ impl HistoryPage {
                 )
             })
             .child(
-                div()
-                    .id(("select", id))
+                mark(div().id(("select", id)), "select", row)
+                    .role(gpui::Role::CheckBox)
+                    .aria_label("Select this capture")
                     .absolute()
                     .top(px(5.))
                     .left(px(5.))
@@ -321,19 +778,22 @@ impl HistoryPage {
                     .justify_center()
                     .rounded(px(6.))
                     .border_1()
-                    .when(e.selected, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).child(icon("checkmark", 14.)))
-                    .when(!e.selected, |d| d.bg(alpha(MEDIA_BASE, 0.5)).border_color(alpha(MEDIA_TEXT, 0.6)))
+                    .when(selected, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).child(icon("checkmark", 14.).text_color(rgb(TEXT_ON_ACCENT))))
+                    .when(!selected, |d| d.bg(alpha(MEDIA_BASE, 0.5)).border_color(alpha(MEDIA_TEXT, 0.6)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.entries[id].selected ^= true;
+                        this.toggle_select(entry_id);
                         this.anchor = Some(row);
                         cx.notify();
                     })),
             )
-            .child(
-                div()
-                    .id(("star", id))
+            .child({
+                let favorite = e.favorite;
+                mark(div().id(("star", id)), "star", row)
+                    .role(gpui::Role::CheckBox)
+                    .aria_label("Star this capture")
+                    .aria_description("Starred captures survive Clear all")
                     .absolute()
                     .top(px(5.))
                     .right(px(5.))
@@ -344,13 +804,12 @@ impl HistoryPage {
                     .rounded_full()
                     .bg(alpha(MEDIA_BASE, 0.5))
                     .cursor_pointer()
-                    .child(icon(if e.favorite { "star-filled" } else { "star" }, 15.))
+                    .child(icon(if favorite { "star-filled" } else { "star" }, 15.).text_color(rgb(if favorite { ACCENT } else { MEDIA_TEXT })))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.entries[id].favorite ^= true;
-                        cx.notify();
-                    })),
-            )
+                        this.set_favorite(vec![entry_id], !favorite, cx);
+                    }))
+            })
             .child(
                 div()
                     .absolute()
@@ -358,7 +817,6 @@ impl HistoryPage {
                     .right_0()
                     .bottom_0()
                     .h(px(38.))
-                    .overflow_hidden()
                     .when(selecting, |d| d.opacity(0.42))
                     // QML's three-stop gradient, as two two-stop halves.
                     .child(
@@ -392,25 +850,28 @@ impl HistoryPage {
                             .justify_center()
                             .gap(px(2.))
                             .children(strip_buttons)
-                            .when(e.kind == "image" && saved, |d| d.child(strip_button("edit", "edit", true, cx)))
-                            .when(e.kind != "image" && saved, |d| d.child(strip_button("trim", "cut", true, cx)))
-                            .child(
-                                menu_button(("more", id), live)
-                                    .when(live, |b| b.on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))),
-                            ),
+                            .child(more),
                     ),
             );
 
         div().w(px(cell.0)).h(px(cell.1)).p(px(2.)).child(
             div()
+                .id(("tile", id))
                 .group("tile")
+                .role(gpui::Role::ListItem)
+                .aria_label(spoken)
+                .when(e.favorite, |d| d.aria_description("Starred"))
+                .aria_selected(selected)
                 .size_full()
-                .p(px(6.))
+                // 6 px inside the card's 2 px ring, which only the keyboard's row shows.
+                .p(px(4.))
+                .border_2()
+                .border_color(if current { alpha(ACCENT, 0.6) } else { alpha(ACCENT, 0.) })
                 .flex()
                 .flex_col()
                 .gap(px(8.))
                 .rounded(px(10.))
-                .when(e.selected, |d| d.bg(alpha(ACCENT, 0.10)))
+                .when(selected, |d| d.bg(alpha(ACCENT, 0.10)))
                 .child(thumb)
                 .child(
                     div()
@@ -426,7 +887,7 @@ impl HistoryPage {
                                 .text_color(if e.url.is_empty() { rgb(TEXT_PRIMARY) } else { rgb(ACCENT) })
                                 .whitespace_nowrap()
                                 .overflow_hidden()
-                                .child(elide_middle(window, name, thumb_w, 11., FontWeight::NORMAL, Some(FONT_MONO))),
+                                .child(elide_middle(window, &name, thumb_w, 11., FontWeight::NORMAL, Some(FONT_MONO))),
                         )
                         .child(
                             div()
@@ -455,7 +916,6 @@ impl HistoryPage {
             ),
         };
         let vp = window.viewport_size();
-        // Both buttons only close: what Clear all and Delete do lives in the backend.
         fn close(this: &mut HistoryPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<HistoryPage>) {
             this.confirm = None;
             cx.notify();
@@ -478,6 +938,7 @@ impl HistoryPage {
                         div()
                             .id("confirm")
                             .occlude()
+                            .on_click(|_, _, cx| cx.stop_propagation())
                             .w(px(440f32.min(f32::from(vp.width) - 2. * SPACING_XL)))
                             .p(px(SPACING_XL - 1.))
                             .flex()
@@ -508,30 +969,134 @@ impl HistoryPage {
                                     .justify_end()
                                     .gap(px(SPACING_S))
                                     .child(button("confirm-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close)))
-                                    .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(close))),
+                                    .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.accept(cx);
+                                        cx.notify();
+                                    }))),
                             ),
                     ),
             ),
         )
+        .with_priority(2)
         .into_any_element()
     }
+}
+
+// Names a tile's control for the tests, which find it by "<part>-<row>" to press it.
+#[cfg(test)]
+fn mark(d: Stateful<Div>, part: &str, row: usize) -> Stateful<Div> {
+    let name = format!("{part}-{row}");
+    d.debug_selector(move || name)
+}
+#[cfg(not(test))]
+fn mark(d: Stateful<Div>, _: &str, _: usize) -> Stateful<Div> {
+    d
+}
+
+fn saved(e: &Capture) -> bool {
+    !e.file.as_os_str().is_empty()
+}
+
+// Images get the floating preview; a recording has no still to show, so it opens in
+// the system player.
+fn activate(e: &Capture, cx: &mut App) {
+    if !saved(e) {
+        return;
+    }
+    if e.kind == "image" { preview::open(&e.file, cx) } else { cx.open_with_system(&e.file) }
+}
+
+fn copy_one(e: &Capture, cx: &mut App) {
+    if !saved(e) {
+        return;
+    }
+    if e.kind == "image" { files::copy_image(e.file.clone(), cx) } else { files::copy_file(e.file.clone(), cx) }
+}
+
+/// The More menu of one tile, UMenuButton.actions in HistoryPage.qml. A row whose
+/// feature is not ported yet (see the hooks in page_capture::after) is there, disabled.
+fn menu_items(e: &Capture) -> Vec<MenuItem> {
+    let image = e.kind == "image" && saved(e);
+    let mut items: Vec<MenuItem> = Vec::new();
+    let mut push = |label: &str, icon: &'static str, enabled: bool, hint: &'static str, separator: bool, act: Act| {
+        items.push(MenuItem { label: label.to_string().into(), icon, enabled, hint, separator, act });
+    };
+    let mut any = false;
+    if image {
+        push("File path", "document-open", true, "", false, Act::CopyAs("path"));
+        push("Markdown image", "text-marked", true, "", false, Act::CopyAs("markdown"));
+        push("HTML image", "text-html", true, "", false, Act::CopyAs("html"));
+        any = true;
+    }
+    if saved(e) {
+        push("Upload", "upload-cloud", after::UPLOAD_FILE.is_some(), "", any, Act::Upload);
+        any = true;
+    }
+    if !e.url.is_empty() {
+        push("Show QR code", "view-preview", after::SHOW_QR.is_some(), "", any, Act::Qr);
+    }
+    if image {
+        push("Pin as floating preview", "window-pin", true, "", false, Act::Pin);
+        push("Copy text (OCR)", "ocr", after::OCR_FILE.is_some(), "", false, Act::Ocr);
+        push("Print…", "document-print", after::PRINT_FILE.is_some(), "", false, Act::Print);
+        // The format the file already is stays out: it would be a copy under another
+        // name. GIF is greyed with the reason when ffmpeg is absent.
+        let own = e.file.extension().unwrap_or_default().to_string_lossy().to_lowercase().replace("jpeg", "jpg");
+        let ffmpeg = unisic_after::save::ffmpeg_available();
+        let mut first = true;
+        for (code, name) in [("png", "PNG"), ("jpg", "JPEG"), ("webp", "WebP"), ("gif", "GIF")] {
+            if code == own {
+                continue;
+            }
+            let needs = code == "gif" && !ffmpeg;
+            push(&format!("Convert to {name}"), "document-save", !needs, if needs { "Needs ffmpeg" } else { "" }, first, Act::Convert(code));
+            first = false;
+        }
+    }
+    let delete = if e.favorite { "Starred. Unstar to allow deleting" } else { "Delete (moves file to trash)" };
+    push(delete, "edit-delete", !e.favorite, "", true, Act::Delete);
+    items
 }
 
 impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (page_w, page_h) = page_size(window);
         let compact = page_h < 760.;
+        if let Some(script) = self.dev.take() {
+            cx.spawn_in(window, async move |this, cx| {
+                for step in script.split(';') {
+                    cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                    if this.update_in(cx, |this, window, cx| this.dev_step(step, window, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
 
-        let total = self.entries.len();
-        let shown = self.shown();
-        let selected = self.selection_count();
-        let filtering = self.kind != 0 || self.starred || self.uploaded;
-        let count = match (total, filtering) {
+        let total = self.history.read(cx).len();
+        let shown = self.shown(cx);
+        let selected = self.selection.len();
+        let count = match (total, self.filter.filtering()) {
             (0, _) => String::new(),
             (_, true) => format!("{} of {}", shown.len(), total),
             (_, false) => format!("{total} items"),
         };
+        let searching = !self.search.read(cx).text().is_empty();
 
+        // The search field is the one elastic control: it gives width back before the
+        // title has to elide.
+        let mut search = text_field("history-search", "", "Search name or link", "magnify")
+            .input(&self.search)
+            .clear_on_escape()
+            .on_change(cx.listener(|this, text: &str, _, cx| {
+                this.filter.search = text.trim().to_string();
+                cx.notify();
+            }))
+            .min_w(px(130.))
+            .h(px(36.));
+        search.style().flex_shrink = Some(1000.);
         let header = div()
             .flex()
             .items_end()
@@ -552,16 +1117,15 @@ impl Render for HistoryPage {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(
-                        text_field("history-search", "", "Search name or link", "magnify")
-                            .on_change(cx.listener(|this, text: &str, _, cx| {
-                                this.query = text.to_lowercase();
-                                this.anchor = None;
+                    .child(search)
+                    .when(searching, |d| {
+                        d.child(div().id("clear-search-tip").tooltip(tip("Clear search")).child(icon_button("clear-search", "close", 14., false).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.clear_search(window, cx);
                                 cx.notify();
-                            }))
-                            .min_w(px(130.))
-                            .h(px(36.)),
-                    )
+                            }),
+                        )))
+                    })
                     .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
                         if total == 0 {
                             return disabled(b, 0.45);
@@ -584,30 +1148,43 @@ impl Render for HistoryPage {
                     segmented(
                         "kinds",
                         &KINDS.map(|k| k.0),
-                        Some(self.kind),
+                        KINDS.iter().position(|k| k.1 == self.filter.kind),
                         cx.listener(|this, ix: &usize, _, cx| {
-                            this.kind = *ix;
+                            this.filter.kind = KINDS[*ix].1.into();
                             cx.notify();
                         }),
                     )
+                    .aria_label("Capture type")
                     .w(px(8. + 6. * seg_w + 5. * 2.)),
                 )
                 .child(div().w(px(4.)).h(px(36.)))
-                .child(filter_toggle("starred", "star-filled", "Starred", self.starred).on_click(cx.listener(
+                .child(filter_toggle("starred", "star-filled", "Starred", self.filter.favorites).on_click(cx.listener(
                     |this, _, _, cx| {
-                        this.starred ^= true;
+                        this.filter.favorites ^= true;
                         cx.notify();
                     },
                 )))
-                .child(filter_toggle("uploaded", "globe", "Uploaded", self.uploaded).on_click(cx.listener(
+                .child(filter_toggle("uploaded", "globe", "Uploaded", self.filter.uploaded).on_click(cx.listener(
                     |this, _, _, cx| {
-                        this.uploaded ^= true;
+                        this.filter.uploaded ^= true;
                         cx.notify();
                     },
                 )))
         } else {
-            // Star, unstar, copy paths, upload and export all need the backend.
-            let noop = |id: &'static str, name: &'static str| icon_button(id, name, 16., false).size(px(30.));
+            // Icon-only: seven labelled actions overflow the window in longer languages.
+            let action = |id: &'static str, glyph: &'static str, name: &'static str, live: bool, run: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>| {
+                if !live {
+                    return icon_button_inert(id, glyph, 16.).size(px(30.)).into_any_element();
+                }
+                div()
+                    .id((id, 1usize))
+                    .tooltip(tip(name))
+                    .child(icon_button(id, glyph, 16., false).size(px(30.)).aria_label(name).on_click(cx.listener(move |this, _, _, cx| {
+                        run(this, cx);
+                        cx.notify();
+                    })))
+                    .into_any_element()
+            };
             div().flex().child(
                 div()
                     .h(px(36.))
@@ -627,24 +1204,14 @@ impl Render for HistoryPage {
                             .child(format!("{selected} selected")),
                     )
                     .child(div().w(px(8.)).h(px(1.)))
-                    .child(noop("sel-star", "star-filled"))
-                    .child(noop("sel-unstar", "star"))
-                    .child(noop("sel-copy", "content-copy"))
-                    .child(noop("sel-upload", "upload-cloud"))
-                    .child(noop("sel-zip", "document-save"))
-                    .child(icon_button("sel-delete", "edit-delete", 16., false).size(px(30.)).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.confirm = Some(Confirm::DeleteSelected);
-                            cx.notify();
-                        },
-                    )))
+                    .child(action("sel-star", "star-filled", "Star", true, |this, cx| this.star_selected(true, cx), cx))
+                    .child(action("sel-unstar", "star", "Unstar", true, |this, cx| this.star_selected(false, cx), cx))
+                    .child(action("sel-copy", "content-copy", "Copy paths", true, Self::copy_paths, cx))
+                    .child(action("sel-upload", "upload-cloud", "Upload", after::UPLOAD_FILE.is_some(), Self::upload_selected, cx))
+                    .child(action("sel-zip", "document-save", "Export ZIP", true, |this, cx| this.export_zip(None, cx), cx))
+                    .child(action("sel-delete", "edit-delete", "Delete", true, |this, _| this.confirm = Some(Confirm::DeleteSelected), cx))
                     .child(div().w(px(1.)).h(px(18.)).bg(alpha(ACCENT, 0.18)))
-                    .child(icon_button("sel-cancel", "close", 16., false).size(px(30.)).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.clear_selection();
-                            cx.notify();
-                        },
-                    ))),
+                    .child(action("sel-cancel", "close", "Cancel", true, |this, _| this.clear_selection(), cx)),
             )
         };
 
@@ -655,17 +1222,21 @@ impl Render for HistoryPage {
         let cell_w = (grid_w / cols as f32).floor();
         let thumb_h = ((cell_w - 16.) * 10. / 16.).round();
         let cell_h = thumb_h + NAME_LINE + META_LINE + 25.;
+        self.layout = (cols, cell_h);
+        self.cursor = self.cursor.min(shown.len().saturating_sub(1));
+        let now = label::Zoned::now();
         // The date heading follows whichever row is topmost, as GridView.indexAt does.
         let top_row = ((-f32::from(self.grid_scroll.offset().y) + 4.) / cell_h).floor().max(0.) as usize;
-        let heading = shown.get(top_row * cols).map_or(SharedString::default(), |&i| self.entries[i].group.clone());
+        let heading = shown.get(top_row * cols).map_or(String::new(), |e| label::date_group(e.time, &now));
         // Thumbnails load for the rows in view and one either side, as GridView builds them.
         let in_view = top_row.saturating_sub(1)..top_row + (page_h / cell_h).ceil() as usize + 2;
+        let focused = self.focus.is_focused(window);
         let tiles = shown
             .iter()
             .enumerate()
-            .map(|(row, &id)| {
+            .map(|(row, e)| {
                 let load = in_view.contains(&(row / cols));
-                self.tile(row, id, (cell_w, cell_h), thumb_h, selected > 0, load, window, cx)
+                self.tile(row, e, (cell_w, cell_h), thumb_h, focused && row == self.cursor, load, &now, window, cx)
             })
             .collect::<Vec<_>>();
 
@@ -678,7 +1249,7 @@ impl Render for HistoryPage {
                     .flex_col()
                     .items_center()
                     .gap(px(14.))
-                    .child(icon(if total == 0 { "line-history" } else { "line-search" }, 32.))
+                    .child(icon(if total == 0 { "line-history" } else { "line-search" }, 32.).text_color(TEXT_TERTIARY))
                     .child(div().w_full().text_center().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
                         if total == 0 {
                             "Nothing here yet. Captures and recordings will appear here with thumbnails."
@@ -688,10 +1259,9 @@ impl Render for HistoryPage {
                     ))
                     .when(total > 0, |d| {
                         d.child(button("reset-filters", "Reset filters", "", Variant::Tonal, true).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.kind = 0;
-                                this.starred = false;
-                                this.uploaded = false;
+                            cx.listener(|this, _, window, cx| {
+                                this.clear_search(window, cx);
+                                this.filter = Filter::default();
                                 cx.notify();
                             }),
                         ))
@@ -712,6 +1282,13 @@ impl Render for HistoryPage {
                     // the page closes; an evicting ImageCache if long histories need it.
                     .image_cache(retain_all("thumbs"))
                     .id("history-grid")
+                    .role(gpui::Role::List)
+                    .aria_label("Capture history")
+                    .aria_description("Arrow keys move, Space selects, Return opens, Delete removes")
+                    // The grid is the tab stop, not its tiles: Tab would otherwise walk a
+                    // hundred captures one by one.
+                    .track_focus(&self.focus)
+                    .on_key_down(cx.listener(Self::on_key))
                     .mt(px(10.))
                     .ml(px(-8.))
                     .w(px(grid_w))
@@ -719,6 +1296,11 @@ impl Render for HistoryPage {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.grid_scroll)
+                    .on_scroll(cx.listener(|this, _, _, cx| {
+                        if this.menu.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
                     // A click past the tiles deselects, like a file manager.
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.clear_selection();
@@ -778,7 +1360,7 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY }))
+        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() }))
         .child(label)
 }
 
@@ -795,4 +1377,136 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.18))))
         .when(!enabled, |d| d.opacity(0.4))
         .child(icon("view-more", 18.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+
+    // The page in gpui's headless window over six captures with no files, and a data
+    // folder of the tests' own, so a star or a delete never reaches the user's history.
+    fn page(cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Every test sets the same value, so the race between them is harmless.
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        cx.update(unisic_kit::input::bind_text_keys);
+        let image = image::RgbaImage::new(4, 4);
+        let list: Vec<Capture> = (0..6u64)
+            .map(|i| {
+                let mut e = Capture::new(&dir.join(format!("shot-{i}.png")), &image);
+                e.time = e.time - std::time::Duration::from_secs(i);
+                e
+            })
+            .collect();
+        let history = cx.new(|_| list);
+        let (view, cx) = cx.add_window_view(|_, cx| HistoryPage::new(history, cx));
+        cx.simulate_resize(gpui::size(px(1060.), px(700.)));
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    fn press(name: &'static str, modifiers: Modifiers, cx: &mut VisualTestContext) {
+        let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not on the page")).center();
+        cx.simulate_click(at, modifiers);
+        cx.run_until_parked();
+    }
+
+    // The selected rows of the list as shown, in order.
+    fn picked(view: &Entity<HistoryPage>, cx: &mut VisualTestContext) -> Vec<usize> {
+        view.update(cx, |v, cx| v.shown(cx).iter().enumerate().filter(|(_, e)| v.selection.contains(&e.id())).map(|(i, _)| i).collect())
+    }
+
+    #[gpui::test]
+    fn clicks_select_with_ctrl_extend_with_shift_and_toggle_once_a_batch_is_staged(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let none = Modifiers::default();
+        press("thumb-1", Modifiers::control(), cx);
+        assert_eq!(picked(&view, cx), [1]);
+        press("thumb-4", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [1, 2, 3, 4]);
+        // A plain click on a staged batch toggles, it does not open the capture.
+        press("thumb-2", none, cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4]);
+        press("thumb-5", none, cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
+        // Shift goes from the last tile clicked, backwards too.
+        press("thumb-3", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
+        press("thumb-0", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn the_check_box_and_the_star_act_without_opening_the_capture(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let none = Modifiers::default();
+        press("select-2", none, cx);
+        assert_eq!(picked(&view, cx), [2]);
+        press("select-2", none, cx);
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        press("star-3", none, cx);
+        assert!(view.update(cx, |v, cx| v.shown(cx)[3].favorite));
+        // The star selects nothing.
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        press("star-3", none, cx);
+        assert!(!view.update(cx, |v, cx| v.shown(cx)[3].favorite));
+    }
+
+    #[gpui::test]
+    fn the_grid_keys_move_select_and_ask_before_deleting_a_batch(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        // The click gives the grid the keyboard and puts the cursor on its tile.
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        cx.simulate_keystrokes("right right space");
+        assert_eq!(view.update(cx, |v, _| v.cursor), 2);
+        assert_eq!(picked(&view, cx), [2]);
+        cx.simulate_keystrokes("left space");
+        assert_eq!(picked(&view, cx), [1, 2]);
+        // Past the ends the cursor stays.
+        cx.simulate_keystrokes("left left left");
+        assert_eq!(view.update(cx, |v, _| v.cursor), 0);
+        let cols = view.update(cx, |v, _| v.layout.0);
+        cx.simulate_keystrokes("down");
+        assert_eq!(view.update(cx, |v, _| v.cursor), if cols < 6 { cols } else { 0 });
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+        // Delete on a batch asks; Return does not confirm, Escape backs out and keeps the batch.
+        cx.simulate_keystrokes("delete");
+        assert!(view.update(cx, |v, _| matches!(v.confirm, Some(Confirm::DeleteSelected))));
+        cx.simulate_keystrokes("enter");
+        assert!(view.update(cx, |v, _| v.confirm.is_some()));
+        cx.simulate_keystrokes("escape");
+        assert!(view.update(cx, |v, _| v.confirm.is_none()));
+        assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
+        assert_eq!(picked(&view, cx).len(), 6);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+    }
+
+    #[gpui::test]
+    fn the_more_menu_walks_only_its_live_rows(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_keystrokes("escape");
+        let (id, live) = view.update(cx, |v, cx| {
+            let e = v.shown(cx)[0].clone();
+            v.menu = Some((e.id(), None));
+            cx.notify();
+            let items = menu_items(&e);
+            (e.id(), (0..items.len()).filter(|&i| items[i].enabled).collect::<Vec<_>>())
+        });
+        assert!(!live.is_empty());
+        cx.simulate_keystrokes("down");
+        assert_eq!(view.update(cx, |v, _| v.menu), Some((id, Some(live[0]))));
+        cx.simulate_keystrokes("up");
+        assert_eq!(view.update(cx, |v, _| v.menu), Some((id, live.last().copied())));
+        // The arrows are the menu's while it is open, not the grid's.
+        assert_eq!(view.update(cx, |v, _| v.cursor), 0);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(view.update(cx, |v, _| v.menu), None);
+    }
 }

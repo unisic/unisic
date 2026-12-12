@@ -1,7 +1,8 @@
 // The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
-// The Welcome tour's body is in welcome.rs; both share the overlay and its keys.
+// The Welcome tour's body is in welcome.rs, the activity log's in logview.rs and the
+// release notes' in notes.rs; all share the overlay and its keys.
 
-use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
 use unisic_kit::kit::{Variant, button};
 use unisic_kit::theme::*;
 
@@ -11,6 +12,10 @@ use crate::Shell;
 pub enum Dialog {
     SystemCheck,
     Welcome,
+    /// ULogViewer: General > Activity log > View log.
+    Log,
+    /// UPatchNotes: a click on the version.
+    Notes,
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
@@ -83,39 +88,125 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
     out
 }
 
+/// Opens a dialog on request (Settings): closing it latches nothing.
+/// What "Copy diagnostics" puts on the clipboard.
+pub fn diagnostics_text() -> String {
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default())
+}
+
 pub fn show(dialog: Dialog, cx: &mut App) {
-    set(Some(dialog), cx);
+    open(dialog, false, cx);
 }
 
-fn set(dialog: Option<Dialog>, cx: &mut App) {
-    if cx.has_global::<Shell>() {
-        let shell = cx.global_mut::<Shell>();
-        shell.dialog = dialog;
-        shell.step = 0;
-        cx.refresh_windows();
+fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
+    if !cx.has_global::<Shell>() {
+        return;
     }
+    let recording = dialog != Dialog::Welcome || recording_available();
+    let shell = cx.global_mut::<Shell>();
+    (shell.dialog, shell.mark_seen, shell.step, shell.recording_available) = (Some(dialog), mark_seen, 0, recording);
+    cx.refresh_windows();
 }
 
-/// UNISIC_GPUI_DIALOG=system-check or welcome[:<step>] opens it at startup, for a
-/// look without a click.
+/// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
+/// check once if something is missing. Not on a start hidden in the tray, and not on
+/// a dev run (UNISIC_GPUI_DIALOG=first-run asks for it there).
+pub(crate) fn first_run(cx: &mut App) {
+    let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
+    if !asked && !crate::desktop_enabled("first-run") {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+        cx.update(|cx| {
+            let shell = cx.global::<Shell>();
+            if cx.windows().is_empty() || shell.dialog.is_some() {
+            } else if shell.show_welcome {
+                open(Dialog::Welcome, true, cx);
+            } else if !shell.system_check_seen && has_warnings() {
+                open(Dialog::SystemCheck, true, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Closes the open dialog. A first-run one latches, and the Welcome tour hands over
+/// to the System check when something is missing.
+pub(crate) fn close(cx: &mut App) {
+    if !cx.has_global::<Shell>() {
+        return;
+    }
+    let shell = cx.global_mut::<Shell>();
+    let closed = shell.dialog.take();
+    // Each opening starts over: the log at its tail, the notes in the interface language.
+    (shell.log, shell.notes) = (None, None);
+    if shell.mark_seen {
+        match closed {
+            Some(Dialog::Welcome) => {
+                shell.show_welcome = false;
+                if !shell.system_check_seen && has_warnings() {
+                    shell.dialog = Some(Dialog::SystemCheck);
+                }
+            }
+            Some(Dialog::SystemCheck) => shell.system_check_seen = true,
+            _ => {}
+        }
+        crate::save(cx);
+    }
+    cx.refresh_windows();
+}
+
+fn has_warnings() -> bool {
+    report(&std::env::var_os("PATH").unwrap_or_default()).iter().any(|row| !row.1)
+}
+
+/// App.recordingAvailable: the ScreenCast portal is there.
+#[cfg(target_os = "linux")]
+pub fn recording_available() -> bool {
+    let version = zbus::blocking::Connection::session().and_then(|bus| {
+        let portal = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
+        let args = ("org.freedesktop.portal.ScreenCast", "version");
+        bus.call_method(Some(portal.0), portal.1, Some("org.freedesktop.DBus.Properties"), "Get", &args)
+    });
+    version.is_ok()
+}
+
+// shortcut: no recording backend off Linux to ask; the note about the portal stays hidden.
+#[cfg(not(target_os = "linux"))]
+pub fn recording_available() -> bool {
+    true
+}
+
+/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log or notes opens it at startup,
+/// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {
     let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
     match spec.split_once(':').unwrap_or((&spec, "0")) {
         ("system-check", _) => (Some(Dialog::SystemCheck), 0),
         ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
+        ("log", _) => (Some(Dialog::Log), 0),
+        ("notes", _) => (Some(Dialog::Notes), 0),
         _ => (None, 0),
     }
 }
 
-fn key(dialog: Dialog, e: &KeyDownEvent, cx: &mut App) {
+fn key(dialog: Dialog, e: &KeyDownEvent, window: &Window, cx: &mut App) {
     // A listening recorder owns every key, Escape included.
     if cx.global::<Shell>().hotkeys.recording.is_some() {
         return;
     }
     match (dialog, e.keystroke.key.as_str()) {
-        (_, "escape") => set(None, cx),
+        (_, "escape") => close(cx),
         (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
         (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
+        // Home and End belong to the filter field while it has the keyboard.
+        (Dialog::Log, key) if cx.global::<Shell>().dialog_focus.is_focused(window) => {
+            let Some(log) = cx.global::<Shell>().log.clone() else { return };
+            if !log.update(cx, |log, cx| log.key(key, cx)) {
+                return;
+            }
+        }
         _ => return,
     }
     cx.stop_propagation();
@@ -130,18 +221,29 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     if shell.hotkeys.recording.is_none() && !focus.contains_focused(window, cx) {
         window.focus(&focus, cx);
     }
-    let shell = cx.global::<Shell>();
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
-        Dialog::Welcome => crate::welcome::body(shell).into_any_element(),
+        Dialog::Welcome => crate::welcome::body(cx.global::<Shell>()).into_any_element(),
+        Dialog::Log => {
+            let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
+            cx.global_mut::<Shell>().log = Some(view.clone());
+            view.into_any_element()
+        }
+        Dialog::Notes => {
+            let view = cx.global::<Shell>().notes.clone().unwrap_or_else(|| cx.new(crate::notes::Notes::new));
+            cx.global_mut::<Shell>().notes = Some(view.clone());
+            view.into_any_element()
+        }
     };
     Some(
         div()
             .id("dialog")
             .track_focus(&focus)
-            .on_key_down(move |e, _, cx| key(dialog, e, cx))
+            .on_key_down(move |e, window, cx| key(dialog, e, window, cx))
             .absolute()
             .inset_0()
+            // The tour leaves the title bar free (Main.qml: topMargin chromeTop).
+            .when(dialog == Dialog::Welcome, |d| d.top(px(CHROME_TOP)))
             .occlude()
             .child(body)
             .into_any_element(),
@@ -211,7 +313,7 @@ fn system_check() -> AnyElement {
                 .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(diagnostics(&path)));
                 }))
-                .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| set(None, cx))),
+                .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
         );
     div()
         .size_full()
@@ -220,7 +322,7 @@ fn system_check() -> AnyElement {
         .justify_center()
         .p(px(SPACING_XL))
         .bg(MODAL_SCRIM)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| set(None, cx))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .child(card)
         .into_any_element()
 }

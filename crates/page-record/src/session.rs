@@ -42,6 +42,8 @@ pub struct Session {
     preparing: bool,
     recorder: Option<Recorder>,
     output: Option<Output>,
+    /// The number the countdown shows; 0 when none runs.
+    countdown: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +51,42 @@ pub struct Status {
     pub phase: Phase,
     pub elapsed: Duration,
     pub output: Output,
+}
+
+/// The capture history the pages show; a finished recording is put in front of it.
+struct History(Entity<Vec<unisic_history::Entry>>);
+
+impl Global for History {}
+
+/// Names the list a finished recording is added to (the file's entry in the history on
+/// disk is written either way). The app calls this once at start.
+pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
+    cx.set_global(History(history));
+}
+
+/// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
+async fn remember(done: &Finished, cx: &mut AsyncApp) {
+    remember_file(done.path.clone(), done.kind(), "", cx).await;
+}
+
+/// The same for any finished file of ours: a trimmed copy is a recording too.
+/// `origin` as in the history's entry: "replay" for a saved clip, else empty.
+pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
+    let entry = cx
+        .background_spawn(async move {
+            let poster = unisic_record::poster(&file);
+            unisic_history::record_recording(&file, kind, origin, poster.as_ref())
+        })
+        .await;
+    cx.update(|cx| {
+        if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
+            history.update(cx, |list, cx| {
+                list.insert(0, entry);
+                list.truncate(unisic_history::LIMIT);
+                cx.notify();
+            });
+        }
+    });
 }
 
 struct Handle(Entity<Session>);
@@ -74,6 +112,11 @@ pub fn status(cx: &mut App) -> Option<Status> {
         (None, Some(output)) if s.preparing => Some(Status { phase: Phase::Starting, elapsed: Duration::ZERO, output }),
         _ => None,
     }
+}
+
+/// The seconds left before the recording begins; 0 when no countdown runs.
+pub fn countdown(cx: &mut App) -> u32 {
+    session(cx).read(cx).countdown
 }
 
 /// Ends the running recording; its file is then encoded and `start`'s callback gets it.
@@ -104,6 +147,9 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
+        if let Ok(Some(done)) = &ended {
+            remember(done, cx).await;
+        }
         cx.update(|cx| {
             session.update(cx, |s, cx| {
                 *s = Session::default();
@@ -139,6 +185,8 @@ fn scale_of(monitor: &Monitor) -> f64 {
 async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<Session>, cx: &mut AsyncApp) -> Ended {
     let Request { kind, output, options, path, backend, area, screen } = request;
     let mut place = None;
+    // Where the countdown of a screen or window recording shows: that screen, else the first.
+    let mut whole = None;
     let target = match kind {
         // Our own window is the active one after a click on the tile: the one under it is meant.
         Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
@@ -148,6 +196,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
                 None => monitors.first().ok_or("no screen")?,
             };
+            whole = Some(region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) });
             Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor) }
         }
         Kind::Region => {
@@ -180,20 +229,74 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             target
         }
     };
+    // Settings::videoSaveDirectory holds recordings; a GIF goes with the captures.
+    let videos = cx.update(|cx| {
+        Some(unisic_kit::settings::text(cx, "videoSaveDirectory")).filter(|d| output != Output::Gif && !d.is_empty()).map(PathBuf::from)
+    });
     let path = match path {
         Some(path) => path,
-        None => unisic_record::default_path(output)?,
+        None => unisic_record::default_path(output, videos)?,
     };
-    let (cursor, fps) = (options.include_cursor, options.fps(output));
+    let (cursor, fps, countdown) = (options.pointer(), options.fps(output), options.countdown_secs.min(10));
     let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);
     session.update(cx, |s, cx| {
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();
     });
-    let frame = match place {
-        Some(place) => border::open(place, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok(),
-        None => None,
-    };
+    let open = async |place, only, cx: &mut AsyncApp| border::open(place, only, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+    let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
+    let mut frame = None;
+    if countdown > 0 {
+        // The source first (a portal's share dialog), then the countdown: startRecorderCountdown.
+        while phase(cx) == Some(Phase::Starting) {
+            cx.background_executor().timer(Duration::from_millis(30)).await;
+        }
+        if phase(cx) == Some(Phase::Armed) {
+            let set = |n, cx: &mut AsyncApp| {
+                session.update(cx, |s, cx| {
+                    s.countdown = n;
+                    cx.notify();
+                })
+            };
+            set(countdown, cx);
+            // A region counts down inside its frame; a screen or window has none, so the
+            // number alone shows in the middle of the screen and goes before the first frame.
+            let over = match (&place, whole) {
+                (Some(place), _) => {
+                    frame = open(place.clone(), false, cx).await;
+                    None
+                }
+                (None, whole) => {
+                    let whole = whole.or_else(|| {
+                        let b = cx.update(|cx| cx.primary_display().map(|d| d.bounds()))?;
+                        let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
+                        Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
+                    });
+                    match whole {
+                        Some(whole) => open(whole, true, cx).await,
+                        None => None,
+                    }
+                }
+            };
+            for left in (0..countdown).rev() {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if phase(cx) != Some(Phase::Armed) {
+                    break;
+                }
+                set(left, cx);
+            }
+            if let Some(over) = over {
+                let _ = over.update(cx, |_, window, _| window.remove_window());
+            }
+            set(0, cx);
+            // The compositor has to show a frame without the number before the first one is taken.
+            cx.background_executor().timer(Duration::from_millis(150)).await;
+            session.update(cx, |s, _| s.recorder.iter().for_each(Recorder::commit));
+        }
+    }
+    if let (None, Some(place)) = (&frame, place) {
+        frame = open(place, false, cx).await;
+    }
     let mut seen = None;
     loop {
         cx.background_executor().timer(Duration::from_millis(100)).await;

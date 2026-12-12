@@ -358,7 +358,7 @@ impl Editor {
                 }));
                 div().flex().items_center().gap(px(SPACING_M)).child(keep).child(txt(FONT_M).child("Keep aspect ratio"))
             }))
-            .when(form.is_none_or(|f| f.refused), |d| d.child(txt(FONT_S + 1.).text_color(if form.is_some() { rgb(DANGER) } else { TEXT_SECONDARY }).child(text)))
+            .when(form.is_none_or(|f| f.refused), |d| d.child(txt(FONT_S + 1.).text_color(if form.is_some() { rgb(DANGER) } else { TEXT_SECONDARY.rgba() }).child(text)))
             .child(
                 div()
                     .flex()

@@ -7,10 +7,14 @@ use unisic_record::{Options, Output, source::Backend};
 
 pub const USAGE: &str = "       unisic-gpui (--gif | --record) [--fullscreen | --window | --region | --area x,y,w,h] --output <path>
                    [--duration <seconds>] [--fps <n>] [--cursor] [--quality <n>] [--screen <name>]
-                   [--source auto|kwin-cast|kwin-shot|portal]
+                   [--source auto|kwin-cast|kwin-shot|portal] [--audio system,mic,app=<binary>,tracks]
+                   [--highlight] [--keys] [--countdown <seconds>]
   --record takes the format from the path: .mp4 or .webm. Recording ends after --duration,
   at the duration limit, or on Ctrl+C (SIGINT, SIGTERM), and the file is finished either way.
-  --quality is 0..2 for a GIF (palette) and 0..100 for a video.";
+  --quality is 0..2 for a GIF (palette) and 0..100 for a video. --audio is for a video:
+  the system output, the default microphone, the streams of an application, each on its own track.
+  --highlight draws the pointer with a halo and click ripples, --keys the keys pressed; the
+  ripples and the keys need read access to /dev/input (the input group).";
 
 /// None when the arguments ask for no recording; the usage error otherwise.
 pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
@@ -54,6 +58,18 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
                     options.include_cursor = true;
                     continue;
                 }
+                "--highlight" => {
+                    (options.include_cursor, options.cursor_highlight) = (true, true);
+                    continue;
+                }
+                "--keys" => {
+                    options.keystrokes = true;
+                    continue;
+                }
+                "--countdown" => {
+                    options.countdown_secs = value("seconds")?.parse().map_err(|_| "--countdown needs a whole number")?;
+                    continue;
+                }
                 "--duration" | "--fps" | "--quality" => {
                     let n: u32 = value("a number")?.parse().map_err(|_| format!("{arg} needs a whole number"))?;
                     *match arg.as_str() {
@@ -61,6 +77,17 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
                         "--fps" => &mut fps,
                         _ => &mut quality,
                     } = Some(n);
+                    continue;
+                }
+                "--audio" => {
+                    for part in value("a list")?.split(',') {
+                        match part.trim() {
+                            "system" => options.audio.system = true,
+                            "mic" => options.audio.microphone = true,
+                            "tracks" => options.audio.separate_tracks = true,
+                            app => options.audio.apps.push(app.strip_prefix("app=").filter(|a| !a.is_empty()).ok_or(format!("no audio source {app:?}"))?.into()),
+                        }
+                    }
                     continue;
                 }
                 "--source" => {
@@ -100,7 +127,7 @@ pub fn run(request: Request, app: Application) -> i32 {
                 Ok(Some(done)) => {
                     let secs = done.duration.as_secs_f64();
                     println!(
-                        "{} {}x{} {} frames ({} new) {secs:.2} s {:.1} fps {} dropped {} bytes",
+                        "{} {}x{} {} frames ({} new) {secs:.2} s {:.1} fps {} dropped {} bytes {} pointer samples",
                         done.path.display(),
                         done.width,
                         done.height,
@@ -108,7 +135,8 @@ pub fn run(request: Request, app: Application) -> i32 {
                         done.fresh,
                         done.frames as f64 / secs.max(0.001),
                         done.dropped,
-                        done.bytes
+                        done.bytes,
+                        done.pointer_samples
                     );
                     if let Some(note) = &done.note {
                         eprintln!("unisic-gpui: {note}");
@@ -124,6 +152,7 @@ pub fn run(request: Request, app: Application) -> i32 {
             cx.quit();
         });
         // A signal while the region is still being picked: there is no recorder to stop yet.
+        // (One in the countdown is the recorder's own business: it gives up without a file.)
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(100)).await;

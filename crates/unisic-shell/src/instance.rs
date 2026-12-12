@@ -32,7 +32,8 @@ impl Command {
                 "--region" => Command::Run(Action::CaptureRegion),
                 "--window" => Command::Run(Action::CaptureWindow),
                 "--scroll" => Command::Run(Action::CaptureScroll),
-                "--screen" => Command::Run(Action::CaptureScreen),
+                // The original's name for the screen under the cursor.
+                "--monitor" => Command::Run(Action::CaptureScreen),
                 "--recapture" => Command::Run(Action::Recapture),
                 "--measure" => Command::Run(Action::Measure),
                 "--gif" => Command::Run(Action::RecordGif),

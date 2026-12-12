@@ -379,7 +379,7 @@ fn filter_chip(ix: usize, text: &'static str, checked: bool, on: &On) -> impl In
         .border_1()
         .cursor_pointer()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY })
+        .text_color(if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() })
         .child(text)
         .on_click(move |_, window, cx| on(StickerEvent::Group(ix), window, cx))
         .fade(("sticker-group", ix), f32::from(u8::from(checked)), ANIM_FAST, |d, t, h| {

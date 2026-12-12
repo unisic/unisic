@@ -6,7 +6,7 @@ mod kwin;
 mod portal;
 mod screencopy;
 
-pub use kwin::ensure_desktop_file;
+pub use kwin::{ensure_desktop_file, keep_above};
 
 use crate::{CaptureError, Image, Monitor, Target};
 use std::time::Duration;
@@ -94,14 +94,44 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
     chain
 }
 
-pub fn capture(target: &Target) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
+    // Only KWin can ask where the pointer is; the rest get a monitor by name.
+    let first = match target {
+        Target::ActiveScreen => screencopy::outputs().ok().and_then(|o| o.into_iter().next()).map_or(Target::FullScreen, |(name, _)| Target::Screen(name)),
+        _ => target.clone(),
+    };
+    let (asked, target) = (target, &first);
+    // A wrong name is settled here, before a backend (or the portal's dialog) is bothered.
+    if let (Target::Screen(name), Ok(outputs)) = (target, screencopy::outputs())
+        && !outputs.is_empty()
+        && !outputs.iter().any(|(n, _)| n == name)
+    {
+        let names = outputs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+        return Err(CaptureError { tried: vec![("monitors", format!("No monitor named {name}. Connected: {names}"))] });
+    }
+    // The portal and GNOME Shell only know the whole desktop: one screen is cut from it.
+    let (whole, screen) = match target {
+        Target::Screen(name) => (&Target::FullScreen, Some(name.as_str())),
+        _ => (target, None),
+    };
+    let cut = |image: Image| match screen {
+        Some(name) => one_screen(split(image, &screencopy::outputs().unwrap_or_default()), name),
+        None => Ok(image),
+    };
     run(target, |bus, backend| match (bus, backend) {
-        (_, Backend::Screencopy) => screencopy::capture(target),
+        (_, Backend::Screencopy) => screencopy::capture(target, cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, target),
-        (Ok(bus), Backend::Portal) => portal::capture(bus, target, true),
-        (Ok(bus), Backend::Gnome) => gnome::capture(bus, target),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
+        (Ok(bus), Backend::Portal) => portal::capture(bus, whole, true).and_then(cut),
+        (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
     })
+}
+
+fn one_screen(monitors: Vec<Monitor>, name: &str) -> Result<Image, String> {
+    let names = monitors.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");
+    let found = monitors.iter().position(|m| m.name == name);
+    let found = found.ok_or_else(|| format!("no screen named {name}; there are {names}"))?;
+    Ok(monitors.into_iter().nth(found).map(|m| m.image).unwrap_or_default())
 }
 
 /// Each monitor on its own where the backend can (KWin, wlr-screencopy); otherwise one
@@ -110,20 +140,20 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
     let outputs = screencopy::outputs().unwrap_or_default();
     let whole = Target::FullScreen;
     run(&whole, |bus, backend| match (bus, backend) {
-        (_, Backend::Screencopy) => screencopy::capture_outputs(None).map(|parts| {
+        (_, Backend::Screencopy) => screencopy::capture_outputs(None, false).map(|parts| {
             parts.into_iter().map(|(name, image, geometry)| Monitor { name, geometry, image }).collect()
         }),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) if !outputs.is_empty() => outputs
             .iter()
             .map(|(name, geometry)| {
-                let image = kwin::capture(bus, &Target::Screen(name.clone())).map_err(|e| format!("{name}: {e}"))?;
+                let image = kwin::capture(bus, &Target::Screen(name.clone()), false).map_err(|e| format!("{name}: {e}"))?;
                 Ok(Monitor { name: name.clone(), geometry: *geometry, image })
             })
             .collect(),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, false).map(|image| split(image, &outputs)),
         (Ok(bus), Backend::Portal) => portal::capture(bus, &whole, false).map(|image| split(image, &outputs)),
-        (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, false).map(|image| split(image, &outputs)),
     })
 }
 
@@ -271,9 +301,25 @@ mod tests {
     }
 
     #[test]
+    fn one_screen_is_cut_from_the_workspace() {
+        let layout = [[0, 0, 1280, 720], [1280, 0, 1024, 768]];
+        let outputs: Vec<_> = layout.iter().enumerate().map(|(i, r)| (format!("OUT-{i}"), *r)).collect();
+        let second = one_screen(split(workspace(&layout, 1.25), &outputs), "OUT-1").unwrap();
+        assert_eq!(second.dimensions(), (1280, 960));
+        assert!(second.pixels().all(|p| p.0[0] == 1));
+        let missing = one_screen(split(workspace(&layout, 1.), &outputs), "DP-9").unwrap_err();
+        assert_eq!(missing, "no screen named DP-9; there are OUT-0, OUT-1");
+    }
+
+    #[test]
     fn no_layout_is_one_monitor() {
         let monitors = split(Image::new(30, 20), &[]);
         assert_eq!(monitors.len(), 1);
         assert_eq!((monitors[0].geometry, monitors[0].image.dimensions()), ([0, 0, 30, 20], (30, 20)));
     }
+}
+
+pub fn screens() -> Vec<(String, u32, u32)> {
+    let outputs = screencopy::outputs().unwrap_or_default();
+    outputs.into_iter().filter(|(name, _)| !name.is_empty()).map(|(name, [_, _, w, h])| (name, w.max(0) as u32, h.max(0) as u32)).collect()
 }

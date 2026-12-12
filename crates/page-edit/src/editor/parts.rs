@@ -24,7 +24,9 @@ const BOLD: FontWeight = FontWeight::BOLD;
 const SEMI: FontWeight = FontWeight::SEMIBOLD;
 const MEDIUM: FontWeight = FontWeight::MEDIUM;
 /// alpha(accent, 0.08): the rail's and the status bar's edge.
-const EDGE: gpui::Rgba = alpha(ACCENT, 0.08);
+fn edge() -> gpui::Rgba {
+    alpha(ACCENT, 0.08)
+}
 /// An item of the options with its width and height.
 type Sized = (AnyElement, f32, f32);
 
@@ -33,8 +35,8 @@ fn place(r: Rect) -> Div {
 }
 
 /// A 1 px line along one edge, drawn over the box so it takes no room in it.
-fn hairline(color: gpui::Rgba, edge: fn(Div) -> Div) -> Div {
-    edge(div().absolute()).bg(color)
+fn hairline(color: impl Into<gpui::Rgba>, edge: fn(Div) -> Div) -> Div {
+    edge(div().absolute()).bg(color.into())
 }
 
 fn bottom(d: Div) -> Div {
@@ -493,7 +495,7 @@ impl Editor {
                 .cursor_pointer()
                 .text_size(px(FONT_S))
                 .font_weight(MEDIUM)
-                .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY })
+                .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
                 .map(|d| if active { d.bg(rgb(SECONDARY)) } else { d.hover(|d| d.bg(rgb(SURFACE_TOP))) })
                 .child(label);
             self.on(chip, command, cx)
@@ -610,7 +612,7 @@ impl Editor {
 
     fn rail(&self, r: Rect, cx: &mut Context<Self>) -> Stateful<Div> {
         let flow = div().absolute().left(px(9.)).top(px(8.)).bottom(px(8.)).flex().flex_col().flex_wrap().content_start().gap(px(2.));
-        place(r).occlude().bg(rgb(BACKGROUND)).child(hairline(EDGE, right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label("Annotation tools")
+        place(r).occlude().bg(rgb(BACKGROUND)).child(hairline(edge(), right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label("Annotation tools")
     }
 
     fn tool_pill(&self, r: Rect, frameless: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -623,7 +625,7 @@ impl Editor {
         let text = elide_middle(window, &self.status_line(), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
         let label = txt(FONT_S - 1.).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().whitespace_nowrap().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(text);
         let row = div().absolute().right(px(12.)).top_0().bottom_0().flex().items_center().child(self.zoom_row(cx));
-        self.drag(place(r), frameless, cx).bg(rgb(BACKGROUND)).child(hairline(EDGE, top)).child(label).child(row).id("editorStatusBar")
+        self.drag(place(r), frameless, cx).bg(rgb(BACKGROUND)).child(hairline(edge(), top)).child(label).child(row).id("editorStatusBar")
     }
 
     /// The column on the right: what is in focus, its options, the whole-picture actions

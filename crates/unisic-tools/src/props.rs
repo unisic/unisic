@@ -360,7 +360,7 @@ fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static s
     let buttons = options.into_iter().enumerate().map(move |(ix, (face, label, action))| {
         let on = current == Some(ix);
         let act = act.clone();
-        let ink = if on { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY };
+        let ink = if on { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() };
         let face = match face {
             Face::Icon(name) => icon(name, 15.).text_color(ink).into_any_element(),
             Face::Line(h) => div().w(px(16.)).h(px(h)).rounded(px(h / 2.)).bg(ink).into_any_element(),
@@ -383,7 +383,7 @@ fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static s
             .when(labelled, |d| d.child(txt(FONT_S).text_color(ink).when(on, |t| t.font_weight(FontWeight::SEMIBOLD)).child(label)))
             .on_click(move |_, w, cx| act(action, w, cx))
             .fade(ix, f32::from(u8::from(on)), ANIM_FAST, move |d, t, h| {
-                d.bg(state_bg(t, h, rgb(if labelled { SECONDARY } else { TERTIARY }), ACCENT_10)).when(h > 0. && !labelled, |d| d.child(hover_tip(label.into(), h)))
+                d.bg(state_bg(t, h, rgb(if labelled { SECONDARY } else { TERTIARY }), ACCENT_10.rgba())).when(h > 0. && !labelled, |d| d.child(hover_tip(label.into(), h)))
             })
     });
     let tray = div()
@@ -508,7 +508,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                     .cursor_pointer()
                     .child(icon("line-plus", 14.).text_color(TEXT_SECONDARY))
                     .on_click(open)
-                    .fade("more-colors", 0., ANIM_FAST, |d, _, h| d.bg(mix(clear(ACCENT_10), ACCENT_10, h)));
+                    .fade("more-colors", 0., ANIM_FAST, |d, _, h| d.bg(mix(clear(ACCENT_10.rgba()), ACCENT_10.rgba(), h)));
                 (plus.into_any_element(), DOT, DOT)
             } else {
                 let picking = state.picker().is_some_and(|p| p.target == Target::Stroke);
@@ -521,11 +521,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let top = state.width.max(24.);
             let w = bar.max_width.max(FLOOR);
             let act = act.clone();
-            let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).aria_label("Stroke width").child(pointer_area(false, move |p, size, _, window, cx| {
-                // The track runs 10 px in from both ends.
-                let ratio = ((p.0 - 10.) / (size.0 - 20.)).clamp(0., 1.);
-                act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx)
-            }));
+            let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).on_change(move |ratio, window, cx| act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx));
             Built { items: vec![(slider.into_any_element(), w, 30.)], title: Some(("Width", Some(format!("{} px", state.width)))) }
         }
         Cell::ArrowSegments | Cell::PillStroke => {

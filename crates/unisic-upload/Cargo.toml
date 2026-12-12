@@ -15,6 +15,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
+unisic-settings = { path = "../unisic-settings" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

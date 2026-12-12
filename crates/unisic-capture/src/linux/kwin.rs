@@ -9,6 +9,7 @@ use std::{
     io::{self, PipeReader, Read},
     path::PathBuf,
     process::{Command, Stdio},
+    sync::atomic::{AtomicU32, Ordering},
 };
 use zbus::{
     blocking::Connection,
@@ -19,12 +20,77 @@ pub const APP_ID: &str = "app.unisic.UnisicGpui";
 
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
-pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
-    shoot(false, |options, fd| match target {
-        Target::FullScreen => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
-        Target::ActiveWindow => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
-        Target::Screen(name) => bus.call_method(DEST, PATH, IFACE, "CaptureScreen", &(name, options, fd)),
+pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image, String> {
+    // The window asked for from our own window is the one under it, not ours.
+    let other = match target {
+        Target::ActiveWindow => window_to_capture().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten(),
+        _ => None,
+    };
+    shoot(cursor, |options, fd| match (target, &other) {
+        (Target::FullScreen, _) => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
+        (Target::ActiveWindow, Some(id)) => bus.call_method(DEST, PATH, IFACE, "CaptureWindow", &(id, options, fd)),
+        (Target::ActiveWindow, None) => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
+        (Target::ActiveScreen, _) => bus.call_method(DEST, PATH, IFACE, "CaptureActiveScreen", &(options, fd)),
+        (Target::Screen(name), _) => bus.call_method(DEST, PATH, IFACE, "CaptureScreen", &(name, options, fd)),
     })
+}
+
+/// KWin's id of the topmost window of another process, when the active window is ours
+/// (the Window tile was just clicked); None when the active one is the one to take.
+/// Only a KWin script sees the stacking order, and it answers by calling a method on
+/// this connection: nothing serves it, the call is read off the wire.
+fn window_to_capture() -> Result<Option<String>, String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // A connection of its own: the stream below would also swallow the capture's replies.
+    let bus = Connection::session().map_err(|e| e.to_string())?;
+    let me = bus.unique_name().ok_or("no unique bus name")?.to_string();
+    let pid = std::process::id();
+    let plugin = format!("unisic-gpui-window-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
+    // It always answers, with "" when the active window is fine or nothing else is up,
+    // so the wait below ends.
+    let script = format!(
+        r#"var id = "";
+try {{
+    var active = workspace.activeWindow;
+    if (active && active.pid == {pid}) {{
+        var order = workspace.stackingOrder;
+        for (var i = order.length - 1; i >= 0; --i) {{
+            var w = order[i];
+            var here = w.onAllDesktops || w.desktops.indexOf(workspace.currentDesktop) >= 0;
+            if (w.pid != {pid} && (w.normalWindow || w.dialog) && !w.minimized && here) {{
+                id = w.internalId.toString();
+                break;
+            }}
+        }}
+    }}
+}} catch (e) {{}}
+callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Window", id);
+"#
+    );
+    fs::write(&path, script).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (answer, heard) = std::sync::mpsc::channel();
+    let calls = zbus::blocking::MessageIterator::from(&bus);
+    // shortcut: a thread per ask, and one that waits for ever if KWin never calls back;
+    // move to an async wait with a timeout if that is ever seen.
+    std::thread::spawn(move || {
+        for message in calls.flatten() {
+            if message.header().member().is_some_and(|m| m.as_str() == "Window") {
+                return drop(answer.send(message.body().deserialize::<String>().unwrap_or_default()));
+            }
+        }
+    });
+    let run = || -> zbus::Result<()> {
+        let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), &plugin))?.body().deserialize()?;
+        bus.call_method(DEST, format!("/Scripting/Script{id}"), Some("org.kde.kwin.Script"), "run", &())?;
+        Ok(())
+    };
+    let ran = run().map_err(|e| e.to_string());
+    let id = ran.and_then(|()| heard.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "no answer from the script".to_string()));
+    let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
+    let _ = fs::remove_file(&path);
+    id.map(|id| (!id.is_empty()).then_some(id))
 }
 
 /// One rectangle of the desktop in logical coordinates, at native resolution.
@@ -141,6 +207,14 @@ mod tests {
         assert!(raw_to_image(vec![0; 4], 1, 1, 4, 13).is_err());
     }
 
+    // Runs a read-only script in the live KWin: cargo test -p unisic-capture -- --ignored live_window
+    #[test]
+    #[ignore]
+    fn live_window_script_answers() {
+        let picked = window_to_capture().unwrap();
+        println!("picked: {}", picked.map_or("the active window".into(), |id| format!("another window, id of {} chars", id.len())));
+    }
+
     #[test]
     fn desktop_file_quotes_exec() {
         let text = desktop_file_text("/home/a b/un\"isic");
@@ -148,4 +222,31 @@ mod tests {
         assert!(text.contains("\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"));
         assert!(text.starts_with("[Desktop Entry]\n"));
     }
+}
+
+/// Keeps our windows titled `caption` above the others, or lets them go. Only KWin can
+/// be asked: a Wayland client has no say in its own stacking.
+pub fn keep_above(caption: &str, on: bool) -> Result<(), String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    let bus = Connection::session().map_err(|e| e.to_string())?;
+    let pid = std::process::id();
+    let plugin = format!("unisic-gpui-above-{pid}");
+    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
+    let script = format!(
+        r#"var all = workspace.windowList();
+for (var i = 0; i < all.length; ++i)
+    if (all[i].pid == {pid} && all[i].caption == {caption:?})
+        all[i].keepAbove = {on};
+"#
+    );
+    fs::write(&path, script).map_err(|e| format!("{}: {e}", path.display()))?;
+    let run = || -> zbus::Result<()> {
+        let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), &plugin))?.body().deserialize()?;
+        bus.call_method(DEST, format!("/Scripting/Script{id}"), Some("org.kde.kwin.Script"), "run", &())?;
+        Ok(())
+    };
+    let ran = run().map_err(|e| e.to_string());
+    let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
+    let _ = fs::remove_file(&path);
+    ran
 }

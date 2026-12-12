@@ -10,15 +10,20 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 pub mod autostart;
+pub mod binder;
 pub mod dialogs;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
+pub mod logview;
+pub mod notes;
+mod store;
 pub mod tray;
 pub mod welcome;
 
 use gpui::{App, Global};
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
+use unisic_kit::settings;
 
 /// Our own name everywhere the desktop sees us: socket, KGlobalAccel component, tray id,
 /// autostart file. Never the original's `app.unisic.Unisic`.
@@ -58,6 +63,52 @@ pub enum Action {
 }
 
 impl Action {
+    /// The chords the original ships (HotkeyDefaults.h and Settings.h), "" for none.
+    /// Never registered by themselves: on a desktop that also runs the original they
+    /// are its keys. A binding exists only once the user records one.
+    pub fn default_keys(self) -> &'static str {
+        let windows = cfg!(windows);
+        match self {
+            Action::CaptureFullscreen => if windows { "Ctrl+Shift+Print" } else { "Meta+Shift+1" },
+            Action::CaptureRegion => if windows { "Print, Ctrl+Print" } else { "Meta+Shift+2" },
+            Action::CaptureWindow => if windows { "Alt+Print" } else { "Meta+Shift+3" },
+            Action::RecordVideo => if windows { "Shift+Print" } else { "Meta+Shift+R" },
+            Action::OcrRegion => if windows { "Meta+Shift+O" } else { "Meta+Shift+T" },
+            Action::CopyLast => if windows { "Meta+Shift+L" } else { "Meta+Shift+C" },
+            Action::StopRecording => if windows { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" },
+            Action::RecordGif => "Meta+Shift+G",
+            _ => "",
+        }
+    }
+
+    /// The setting that holds this action's chords (Settings.h hotkey*), None for an
+    /// action without a hotkey row.
+    pub fn setting(self) -> Option<&'static str> {
+        Some(match self {
+            Action::CaptureFullscreen => "hotkeyFullScreen",
+            Action::CaptureRegion => "hotkeyRegion",
+            Action::CaptureScroll => "hotkeyScroll",
+            Action::CaptureWindow => "hotkeyWindow",
+            Action::OcrRegion => "hotkeyOcr",
+            Action::CopyLast => "hotkeyCopyLast",
+            Action::Measure => "hotkeyMeasure",
+            Action::RecordVideo => "hotkeyRecord",
+            Action::RecordGif => "hotkeyGif",
+            Action::RecordScreen => "hotkeyRecordScreen",
+            Action::GifScreen => "hotkeyGifScreen",
+            Action::RecordWindow => "hotkeyRecordWindow",
+            Action::PauseRecording => "hotkeyPauseRecording",
+            Action::InstantReplay => "hotkeyInstantReplay",
+            Action::ReplayToggle => "hotkeyReplayToggle",
+            Action::TrimVideo => "hotkeyTrimVideo",
+            Action::EditImage => "hotkeyEditImage",
+            Action::UploadFile => "hotkeyUploadFile",
+            Action::UploadClipboard => "hotkeyUploadClipboard",
+            Action::QrClipboard => "hotkeyQrClipboard",
+            _ => return None,
+        })
+    }
+
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
     /// original's fixed emergency stop: it has no row and stays unbound here, since the
     /// real Unisic owns Ctrl+Escape on the same desktop.
@@ -176,6 +227,8 @@ pub enum Event {
     Hotkeys(hotkeys::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
+    /// A screen picked in the tray's "Capture monitor" submenu, by connector name.
+    Monitor(String),
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -201,8 +254,7 @@ pub fn send(event: Event) {
     let _ = events().0.try_send(event);
 }
 
-/// The shell's own options. The settings crate, once there is one, loads and saves
-/// these: `Shell::options` is the single place they live, `set_options` applies them.
+/// The shell's own options, a copy of the settings: `set_options` applies and stores them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     /// Closing the window keeps the program in the tray (while a tray host has our icon).
@@ -221,24 +273,107 @@ pub struct Shell {
     /// What the Welcome tour edits that belongs to the settings crate.
     pub welcome: welcome::Prefs,
     dialog: Option<dialogs::Dialog>,
+    /// The open activity log and release notes: what they filter and show.
+    log: Option<gpui::Entity<logview::LogView>>,
+    notes: Option<gpui::Entity<notes::Notes>>,
+    /// The first-run dialogs latch themselves on close; one opened from Settings does not.
+    mark_seen: bool,
+    show_welcome: bool,
+    system_check_seen: bool,
+    /// The ScreenCast portal answers, asked when the Welcome tour opens.
+    recording_available: bool,
     step: usize,
     dialog_focus: gpui::FocusHandle,
+    /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
+    pub picked_monitor: Option<String>,
+    /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
+    /// not removed them since.
+    shortcuts_installed: bool,
+    /// The commands under the shortcut card are unfolded.
+    manual_open: bool,
+    toast: Option<Rc<dyn Fn(String, &mut App)>>,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
 }
 
 impl Global for Shell {}
 
+/// Puts what the shell changed in itself into the settings.
+pub(crate) fn save(cx: &mut App) {
+    let shell = cx.global::<Shell>();
+    let now = store::Stored {
+        options: shell.options.clone(),
+        prefs: shell.welcome.clone(),
+        show_welcome: shell.show_welcome,
+        system_check_seen: shell.system_check_seen,
+        shortcuts_installed: shell.shortcuts_installed,
+    };
+    settings::update(cx, |s| store::write(&now, s));
+}
+
+/// The settings changed, here or on a page: the shell's copy, the tray menu and the
+/// registered keys follow.
+fn follow_settings(cx: &mut App) {
+    let now = store::read(settings::get(cx));
+    let shell = cx.global_mut::<Shell>();
+    shell.welcome = now.prefs;
+    shell.show_welcome = now.show_welcome;
+    shell.system_check_seen = now.system_check_seen;
+    shell.shortcuts_installed = now.shortcuts_installed;
+    if shell.options != now.options {
+        set_options(now.options, cx);
+    }
+    hotkeys::sync(cx);
+    show_tray_icon(cx);
+}
+
+// The tray shows the picture Settings chose, tinted for the system's scheme.
+// shortcut: follows the scheme only when the settings change, not when the desktop
+// flips light and dark; observe the window appearance if that is missed.
+fn show_tray_icon(cx: &App) {
+    let dark = matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark);
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.set_icon(&settings::get(cx).tray_icon_path(), dark);
+    }
+}
+
 /// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
-    let options = Options { close_to_tray: true, autostart: autostart::enabled(), tray_hidden: Vec::new() };
+    // Only here, in the window process: a batch mode's stderr is its output.
+    unisic_log::install();
+    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit("quit") }).detach();
+    settings::update(cx, store::migrate);
+    let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
-    let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
+    let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"), cx);
     let (dialog, step) = dialogs::from_env();
-    let (welcome, dialog_focus) = (welcome::Prefs::default(), cx.focus_handle());
-    cx.set_global(Shell { options, hotkeys, tray_shown: false, welcome, dialog, step, dialog_focus, tray, handler: Rc::new(handler) });
+    cx.set_global(Shell {
+        options,
+        hotkeys,
+        tray_shown: false,
+        welcome,
+        dialog,
+        log: None,
+        notes: None,
+        mark_seen: false,
+        show_welcome,
+        system_check_seen,
+        recording_available: true,
+        step,
+        dialog_focus: cx.focus_handle(),
+        picked_monitor: None,
+        shortcuts_installed,
+        manual_open: false,
+        toast: None,
+        tray,
+        handler: Rc::new(handler),
+    });
+    cx.observe_global::<settings::Store>(follow_settings).detach();
+    show_tray_icon(cx);
+    dialogs::first_run(cx);
+    binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
@@ -247,10 +382,14 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Action(action) if action != Action::Quit && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
                 Event::Hotkeys(update) => {
-                    cx.global_mut::<Shell>().hotkeys.apply(update);
+                    hotkeys::applied(update, cx);
                     cx.refresh_windows();
                 }
                 Event::Tray(shown) => cx.global_mut::<Shell>().tray_shown = shown,
+                Event::Monitor(name) => {
+                    cx.global_mut::<Shell>().picked_monitor = Some(name);
+                    dispatch(Action::CaptureMonitor, cx);
+                }
             });
         }
     })
@@ -266,6 +405,19 @@ pub fn dispatch(action: Action, cx: &mut App) {
     cx.defer(move |cx| handler(action, cx));
 }
 
+/// Where the shell's own messages go: the window's toast.
+pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
+    cx.global_mut::<Shell>().toast = Some(Rc::new(show));
+}
+
+pub fn toast(text: impl Into<String>, cx: &mut App) {
+    let text = text.into();
+    match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
+        Some(show) => show(text, cx),
+        None => eprintln!("unisic-gpui: {text}"),
+    }
+}
+
 /// Applies changed options: writes or removes the autostart file, rebuilds the tray menu.
 pub fn set_options(options: Options, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
@@ -278,7 +430,16 @@ pub fn set_options(options: Options, cx: &mut App) {
         tray.set_hidden(&options.tray_hidden);
     }
     shell.options = options;
+    save(cx);
     cx.refresh_windows();
+}
+
+/// What the tray menu shows differently right now: recording, instant replay, the last
+/// region, the screens. Called by whoever owns those facts whenever they change.
+pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.set_dynamic(now);
+    }
 }
 
 /// Bindings by action, for callers that only show them.

@@ -2,13 +2,14 @@
 // that kills and reaps it on drop, so no exit path of a recording leaves one behind.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     env,
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 pub const MISSING: &str = "ffmpeg was not found on PATH; install it to record";
@@ -52,14 +53,35 @@ pub fn has_encoder(name: &str) -> bool {
 pub struct Child {
     child: process::Child,
     log: PathBuf,
+    name: &'static str,
 }
 
 impl Child {
     /// Runs ffmpeg with `args`; its stderr goes to `log`, read back when it fails.
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
-        command.args(["-y", "-nostats", "-loglevel", "error"]).args(args);
-        command.stdin(stdin).stdout(Stdio::null());
+        command.args(["-y", "-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::null());
+        Self::guard(command, "ffmpeg", stdin, log)
+    }
+
+    /// ffmpeg writing to a pipe: the decoded frames of a preview.
+    pub fn reader(args: &[String], log: &Path) -> Result<(Self, process::ChildStdout), String> {
+        let mut command = Command::new(find()?);
+        command.args(["-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::piped());
+        let mut child = Self::guard(command, "ffmpeg", Stdio::null(), log)?;
+        let out = child.child.stdout.take().ok_or("ffmpeg has no output pipe")?;
+        Ok((child, out))
+    }
+
+    /// Another helper from PATH (pw-record), under the same guard.
+    pub fn helper(program: &'static str, args: &[String], log: &Path) -> Result<Self, String> {
+        let mut command = Command::new(program);
+        command.args(args).stdout(Stdio::null());
+        Self::guard(command, program, Stdio::null(), log)
+    }
+
+    fn guard(mut command: Command, name: &'static str, stdin: Stdio, log: &Path) -> Result<Self, String> {
+        command.stdin(stdin);
         command.stderr(fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?);
         #[cfg(unix)]
         {
@@ -77,8 +99,8 @@ impl Child {
                 Ok(())
             });
         }
-        let child = command.spawn().map_err(|e| format!("ffmpeg could not be started: {e}"))?;
-        Ok(Self { child, log: log.into() })
+        let child = command.spawn().map_err(|e| format!("{name} could not be started: {e}"))?;
+        Ok(Self { child, log: log.into(), name })
     }
 
     pub fn stdin(&mut self) -> Option<process::ChildStdin> {
@@ -95,9 +117,9 @@ impl Child {
                 // The tail is where ffmpeg names what went wrong.
                 let lines: Vec<&str> = said.lines().rev().take(6).collect();
                 let tail = lines.into_iter().rev().collect::<Vec<_>>().join("; ");
-                Some(Err(format!("ffmpeg failed ({status}): {tail}")))
+                Some(Err(format!("{} failed ({status}): {tail}", self.name)))
             }
-            Err(e) => Some(Err(format!("waiting for ffmpeg: {e}"))),
+            Err(e) => Some(Err(format!("waiting for {}: {e}", self.name))),
         }
     }
 
@@ -114,10 +136,24 @@ impl Drop for Child {
     }
 }
 
-/// The lossless intermediate's codec, in the original's order of preference.
-pub fn lossless_args() -> Vec<String> {
-    let args: &[&str] = if has_encoder("libx264rgb") {
+/// Whether this ffmpeg knows -shortest_buf_duration (6.0 and later list it under "-h long").
+pub fn shortest_buf() -> bool {
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let Ok(ffmpeg) = find() else { return false };
+        let out = Command::new(ffmpeg).args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("-shortest_buf_duration"))
+    })
+}
+
+/// The lossless intermediate's codec, in the original's order of preference. `live`: fed
+/// in real time, where x264's frame threads would hold the first packet back and, with
+/// audio under -shortest, deadlock ffmpeg at the start.
+pub fn lossless_args(live: bool) -> Vec<String> {
+    let args: &[&str] = if has_encoder("libx264rgb") && live {
         &["-c:v", "libx264rgb", "-preset", "ultrafast", "-tune", "zerolatency", "-qp", "0"]
+    } else if has_encoder("libx264rgb") {
+        &["-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0"]
     } else if has_encoder("utvideo") {
         &["-c:v", "utvideo"]
     } else {
@@ -147,11 +183,126 @@ pub fn gif_palette_use(fps: u32, quality: u32) -> String {
 }
 
 /// The shareable encode of the intermediate: H.264 in MP4 or VP9 in WebM.
-pub fn video_args(webm: bool, quality_percent: u32) -> Vec<String> {
+/// Cuts the paused spans (seconds of file time) out of `input`, the same ranges from the
+/// picture and the sound so they stay in step, and restamps what is left without gaps.
+pub fn pause_excise_args(input: &str, output: &str, spans: &[(f64, f64)], has_audio: bool) -> Vec<String> {
+    let spans: Vec<&(f64, f64)> = spans.iter().filter(|(from, to)| to > from).collect();
+    let inside: Vec<String> = spans.iter().map(|(from, to)| format!("between(t,{from:.3},{to:.3})")).collect();
+    let shifts: Vec<String> = spans.iter().map(|(from, to)| format!("{:.3}/TB*gte(T,{to:.3})", to - from)).collect();
+    let keep = if inside.is_empty() { "1".to_string() } else { format!("not({})", inside.join("+")) };
+    let pts = if shifts.is_empty() { "PTS-STARTPTS".to_string() } else { format!("'PTS-STARTPTS-({})'", shifts.join("+")) };
+    let mut args: Vec<String> = ["-i", input, "-map", "0:v:0", "-vf", &format!("select='{keep}',setpts={pts}")].iter().map(|a| a.to_string()).collect();
+    // The intermediate's own codec again, so the cut changes no pixel.
+    args.extend(lossless_args(false));
+    if has_audio {
+        // Every track: a 0:a:0 here would drop the microphone from a paused recording with separate tracks.
+        args.extend(["-map", "0:a?", "-af", &format!("aselect='{keep}',asetpts={pts}"), "-c:a", "flac"].iter().map(|a| a.to_string()));
+    }
+    args.push(output.to_string());
+    args
+}
+
+const VAAPI_DEVICE: &str = "/dev/dri/renderD128";
+
+/// The ffmpeg encoder behind a hardware id: "nvenc", "vaapi", "av1-nvenc", "amf", "qsv".
+fn hw_codec(id: &str) -> &'static str {
+    match id {
+        "nvenc" => "h264_nvenc",
+        "vaapi" => "h264_vaapi",
+        "av1-nvenc" => "av1_nvenc",
+        "amf" => "h264_amf",
+        "qsv" => "h264_qsv",
+        _ => "",
+    }
+}
+
+/// FfmpegUtil::hardwareEncoderAvailable: this ffmpeg lists it (and VAAPI has its device).
+pub fn hw_available(id: &str) -> bool {
+    let codec = hw_codec(id);
+    !codec.is_empty() && encoders().contains(codec) && (id != "vaapi" || Path::new(VAAPI_DEVICE).exists())
+}
+
+/// FfmpegUtil::hardwareEncoderWorks: a listed encoder really encodes three frames here.
+/// A listing proves nothing (no such GPU, a driver mismatch, the session limit). Asked
+/// once per run; up to 8 s the first time, so never from the UI thread.
+pub fn hw_works(id: &str) -> bool {
+    static CACHE: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+    if let Some(known) = CACHE.lock().unwrap().get_or_insert_default().get(id) {
+        return *known;
+    }
+    // Probed outside the lock: two at once only find the same answer twice.
+    let works = hw_available(id) && probe_hw(id);
+    CACHE.lock().unwrap().get_or_insert_default().insert(id.to_string(), works);
+    works
+}
+
+fn probe_hw(id: &str) -> bool {
+    let Ok(ffmpeg) = find() else { return false };
+    let source = ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=0.1"];
+    let mut command = Command::new(ffmpeg);
+    command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    match id {
+        "vaapi" => command.args(["-vaapi_device", VAAPI_DEVICE]).args(source).args(["-vf", "format=nv12,hwupload"]),
+        "qsv" => command.args(source).args(["-vf", "format=nv12"]),
+        _ => command.args(source).args(["-pix_fmt", "yuv420p"]),
+    };
+    command.args(["-c:v", hw_codec(id), "-f", "null", "-"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let Ok(mut child) = command.spawn() else { return false };
+    let began = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    eprintln!("unisic-record: hardware encoder {id} is listed but does not encode here");
+                }
+                return status.success();
+            }
+            Ok(None) if began.elapsed() < Duration::from_secs(8) => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// GifRecorder::convertVideo's choice for the saved file: `choice` is Settings::videoEncoder
+/// ("auto", "software", "nvenc", "vaapi"). "auto" takes hardware that really works; an
+/// explicit choice is taken as it is. A WebM has only AV1 NVENC beside VP9.
+pub fn resolve_encoder(choice: &str, webm: bool) -> &'static str {
+    if webm {
+        return if choice != "software" && choice != "vaapi" && hw_works("av1-nvenc") { "av1-nvenc" } else { "software" };
+    }
+    match choice {
+        "nvenc" => "nvenc",
+        "vaapi" => "vaapi",
+        "auto" if hw_works("nvenc") => "nvenc",
+        "auto" if hw_works("vaapi") => "vaapi",
+        _ => "software",
+    }
+}
+
+/// The saved file's video encoder; `encoder` as `resolve_encoder` names it. A hardware
+/// one that is not listed falls back to software.
+pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String> {
     let crf = crf_from_percent(quality_percent).to_string();
+    let qp = crf_from_percent(quality_percent).clamp(1, 40).to_string();
     // 4:2:0 needs even sides; a region is whatever the user dragged.
-    let mut args = vec!["-vf".to_string(), "crop=trunc(iw/2)*2:trunc(ih/2)*2".to_string()];
-    let codec: Vec<&str> = if webm {
+    let even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+    let vaapi = !webm && encoder == "vaapi" && hw_available("vaapi");
+    let mut args = if vaapi {
+        strings(&["-vaapi_device", VAAPI_DEVICE, "-vf", &format!("{even},format=nv12,hwupload")])
+    } else {
+        strings(&["-vf", even])
+    };
+    let codec: Vec<&str> = if webm && encoder == "av1-nvenc" && hw_available("av1-nvenc") {
+        vec!["-c:v", "av1_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-pix_fmt", "yuv420p"]
+    } else if vaapi {
+        vec!["-c:v", "h264_vaapi", "-qp", &qp, "-movflags", "+faststart"]
+    } else if !webm && encoder == "nvenc" && hw_available("nvenc") {
+        vec!["-c:v", "h264_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    } else if webm {
         // realtime + cpu-used 5: the original measured a third of the time for no visible loss.
         vec!["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "realtime", "-cpu-used", "5", "-pix_fmt", "yuv420p", "-row-mt", "1"]
     } else if has_encoder("libx264") {
@@ -164,9 +315,30 @@ pub fn video_args(webm: bool, quality_percent: u32) -> Vec<String> {
     args
 }
 
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encoder_choice_and_fallback() {
+        // An explicit choice is taken as it is, and one this ffmpeg lacks still encodes in software.
+        assert_eq!((resolve_encoder("software", false), resolve_encoder("nvenc", false), resolve_encoder("vaapi", true)), ("software", "nvenc", "software"));
+        assert!(!hw_available("nope") && !hw_works("nope"));
+        let software = video_args(false, 50, "software");
+        assert_eq!(video_args(false, 50, "nope"), software);
+        assert!(software.iter().any(|a| a == "libx264" || a == "libopenh264"));
+        if hw_available("vaapi") {
+            let args = video_args(false, 50, "vaapi").join(" ");
+            assert!(args.contains("-vaapi_device") && args.contains("format=nv12,hwupload") && args.contains("h264_vaapi"), "{args}");
+        }
+        // What "auto" resolves to here must really encode.
+        let auto = resolve_encoder("auto", false);
+        assert!(auto == "software" || hw_works(auto));
+    }
 
     #[test]
     fn missing_ffmpeg_is_an_error_not_a_panic() {
@@ -177,6 +349,14 @@ mod tests {
     #[test]
     fn crf_scale_matches_the_original() {
         assert_eq!([0, 25, 50, 75, 100].map(crf_from_percent), [40, 30, 20, 10, 0]);
+    }
+
+    #[test]
+    fn pauses_are_cut_from_both_streams() {
+        let args = pause_excise_args("in.mkv", "out.mkv", &[(1.0, 2.5), (4.0, 4.0)], true);
+        assert!(args.contains(&"select='not(between(t,1.000,2.500))',setpts='PTS-STARTPTS-(1.500/TB*gte(T,2.500))'".to_string()), "{args:?}");
+        assert!(args.contains(&"aselect='not(between(t,1.000,2.500))',asetpts='PTS-STARTPTS-(1.500/TB*gte(T,2.500))'".to_string()));
+        assert!(!pause_excise_args("in.mkv", "out.mkv", &[(1.0, 2.5)], false).contains(&"-af".to_string()));
     }
 
     #[cfg(target_os = "linux")]

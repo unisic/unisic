@@ -1,6 +1,7 @@
 // Global hotkeys, after unisic/src/hotkeys and AppContext::defineHotkeys: KGlobalAccel
 // over D-Bus under KWin, the GlobalShortcuts portal elsewhere. The desktop's answer is
-// the truth: what it reports bound is what the settings show and what gets stored.
+// the truth: what it reports bound is what the settings show and what gets stored, in
+// the settings file under the original's hotkey names (`Action::setting`).
 //
 // Every binding starts unassigned: the original's default chords belong to the real
 // Unisic, which may run on the same desktop.
@@ -11,7 +12,8 @@
 
 use crate::{Action, keys};
 use gpui::{App, FocusHandle};
-use std::{collections::HashMap, path::PathBuf, sync::mpsc};
+use std::{collections::HashMap, sync::mpsc};
+use unisic_kit::settings;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backend {
@@ -54,41 +56,11 @@ enum Cmd {
     Set(Action, String),
 }
 
-/// Bindings are the one thing the shell stores itself: hotkeys.json next to the
-/// history, `{"capture-region": "Meta+Shift+F9"}`.
-fn store_path() -> Option<PathBuf> {
-    let dir = std::env::var_os("UNISIC_GPUI_DATA")
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|d| d.join(crate::APP_ID)))?;
-    Some(dir.join("hotkeys.json"))
-}
-
-fn load() -> HashMap<Action, String> {
-    let stored: HashMap<String, String> = store_path()
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
-    stored.into_iter().filter_map(|(id, keys)| Some((Action::from_id(&id)?, keys))).filter(|(_, k)| !k.is_empty()).collect()
-}
-
-fn save(bindings: &HashMap<Action, String>) {
-    let Some(path) = store_path() else { return };
-    let stored: HashMap<&str, &str> = bindings.iter().map(|(a, k)| (a.id(), k.as_str())).collect();
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
-        // Whole file or none: a torn write would read back as no bindings at all.
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&stored).unwrap_or_default())?;
-        std::fs::rename(tmp, &path)
-    });
-    if let Err(e) = written {
-        eprintln!("unisic-gpui: {}: {e}", path.display());
-    }
-}
-
 impl Hotkeys {
     /// `desktop` false binds nothing: the rows show the stored keys, disabled.
-    pub(crate) fn start(desktop: bool) -> Self {
-        let bindings = load();
+    pub(crate) fn start(desktop: bool, cx: &App) -> Self {
+        let stored = Action::HOTKEYS.into_iter().filter_map(|a| Some((a, settings::text(cx, a.setting()?))));
+        let bindings: HashMap<Action, String> = stored.filter(|(_, keys)| !keys.is_empty()).collect();
         #[cfg(target_os = "linux")]
         let tx = desktop.then(|| {
             let (tx, rx) = mpsc::channel();
@@ -108,19 +80,15 @@ impl Hotkeys {
         match update {
             Update::Backend(backend) => self.backend = backend,
             Update::Bound { action, keys, conflict } => {
-                let before = self.bindings.get(&action).cloned().unwrap_or_default();
                 if keys.is_empty() {
                     self.bindings.remove(&action);
                 } else {
-                    self.bindings.insert(action, keys.clone());
+                    self.bindings.insert(action, keys);
                 }
                 match conflict {
                     Some(text) => self.conflicts.insert(action, text),
                     None => self.conflicts.remove(&action),
                 };
-                if before != keys {
-                    save(&self.bindings);
-                }
             }
         }
     }
@@ -131,8 +99,11 @@ impl Hotkeys {
 
     /// The user's edit of one row. The row changes when the desktop answers.
     pub fn set(&self, action: Action, list: String) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Cmd::Set(action, list));
+        // No backend to ask (none on this desktop, or its thread gave up): the chord is
+        // stored as recorded, for the desktop shortcut stores to bind.
+        let sent = self.tx.as_ref().is_some_and(|tx| tx.send(Cmd::Set(action, list.clone())).is_ok());
+        if !sent {
+            crate::send(crate::Event::Hotkeys(Update::Bound { action, keys: list, conflict: None }));
         }
     }
 
@@ -140,6 +111,31 @@ impl Hotkeys {
     pub fn apply_all(&self) {
         for (&action, keys) in &self.bindings {
             self.set(action, keys.clone());
+        }
+    }
+}
+
+/// The desktop answered: the settings take what is bound now, which may be less than
+/// was asked for.
+pub(crate) fn applied(update: Update, cx: &mut App) {
+    let action = match &update {
+        Update::Bound { action, .. } => Some(*action),
+        Update::Backend(_) => None,
+    };
+    cx.global_mut::<crate::Shell>().hotkeys.apply(update);
+    if let Some((action, name)) = action.and_then(|a| Some((a, a.setting()?))) {
+        let keys = cx.global::<crate::Shell>().hotkeys.binding(action).to_owned();
+        settings::set(cx, name, keys);
+    }
+}
+
+/// The settings changed under the shell (an import, another row): binds what they name.
+pub(crate) fn sync(cx: &App) {
+    let hotkeys = &cx.global::<crate::Shell>().hotkeys;
+    for action in Action::HOTKEYS {
+        let wished = action.setting().map(|name| settings::text(cx, name)).unwrap_or_default();
+        if hotkeys.binding(action) != wished {
+            hotkeys.set(action, wished);
         }
     }
 }
@@ -264,6 +260,10 @@ mod linux {
         };
         // UNISIC_GPUI_HOTKEYS=portal takes the portal on a KDE desktop.
         let forced = std::env::var("UNISIC_GPUI_HOTKEYS").unwrap_or_default();
+        // "none" is a desktop with no way to bind a key, to try the shortcut stores on.
+        if forced == "none" {
+            return;
+        }
         // KGlobalAccel grabs keys only under KWin; elsewhere D-Bus activation starts a
         // daemon that registers everything and never fires. KWin's bus name counts as
         // well as the variable, which a systemd-started autostart does not have.
@@ -540,17 +540,12 @@ mod tests {
     #[test]
     fn the_desktops_answer_replaces_the_binding_and_the_conflict() {
         let mut h = Hotkeys { backend: Backend::None, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, tx: None };
-        // SAFETY: tests of this crate that read the variable set the same value.
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", std::env::temp_dir().join(format!("unisic-shell-test-{}", std::process::id()))) };
         let a = Action::CaptureRegion;
         h.apply(Update::Bound { action: a, keys: "F9".into(), conflict: Some("taken".into()) });
         assert_eq!((h.binding(a), h.conflicts.get(&a).map(String::as_str)), ("F9", Some("taken")));
-        assert_eq!(load().get(&a).map(String::as_str), Some("F9"));
         h.apply(Update::Bound { action: a, keys: String::new(), conflict: None });
         assert_eq!((h.binding(a), h.conflicts.get(&a)), ("", None));
-        assert!(load().is_empty());
         h.apply(Update::Backend(Backend::Portal));
         assert_eq!(h.backend, Backend::Portal);
-        let _ = std::fs::remove_dir_all(store_path().unwrap().parent().unwrap());
     }
 }

@@ -30,6 +30,14 @@ impl Reply {
     }
 }
 
+/// Whether windows can be looked up here at all: KWin is on the session bus.
+pub fn available() -> bool {
+    let dbus = Some("org.freedesktop.DBus");
+    Connection::session()
+        .and_then(|bus| bus.call_method(dbus, "/org/freedesktop/DBus", dbus, "NameHasOwner", &("org.kde.KWin",)))
+        .is_ok_and(|reply| reply.body().deserialize().unwrap_or(false))
+}
+
 /// The active window; with `pids`, the biggest normal window of those processes instead.
 /// When the active window belongs to `skip` (ourselves), the topmost other one.
 pub fn query(pids: &[u32], skip: Option<u32>) -> Result<WindowInfo, String> {

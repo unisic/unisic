@@ -7,3 +7,11 @@ edition.workspace = true
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-history = { path = "../unisic-history" }
+unisic-after = { path = "../unisic-after" }
+page-capture = { path = "../page-capture" }
+async-channel = "2"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+
+[dev-dependencies]
+# The headless test window, to press the page's controls in tests.
+gpui = { workspace = true, features = ["test-support"] }

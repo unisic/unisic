@@ -1,9 +1,10 @@
 // The first-run tour, after UWelcome.qml: seven steps over the whole window.
-// shortcut: step changes and the step dots do not animate, the capture card step has no
-// live UNotifPreview (the kit has none yet), and nothing latches "seen": it opens from
-// Settings only until the settings crate stores showWelcome.
+// shortcut: the capture card step has no live UNotifPreview (the kit has none yet), and a
+// new step fades in without the old one fading out.
 
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px};
+use std::time::Duration;
+use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
 use unisic_kit::kit::{Variant, button, disabled, shortcut_list, switch};
 use unisic_kit::theme::*;
@@ -11,9 +12,10 @@ use unisic_kit::theme::*;
 use crate::{Action, Shell, hotkeys};
 
 pub(crate) const STEPS: usize = 7;
+const DOT: Duration = Duration::from_millis(140);
+const FADE: Duration = Duration::from_millis(160);
 
-/// What the tour edits besides the shell's own options. The settings crate, once
-/// there is one, loads and saves these: this struct is the one place they live.
+/// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: usize,
@@ -59,17 +61,21 @@ const KEYS: [(Action, &str); 4] = [
 ];
 
 fn edit(cx: &mut App, f: impl FnOnce(&mut Shell)) {
-    f(cx.global_mut::<Shell>());
+    let shell = cx.global_mut::<Shell>();
+    f(shell);
+    crate::save(cx);
     cx.refresh_windows();
 }
 
 /// Next on the last step closes, like the "Start using Unisic" button.
 pub(crate) fn go(delta: isize, cx: &mut App) {
-    edit(cx, |s| match s.step.checked_add_signed(delta) {
-        Some(step) if step < STEPS => s.step = step,
-        Some(_) => s.dialog = None,
+    let shell = cx.global_mut::<Shell>();
+    match shell.step.checked_add_signed(delta) {
+        Some(step) if step < STEPS => shell.step = step,
+        Some(_) => return crate::dialogs::close(cx),
         None => {}
-    });
+    }
+    cx.refresh_windows();
 }
 
 fn title(text: &'static str, size: f32) -> Div {
@@ -253,6 +259,12 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             } else {
                 "Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless."
             }));
+            if !shell.recording_available {
+                add(div().p(px(SPACING_M)).rounded(px(RADIUS_M)).bg(rgb(SURFACE)).border_1().border_color(DIVIDER).child(
+                    sub("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected.")
+                        .text_size(px(FONT_S)),
+                ));
+            }
         }
         _ => {
             add(title("You're all set", 30.).text_center());
@@ -273,7 +285,11 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
 pub(crate) fn body(shell: &Shell) -> Div {
     let at = shell.step;
     let dots = (0..STEPS).map(move |i| {
-        div().h(px(8.)).w(px(if i == at { 20. } else { 8. })).rounded(px(4.)).bg(if i == at { rgb(ACCENT) } else { DIVIDER })
+        div()
+            .h(px(8.))
+            .rounded(px(4.))
+            .bg(if i == at { rgb(ACCENT) } else { DIVIDER.rgba() })
+            .ease_to(("welcome-dot", i), f32::from(u8::from(i == at)), DOT, OUT_CUBIC, |d, t| d.w(px(8. + 12. * t)))
     });
     let last = at == STEPS - 1;
     div()
@@ -294,7 +310,15 @@ pub(crate) fn body(shell: &Shell) -> Div {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell))),
+                // One tween walks from the old step's number to the new one's, so the
+                // distance left is the fade: a fresh id would start at its target.
+                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell)).ease_to(
+                    "welcome-step",
+                    at as f32,
+                    FADE,
+                    OUT_CUBIC,
+                    move |d, v| d.opacity(1. - (at as f32 - v).abs().min(1.)),
+                )),
         )
         .child(
             div()
@@ -327,7 +351,7 @@ pub(crate) fn body(shell: &Shell) -> Div {
                     .text_color(TEXT_TERTIARY)
                     .hover(|d| d.text_color(TEXT_SECONDARY))
                     .cursor_pointer()
-                    .on_click(|_, _, cx| edit(cx, |s| s.dialog = None))
+                    .on_click(|_, _, cx| crate::dialogs::close(cx))
                     .child("Skip setup"),
             )
         })

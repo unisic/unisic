@@ -13,22 +13,21 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, FocusHandle, Global, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
     SharedString, Window,
 };
 use image::RgbaImage;
 use std::{path::PathBuf, sync::Arc, time::Instant};
 use unisic_annotate::{Arrange, DEFAULT_COLOR, Item, Shape};
-use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY};
+use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY, rgb};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
     props::Action,
     tools::{Group, editor_group_of},
 };
 
-/// The Edit page's "Editor defaults", with the original's values. The page writes them
-/// (`EditPage::defaults`, set as the global when it renders) and every new editor reads them here; this is the one place a
-/// settings store has to feed once there is one.
+/// The Edit page's "Editor defaults": what every new editor starts with, read from
+/// the settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Defaults {
     pub layout: Layout,
@@ -47,11 +46,19 @@ impl Default for Defaults {
     }
 }
 
-impl Global for Defaults {}
-
 impl Defaults {
     pub fn get(cx: &App) -> Defaults {
-        cx.try_global::<Defaults>().copied().unwrap_or_default()
+        use unisic_kit::settings::{flag, int, text};
+        let d = Defaults::default();
+        let color = text(cx, "editorStrokeColor");
+        Defaults {
+            layout: Layout::ALL.into_iter().find(|l| l.id() == text(cx, "editorLayout")).unwrap_or(d.layout),
+            stroke_color: u32::from_str_radix(color.trim_start_matches('#'), 16).map_or(d.stroke_color, |c| c & 0xFFFFFF),
+            stroke_width: int(cx, "editorStrokeWidth") as f32,
+            text_size: int(cx, "editorFontSize") as f32,
+            reset_colors: flag(cx, "editorResetColors"),
+            reset_tools: flag(cx, "editorResetTools"),
+        }
     }
 }
 
@@ -879,13 +886,15 @@ fn record(path: PathBuf, image: RgbaImage, cx: &mut App) {
 
 /// The floating stage's backdrop: primary in the middle fading to backgroundDeep at three
 /// quarters of the radius, 450 x 300 and drawn four times as large, as the original has it.
+// shortcut: made when the window opens, so a theme switched while an editor is up shows in
+// its vignette only in the next editor. Rebuild on settings::observe if that matters.
 fn vignette() -> Arc<RenderImage> {
-    let channel = |c: u32, shift: u32| ((c >> shift) & 0xFF) as f32;
+    let (from, to) = (rgb(PRIMARY), rgb(BACKGROUND_DEEP));
     let image = RgbaImage::from_fn(450, 300, |x, y| {
         let t = (((x as f32 - 225.) / 225.).hypot((y as f32 - 150.) / 150.) / 0.75).min(1.);
-        let mix = |shift: u32| (channel(PRIMARY, shift) + (channel(BACKGROUND_DEEP, shift) - channel(PRIMARY, shift)) * t).round() as u8;
+        let mix = |from: f32, to: f32| ((from + (to - from) * t) * 255.).round() as u8;
         // BGRA, as the renderer takes it.
-        image::Rgba([mix(0), mix(8), mix(16), 255])
+        image::Rgba([mix(from.b, to.b), mix(from.g, to.g), mix(from.r, to.r), 255])
     });
     Arc::new(RenderImage::new([image::Frame::new(image)]))
 }
@@ -900,8 +909,12 @@ mod tests {
         let px = |x: usize, y: usize| {
             let bytes = v.as_bytes(0).expect("one frame");
             let i = (y * 450 + x) * 4;
-            u32::from_be_bytes([0, bytes[i + 2], bytes[i + 1], bytes[i]])
+            [bytes[i + 2], bytes[i + 1], bytes[i]]
         };
-        assert_eq!((px(225, 150), px(0, 0), px(449, 150)), (PRIMARY, BACKGROUND_DEEP, BACKGROUND_DEEP));
+        let of = |c: u32| {
+            let c = rgb(c);
+            [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8)
+        };
+        assert_eq!((px(225, 150), px(0, 0), px(449, 150)), (of(PRIMARY), of(BACKGROUND_DEEP), of(BACKGROUND_DEEP)));
     }
 }

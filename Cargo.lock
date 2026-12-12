@@ -5086,6 +5086,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-upload"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "dirs",
+ "image",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "url"
 version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

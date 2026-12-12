@@ -427,6 +427,32 @@ impl Render for Overlay {
                 )
                 .size_full(),
             )
+            // Mode frame: the mode colour between two contrast hairlines, so it shows over
+            // a light desktop and a dark one alike.
+            .child(div().absolute().inset_0().border_1().border_color(RECORD_FRAME_CONTRAST))
+            .child(div().absolute().inset(px(1.)).border_3().border_color(rgb(MODE_SHOT)))
+            .child(div().absolute().inset(px(4.)).border_1().border_color(RECORD_FRAME_CONTRAST))
+            .child(
+                div().absolute().top(px(8.)).left_0().right_0().flex().justify_center().child(
+                    div()
+                        .h(px(28.))
+                        .px(px(12.))
+                        .gap(px(6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(14.))
+                        .bg(REC_BADGE_BG)
+                        .border_1()
+                        .border_color(rgb(MODE_SHOT))
+                        .child(unisic_kit::kit::icon("region", 13.).text_color(rgb(MODE_SHOT)))
+                        .child(
+                            unisic_kit::kit::txt(12.)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(REC_BADGE_TEXT))
+                                .child("Screenshot"),
+                        ),
+                ),
+            )
     }
 }
 

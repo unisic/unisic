@@ -301,22 +301,22 @@ pub fn button(
                     .when(variant == Variant::Filled, |d| d.shadow(drop_shadow(alpha(ACCENT, 0.45 * 0.5), 3., 16.)))
                     .when(variant == Variant::Danger, |d| d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))),
             )
-            .when(!icon_name.is_empty(), |d| d.child(icon_scaled(icon_name, icon_size, scale).text_color(fg)))
-            // The unseen copy holds the layout; the seen one shrinks around its centre.
-            .when(!label.is_empty(), |d| {
-                d.child(
-                    div().relative().child(div().opacity(0.).child(label.clone())).child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(font * scale))
-                            .child(label),
-                    ),
-                )
-            })
+            // Unseen full-size content holds the layout; the seen copy over it shrinks
+            // around the button's centre, so an icon moves inward as well as shrinking.
+            .when(!icon_name.is_empty(), |d| d.child(div().flex_none().size(px(icon_size))))
+            .when(!label.is_empty(), |d| d.child(div().opacity(0.).child(label.clone())))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7. * scale))
+                    .text_size(px(font * scale))
+                    .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, icon_size * scale).text_color(fg)))
+                    .when(!label.is_empty(), |d| d.child(label)),
+            )
         })
 }
 

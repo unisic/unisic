@@ -11,6 +11,8 @@ pub(crate) struct Stored {
     /// Settings.h showWelcome and systemCheckSeen.
     pub show_welcome: bool,
     pub system_check_seen: bool,
+    /// Settings.h hotkeys/desktopShortcutsInstalled.
+    pub shortcuts_installed: bool,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -45,6 +47,7 @@ pub(crate) fn parse(text: &[u8]) -> Stored {
         },
         show_welcome: flag("show_welcome", true),
         system_check_seen: flag("system_check_seen", false),
+        shortcuts_installed: flag("shortcuts_installed", false),
     }
 }
 
@@ -58,6 +61,7 @@ pub(crate) fn text(s: &Stored) -> Vec<u8> {
         "ask_where_to_save": p.ask_where_to_save, "show_capture_popup": p.show_capture_popup,
         "popup_style": p.popup_style, "popup_corner": p.popup_corner,
         "show_welcome": s.show_welcome, "system_check_seen": s.system_check_seen,
+        "shortcuts_installed": s.shortcuts_installed,
     });
     serde_json::to_vec_pretty(&v).unwrap_or_default()
 }
@@ -93,9 +97,10 @@ mod tests {
         s.options.tray_hidden = vec![Action::Measure];
         s.prefs.popup_corner = 2;
         s.show_welcome = false;
+        s.shortcuts_installed = true;
         let back = parse(&text(&s));
         assert_eq!((back.options.close_to_tray, &back.options.tray_hidden, back.prefs.popup_corner), (false, &vec![Action::Measure], 2));
-        assert!(!back.show_welcome);
+        assert!(!back.show_welcome && back.shortcuts_installed);
         // An index from a newer build with more choices must not panic a combo.
         assert_eq!(parse(br#"{"theme": 99}"#).prefs.theme, crate::welcome::THEMES.len() - 1);
     }

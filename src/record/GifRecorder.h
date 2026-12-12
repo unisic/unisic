@@ -52,6 +52,12 @@ public:
 
     bool recording() const { return m_state != Idle; }
     SourceType sourceType() const { return m_source; } // valid while recording
+    // The screen a full-screen recording films when the frames it gets leave
+    // Unisic's own windows out, else null. KWin's native output stream hides
+    // the requesting process's windows; on Windows the direct grab honors
+    // WDA_EXCLUDEFROMCAPTURE (RecordBorderController_win.cpp). Through the
+    // portal or XShm everything on screen is filmed, a REC badge included.
+    QScreen *screenWithoutOwnWindows() const;
     bool instantReplayActive() const { return m_state != Idle && m_output == Replay; }
     // The longest clip the running ring can give (s), 0 when none runs: a
     // short ring keeps the length it started with, whatever the setting says now.

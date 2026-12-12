@@ -1239,7 +1239,7 @@ private:
     // frame only; the GNOME helper keeps its capped disc.
     void showRecordBorder(QRect physRegion, QScreen *screen, int countdown = 0,
                           bool countdownOnly = false,
-                          const QSize &countdownRef = QSize());
+                          const QSize &countdownRef = QSize(), bool badgeOnly = false);
     // Update the live frame's countdown number (in-process window via property,
     // XWayland helper via its stdin). 0 clears it as recording begins.
     void setRecordBorderCountdown(int n);

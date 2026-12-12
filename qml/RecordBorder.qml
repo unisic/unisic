@@ -97,6 +97,10 @@ Window {
     // REC badge. C++ tears this window down the moment recording begins, so a
     // persistent frame is neither drawn nor needed.
     property bool countdownOnly: false
+    // badgeOnly: a full-screen recording on a stream that leaves this window
+    // out (AppContext's GifRecorder::started handler). No frame, the badge at
+    // the top center of the screen.
+    property bool badgeOnly: false
 
     // Recorded-target size in logical px (the live stream's size — a window
     // recording's actual window). 0 = unknown, scale to the whole surface. The
@@ -116,7 +120,7 @@ Window {
 
     // Outer contrast line.
     Rectangle {
-        visible: !borderWindow.countdownOnly
+        visible: !borderWindow.countdownOnly && !borderWindow.badgeOnly
         x: regionX - borderWindow.bw - 1
         y: regionY - borderWindow.bw - 1
         width: regionW + 2 * (borderWindow.bw + 1)
@@ -128,7 +132,7 @@ Window {
     // Accent frame — its inner edge lands exactly on the region boundary, so the
     // stroke occupies only pixels outside the crop.
     Rectangle {
-        visible: !borderWindow.countdownOnly
+        visible: !borderWindow.countdownOnly && !borderWindow.badgeOnly
         x: regionX - borderWindow.bw
         y: regionY - borderWindow.bw
         width: regionW + 2 * borderWindow.bw
@@ -139,7 +143,7 @@ Window {
     }
     // Inner contrast line, hugging the region edge (still one pixel outside it).
     Rectangle {
-        visible: !borderWindow.countdownOnly
+        visible: !borderWindow.countdownOnly && !borderWindow.badgeOnly
         x: regionX - 1
         y: regionY - 1
         width: regionW + 2
@@ -209,14 +213,16 @@ Window {
         readonly property bool roomBelow: regionY + regionH + 6 + height <= borderWindow.height
         // Never in countdownOnly mode: that overlay is torn down at commit, so a
         // REC badge would only ever flash for one frame at the 3→0 transition.
-        visible: (roomAbove || roomBelow) && borderWindow.countdown <= 0
+        visible: (borderWindow.badgeOnly || roomAbove || roomBelow) && borderWindow.countdown <= 0
                  && !borderWindow.countdownOnly
         width: badgeRow.width + 14
         height: 28
         radius: 14
         color: Theme.recBadgeBg
-        x: Math.max(0, Math.min(borderWindow.width - width, regionX))
-        y: roomAbove ? regionY - height - 6 : regionY + regionH + 6
+        x: borderWindow.badgeOnly ? Math.round((borderWindow.width - width) / 2)
+                                  : Math.max(0, Math.min(borderWindow.width - width, regionX))
+        // 32 px: below a top panel's shadow, as the clip indicator sits.
+        y: borderWindow.badgeOnly ? 32 : roomAbove ? regionY - height - 6 : regionY + regionH + 6
 
         onXChanged: borderWindow.updateMask()
         onYChanged: borderWindow.updateMask()

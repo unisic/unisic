@@ -300,6 +300,12 @@ AppContext::AppContext(QObject *parent)
         // would be baked into the output.
         if (m_recorder->sourceType() == GifRecorder::Region && !m_pendingRecordRegion.isEmpty())
             showRecordBorder(m_pendingRecordRegion, m_pendingRecordScreen);
+        // A full-screen recording has no outside for a frame, so it gets the
+        // badge alone, and only where the frames leave our windows out: a badge
+        // the recording films would be in every frame of it.
+        else if (QScreen *s = m_recorder->screenWithoutOwnWindows())
+            showRecordBorder(QRect(QPoint(), s->geometry().size() * s->devicePixelRatio()), s, 0, false,
+                             QSize(), /*badgeOnly=*/true);
         // Our own window is in frame exactly like anything else: a recording
         // started from the Record page otherwise films the page that started it.
         // Here rather than at the trigger because the countdown renders as a
@@ -3706,11 +3712,14 @@ QStringList AppContext::recordBorderHelperArgs(QRect physRegion, QScreen *screen
 }
 
 void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdown,
-                                  bool countdownOnly, const QSize &countdownRef)
+                                  bool countdownOnly, const QSize &countdownRef, bool badgeOnly)
 {
     hideRecordBorder(); // retire any stale frame first (also clears the flag)
     if (!m_engine || !screen || physRegion.isEmpty() || !capRecordBorder())
         return; // capRecordBorder(): layer-shell, KWin trick, X11 or XWayland helper
+    // The helper is another process, which no stream leaves out.
+    if (badgeOnly && recordBorderViaHelper())
+        return;
     m_recordBorderCountdownOnly = countdownOnly;
     noteForceBlur();
 
@@ -3794,11 +3803,16 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
     ctx->setParent(win);
     borderCtl->setParent(win);
     borderCtl->setWindow(win);
+    if (badgeOnly && !borderCtl->hiddenFromCapture()) {
+        win->deleteLater(); // takes ctx and borderCtl with it
+        return;
+    }
     win->setScreen(screen);
     // An in-process frame is invisible to a replay ring on KWin's native
     // stream (KWin hides the requesting process's windows), so the ring paints
     // it into the clip itself. The helper is another process: KWin shows it.
-    if (!countdownOnly) {
+    // badgeOnly: no frame to paint, and the ring films that screen whole.
+    if (!countdownOnly && !badgeOnly) {
         if (QObject *theme = m_engine->singletonInstance<QObject *>(
                 QStringLiteral("Unisic.Kit"), QStringLiteral("Theme")))
             m_replay->setOwnFrame(physRegion, screen, theme->property("accent").value<QColor>(),
@@ -3809,6 +3823,7 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
     win->setProperty("countdown", countdown);
     // countdownOnly: no frame, no badge, number centered on the whole surface.
     win->setProperty("countdownOnly", countdownOnly);
+    win->setProperty("badgeOnly", badgeOnly);
     // Recorded-target size (logical px) the countdown disc scales to; 0 = whole
     // surface (position is unknowable on Wayland, so only the SIZE tracks it).
     win->setProperty("countdownRefW", countdownRef.width());

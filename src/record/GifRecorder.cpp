@@ -348,6 +348,16 @@ static qint64 monoNowNs()
     return qint64(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
 }
 
+QScreen *GifRecorder::screenWithoutOwnWindows() const
+{
+    if (m_source != Screen)
+        return nullptr;
+    // Runtime, not #ifdef: shared code stays free of platform blocks (AGENTS.md).
+    if (QGuiApplication::platformName() == QLatin1String("windows"))
+        return m_targetScreen.data();
+    return m_nativeStream ? m_castScreen.data() : nullptr;
+}
+
 void GifRecorder::setOwnFrame(const QRect &physLocal, QScreen *screen, const QColor &accent,
                               const QColor &contrast)
 {

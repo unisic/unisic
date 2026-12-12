@@ -8,8 +8,15 @@
 #include "RecordBorderController.h"
 
 #include <QCursor>
+#include <QDebug>
 #include <QQuickWindow>
 #include <QTimer>
+
+#include <windows.h>
+
+#ifndef WDA_EXCLUDEFROMCAPTURE
+#define WDA_EXCLUDEFROMCAPTURE 0x00000011
+#endif
 
 static void setClickThrough(QQuickWindow *win, bool on)
 {
@@ -22,6 +29,13 @@ RecordBorderController::RecordBorderController(QObject *parent) : QObject(parent
 void RecordBorderController::setWindow(QQuickWindow *win)
 {
     m_win = win;
+    // The frame and its badge are for the user, never for the file: a region
+    // frame sits outside the crop anyway, and a full-screen recording's badge
+    // would otherwise be in every frame. winId() creates the native window.
+    m_hiddenFromCapture =
+        SetWindowDisplayAffinity(reinterpret_cast<HWND>(win->winId()), WDA_EXCLUDEFROMCAPTURE);
+    if (!m_hiddenFromCapture)
+        qWarning("Record frame: cannot leave it out of captures (error %lu)", GetLastError());
 }
 
 void RecordBorderController::setInputRect(int x, int y, int w, int h)

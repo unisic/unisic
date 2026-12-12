@@ -96,6 +96,9 @@ enum Ctl {
     Task(&'static str),
     // Like Note, in the danger colour.
     Warn,
+    // UOverlayPreview: the capture overlay on a mock screen, in the mode the combo of
+    // the next row picked (which saves nothing).
+    OverlayPreview,
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -1103,6 +1106,21 @@ impl SettingsPage {
     fn row(&self, key: usize, r: &'static Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
             Ctl::Watermark(replay) => return self.watermark_preview(replay, r.label, window, cx).into_any_element(),
+            Ctl::OverlayPreview => {
+                let s = settings::get(cx);
+                let look = previews::Overlay {
+                    // The combo is the next row of the card.
+                    mode: self.picked.get(&(key + 1)).copied().unwrap_or(0),
+                    badge: s.overlay_mode_badge(),
+                    style: s.overlay_mode_style(),
+                    guides: s.selection_guides(),
+                    loupe: s.pixel_loupe(),
+                    toolbar: s.overlay_toolbar_position(),
+                    icon_size: s.overlay_icon_size(),
+                    custom_icons: s.editor_icon_style() == "custom",
+                };
+                return previews::overlay(&look, window).into_any_element();
+            }
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -2309,7 +2327,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture overlay",
         rows: &[
-            row("", "", "", Ctl::Preview(0.5, 0., MEDIA_BASE)),
+            row("", "", "", Ctl::OverlayPreview),
             row("", "Preview mode", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
             note(
                 "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",

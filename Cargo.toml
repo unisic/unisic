@@ -8,6 +8,10 @@ edition = "2024"
 [workspace.dependencies]
 gpui = "0.3.0"
 
+# Our gpui fork: 0.3.0 plus Window::with_paint_scale (a pressed button's scale).
+[patch.crates-io]
+gpui = { path = "../gpui/crates/gpui" }
+
 [package]
 name = "unisic-gpui"
 version.workspace = true

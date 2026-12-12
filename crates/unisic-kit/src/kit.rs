@@ -35,9 +35,6 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .text_color(rgb(TEXT_PRIMARY))
 }
 
-/// How much darker a filled control gets while pressed, as a `lighter` factor.
-const PRESSED: f32 = 0.88;
-
 pub fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
 }
@@ -253,10 +250,6 @@ pub fn button(
         Variant::Ghost => alpha(ACCENT, 0.14),
         _ => lighter(base, 1.12),
     };
-    let down = match variant {
-        Variant::Ghost => alpha(ACCENT, 0.26),
-        _ => lighter(base, PRESSED),
-    };
     // QML draws the border inside the width; gpui adds it, so the padding gives it back.
     let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
     let pad_x = (if compact { 14. } else { 20. }) - (if bordered { 1. } else { 0. });
@@ -303,7 +296,8 @@ pub fn button(
             d.child(icon(icon_name, icon_size).text_color(fg))
         })
         .when(!label.is_empty(), |d| d.child(label))
-        .press(id, 0., ANIM_FAST, move |d, _, h, p| d.bg(mix(mix(rest, hover, h), down, p)))
+        .fade(id, 0., ANIM_FAST, move |d, _, h| d.bg(mix(rest, hover, h)))
+        .pressed(0.04)
 }
 
 /// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`,
@@ -318,13 +312,8 @@ pub fn icon_button(
     let hover = alpha(ACCENT, 0.16);
     icon_button_face(id.clone(), icon_name, icon_size, active)
         .cursor_pointer()
-        .press(id, 0., ANIM_FAST, move |d, _, h, p| {
-            if active {
-                d.bg(mix(rgb(ACCENT), lighter(ACCENT, PRESSED), p))
-            } else {
-                d.bg(mix(mix(clear(hover), hover, h), alpha(ACCENT, 0.3), p))
-            }
-        })
+        .fade(id, 0., ANIM_FAST, move |d, _, h| if active { d } else { d.bg(mix(clear(hover), hover, h)) })
+        .pressed(0.08)
 }
 
 /// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
@@ -397,11 +386,11 @@ pub fn tool_chip(
         .when(enabled, |d| d.cursor_pointer())
         .child(icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })));
     let chip = if enabled { chip } else { disabled(chip, 0.35) };
-    chip.press(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h, p| {
-        let (h, p) = if enabled { (h, p) } else { (0., 0.) };
-        let down = if active { lighter(ACCENT, PRESSED) } else { alpha(ACCENT, 0.32) };
-        d.bg(mix(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18)), down, p)).when(h > 0., |d| d.child(hover_tip(tip, h)))
+    chip.fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+        let h = if enabled { h } else { 0. };
+        d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0., |d| d.child(hover_tip(tip, h)))
     })
+    .pressed(if enabled { 0.1 } else { 0. })
 }
 
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border

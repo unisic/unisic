@@ -100,7 +100,8 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
             dur,
             ease,
             hover: false,
-            apply: Some(Box::new(move |e, v, _, _| apply(e, v))),
+            depth: 0.,
+            apply: Some(Box::new(move |e, v, _| apply(e, v))),
         }
     }
 
@@ -113,25 +114,13 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         dur: Duration,
         apply: impl FnOnce(Self, f32, f32) -> Self + 'static,
     ) -> Animated<Self> {
-        self.press(id, target, dur, move |e, v, h, _| apply(e, v, h))
-    }
-
-    /// `fade` plus a third value that is 1 while the left button is held on the element
-    /// and fades there and back in animFast: a button's pressed shade.
-    fn press(
-        self,
-        id: impl Into<ElementId>,
-        target: f32,
-        dur: Duration,
-        apply: impl FnOnce(Self, f32, f32, f32) -> Self + 'static,
-    ) -> Animated<Self> {
-        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, apply: Some(Box::new(apply)) }
+        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)) }
     }
 }
 
 impl<E: IntoElement + 'static> AnimateExt for E {}
 
-type Apply<E> = Box<dyn FnOnce(E, f32, f32, f32) -> E>;
+type Apply<E> = Box<dyn FnOnce(E, f32, f32) -> E>;
 
 /// The element `ease_to` and `fade` return. Styling and listeners pass through to the
 /// wrapped element, so a call site chains on it as before.
@@ -142,7 +131,17 @@ pub struct Animated<E> {
     dur: Duration,
     ease: Ease,
     hover: bool,
+    depth: f32,
     apply: Option<Apply<E>>,
+}
+
+impl<E> Animated<E> {
+    /// QML's pressed `scale`: the element is drawn `depth` smaller around its centre while
+    /// the left button is held on it, easing with OutBack in animFast. Only after `fade`.
+    pub fn pressed(mut self, depth: f32) -> Self {
+        self.depth = depth;
+        self
+    }
 }
 
 struct AnimState {
@@ -154,7 +153,7 @@ struct AnimState {
 }
 
 impl<E: IntoElement + 'static> Element for Animated<E> {
-    type RequestLayoutState = (AnyElement, Rc<(Cell<bool>, Cell<bool>)>);
+    type RequestLayoutState = (AnyElement, Rc<(Cell<bool>, Cell<bool>)>, f32);
     type PrepaintState = Option<Hitbox>;
 
     fn id(&self) -> Option<ElementId> {
@@ -186,7 +185,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
             let press_to = f32::from(u8::from(s.pointer.1.get()));
             s.value.set(target, now, dur, ease);
             s.hover.set(hover_to, now, ANIM_FAST, LINEAR);
-            s.press.set(press_to, now, ANIM_FAST, LINEAR);
+            s.press.set(press_to, now, ANIM_FAST, OUT_BACK);
             let out = if calm {
                 (target, hover_to, press_to, s.pointer.clone())
             } else {
@@ -196,15 +195,15 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
                 (
                     s.value.value(now, dur, ease),
                     s.hover.value(now, ANIM_FAST, LINEAR),
-                    s.press.value(now, ANIM_FAST, LINEAR),
+                    s.press.value(now, ANIM_FAST, OUT_BACK),
                     s.pointer.clone(),
                 )
             };
             (out, s)
         });
         let apply = self.apply.take().expect("laid out once");
-        let mut el = apply(self.child.take().expect("laid out once"), v, h, p).into_any_element();
-        (el.request_layout(window, cx), (el, pointer))
+        let mut el = apply(self.child.take().expect("laid out once"), v, h).into_any_element();
+        (el.request_layout(window, cx), (el, pointer, 1. - self.depth * p))
     }
 
     fn prepaint(
@@ -212,7 +211,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        (el, _): &mut Self::RequestLayoutState,
+        (el, ..): &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Hitbox> {
@@ -226,13 +225,13 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        (el, pointer): &mut Self::RequestLayoutState,
+        bounds: Bounds<Pixels>,
+        (el, pointer, scale): &mut Self::RequestLayoutState,
         hitbox: &mut Option<Hitbox>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        el.paint(window, cx);
+        window.with_paint_scale(*scale, bounds.center(), |window| el.paint(window, cx));
         if let Some(hitbox) = hitbox.take() {
             // Content scrolled under a still pointer moves no mouse, so check here too.
             if hitbox.is_hovered(window) != pointer.0.get() {

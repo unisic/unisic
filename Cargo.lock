@@ -1616,8 +1616,6 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92c8921628e3982138048a3f759d156040a440ca299c99977a8472e4c311035c"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1631,12 +1629,12 @@ dependencies = [
  "futures",
  "getrandom 0.3.4",
  "gpui-macros",
- "gpui_http_client",
+ "gpui_http_client 0.3.0",
  "gpui_refineable",
- "gpui_scheduler",
+ "gpui_scheduler 0.3.0",
  "gpui_shared_string",
  "gpui_sum_tree",
- "gpui_util",
+ "gpui_util 0.3.0",
  "heapless",
  "icu_segmenter",
  "image",
@@ -1682,8 +1680,6 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "162fc413a9240af4af03d54e03eb4d0f27854334243891dbcb53bf4a50662dfe"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -1694,12 +1690,26 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0b133cb9d3240776386a31856e5d91c719bad71decc729a76a5ff71082aa902"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "gpui_http_client"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "futures",
+ "http",
+ "http-body",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "url",
 ]
 
 [[package]]
@@ -1754,7 +1764,7 @@ dependencies = [
  "etagere",
  "futures",
  "gpui",
- "gpui_util",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "image",
  "libc",
  "log",
@@ -1814,9 +1824,9 @@ dependencies = [
  "filedescriptor",
  "futures",
  "gpui",
- "gpui_http_client",
+ "gpui_http_client 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "gpui_renderer_wgpu",
- "gpui_util",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "libc",
  "log",
  "notify-rust",
@@ -1857,8 +1867,8 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform_apple",
- "gpui_scheduler",
- "gpui_util",
+ "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "image",
  "itertools",
  "log",
@@ -1889,10 +1899,10 @@ dependencies = [
  "console_error_panic_hook",
  "futures",
  "gpui",
- "gpui_http_client",
+ "gpui_http_client 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "gpui_renderer_wgpu",
- "gpui_scheduler",
- "gpui_util",
+ "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "js-sys",
  "log",
  "parking_lot",
@@ -1922,8 +1932,8 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_renderer_d3d11",
- "gpui_scheduler",
- "gpui_util",
+ "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "image",
  "itertools",
  "log",
@@ -1941,8 +1951,6 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "924741e3deba138f55e8801224f068d6a9c9c5241f05b641d29e1a5589f9c40f"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -1957,7 +1965,7 @@ dependencies = [
  "etagere",
  "find-msvc-tools",
  "gpui",
- "gpui_util",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "itertools",
  "log",
  "parking_lot",
@@ -1975,7 +1983,7 @@ dependencies = [
  "cosmic-text",
  "etagere",
  "gpui",
- "gpui_util",
+ "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "itertools",
  "js-sys",
  "log",
@@ -1990,6 +1998,19 @@ dependencies = [
  "web-sys",
  "wgpu",
  "zed-font-kit",
+]
+
+[[package]]
+name = "gpui_scheduler"
+version = "0.3.0"
+dependencies = [
+ "async-task",
+ "backtrace",
+ "flume",
+ "futures",
+ "parking_lot",
+ "rand 0.9.5",
+ "web-time",
 ]
 
 [[package]]
@@ -2011,8 +2032,6 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c978d41b4790e369ce7b8162a99d4a37eca58e289058caeef73f3d5fe1a2d4c"
 dependencies = [
  "schemars",
  "serde",
@@ -2022,11 +2041,19 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5cdf681a11f7069d6824434fc2a8e58fb24b3f65e69a1ffdc74142536e70d986"
 dependencies = [
  "heapless",
  "rayon",
+]
+
+[[package]]
+name = "gpui_util"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "rustc-hash 2.1.4",
+ "which",
 ]
 
 [[package]]

@@ -52,7 +52,7 @@ impl Page {
             Page::Capture => cx.new(|cx| page_capture::CapturePage::new(history.clone(), cx)).into(),
             Page::Record => cx.new(page_record::RecordPage::new).into(),
             Page::Clips => cx.new(page_clips::ClipsPage::new).into(),
-            Page::Edit => cx.new(page_edit::EditPage::new).into(),
+            Page::Edit => cx.new(|cx| page_edit::EditPage::new(history.clone(), cx)).into(),
             Page::History => cx.new(|cx| page_history::HistoryPage::new(history.clone(), cx)).into(),
             Page::Servers => cx.new(page_servers::ServersPage::new).into(),
             Page::Settings => cx.new(page_settings::SettingsPage::new).into(),

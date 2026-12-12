@@ -1274,6 +1274,24 @@ pub fn recent_strip(
     available: f32,
     lh: f32,
 ) -> Stateful<Div> {
+    recent_strip_on(id, title, list_name, empty, items, width, available, lh, |_, _, _| {})
+}
+
+/// `recent_strip` whose tiles and link do something: `open(Some(i))` for a click on item
+/// `i`, `open(None)` for "Open History".
+pub fn recent_strip_on(
+    id: impl Into<ElementId>,
+    title: &str,
+    list_name: &'static str,
+    empty: &'static str,
+    items: &[Recent],
+    width: f32,
+    available: f32,
+    lh: f32,
+    open: impl Fn(Option<usize>, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let open = Rc::new(open);
+    let (open_item, open_history) = (open.clone(), open);
     let spacing = 14.;
     // The GridView is one gap wider: a cell is the tile plus the gap after it.
     let view_w = width + spacing;
@@ -1294,6 +1312,10 @@ pub fn recent_strip(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(name.join(", "))
+                .on_click({
+                    let open = open_item.clone();
+                    move |_, window, cx| open(Some(i), window, cx)
+                })
                 .child(
                     div()
                         .relative()
@@ -1360,7 +1382,7 @@ pub fn recent_strip(
                 .items_center()
                 .justify_between()
                 .child(section_label(title))
-                .child(link("openHistory", "Open History")),
+                .child(link("openHistory", "Open History").on_click(move |_, window, cx| open_history(None, window, cx))),
         )
         .child(
             div()

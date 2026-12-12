@@ -24,8 +24,8 @@ pub struct CapturePage {
     strip_top: [f32; 1],
     destination: usize,
     busy: bool,
-    // The last capture: Ok(where it went) or Err(why not).
-    status: Option<Result<SharedString, SharedString>>,
+    // Why the last capture failed; a saved one shows up in Recent instead.
+    error: Option<SharedString>,
     // This session's captures, newest first: (file name, meta line).
     shots: Vec<(SharedString, SharedString)>,
 }
@@ -44,7 +44,7 @@ impl CapturePage {
             strip_top: [0.],
             destination: 0,
             busy: false,
-            status: None,
+            error: None,
             shots: Vec::new(),
         }
     }
@@ -90,14 +90,14 @@ impl CapturePage {
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.status = Some(match saved {
+                this.error = match saved {
                     Ok((path, w, h)) => {
                         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                         this.shots.insert(0, (name.into(), format!("Just now · {w}×{h}").into()));
-                        Ok(format!("Saved to {}", path.display()).into())
+                        None
                     }
-                    Err(e) => Err(e.into()),
-                });
+                    Err(e) => Some(e.into()),
+                };
                 cx.notify();
             });
         })
@@ -142,12 +142,11 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(match &self.status {
+                    .child(match &self.error {
                         None => txt(13.).text_color(TEXT_SECONDARY).child(
                             "Screenshots open in the editor, where you annotate, then save, copy or upload.",
                         ),
-                        Some(Ok(note)) => txt(13.).text_color(rgb(SUCCESS)).child(note.clone()),
-                        Some(Err(note)) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
+                        Some(note) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
                     }),
             )
             .child(

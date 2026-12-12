@@ -31,3 +31,9 @@ Run helper: /tmp/tools3-run.sh NAME "DRAW" [REGION] -> /tmp/tools3/NAME.png
    Editing: Drawing.editing, keys through edit_key (key_char), caret = typed '|' in the preview only.
    Not ported: font family/size/bold/italic/underline/outline/background props, caret movement, IME.
    DRAW: quoted text at the end of a text/callout entry.
+5. Measure (Shape::Measure{boxed}; font max(12, int(4w)) bold, plate rgba(23,21,59,220) r4 pad 5x3,
+   ticks max(8, 2.5w), label "N px · A°" at mid - half*1.8 or "W × H" centred; DRAW word \`box\`),
+   eyedropper (click sets Drawing.color from the frozen image), smart eraser (Shape::Erase, effects.rs
+   erase_patch: ring medians 3x5, MAD outlier bridging, Coons patch <= 192 px, stretched smooth).
+   Eraser: the Coons formula is the textbook one (the original's lines 3745+ were not read), and
+   there is no fast 1-row variant during the drag.

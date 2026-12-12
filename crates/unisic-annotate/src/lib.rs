@@ -47,6 +47,11 @@ pub enum Shape {
     /// While dragged the box is the source and `src` is None; placed, the box is the loupe
     /// showing `src` (left, top, right, bottom).
     Magnify { a: Point, b: Point, src: Option<[f32; 4]> },
+    /// A distance line with end ticks and a "px, degrees" label, or with `boxed` a box
+    /// labelled with its size.
+    Measure { a: Point, b: Point, boxed: bool },
+    /// The smart eraser: the box filled with the background around it.
+    Erase(Point, Point),
     /// Lines of bold text; `at` is the top-left, the first baseline one font size below.
     Text { at: Point, text: String },
     /// A bubble with a tail off its bottom left, its words wrapped and centred inside.
@@ -66,7 +71,7 @@ pub enum Snap {
 impl Shape {
     fn snap(&self) -> Snap {
         match self {
-            Shape::Line(..) | Shape::Arrow(..) => Snap::Angle,
+            Shape::Line(..) | Shape::Arrow(..) | Shape::Measure { .. } => Snap::Angle,
             Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Callout { .. } => Snap::Square,
             _ => Snap::Grid,
         }
@@ -77,7 +82,7 @@ impl Shape {
         match self {
             Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => Some((a, b)),
             Shape::Blur(a, b) | Shape::Pixelate(a, b) | Shape::Spotlight { a, b, .. } | Shape::Magnify { a, b, .. } => Some((a, b)),
-            Shape::Callout { a, b, .. } => Some((a, b)),
+            Shape::Callout { a, b, .. } | Shape::Measure { a, b, .. } | Shape::Erase(a, b) => Some((a, b)),
             _ => None,
         }
     }

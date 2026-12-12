@@ -22,6 +22,7 @@ pub enum Action {
     Color(u32),
     Width(f32),
     SpotRound(bool),
+    MeasureBox(bool),
 }
 
 type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -52,6 +53,7 @@ pub struct State<'a> {
     pub color: u32,
     pub width: f32,
     pub spot_round: bool,
+    pub measure_box: bool,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -205,13 +207,19 @@ fn divider() -> Div {
 /// With its size, for the pill's.
 fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32))> {
     let mut cells: Vec<(AnyElement, (f32, f32))> = Vec::new();
-    if tool == Tool::Spotlight {
-        let shape = |icon, label: &'static str, round: bool| {
+    // A two-way choice as a pair of chips: (icon, label) for off and for on.
+    let pair = |on: bool, chips: [(&'static str, &'static str); 2], action: fn(bool) -> Action| {
+        let chip = |i: usize| {
             let act = act.clone();
-            tool_chip(icon, ICON, label, state.spot_round == round).on_click(move |_, w, cx| act(Action::SpotRound(round), w, cx))
+            tool_chip(chips[i].0, ICON, chips[i].1, on == (i == 1)).on_click(move |_, w, cx| act(action(i == 1), w, cx))
         };
-        let chips = div().flex().gap(px(4.)).child(shape("line-rect", "Rectangle", false)).child(shape("line-ellipse", "Ellipse", true));
-        cells.push((chips.into_any_element(), (2. * CHIP + 4., CHIP)));
+        (div().flex().gap(px(4.)).child(chip(0)).child(chip(1)).into_any_element(), (2. * CHIP + 4., CHIP))
+    };
+    if tool == Tool::Spotlight {
+        cells.push(pair(state.spot_round, [("line-rect", "Rectangle"), ("line-ellipse", "Ellipse")], Action::SpotRound));
+    }
+    if tool == Tool::Measure {
+        cells.push(pair(state.measure_box, [("line-ruler", "Distance"), ("line-rect", "Size box")], Action::MeasureBox));
     }
     if tool.has_stroke() {
         let dots = SWATCHES.iter().enumerate().map(|(i, &c)| {

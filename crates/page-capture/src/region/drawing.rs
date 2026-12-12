@@ -21,6 +21,8 @@ pub(super) struct Drawing {
     pub width: f32,
     /// Whether a spotlight is an ellipse (spotlightShape).
     pub spot_round: bool,
+    /// Whether Measure draws a size box instead of a distance (measureMode).
+    pub measure_box: bool,
     /// The mark being dragged out, its screen and where it was pressed.
     current: Option<(usize, Point, Item)>,
     /// The text or callout being typed into, and its screen. Not a mark until committed.
@@ -31,7 +33,7 @@ pub(super) struct Drawing {
 
 impl Default for Drawing {
     fn default() -> Self {
-        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, current: None, editing: None, rev: 0 }
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, measure_box: false, current: None, editing: None, rev: 0 }
     }
 }
 
@@ -61,6 +63,7 @@ impl Session {
             Action::Color(c) => self.drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]),
             Action::Width(w) => self.drawing.width = w,
             Action::SpotRound(round) => self.drawing.spot_round = round,
+            Action::MeasureBox(boxed) => self.drawing.measure_box = boxed,
         }
         cx.notify();
     }
@@ -158,6 +161,19 @@ impl Session {
             Tool::Pixelate => Shape::Pixelate(p, p),
             Tool::Spotlight => Shape::Spotlight { a: p, b: p, round: self.drawing.spot_round },
             Tool::Magnify => Shape::Magnify { a: p, b: p, src: None },
+            Tool::Measure => Shape::Measure { a: p, b: p, boxed: self.drawing.measure_box },
+            Tool::SmartErase => Shape::Erase(p, p),
+            Tool::Eyedropper => {
+                // The pixel under the pointer becomes the colour every tool draws with.
+                let (x, y) = (p[0].floor() as usize, p[1].floor() as usize);
+                let i = (y * screen.size.0 as usize + x) * 4;
+                if x < screen.size.0 as usize
+                    && let Some(&[b, g, r, _]) = screen.image.as_bytes(0).and_then(|bytes| bytes.get(i..i + 4)?.as_array())
+                {
+                    self.drawing.color = Some([r, g, b, 255]);
+                }
+                return true;
+            }
             Tool::Callout => Shape::Callout { a: p, b: p, text: String::new() },
             Tool::Text => {
                 self.drawing.editing = Some((index, Item::new(Shape::Text { at: p, text: String::new() }, color, self.drawing.width)));
@@ -235,6 +251,7 @@ impl Overlay {
             color: u32::from_be_bytes([0, r, g, b]),
             width: s.drawing.width,
             spot_round: s.drawing.spot_round,
+            measure_box: s.drawing.measure_box,
         };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {

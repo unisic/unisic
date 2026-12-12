@@ -63,6 +63,30 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             stroke(pixmap, path, &paint, &round, at);
             text::draw_callout_text(pixmap, at, item);
         }
+        Shape::Measure { a, b, boxed } => {
+            let font = (w * 4.).floor().max(12.);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+            let len = dx.hypot(dy);
+            if len < 1. {
+                return;
+            }
+            if *boxed {
+                let frame = box_of(*a, *b).map(PathBuilder::from_rect).or_else(|| polyline(&[*a, *b]));
+                stroke(pixmap, frame, &paint, &round, at);
+                return label(pixmap, at, &format!("{} × {}", dx.abs().round(), dy.abs().round()), mid, font);
+            }
+            // A tick across each end, and the label beside the line, off its middle.
+            let tick = (w * 2.5).max(8.) / 2.;
+            let half = [dy / len * tick, -dx / len * tick];
+            let across = |p: Point| [[p[0] - half[0], p[1] - half[1]], [p[0] + half[0], p[1] + half[1]]];
+            for ends in [[*a, *b], across(*a), across(*b)] {
+                stroke(pixmap, polyline(&ends), &paint, &round, at);
+            }
+            // Counter-clockwise, -180 to 180: rising to the right is positive.
+            let angle = (-dy).atan2(dx).to_degrees().round() + 0.;
+            label(pixmap, at, &format!("{} px · {angle}°", len.round()), [mid[0] - half[0] * 1.8, mid[1] - half[1] * 1.8], font);
+        }
         Shape::Text { at: origin, text } => text::draw_text(pixmap, at, *origin, text, item.size, item.color),
         Shape::Step { at: c, n, source } => {
             let r = step_radius(item.size);
@@ -77,8 +101,16 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             let size = r.floor();
             text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
         }
-        Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } => {}
+        Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Erase(..) => {}
     }
+}
+
+/// Measure's label: white bold text on a dark rounded plate, centred on `center`.
+fn label(pixmap: &mut PixmapMut, at: Transform, text: &str, center: Point, size: f32) {
+    let [w, ascent, h] = text::measure(text, size);
+    let plate = sk::Rect::from_xywh(center[0] - w / 2. - 5., center[1] - h / 2. - 3., w + 10., h + 6.);
+    fill(pixmap, plate.and_then(|r| rounded_rect(r, 4., None)), &paint([23, 21, 59, 220]), at);
+    text::draw(pixmap, at, &[([center[0], center[1] - h / 2. + ascent], text)], size, [255; 4], true, false);
 }
 
 fn paint(c: Color) -> Paint<'static> {
@@ -448,6 +480,34 @@ mod tests {
         crate::fit_callout(&mut c, [0., 0., 400., 300.]);
         let Shape::Callout { a, b, .. } = c.shape else { unreachable!() };
         assert!(a[0] == 100. && b[1] == 184. && a[1] < 120. && b[0] >= 274. && b[0] <= 400. && a[1] >= 0., "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn measure_has_ticks_and_a_label() {
+        let plate = |p: [u8; 4]| p[2] > 40 && p[0] < 60;
+        let white = |p: [u8; 4]| p[1] > 180;
+        let img = painted(|_, _| 128, &[item(Shape::Measure { a: [10., 90.], b: [110., 90.], boxed: false }, 2.)]);
+        assert_eq!(px(&img, 13, 90), DEFAULT_COLOR);
+        assert_eq!((px(&img, 10, 87), px(&img, 110, 93)), (DEFAULT_COLOR, DEFAULT_COLOR), "the ticks");
+        // "100 px, 0 degrees" on its plate, 1.8 half ticks under a line drawn left to right.
+        assert!(ink(&img, [20, 88, 100, 108], plate) > 300 && ink(&img, [20, 88, 100, 108], white) > 40);
+        assert_eq!(ink(&img, [0, 0, 120, 80], plate), 0);
+        let boxed = painted(|_, _| 128, &[item(Shape::Measure { a: [10., 10.], b: [110., 100.], boxed: true }, 2.)]);
+        assert_eq!((px(&boxed, 10, 50), px(&boxed, 60, 100)), (DEFAULT_COLOR, DEFAULT_COLOR));
+        assert!(plate(px(&boxed, 40, 50)) && ink(&boxed, [30, 45, 90, 65], white) > 40, "the size in the middle");
+    }
+
+    #[test]
+    fn eraser_fills_with_the_background_around_it() {
+        // A ramp left to right with a dark blot in the middle, and one that pokes out of the box.
+        let blot = |x: u32, y: u32| if (50..70).contains(&x) && (50..110).contains(&y) { 10 } else { (60 + x) as u8 };
+        let img = painted(blot, &[item(Shape::Erase([40., 40.], [80., 80.]), 4.)]);
+        for (x, y) in [(41, 41), (60, 60), (60, 78), (78, 60)] {
+            let got = px(&img, x, y)[0];
+            assert!(got.abs_diff((60 + x) as u8) <= 3, "({x}, {y}) is {got}: the ramp goes on and the blot leaves no streak");
+        }
+        assert_eq!(px(&img, 60, 90)[0], 10, "outside the box nothing changes");
+        assert_eq!(px(&img, 30, 60)[0], 90);
     }
 
     #[test]

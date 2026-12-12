@@ -5,8 +5,7 @@ use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, Entity, FontWeight, ScrollHandle,
     SharedString, Stateful, Window, anchored, deferred, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all, rgb,
-};
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all, };
 use std::{path::Path, sync::Arc};
 use unisic_history::label;
 
@@ -778,7 +777,7 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY }))
+        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() }))
         .child(label)
 }
 

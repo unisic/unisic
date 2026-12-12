@@ -9,7 +9,7 @@ its subsystems one at a time.
 window, region with annotation tools, scrolling capture on KDE) with a capture history,
 and the screen can be recorded to MP4, WebM or GIF without sound (screen, region, window; KDE checked).
 Everything else on the pages is a faithful skeleton: the controls are there and respond, but the editor, uploads, global
-hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
+hotkeys are not behind them yet. Settings and themes are persisted. Do not use it in place of Unisic.
 
 ## Build and run
 
@@ -64,6 +64,8 @@ crates/unisic-kit       theme tokens and the shared controls (the QML kit's coun
 crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui dependency
 crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
                         dependency; the same rasterizer draws the preview and the file
+crates/unisic-settings  every setting, its file, import/export and the theme palettes, no
+                        gpui dependency
 crates/unisic-history   history list + thumbnails, no gpui dependency
 crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
                         one `dispatch` that tiles, tray, hotkeys and a second launch share
@@ -88,7 +90,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
-| Settings | persisted, export/import | controls drawn, nothing persisted |
+| Settings | persisted, export/import | persisted in one JSON file, export/import (also `--export-settings`, `--import-settings`); the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
@@ -98,7 +100,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu and the same rules for what shows (recording, replay, last region, a submenu of screens once something reports them); no menu icons, icon choice or recording badge. Autostart file `app.unisic.UnisicGpui.desktop`. Linux only. Stored in `shell.json` |
 | Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is stored in `shell.json` for the settings to pick up; no live card preview. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
-| Themes | nine palettes, system bridge, community themes | the default palette only |
+| Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the system theme reads KDE's kdeglobals only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
 | Packaging, self-update | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
 
@@ -143,8 +145,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
   shared with the rest of a KDE desktop while GPUI is linked into the binary, so do not
   assume this side wins until a release build has been compared.
-- **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
-  rather than by grapheme, the Settings search field is static, the Window tile
+- **Known defects:** Backspace deletes by `char`
+  rather than by grapheme, the Window tile
   captures the app's own window, a single monitor cannot be captured through the portal
   or GNOME, emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame, a control
@@ -191,7 +193,10 @@ backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_H
 `UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
 (an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]`
 opens that dialog and `UNISIC_GPUI_DIALOG=first-run` runs the first-run check, which a dev
-run otherwise skips.
+run otherwise skips. `UNISIC_GPUI_CONFIG` is the folder that holds `settings.json` and
+`themes/` (by default `~/.config/unisic-gpui`), `UNISIC_GPUI_VIDEOS` the default recordings
+folder, and `UNISIC_GPUI_SET="name=value;name=value"` changes settings at start by their
+original names, e.g. `themeName=light;imageQuality=80`.
 
 ## License
 

@@ -3,14 +3,14 @@
 // a time. The page owns the options and the selected index; the kit owns open/closed.
 use crate::{
     anim::{Tween, mix},
-    kit::icon,
+    kit::{icon, text_field},
     theme::*,
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementId, Entity, FocusHandle, Global, InteractiveElement, Interactivity, IntoElement,
-    KeyDownEvent, MouseButton, Pixels, RenderOnce, Role, ScrollHandle, Size, Stateful, StatefulInteractiveElement,
+    KeyDownEvent, MouseButton, Pixels, RenderOnce, Role, ScrollHandle, SharedString, Size, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Transformation, WeakEntity, Window, anchored, canvas, deferred, div, point,
-    prelude::*, px, radians, rgb, size, Rgba,
+    prelude::*, px, radians, size, Rgba,
 };
 use std::{f32::consts::PI, rc::Rc, time::Instant};
 
@@ -86,6 +86,10 @@ pub struct ComboState {
     highlight: Option<usize>,
     scroll: ScrollHandle,
     dev_open: bool,
+    // The number being typed into a value combo's Custom field, and how many times
+    // the list has opened: each opening starts with an empty field.
+    typed: String,
+    opens: usize,
 }
 
 impl ComboState {
@@ -104,6 +108,8 @@ impl ComboState {
             field: Bounds::default(),
             highlight: None,
             scroll: ScrollHandle::new(),
+            typed: String::new(),
+            opens: 0,
             // UNISIC_GPUI_OPEN=<element id, e.g. video-quality or combo-1002003> opens that list once it is laid out.
             dev_open: std::env::var("UNISIC_GPUI_OPEN").is_ok_and(|v| v == id.to_string()),
         }
@@ -128,12 +134,18 @@ fn set_open(state: &Entity<ComboState>, open: bool, selected: usize, cx: &mut Ap
         s.above = None;
         if open {
             s.scroll.scroll_to_item(selected);
+            s.typed.clear();
+            s.opens += 1;
         }
         cx.notify();
     });
 }
 
 type OnSelect = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
+type OnCustom = Rc<dyn Fn(i32, &mut Window, &mut App)>;
+
+// The Custom field's row under the presets: a divider, the field and the gaps around them.
+const CUSTOM_H: f32 = 46.;
 
 /// The closed field plus its list; build it with `combo_box`.
 #[derive(IntoElement)]
@@ -144,6 +156,7 @@ pub struct ComboBox {
     selected: usize,
     on_select: Option<OnSelect>,
     face: Option<Face>,
+    custom: Option<(SharedString, OnCustom)>,
 }
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
@@ -175,6 +188,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         selected,
         on_select: None,
         face: None,
+        custom: None,
     }
 }
 
@@ -182,6 +196,15 @@ impl ComboBox {
     /// Called with the index the user picked, from the list or with Up and Down.
     pub fn on_select(mut self, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(f));
+        self
+    }
+
+    /// Makes this a UValueCombo: the field shows `text` (the value itself, which need
+    /// not be a preset), `selected` is the nearest preset, and a "Custom…" field under
+    /// the presets takes any whole number. `on_custom` gets it on Enter or on a click
+    /// away and clamps it; it is never added to the presets.
+    pub fn value(mut self, text: impl Into<SharedString>, on_custom: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
+        self.custom = Some((text.into(), Rc::new(on_custom)));
         self
     }
 
@@ -218,6 +241,21 @@ pub fn assign<T: 'static>(
     })
 }
 
+// Applies the number in the Custom field, if the field has the focus and holds one.
+fn commit_custom(state: &Entity<ComboState>, on_custom: &Option<OnCustom>, window: &mut Window, cx: &mut App) -> bool {
+    let s = state.read(cx);
+    // The field's first Escape leaves it, and that drops the number.
+    if s.focus.is_focused(window) || !s.focus.contains_focused(window, cx) {
+        return false;
+    }
+    let (Some(f), Ok(v)) = (on_custom, s.typed.trim().parse::<i32>()) else {
+        return false;
+    };
+    set_open(state, false, 0, cx);
+    f(v, window, cx);
+    true
+}
+
 fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, window: &mut Window, cx: &mut App) {
     set_open(state, false, 0, cx);
     if let Some(f) = on_select {
@@ -227,7 +265,11 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom } = self;
+        let (value_text, on_custom) = match custom {
+            Some((t, f)) => (Some(t), Some(f)),
+            None => (None, None),
+        };
         let state = window.use_keyed_state(id.clone(), cx, |_, cx| ComboState::new(&id, cx));
         if state.read(cx).dev_open && state.read(cx).field != Bounds::default() {
             state.update(cx, |s, _| s.dev_open = false);
@@ -243,7 +285,8 @@ impl RenderOnce for ComboBox {
         let viewport = window.viewport_size();
         let len = options.len();
         let calm = cx.reduce_motion();
-        let want_h = (len as f32 * ROW_H + 2. * LIST_PAD).min(LIST_MAX_H);
+        let custom_h = if on_custom.is_some() { CUSTOM_H } else { 0. };
+        let want_h = (len as f32 * ROW_H + 2. * LIST_PAD + custom_h).min(LIST_MAX_H);
         let (open, shown, hover, ring, place) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
                 s.keyboard = keyboard_now;
@@ -267,13 +310,15 @@ impl RenderOnce for ComboBox {
         let key_state = state.clone();
         let hover_state = state.clone();
         let key_select = on_select.clone();
-        let text = options.get(selected).copied().unwrap_or("");
+        let text: SharedString = value_text.clone().unwrap_or_else(|| options.get(selected).copied().unwrap_or("").into());
+        let key_custom = on_custom.clone();
+        let spinner = on_custom.is_some();
         let base = base
             .track_focus(&focus)
             .bg(mix(rgb(SURFACE_HI), rgb(TERTIARY), hover))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
-                None => if open { rgb(ACCENT) } else { DIVIDER },
+                None => if open { rgb(ACCENT) } else { DIVIDER.rgba() },
             })
             .on_hover(move |&h, _, cx| {
                 hover_state.update(cx, |s, cx| {
@@ -299,9 +344,20 @@ impl RenderOnce for ComboBox {
                 }
                 let s = key_state.read(cx);
                 let (open, highlight) = (s.open, s.highlight);
+                if !s.focus.is_focused(window) {
+                    // The keys are the Custom field's; Enter applies what it holds.
+                    if e.keystroke.key == "enter" && commit_custom(&key_state, &key_custom, window, cx) {
+                        let focus = key_state.read(cx).focus.clone();
+                        window.focus(&focus, cx);
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                // Closed, a value combo is a spinner: Up raises the value.
+                let turn = if spinner && !open { -1 } else { 1 };
                 let step = match e.keystroke.key.as_str() {
-                    "up" => -1,
-                    "down" => 1,
+                    "up" => -turn,
+                    "down" => turn,
                     "pageup" if open => -10,
                     "pagedown" if open => 10,
                     "home" if open => isize::MIN,
@@ -391,6 +447,8 @@ impl RenderOnce for ComboBox {
         let rows = options.iter().enumerate().map(|(ix, &label)| {
             let row_state = list_state.clone();
             let row_select = on_select.clone();
+            // A value combo ticks the preset that is the value, none for a custom one.
+            let ticked = ix == selected && value_text.as_ref().is_none_or(|t| t.as_ref() == label);
             div()
                 .id(ix)
                 .h(px(ROW_H))
@@ -421,7 +479,7 @@ impl RenderOnce for ComboBox {
                     div()
                         .size(px(15.))
                         .flex_none()
-                        .when(ix == selected, |d| d.child(icon("checkmark", 15.).text_color(rgb(ACCENT)))),
+                        .when(ticked, |d| d.child(icon("checkmark", 15.).text_color(rgb(ACCENT)))),
                 )
         });
         let list = div()
@@ -442,16 +500,31 @@ impl RenderOnce for ComboBox {
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .on_scroll(|_, _, cx| cx.stop_propagation())
             })
+            .flex()
+            .flex_col()
+            .gap(px(6.))
             .child(
                 div()
                     .id("rows")
-                    .size_full()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .children(rows),
-            );
+            )
+            .when(on_custom.is_some(), |d| {
+                let typed_state = state.clone();
+                d.child(div().w_full().h(px(1.)).flex_none().bg(DIVIDER)).child(
+                    text_field(("custom", state.read(cx).opens), "", "Custom…", "")
+                        .w_full()
+                        .h(px(34.))
+                        .flex_none()
+                        .on_change(move |t, _, cx| typed_state.update(cx, |s, _| s.typed = t.to_owned())),
+                )
+            });
         let close_state = state.clone();
         let wheel_state = state.clone();
         // QML's outsideCatcher: a press anywhere else closes the list and goes no
@@ -461,8 +534,11 @@ impl RenderOnce for ComboBox {
             .w(viewport.width)
             .h(viewport.height)
             .when(open, |d| {
-                d.on_any_mouse_down(move |_, _, cx| {
-                    set_open(&close_state, false, 0, cx);
+                d.on_any_mouse_down(move |_, window, cx| {
+                    // A number typed and then left by clicking elsewhere is applied too.
+                    if !commit_custom(&close_state, &on_custom, window, cx) {
+                        set_open(&close_state, false, 0, cx);
+                    }
                     cx.stop_propagation();
                 })
                 .on_scroll(move |_, _, cx| set_open(&wheel_state, false, 0, cx))
@@ -530,5 +606,64 @@ mod tests {
         assert_eq!(walk(Some(5), 3, isize::MIN, 7), Some(0));
         assert_eq!(walk(None, 3, isize::MAX, 7), Some(6));
         assert_eq!(walk(None, 0, 1, 0), None);
+    }
+
+    struct Lengths {
+        value: i32,
+    }
+
+    impl Render for Lengths {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pick = cx.listener(|this, ix: &usize, _, cx| {
+                this.value = [10, 30][*ix];
+                cx.notify();
+            });
+            let custom = cx.listener(|this, v: &i32, _, cx| {
+                this.value = *v;
+                cx.notify();
+            });
+            div().size_full().child(
+                combo_box("length", &["10 s", "30 s"], if self.value < 20 { 0 } else { 1 })
+                    .value(format!("{} s", self.value), move |v, window, cx| custom(&v, window, cx))
+                    .on_select(pick)
+                    .w(px(130.)),
+            )
+        }
+    }
+
+    // The field is 130 by 40 at the window's origin; the list opens 6 px under it:
+    // two 34 px presets from y 52, then the divider and the Custom field from y 133.
+    #[gpui::test]
+    fn value_combo_takes_a_preset_and_a_typed_number(cx: &mut gpui::TestAppContext) {
+        use gpui::Modifiers;
+        cx.update(crate::kit::bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, _| Lengths { value: 45 });
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        let value = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.value);
+        cx.simulate_click(at(60., 20.), Modifiers::default());
+        cx.simulate_click(at(60., 100.), Modifiers::default());
+        assert_eq!(value(cx), 30);
+
+        // Typed and applied with Enter; a space in the field is not the list's Space.
+        cx.simulate_click(at(60., 20.), Modifiers::default());
+        cx.simulate_click(at(60., 150.), Modifiers::default());
+        cx.simulate_input("45");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(value(cx), 45);
+
+        // Typed and left by a click elsewhere: applied too. Each opening starts empty.
+        cx.simulate_click(at(60., 20.), Modifiers::default());
+        cx.simulate_click(at(60., 150.), Modifiers::default());
+        cx.simulate_input("7");
+        cx.simulate_click(at(400., 400.), Modifiers::default());
+        assert_eq!(value(cx), 7);
+
+        // Escape leaves the field and drops the number; closed, Up raises the value.
+        cx.simulate_click(at(60., 20.), Modifiers::default());
+        cx.simulate_click(at(60., 150.), Modifiers::default());
+        cx.simulate_input("99");
+        cx.simulate_keystrokes("escape");
+        cx.simulate_click(at(400., 400.), Modifiers::default());
+        assert_eq!(value(cx), 7);
     }
 }

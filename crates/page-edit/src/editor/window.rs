@@ -7,10 +7,9 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, FocusHandle, FontWeight, Global, Image, ImageFormat,
+    AnyElement, App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, DispatchPhase, Div, FocusHandle, FontWeight, Image, ImageFormat,
     KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, ScrollDelta,
-    ScrollEvent, SharedString, Window, canvas, div, fill, outline, point, prelude::*, px, relative, rgb,
-};
+    ScrollEvent, SharedString, Window, canvas, div, fill, outline, point, prelude::*, px, relative, };
 use image::RgbaImage;
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 use unisic_kit::{kit::*, theme::*};
@@ -46,9 +45,8 @@ impl Layout {
     }
 }
 
-/// The Edit page's "Editor defaults", with the original's values. The page writes them
-/// (`EditPage::defaults`, set as the global when it renders) and every new editor reads them here; this is the one place a
-/// settings store has to feed once there is one.
+/// The Edit page's "Editor defaults": what every new editor starts with, read from
+/// the settings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Defaults {
     pub layout: Layout,
@@ -67,11 +65,19 @@ impl Default for Defaults {
     }
 }
 
-impl Global for Defaults {}
-
 impl Defaults {
     pub fn get(cx: &App) -> Defaults {
-        cx.try_global::<Defaults>().copied().unwrap_or_default()
+        use unisic_kit::settings::{flag, int, text};
+        let d = Defaults::default();
+        let color = text(cx, "editorStrokeColor");
+        Defaults {
+            layout: Layout::ALL.into_iter().find(|l| l.id() == text(cx, "editorLayout")).unwrap_or(d.layout),
+            stroke_color: u32::from_str_radix(color.trim_start_matches('#'), 16).map_or(d.stroke_color, |c| c & 0xFFFFFF),
+            stroke_width: int(cx, "editorStrokeWidth") as f32,
+            text_size: int(cx, "editorFontSize") as f32,
+            reset_colors: flag(cx, "editorResetColors"),
+            reset_tools: flag(cx, "editorResetTools"),
+        }
     }
 }
 
@@ -810,7 +816,7 @@ impl Editor {
                     })),
                 )
             }))
-            .child(txt(FONT_S + 1.).text_color(if refused { rgb(DANGER) } else { TEXT_SECONDARY }).child(text))
+            .child(txt(FONT_S + 1.).text_color(if refused { rgb(DANGER) } else { TEXT_SECONDARY.rgba() }).child(text))
             .child(
                 div()
                     .flex()

@@ -7,17 +7,10 @@ pub mod cli;
 pub mod session;
 
 use page_capture::{Art, tile_art};
-use unisic_kit::{kit::*, theme::*};
-use gpui::{ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px, rgb};
+use unisic_kit::{kit::*, settings, theme::*};
+use gpui::{ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px};
 use session::{Kind, Request};
 use unisic_record::{Options, Output, Phase, source::Backend};
-
-const FPS_VALUES: [u32; 4] = [15, 30, 45, 60];
-
-/// The number a combo entry starts with: "30 s", "50%".
-fn leading_number(entry: &str) -> u32 {
-    entry.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0)
-}
 
 /// UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
 /// recording when the page opens; the seconds replace the page's duration limit.
@@ -79,17 +72,6 @@ const GIFS: [(&str, &str, &str); 5] = [
 ];
 
 pub struct RecordPage {
-    // QML trzyma tryb w App.settings.recordPageMode, bo Loader niszczy strone; tu tylko stan widoku.
-    mode: usize,
-    format: usize,
-    video_fps: usize,
-    gif_fps: usize,
-    cursor: bool,
-    gif_quality: usize,
-    gif_max: usize,
-    video_quality: usize,
-    video_max: usize,
-    replay: usize,
     strip_top: [f32; 1],
     /// What the last recording ended with: the saved file, or why there is none.
     note: Option<Result<SharedString, SharedString>>,
@@ -100,41 +82,27 @@ impl RecordPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        // Domyslne wartosci z unisic/src/Settings.h: mp4, 30 i 15 FPS, wszystkie przelaczniki wylaczone.
-        Self {
-            mode: 0,
-            format: 0,
-            video_fps: 1,
-            gif_fps: 0,
-            cursor: false,
-            gif_quality: 2,
-            gif_max: 4,
-            video_quality: 2,
-            video_max: 0,
-            replay: 2,
-            strip_top: [0.],
-            note: None,
-            dev: dev_request(),
-        }
+        Self { strip_top: [0.], note: None, dev: dev_request() }
     }
 
-    /// The inspector's choices as the recorder takes them.
-    fn options(&self) -> Options {
+    /// The recording settings as the recorder takes them.
+    fn options(cx: &Context<Self>) -> Options {
+        let int = |name| settings::int(cx, name).max(0) as u32;
         Options {
-            gif_fps: FPS_VALUES[self.gif_fps],
-            gif_quality: self.gif_quality as u32,
-            gif_max_secs: leading_number(GIF_MAX[self.gif_max]),
-            video_fps: FPS_VALUES[self.video_fps],
-            video_format: if self.format == 1 { Output::WebM } else { Output::Mp4 },
-            video_quality_percent: leading_number(VIDEO_QUALITY[self.video_quality]),
-            video_max_secs: leading_number(VIDEO_MAX[self.video_max]),
-            include_cursor: self.cursor,
+            gif_fps: int("gifFps"),
+            gif_quality: int("gifQuality"),
+            gif_max_secs: int("gifMaxDurationSec"),
+            video_fps: int("videoFps"),
+            video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
+            video_quality_percent: int("videoQualityPercent"),
+            video_max_secs: int("videoMaxDurationSec"),
+            include_cursor: settings::flag(cx, "includeCursor"),
         }
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
-        let mut options = self.options();
-        let output = if self.mode == 1 { Output::Gif } else { options.video_format };
+        let mut options = Self::options(cx);
+        let output = if settings::int(cx, "recordPageMode") == 1 { Output::Gif } else { options.video_format };
         if let Some(secs) = limit {
             (options.gif_max_secs, options.video_max_secs) = (secs, secs);
         }
@@ -173,30 +141,31 @@ impl RecordPage {
         });
     }
 
-    fn switch_row(
-        id: &'static str,
-        label: &'static str,
-        sub: &'static str,
-        on: bool,
-        field: fn(&mut Self) -> &mut bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let switch = mini_switch(id, on).aria_label(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            let f = field(this);
-            *f = !*f;
-            cx.notify();
-        }));
+    // A switch over the bool setting `name`.
+    fn switch_row(id: &'static str, label: &'static str, sub: &'static str, name: &'static str, cx: &mut Context<Self>) -> Div {
+        let switch = mini_switch(id, settings::flag(cx, name))
+            .aria_label(label)
+            .on_click(|_: &ClickEvent, _, cx| settings::toggle(cx, name));
         inspector_row(label, sub, switch)
     }
+}
+
+// A SegmentedControl over the four frame rates, lit on the one nearest the stored rate.
+fn fps(id: &'static str, name: &'static str, cx: &mut Context<RecordPage>) -> impl IntoElement + use<> {
+    segmented(id, &FPS, Some(settings::nearest(&FPS, settings::int(cx, name))), move |ix: &usize, _, cx| {
+        settings::set(cx, name, settings::number(FPS[*ix]))
+    })
+    .aria_label("Frame rate")
 }
 
 impl Render for RecordPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some((gif, kind, limit, backend)) = self.dev.take() {
-            self.mode = gif as usize;
+            settings::set(cx, "recordPageMode", gif as i32);
             cx.defer_in(window, move |this, window, cx| this.record(kind, limit, backend, window, cx));
         }
-        let gif = self.mode == 1;
+        // The mode lives in the settings (recordPageMode), so it is the same after a restart.
+        let gif = settings::int(cx, "recordPageMode") == 1;
         let status = session::status(cx);
         let idle = status.is_none();
         let (page_w, page_h) = page_size(window);
@@ -231,14 +200,13 @@ impl Render for RecordPage {
                 segmented(
                     "mode",
                     &["Video", "GIF"],
-                    Some(self.mode),
-                    cx.listener(|this, ix: &usize, _, cx| {
+                    Some(gif as usize),
+                    |ix: &usize, _, cx| {
                         // The mode names what the running recording saves; it stays put until that ends.
                         if session::status(cx).is_none() {
-                            this.mode = *ix;
-                            cx.notify();
+                            settings::set(cx, "recordPageMode", *ix as i32);
                         }
-                    }),
+                    },
                 )
                 .aria_label("Recording mode")
                 .w(px(180.))
@@ -253,7 +221,7 @@ impl Render for RecordPage {
                 SourceTile {
                     title: "Screen",
                     sub: (if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" }).into(),
-                    hotkey: &[],
+                    hotkey: settings::keys(cx, if gif { "hotkeyGifScreen" } else { "hotkeyRecordScreen" }),
                     bindable: true,
                     sub_lines: 2,
                     enabled: idle,
@@ -265,7 +233,7 @@ impl Render for RecordPage {
                 SourceTile {
                     title: "Region",
                     sub: (if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" }).into(),
-                    hotkey: if gif { &["Meta", "Shift", "G"] } else { &["Meta", "Shift", "R"] },
+                    hotkey: settings::keys(cx, if gif { "hotkeyGif" } else { "hotkeyRecord" }),
                     bindable: true,
                     sub_lines: 2,
                     enabled: idle,
@@ -278,7 +246,7 @@ impl Render for RecordPage {
                     title: "Window",
                     sub: (if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" })
                         .into(),
-                    hotkey: &[],
+                    hotkey: if gif { vec![] } else { settings::keys(cx, "hotkeyRecordWindow") },
                     bindable: !gif,
                     sub_lines: 2,
                     enabled: !gif && idle,
@@ -314,13 +282,21 @@ impl Render for RecordPage {
             Some(Phase::Encoding) => "Saving the file".into(),
         };
         let controls = [
-            ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, live),
-            ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), live),
+            ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, "hotkeyPauseRecording", live),
+            ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), "", live),
             // shortcut: the replay buffer is not ported, so its tile is off; enable it with the clips work.
-            ("replay", "media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video".to_string(), false),
+            (
+                "replay",
+                "media-record",
+                rgb(ACCENT),
+                "Start replay",
+                format!("Last {} s, always a video", settings::int(cx, "instantReplaySeconds")),
+                "hotkeyInstantReplay",
+                false,
+            ),
         ]
-        .map(|(id, icon, icon_color, title, sub, enabled)| {
-            let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: &[], enabled };
+        .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
+            let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled };
             let tile = action_tile(id, t, cell_w, COMPACT, window);
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
@@ -362,24 +338,15 @@ impl Render for RecordPage {
             options
                 .child(labeled(
                     "Frame rate",
-                    segmented(
-                        "gif-fps",
-                        &FPS,
-                        Some(self.gif_fps),
-                        cx.listener(|this, ix: &usize, _, cx| {
-                            this.gif_fps = *ix;
-                            cx.notify();
-                        }),
-                    )
-                    .aria_label("Frame rate"),
+                    fps("gif-fps", "gifFps", cx),
                 ))
-                .child(inspector_row("Quality", "", combo_box("gif-quality", GIF_QUALITY, self.gif_quality)
-                        .on_select(assign(cx, |s| &mut s.gif_quality))
+                .child(inspector_row("Quality", "", combo_box("gif-quality", GIF_QUALITY, (settings::int(cx, "gifQuality").max(0) as usize).min(2))
+                        .on_select(|ix: &usize, _, cx| settings::set(cx, "gifQuality", *ix as i32))
                         .w(px(150.)).aria_label("Quality")))
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    combo_box("gif-max", GIF_MAX, self.gif_max).on_select(assign(cx, |s| &mut s.gif_max)).w(px(104.)).aria_label("Maximum duration"),
+                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label("Maximum duration"),
                 ))
         } else {
             options
@@ -389,43 +356,30 @@ impl Render for RecordPage {
                     segmented(
                         "format",
                         &["MP4", "WebM"],
-                        Some(self.format),
-                        cx.listener(|this, ix: &usize, _, cx| {
-                            this.format = *ix;
-                            cx.notify();
-                        }),
+                        Some((settings::text(cx, "videoFormat") == "webm") as usize),
+                        |ix: &usize, _, cx| settings::set(cx, "videoFormat", ["mp4", "webm"][*ix]),
                     )
                     .aria_label("Format")
                     .w(px(140.)),
                 ))
                 .child(labeled(
                     "Frame rate",
-                    segmented(
-                        "video-fps",
-                        &FPS,
-                        Some(self.video_fps),
-                        cx.listener(|this, ix: &usize, _, cx| {
-                            this.video_fps = *ix;
-                            cx.notify();
-                        }),
-                    )
-                    .aria_label("Frame rate"),
+                    fps("video-fps", "videoFps", cx),
                 ))
                 .child(inspector_row(
                     "Quality",
                     "Higher is sharper and bigger. 50% is the balanced default.",
-                    combo_box("video-quality", VIDEO_QUALITY, self.video_quality)
-                        .on_select(assign(cx, |s| &mut s.video_quality))
+                    settings::value_combo("video-quality", cx, "videoQualityPercent", VIDEO_QUALITY)
                         .w(px(104.)).aria_label("Quality"),
                 ))
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    combo_box("video-max", VIDEO_MAX, self.video_max).on_select(assign(cx, |s| &mut s.video_max)).w(px(104.)).aria_label("Maximum duration"),
+                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label("Maximum duration"),
                 ))
         };
         let options =
-            options.child(Self::switch_row("cursor", "Include mouse cursor", "", self.cursor, |s| &mut s.cursor, cx));
+            options.child(Self::switch_row("cursor", "Include mouse cursor", "", "includeCursor", cx));
 
         let more = inspector_section(COMPACT, false).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
         let more = if gif {
@@ -458,7 +412,7 @@ impl Render for RecordPage {
             .child(inspector_row(
                 "Replay length",
                 "",
-                combo_box("replay", REPLAY, self.replay).on_select(assign(cx, |s| &mut s.replay)).w(px(104.)).aria_label("Replay length"),
+                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label("Replay length"),
             ))
         };
 

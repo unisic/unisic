@@ -7,7 +7,7 @@ use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Entity,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
     Point, RenderImage, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, size,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};

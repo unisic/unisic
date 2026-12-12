@@ -59,7 +59,8 @@ impl Tween {
 }
 
 /// ColorAnimation's blend: each channel, alpha included, `t` of the way from `a` to `b`.
-pub fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+pub fn mix(a: impl Into<Rgba>, b: impl Into<Rgba>, t: f32) -> Rgba {
+    let (a, b) = (a.into(), b.into());
     let m = |x: f32, y: f32| x + (y - x) * t;
     Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
 }

@@ -2,7 +2,7 @@
 // shortcut: the capture card step has no live UNotifPreview (the kit has none yet), and a
 // new step fades in without the old one fading out.
 
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px};
 use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
@@ -289,7 +289,7 @@ pub(crate) fn body(shell: &Shell) -> Div {
         div()
             .h(px(8.))
             .rounded(px(4.))
-            .bg(if i == at { rgb(ACCENT) } else { DIVIDER })
+            .bg(if i == at { rgb(ACCENT) } else { DIVIDER.rgba() })
             .ease_to(("welcome-dot", i), f32::from(u8::from(i == at)), DOT, OUT_CUBIC, |d, t| d.w(px(8. + 12. * t)))
     });
     let last = at == STEPS - 1;

@@ -5,7 +5,7 @@
 
 use gpui::{
     App, AppContext, Bounds, Context, Render, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas,
-    div, fill, point, prelude::*, px, rgb, size,
+    div, fill, point, prelude::*, px, size,
 };
 use std::time::{Duration, Instant};
 use unisic_capture::{Image, image::Rgba};

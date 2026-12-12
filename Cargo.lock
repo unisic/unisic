@@ -3907,7 +3907,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "image",
- "jiff",
+ "jiff 0.2.46",
  "resvg",
  "unisic-kit",
  "unisic-settings",

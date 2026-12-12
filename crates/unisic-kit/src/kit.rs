@@ -10,10 +10,11 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, MouseButton, Rgba, Role, SharedString, Stateful, Svg,
-    TextRun, Toggled, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, svg,
+    App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
+    Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
+    retain_all, rgb, svg,
 };
-use std::rc::Rc;
+use std::{path::Path, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Variant {
@@ -1173,6 +1174,17 @@ pub struct Recent {
     pub meta: SharedString,
     pub badge: SharedString,
     pub video: bool,
+    pub thumb: Option<Arc<Path>>,
+}
+
+/// A capture's thumbnail over its bordered box, as the QML Image there: cropped to fill
+/// (PreserveAspectCrop) inside the 1 px border, corners rounded to 7. gpui reads and
+/// decodes it off the UI thread; until then, or when the file is gone, the box's glyph
+/// under it shows. Give the list an image cache (`retain_all`), or every thumbnail ever
+/// shown stays decoded in the app-wide asset cache.
+pub fn thumbnail(path: Arc<Path>) -> Img {
+    // Sized, not only inset: img() takes the picture's own size where none is set.
+    img(path).absolute().inset_0().size_full().rounded(px(7.)).object_fit(ObjectFit::Cover)
 }
 
 /// RecentStrip's GridView sizing: tiles per row, tile width, thumbnail height, rows.
@@ -1195,8 +1207,8 @@ fn recent_grid(width: f32, available: f32, lh: f32, count: usize) -> (f32, f32, 
 
 /// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
 /// `width` and the `available` height the way QML's GridView does, or `empty` when
-/// there are no items. `lh` is qt_line(window). Thumbnails do not load yet, so each
-/// shows its stand-in icon.
+/// there are no items. `lh` is qt_line(window). An item without a thumbnail shows its
+/// stand-in icon.
 pub fn recent_strip(
     id: impl Into<ElementId>,
     title: &str,
@@ -1243,6 +1255,7 @@ pub fn recent_strip(
                             icon(if it.video { "camera-video" } else { "image" }, 24.)
                                 .text_color(TEXT_TERTIARY),
                         )
+                        .children(it.thumb.clone().map(thumbnail))
                         .when(!it.badge.is_empty(), |d| {
                             // 6 px from the outer edge, 5 inside the border.
                             d.child(
@@ -1296,6 +1309,8 @@ pub fn recent_strip(
         )
         .child(
             div()
+                // Freed with the strip, when the page goes.
+                .image_cache(retain_all("thumbs"))
                 .id("list")
                 .role(Role::List)
                 .aria_label(list_name)

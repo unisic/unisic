@@ -3445,6 +3445,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
  "uuid",
 ]
@@ -3470,6 +3471,7 @@ name = "page-history"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "unisic-history",
  "unisic-kit",
 ]
 
@@ -5071,6 +5073,7 @@ dependencies = [
  "page-servers",
  "page-settings",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
 ]
 

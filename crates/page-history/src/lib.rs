@@ -1,13 +1,17 @@
 // History, after unisic/qml/pages/HistoryPage.qml: a grid of past captures with
-// kind filters, a selection bar and two confirmations. Local state only.
+// kind filters, a selection bar and two confirmations. The captures come from the
+// shared history; stars, selection and the dialogs are local state only.
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, ScrollHandle,
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, Div, ElementId, Entity, FontWeight, ScrollHandle,
     SharedString, Stateful, Window, anchored, deferred, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all, rgb,
 };
+use std::{path::Path, sync::Arc};
+use unisic_history::label;
 
-// Flip to see the page with no history at all.
+// Flip to see the page with no history at all; else the samples fill it until the
+// first real capture, as their made-up dates would not sort among real ones.
 const SHOW_EMPTY: bool = false;
 
 // (label, HistoryFilterModel.kindFilter). Clips and Sessions are recordings
@@ -26,18 +30,43 @@ const KINDS: [(&str, &str); 6] = [
 const NAME_LINE: f32 = 15.;
 const META_LINE: f32 = 17.;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Entry {
     kind: &'static str,
     category: &'static str,
-    file: &'static str,
-    url: &'static str,
-    group: &'static str,
-    time: &'static str,
-    dims: &'static str,
-    size: &'static str,
+    file: SharedString,
+    url: SharedString,
+    group: SharedString,
+    time: SharedString,
+    dims: SharedString,
+    size: SharedString,
+    thumb: Option<Arc<Path>>,
     favorite: bool,
     selected: bool,
+}
+
+impl Entry {
+    /// A capture from the history, its texts worded for `now`.
+    fn real(e: &unisic_history::Entry, now: &label::Zoned) -> Self {
+        let kind = match e.kind.as_str() {
+            "gif" => "gif",
+            "video" => "video",
+            _ => "image",
+        };
+        Self {
+            kind,
+            category: kind,
+            file: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
+            url: SharedString::default(),
+            group: label::date_group(e.time, now).into(),
+            time: label::tile_time(e.time, now).into(),
+            dims: if kind == "image" { format!("{}×{}", e.width, e.height).into() } else { SharedString::default() },
+            size: label::size_text(e.size).into(),
+            thumb: e.thumb.as_deref().map(Into::into),
+            favorite: false,
+            selected: false,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -52,7 +81,19 @@ const fn entry(
     size: &'static str,
     favorite: bool,
 ) -> Entry {
-    Entry { kind, category, file, url, group, time, dims, size, favorite, selected: false }
+    Entry {
+        kind,
+        category,
+        file: SharedString::new_static(file),
+        url: SharedString::new_static(url),
+        group: SharedString::new_static(group),
+        time: SharedString::new_static(time),
+        dims: SharedString::new_static(dims),
+        size: SharedString::new_static(size),
+        thumb: None,
+        favorite,
+        selected: false,
+    }
 }
 
 const SAMPLES: [Entry; 12] = [
@@ -90,9 +131,14 @@ pub struct HistoryPage {
 }
 
 impl HistoryPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self {
-            entries: if SHOW_EMPTY { Vec::new() } else { SAMPLES.to_vec() },
+    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |this, history, cx| {
+            this.sync(history.read(cx));
+            cx.notify();
+        })
+        .detach();
+        let mut page = Self {
+            entries: Vec::new(),
             kind: 0,
             starred: false,
             uploaded: false,
@@ -100,7 +146,19 @@ impl HistoryPage {
             query: String::new(),
             confirm: None,
             grid_scroll: ScrollHandle::new(),
+        };
+        page.sync(history.read(cx));
+        page
+    }
+
+    /// Takes the history's list, which drops the selection.
+    fn sync(&mut self, list: &[unisic_history::Entry]) {
+        let now = label::Zoned::now();
+        self.entries = list.iter().map(|e| Entry::real(e, &now)).collect();
+        if self.entries.is_empty() && !SHOW_EMPTY {
+            self.entries = SAMPLES.to_vec();
         }
+        self.anchor = None;
     }
 
     fn shown(&self) -> Vec<usize> {
@@ -111,7 +169,7 @@ impl HistoryPage {
                 (kind.is_empty() || e.category == kind)
                     && (!self.starred || e.favorite)
                     && (!self.uploaded || !e.url.is_empty())
-                    && [e.file, e.url].iter().any(|s| s.to_lowercase().contains(&self.query))
+                    && [&e.file, &e.url].iter().any(|s| s.to_lowercase().contains(&self.query))
             })
             .collect()
     }
@@ -154,10 +212,11 @@ impl HistoryPage {
         cell: (f32, f32),
         thumb_h: f32,
         selecting: bool,
+        load_thumb: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let e = self.entries[id];
+        let e = &self.entries[id];
         let saved = !e.file.is_empty();
         let badge: SharedString = if e.kind == "gif" {
             "GIF".into()
@@ -168,8 +227,8 @@ impl HistoryPage {
         } else {
             "".into()
         };
-        let name = if !e.url.is_empty() { e.url } else if saved { e.file } else { "(not saved)" };
-        let meta = [e.time, e.dims, e.size].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let name = if !e.url.is_empty() { &e.url } else if saved { &e.file } else { "(not saved)" };
+        let meta = [&e.time, &e.dims, &e.size].map(|s| s.as_ref()).into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         let thumb_w = cell.0 - 16.;
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
@@ -205,7 +264,7 @@ impl HistoryPage {
                 this.click_tile(row, id, ev);
                 cx.notify();
             }))
-            // The thumbnail is never loaded here, so its fallback glyph shows,
+            // The glyph shows until the thumbnail is in, and for good without one,
             // centred on the part the action strip leaves free.
             .child(
                 div()
@@ -217,6 +276,7 @@ impl HistoryPage {
                     .justify_center()
                     .child(icon(if e.kind == "image" { "image" } else { "camera-video" }, 24.)),
             )
+            .children(e.thumb.clone().filter(|_| load_thumb).map(thumbnail))
             .when(e.selected, |d| {
                 d.child(
                     div()
@@ -597,11 +657,16 @@ impl Render for HistoryPage {
         let cell_h = thumb_h + NAME_LINE + META_LINE + 25.;
         // The date heading follows whichever row is topmost, as GridView.indexAt does.
         let top_row = ((-f32::from(self.grid_scroll.offset().y) + 4.) / cell_h).floor().max(0.) as usize;
-        let heading = shown.get(top_row * cols).map_or("", |&i| self.entries[i].group);
+        let heading = shown.get(top_row * cols).map_or(SharedString::default(), |&i| self.entries[i].group.clone());
+        // Thumbnails load for the rows in view and one either side, as GridView builds them.
+        let in_view = top_row.saturating_sub(1)..top_row + (page_h / cell_h).ceil() as usize + 2;
         let tiles = shown
             .iter()
             .enumerate()
-            .map(|(row, &id)| self.tile(row, id, (cell_w, cell_h), thumb_h, selected > 0, window, cx))
+            .map(|(row, &id)| {
+                let load = in_view.contains(&(row / cols));
+                self.tile(row, id, (cell_w, cell_h), thumb_h, selected > 0, load, window, cx)
+            })
             .collect::<Vec<_>>();
 
         let empty = (total == 0 || shown.is_empty()).then(|| {
@@ -640,9 +705,12 @@ impl Render for HistoryPage {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(section_label(heading))
+            .child(section_label(&heading))
             .child(
                 div()
+                    // shortcut: keeps every thumbnail scrolled past, about 0.6 MB each, until
+                    // the page closes; an evicting ImageCache if long histories need it.
+                    .image_cache(retain_all("thumbs"))
                     .id("history-grid")
                     .mt(px(10.))
                     .ml(px(-8.))

@@ -39,6 +39,8 @@ struct Unisic {
     page_view: AnyView,
     focus: FocusHandle,
     search: Entity<kit::TextInput>,
+    // The capture history, newest first: Capture's Recent and History show it.
+    history: Entity<Vec<unisic_history::Entry>>,
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
     press: Option<Point<Pixels>>,
     recording: bool,
@@ -48,7 +50,7 @@ impl Unisic {
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page != page {
             self.page = page;
-            self.page_view = page.view(cx);
+            self.page_view = page.view(&self.history, cx);
             cx.notify();
         }
     }
@@ -369,7 +371,10 @@ fn cli_region(output: PathBuf) -> i32 {
                 Ok(monitors) => page_capture::region::open(monitors, None, cx, move |picked, cx| {
                     let saved = picked.and_then(|image| match image {
                         Some(image) => unisic_capture::save_png(&image, &output)
-                            .map(|()| 0)
+                            .map(|()| {
+                                unisic_history::record(&output, &image);
+                                0
+                            })
                             .map_err(|e| format!("{}: {e}", output.display())),
                         None => Ok(CANCELLED),
                     });
@@ -389,7 +394,11 @@ fn cli_region(output: PathBuf) -> i32 {
 fn cli_capture(target: Target, output: &Path) -> i32 {
     let saved = unisic_capture::capture(target)
         .map_err(|e| e.to_string())
-        .and_then(|image| unisic_capture::save_png(&image, output).map_err(|e| format!("{}: {e}", output.display())));
+        .and_then(|image| {
+            unisic_capture::save_png(&image, output).map_err(|e| format!("{}: {e}", output.display()))?;
+            unisic_history::record(output, &image);
+            Ok(())
+        });
     match saved {
         Ok(()) => 0,
         Err(e) => {
@@ -451,6 +460,21 @@ fn main() {
                     Page::Capture
                 })
         });
+        let history = cx.new(|_| Vec::new());
+        let loading = history.clone();
+        cx.spawn(async move |cx| {
+            let loaded = cx.background_spawn(async { unisic_history::Store::default_location()?.load() }).await;
+            match loaded {
+                Ok(mut loaded) => loading.update(cx, |list, cx| {
+                    // A capture saved meanwhile is listed already, and may be on disk too.
+                    loaded.retain(|e| !list.contains(e));
+                    list.append(&mut loaded);
+                    cx.notify();
+                }),
+                Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+            }
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
         cx.open_window(
             WindowOptions {
@@ -470,7 +494,8 @@ fn main() {
                     window.focus(&focus, cx);
                     Unisic {
                         page: start,
-                        page_view: start.view(cx),
+                        page_view: start.view(&history, cx),
+                        history,
                         focus,
                         search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
                         press: None,

@@ -1,14 +1,17 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
 const COMPACT: bool = true;
+// Flip to see Recent with no captures; else the samples fill it until the first real one.
+const SHOW_EMPTY: bool = false;
 
 pub mod region;
 mod selection;
 
 use unisic_capture::{Image, Target};
+use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, Global, LineCap,
+    App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
     TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
@@ -29,8 +32,8 @@ pub struct CapturePage {
     busy: bool,
     // Why the last capture failed; a saved one shows up in Recent instead.
     error: Option<SharedString>,
-    // This session's captures, newest first: (file name, meta line).
-    shots: Vec<(SharedString, SharedString)>,
+    // The capture history, newest first, shared with History.
+    history: Entity<Vec<Entry>>,
     // A dev region hook is set (see region::dev_hooks): start one as if the Region tile was clicked.
     dev_region: bool,
 }
@@ -40,7 +43,8 @@ const DESTINATIONS: &[&str] = &["catbox.moe", "Imgur (anonymous)", "my-sftp"];
 const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl command"];
 
 impl CapturePage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
         // Domyslne wartosci z unisic/src/Settings.h.
         Self {
             steps: [true, true, false, true, true],
@@ -50,7 +54,7 @@ impl CapturePage {
             destination: 0,
             busy: false,
             error: None,
-            shots: Vec::new(),
+            history,
             dev_region: region::dev_mode(),
         }
     }
@@ -67,6 +71,7 @@ impl CapturePage {
         // nothing instead. Not for Window: KWin would then capture this window, blank.
         let hide = target != Some(Target::ActiveWindow) && window.is_window_active();
         let owner = window.window_handle().window_id();
+        let history = self.history.clone();
         if hide {
             cx.set_global(HiddenForCapture(true));
             window.refresh();
@@ -89,11 +94,11 @@ impl CapturePage {
                     unhide(cx);
                 }
                 match frozen {
-                    Err(e) => keep(this, Err(e.to_string()), cx).await,
+                    Err(e) => keep(this, history, Err(e.to_string()), cx).await,
                     Ok(monitors) => {
                         let _ = cx.update(|_, cx| {
                             region::open(monitors, Some(owner), cx, move |picked, cx| {
-                                cx.spawn(async move |cx| keep(this, picked, cx).await).detach()
+                                cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
                             })
                         });
                     }
@@ -104,35 +109,44 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, shot.map(Some).map_err(|e| e.to_string()), cx).await;
+            keep(this, history, shot.map(Some).map_err(|e| e.to_string()), cx).await;
         })
         .detach();
     }
 }
 
-/// Saves a shot to the default folder and lists it in Recent, or shows why it failed.
-/// `None` was cancelled and only frees the page for the next one.
-async fn keep(this: WeakEntity<CapturePage>, shot: Result<Option<Image>, String>, cx: &mut impl AppContext) {
+/// Saves a shot to the default folder and adds it to the history, or shows why it
+/// failed. `None` was cancelled and only frees the page for the next one.
+async fn keep(
+    this: WeakEntity<CapturePage>,
+    history: Entity<Vec<Entry>>,
+    shot: Result<Option<Image>, String>,
+    cx: &mut impl AppContext,
+) {
     let saved = match shot {
         Ok(Some(image)) => Some(
             cx.background_spawn(async move {
                 let dir = unisic_capture::default_folder().ok_or("no Pictures folder")?;
                 let path = unisic_capture::save_new(&image, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-                Ok::<_, String>((path, image.width(), image.height()))
+                // The thumbnail is made here too, while the picture is still in memory.
+                Ok::<_, String>(unisic_history::record(&path, &image))
             })
             .await,
         ),
         Ok(None) => None,
         Err(e) => Some(Err(e)),
     };
+    if let Some(Ok(entry)) = &saved {
+        history.update(cx, |list, cx| {
+            list.insert(0, entry.clone());
+            list.truncate(unisic_history::LIMIT);
+            cx.notify();
+        });
+    }
     let _ = this.update(cx, |this, cx| {
         this.busy = false;
         match saved {
-            Some(Ok((path, w, h))) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                this.shots.insert(0, (name.into(), format!("Just now · {w}×{h}").into()));
-                this.error = None;
-            }
+            Some(Ok(_)) => this.error = None,
             Some(Err(e)) => this.error = Some(e.into()),
             None => {}
         }
@@ -156,6 +170,25 @@ const RECENT: [(&str, &str, &str); 4] = [
     ("Unisic_2025-06-12_10-22-15.png", "4 h ago · 2560×1440", ""),
     ("Unisic_2025-06-11_18-30-20.png", "Yesterday · 840×560", ""),
 ];
+
+/// RecentStrip's delegate texts for one history entry.
+fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+    let ext = e.file.extension().unwrap_or_default().to_string_lossy();
+    let (badge, video) = match e.kind.as_str() {
+        "image" => ("".into(), false),
+        "gif" => ("GIF".into(), true),
+        _ => (ext.to_uppercase().into(), true),
+    };
+    // Dimensions only for a still: a recording's would need a demux.
+    let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
+    Recent {
+        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
+        meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
+        badge,
+        video,
+        thumb: e.thumb.as_deref().map(Into::into),
+    }
+}
 
 impl Render for CapturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -225,10 +258,22 @@ impl Render for CapturePage {
             action_tile(id, t, card_w, COMPACT, window)
         });
 
-        let ours = self.shots.iter().map(|(name, meta)| (name.clone(), meta.clone(), SharedString::default()));
-        let mock = RECENT.into_iter().map(|(name, meta, badge)| (name.into(), meta.into(), badge.into()));
-        let recent: Vec<Recent> =
-            ours.chain(mock).map(|(name, meta, badge)| Recent { name, meta, badge, video: false }).collect();
+        let history = self.history.read(cx);
+        let recent: Vec<Recent> = if history.is_empty() && !SHOW_EMPTY {
+            RECENT
+                .into_iter()
+                .map(|(name, meta, badge)| Recent {
+                    name: name.into(),
+                    meta: meta.into(),
+                    badge: badge.into(),
+                    video: false,
+                    thumb: None,
+                })
+                .collect()
+        } else {
+            let now = label::Zoned::now();
+            history.iter().map(|e| recent_item(e, &now)).collect()
+        };
         let col = div()
             .flex()
             .flex_col()

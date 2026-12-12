@@ -196,6 +196,7 @@ impl Render for RecordPage {
             meta: meta.into(),
             badge: badge.into(),
             video: true,
+            thumb: None,
         });
         let col = div()
             .flex()

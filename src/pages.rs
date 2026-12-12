@@ -1,6 +1,7 @@
 // Jedna strona = jeden plik = jeden widok. Widok powstaje przy nawigacji i ginie
 // przy nastepnej, jak Loader w unisic/qml/Main.qml.
-use gpui::{AnyView, App, AppContext as _};
+use gpui::{AnyView, App, AppContext as _, Entity};
+use unisic_history::Entry;
 
 
 #[derive(Clone, Copy, PartialEq)]
@@ -45,13 +46,14 @@ impl Page {
         }
     }
 
-    pub fn view(self, cx: &mut App) -> AnyView {
+    /// `history` is the capture history both Capture and History show.
+    pub fn view(self, history: &Entity<Vec<Entry>>, cx: &mut App) -> AnyView {
         match self {
-            Page::Capture => cx.new(page_capture::CapturePage::new).into(),
+            Page::Capture => cx.new(|cx| page_capture::CapturePage::new(history.clone(), cx)).into(),
             Page::Record => cx.new(page_record::RecordPage::new).into(),
             Page::Clips => cx.new(page_clips::ClipsPage::new).into(),
             Page::Edit => cx.new(page_edit::EditPage::new).into(),
-            Page::History => cx.new(page_history::HistoryPage::new).into(),
+            Page::History => cx.new(|cx| page_history::HistoryPage::new(history.clone(), cx)).into(),
             Page::Servers => cx.new(page_servers::ServersPage::new).into(),
             Page::Settings => cx.new(page_settings::SettingsPage::new).into(),
         }

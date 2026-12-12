@@ -1,10 +1,11 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet, over unisic-upload's store.
 mod draft;
+pub mod sources;
 
 use draft::Draft;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    AnyElement, App, FocusHandle, Stateful, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, PathPromptOptions, Role, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
     relative,
 };
@@ -13,11 +14,15 @@ use unisic_kit::{
     anim::*,
     input::{Leave, Pills},
     kit::*,
+    settings,
     theme::*,
+    toast::show_toast,
 };
 use unisic_upload::{Destination, Job, Options, Uploads};
 
 const BODY: &[&str] = &["Multipart form-data (upload the file)", "Custom JSON body"];
+
+const CHAIN_HELP: &str = "Drag a server to the top to make it the default. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another.";
 
 // A row and the gap under it: the list's slots.
 const PITCH: f32 = 56. + 8.;
@@ -27,6 +32,15 @@ const GLIDE: Duration = Duration::from_millis(150);
 struct Drag {
     name: String,
     from: usize,
+}
+
+// What the next frame does about focus: `render` is where the window is.
+#[derive(Default, PartialEq)]
+enum Refocus {
+    #[default]
+    Keep,
+    Remember,
+    Restore,
 }
 
 enum Test {
@@ -43,11 +57,17 @@ pub struct ServersPage {
     sheet: usize,
     drag: Option<Drag>,
     test: Test,
-    // Why the last Save did not go through; shown in the sheet, which stays open.
-    save_error: Option<SharedString>,
-    // What last happened outside the sheet (an import, a failed write), and
-    // whether it is an error.
-    status: Option<(SharedString, bool)>,
+    // What is wrong with the store itself (a damaged file, no curl): it stays over
+    // the list. What merely happened is a toast.
+    problem: Option<SharedString>,
+    // The sheet's own focus: Tab stays inside whatever it holds.
+    sheet_focus: FocusHandle,
+    page_focus: FocusHandle,
+    // Where the keyboard was when the sheet opened, to go back there when it closes.
+    opener: Option<FocusHandle>,
+    refocus: Refocus,
+    // UNISIC_GPUI_SERVERS_KEYS, until the first frame sends them.
+    dev_keys: Option<String>,
 }
 
 impl ServersPage {
@@ -69,8 +89,12 @@ impl ServersPage {
             sheet: 0,
             drag: None,
             test: Test::Idle,
-            save_error: None,
-            status: problem.map(|p| (p.into(), true)),
+            problem: problem.map(Into::into),
+            sheet_focus: cx.focus_handle(),
+            page_focus: cx.focus_handle(),
+            opener: None,
+            refocus: Refocus::Keep,
+            dev_keys: std::env::var("UNISIC_GPUI_SERVERS_KEYS").ok(),
         };
         this.dev(cx);
         this
@@ -122,13 +146,14 @@ impl ServersPage {
         self.cancel_test();
         self.editing = Some(draft);
         self.sheet += 1;
-        self.save_error = None;
+        self.refocus = Refocus::Remember;
         cx.notify();
     }
 
     fn close_sheet(&mut self, cx: &mut Context<Self>) {
         self.cancel_test();
         self.editing = None;
+        self.refocus = Refocus::Restore;
         cx.notify();
     }
 
@@ -142,15 +167,14 @@ impl ServersPage {
     /// A write to the store: a failure is shown, success shows in the list itself.
     fn stored(&mut self, result: io::Result<()>, cx: &mut Context<Self>) {
         if let Err(e) = result {
-            self.status = Some((format!("Couldn't save the upload servers: {e}").into(), true));
+            show_toast(format!("Couldn't save the upload servers: {e}"), cx);
         }
         cx.notify();
     }
 
     fn toggle_chain(&mut self, cx: &mut Context<Self>) {
-        let options = Options { failure_chain: !self.uploads.options.failure_chain, ..self.uploads.options.clone() };
-        let result = self.uploads.set_options(options);
-        self.stored(result, cx);
+        settings::toggle(cx, "uploadFailureChain");
+        cx.notify();
     }
 
     fn remove(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -163,10 +187,10 @@ impl ServersPage {
     }
 
     fn import(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.status = Some(match self.uploads.import_sxcu(path) {
-            Ok(name) => (format!("Imported “{name}”").into(), false),
-            Err(e) => (e.into(), true),
-        });
+        match self.uploads.import_sxcu(path) {
+            Ok(name) => show_toast(format!("Imported “{name}”"), cx),
+            Err(e) => show_toast(e, cx),
+        }
         cx.notify();
     }
 
@@ -188,10 +212,7 @@ impl ServersPage {
                         this.import(path, cx);
                     }
                 }
-                Ok(Err(e)) => {
-                    this.status = Some((format!("The file dialog could not be opened: {e}").into(), true));
-                    cx.notify();
-                }
+                Ok(Err(e)) => show_toast(format!("The file dialog could not be opened: {e}"), cx),
                 // Closed without a file.
                 Ok(Ok(None)) | Err(_) => {}
             });
@@ -200,7 +221,12 @@ impl ServersPage {
     }
 
     fn start_test(&mut self, cx: &mut Context<Self>) {
-        let Some(Ok(dest)) = self.editing.as_ref().map(Draft::build) else { return };
+        // A field that does not parse is said in a toast, and nothing is sent.
+        let dest = match self.editing.as_ref().map(Draft::build) {
+            Some(Ok(dest)) => dest,
+            Some(Err(e)) => return show_toast(e, cx),
+            None => return,
+        };
         self.cancel_test();
         let job = Arc::new(Job::default());
         self.test = Test::Running(job.clone());
@@ -221,15 +247,15 @@ impl ServersPage {
 
     fn save(&mut self, cx: &mut Context<Self>) {
         let Some(draft) = &self.editing else { return };
-        let Ok(dest) = draft.build_for_save(&self.uploads.names()) else { return };
+        let dest = match draft.build_for_save(&self.uploads.names()) {
+            Ok(dest) => dest,
+            Err(e) => return show_toast(e, cx),
+        };
         let original = draft.original().to_string();
         // In place: a renamed server keeps its rank.
         match self.uploads.save_destination(dest, &original) {
             Ok(()) => self.close_sheet(cx),
-            Err(e) => {
-                self.save_error = Some(format!("Couldn't save the upload servers: {e}").into());
-                cx.notify();
-            }
+            Err(e) => show_toast(format!("Couldn't save the upload servers: {e}"), cx),
         }
     }
 
@@ -241,7 +267,7 @@ impl ServersPage {
         let id = |part: &str| ElementId::Name(format!("{part}-{name}").into());
         let (for_grab, for_keys, for_delete, draft) = (name.clone(), name.clone(), name.clone(), Draft::of(s));
         let held = self.drag.as_ref().is_some_and(|d| d.name == s.name);
-        let focus = window.use_keyed_state(id("grip-focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let focus = window.use_keyed_state(id("grip-focus"), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let lit = held || focus.is_focused(window);
         let press_focus = focus.clone();
         // The grip: drag a server to the top and it is the default, with the failure
@@ -410,6 +436,7 @@ impl ServersPage {
 
     // The result of a test upload, on top of the sheet's fields.
     fn test_banner(&self) -> Option<Div> {
+        let sheet = self.sheet;
         let (color, title, detail, link) = match &self.test {
             Test::Idle => return None,
             Test::Running(_) => (TEXT_SECONDARY.rgba(), "Testing the upload…", "", ""),
@@ -434,14 +461,22 @@ impl ServersPage {
                 .flex_col()
                 .gap(px(SPACING_XS))
                 .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(title))
-                .when(!link.is_empty(), |d| d.child(div().text_size(px(FONT_M)).text_color(rgb(ACCENT)).child(link.to_string())))
+                // A field only so the link can be selected and copied: it is a result.
+                .when(!link.is_empty(), |d| {
+                    d.child(
+                        text_field(("test-link", sheet), link.to_string(), "", "")
+                            .read_only()
+                            .w_full()
+                            .aria_label("Upload test result"),
+                    )
+                })
                 .when(!detail.is_empty(), |d| {
                     d.child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(detail.to_string()))
                 }),
         )
     }
 
-    fn edit_sheet(&self, s: &Draft, page_h: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn edit_sheet(&self, s: &Draft, page_h: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
             this.close_sheet(cx);
         }
@@ -461,7 +496,6 @@ impl ServersPage {
                 if let Some(draft) = &mut this.editing {
                     set(draft, ix);
                 }
-                this.save_error = None;
                 cx.notify();
             })
         };
@@ -558,12 +592,12 @@ impl ServersPage {
                     ))
             });
 
-        // Save and Test are always there. What is missing dims them and is said in
-        // the line above, which keeps its height so the buttons do not move.
+        // Save and Test are always there, dimmed until there is an address (and, for
+        // Save, a name). Anything else wrong is said in a toast when they are pressed.
         let testing = matches!(self.test, Test::Running(_));
-        let test_problem = s.build().err();
-        let save_problem = s.build_for_save(&self.uploads.names()).err();
-        let said = self.save_error.clone().or_else(|| save_problem.clone().map(Into::into)).unwrap_or_default();
+        let can_test = !testing && !s.url.trim().is_empty();
+        let can_save = !s.name.trim().is_empty() && !s.url.trim().is_empty();
+        let sheet_focus = self.sheet_focus.clone();
         div()
             .absolute()
             .inset_0()
@@ -583,6 +617,15 @@ impl ServersPage {
                 div()
                     .id("sheet")
                     .occlude()
+                    .track_focus(&self.sheet_focus)
+                    // Tab goes round the sheet's own stops and never out to the page behind.
+                    .capture_key_down(cx.listener(move |_, e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key != "tab" {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        tab_within(&sheet_focus, e.keystroke.modifiers.shift, window, cx);
+                    }))
                     // Escape closes it like every other overlay. A focused field binds the
                     // key to its own Leave, so that is caught on the way down.
                     .capture_action(cx.listener(|this, _: &Leave, _, cx| this.close_sheet(cx)))
@@ -632,33 +675,51 @@ impl ServersPage {
                                     "A test upload really writes unisic-test.png to this server. Unisic cannot remove it again.",
                                 ))
                             })
-                            .child(div().h(px(17.)).truncate().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(said))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .justify_between()
                                     .child(
-                                        button(
-                                            "test",
-                                            if testing { "Testing…" } else { "Test upload" },
-                                            "upload-cloud",
-                                            Variant::Tonal,
-                                            false,
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)))
-                                        .when(testing || test_problem.is_some(), |b| disabled(b, 0.4)),
+                                        key_stop(
+                                            ("test-stop", sheet),
+                                            can_test,
+                                            button(
+                                                "test",
+                                                if testing { "Testing…" } else { "Test upload" },
+                                                "upload-cloud",
+                                                Variant::Tonal,
+                                                false,
+                                            )
+                                            .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)))
+                                            .when(!can_test, |b| disabled(b, 0.4)),
+                                            |this, cx| this.start_test(cx),
+                                            window,
+                                            cx,
+                                        ),
                                     )
                                     .child(
                                         div()
                                             .flex()
                                             .gap(px(SPACING_M))
-                                            .child(button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)))
-                                            .child(
+                                            .child(key_stop(
+                                                ("cancel-stop", sheet),
+                                                true,
+                                                button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)),
+                                                |this, cx| this.close_sheet(cx),
+                                                window,
+                                                cx,
+                                            ))
+                                            .child(key_stop(
+                                                ("save-stop", sheet),
+                                                can_save,
                                                 button("save", "Save", "", Variant::Filled, false)
                                                     .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                                                    .when(save_problem.is_some(), |b| disabled(b, 0.4)),
-                                            ),
+                                                    .when(!can_save, |b| disabled(b, 0.4)),
+                                                |this, cx| this.save(cx),
+                                                window,
+                                                cx,
+                                            )),
                                     ),
                             ),
                     ),
@@ -674,6 +735,49 @@ impl Drop for ServersPage {
     }
 }
 
+/// Tab inside `scope`: the window's next stop that `scope` holds, wrapping at its ends.
+fn tab_within(scope: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
+    // `scope` itself is no stop, and the window's walk only starts from one or from nothing.
+    if scope.is_focused(window) {
+        window.blur(cx);
+    }
+    // Bounded: more steps than the window has stops means `scope` holds none.
+    for _ in 0..64 {
+        if back { window.focus_prev(cx) } else { window.focus_next(cx) }
+        if scope.contains_focused(window, cx) {
+            return;
+        }
+    }
+    window.focus(scope, cx);
+}
+
+/// A sheet button as a Tab stop: a ring while it has the keyboard, Enter and Space
+/// press it. A button that does not apply is no stop, so Tab passes it by.
+fn key_stop(
+    id: (&'static str, usize),
+    enabled: bool,
+    button: impl IntoElement,
+    press: fn(&mut ServersPage, &mut Context<ServersPage>),
+    window: &mut Window,
+    cx: &mut Context<ServersPage>,
+) -> Stateful<Div> {
+    let focus = window.use_keyed_state(id, cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+    let ring = enabled && focus.is_focused(window);
+    div()
+        .id(id)
+        .relative()
+        .when(enabled, |d| {
+            d.track_focus(&focus).on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    press(this, cx);
+                }
+            }))
+        })
+        .child(button)
+        .when(ring, |d| d.child(div().absolute().inset(px(-3.)).rounded(px(23.)).border_2().border_color(rgb(ACCENT))))
+}
+
 /// A field's `on_change`: the text goes into the draft, and the page redraws, since
 /// what is typed decides which fields apply and whether Save and Test do.
 fn typed(
@@ -685,7 +789,6 @@ fn typed(
         let _ = page.update(cx, |this, cx| {
             if let Some(draft) = &mut this.editing {
                 *set(draft) = text.into();
-                this.save_error = None;
                 cx.notify();
             }
         });
@@ -694,6 +797,33 @@ fn typed(
 
 impl Render for ServersPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The Settings page changes these too.
+        self.uploads.options = Options::of(settings::get(cx));
+        // UNISIC_GPUI_SERVERS_KEYS=tab,shift-tab,escape,down,... presses these keys in
+        // this window, one every 150 ms, once the page is up: what a keyboard would do.
+        if let Some(keys) = self.dev_keys.take() {
+            // Leaked: the keystroke parser wants a 'static str, and this runs once per launch.
+            let keys: &'static str = keys.leak();
+            cx.spawn_in(window, async move |_, cx| {
+                cx.background_executor().timer(Duration::from_millis(450)).await;
+                for key in keys.split(',') {
+                    cx.background_executor().timer(Duration::from_millis(150)).await;
+                    let Ok(key) = gpui::Keystroke::parse(key) else { continue };
+                    let _ = cx.update(|window, cx| window.dispatch_keystroke(key, cx));
+                }
+            })
+            .detach();
+        }
+        match std::mem::take(&mut self.refocus) {
+            Refocus::Remember => self.opener = window.focused(cx),
+            // Back to where the keyboard was, when that is on this page; otherwise to the
+            // page itself (QML's list), so Tab and the arrows go on working here.
+            Refocus::Restore => match self.opener.take().filter(|o| self.page_focus.contains(o, window)) {
+                Some(opener) => window.focus(&opener, cx),
+                None => window.focus(&self.page_focus, cx),
+            },
+            Refocus::Keep => {}
+        }
         let (_, page_h) = page_size(window);
         let compact = page_h < 760.;
         let top = if compact { 20. } else { 28. };
@@ -769,9 +899,7 @@ impl Render for ServersPage {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .children(self.status.clone().map(|(text, error)| {
-                div().text_size(px(13.)).text_color(rgb(if error { DANGER } else { SUCCESS })).child(text)
-            }))
+            .children(self.problem.clone().map(|text| div().text_size(px(13.)).text_color(rgb(DANGER)).child(text)))
             .child(
                 div()
                     .flex()
@@ -802,10 +930,29 @@ impl Render for ServersPage {
             )
             .child(
                 div()
+                    .id("chain-help")
+                    .relative()
                     .text_size(px(FONT_S))
                     .text_color(TEXT_SECONDARY)
-                    .when(compact, |d| d.line_clamp(2).text_ellipsis())
-                    .child("Drag a server to the top to make it the default. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another."),
+                    // Cut to two lines in a short window: the whole text is then in the tip.
+                    .fade("chain-help-tip", 0., ANIM_FAST, move |d, _, h| {
+                        d.child(div().when(compact, |d| d.line_clamp(2).text_ellipsis()).child(CHAIN_HELP)).when(compact && h > 0., |d| {
+                            d.child(gpui::deferred(
+                                div().absolute().top_full().left_0().pt(px(4.)).opacity(h).child(
+                                    div()
+                                        .w(px(480.))
+                                        .px(px(10.))
+                                        .py(px(6.))
+                                        .rounded(px(RADIUS_S))
+                                        .bg(TOOLTIP_BG)
+                                        .border_1()
+                                        .border_color(alpha(0xFFFFFF, 0.18))
+                                        .text_color(rgb(TOOLTIP_TEXT))
+                                        .child(CHAIN_HELP),
+                                ),
+                            ))
+                        })
+                    }),
             )
             .child(div().h(px(4.)))
             .when(rows.is_empty(), |d| {
@@ -815,7 +962,7 @@ impl Render for ServersPage {
             })
             .child(div().relative().flex().flex_col().gap(px(8.)).children(rows).children(tracker));
 
-        let sheet = self.editing.clone().map(|s| self.edit_sheet(&s, page_h, cx));
+        let sheet = self.editing.clone().map(|s| self.edit_sheet(&s, page_h, window, cx));
 
         div()
             .relative()
@@ -825,6 +972,13 @@ impl Render for ServersPage {
             // Close to Qt's text heights, which follow the font's own metrics.
             .line_height(relative(1.36))
             .text_color(rgb(TEXT_PRIMARY))
+            .track_focus(&self.page_focus)
+            // Tab walks the grips; with the sheet up it has its own round.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "tab" && this.editing.is_none() {
+                    tab_within(&this.page_focus, e.keystroke.modifiers.shift, window, cx);
+                }
+            }))
             .child(div().flex_none().px(px(40.)).pt(px(top)).child(header))
             .child(
                 div()

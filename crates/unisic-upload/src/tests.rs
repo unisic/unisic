@@ -186,11 +186,9 @@ fn chain_and_store() {
     let mut odd = scratch_dest("odd", "http://127.0.0.1:1/");
     odd.extra.insert("responseType".into(), "json".into());
     up.save_destination(odd.clone(), "").unwrap();
-    up.set_options(Options { shorten_url: true, ..Default::default() }).unwrap();
     let again = Uploads::open(&dir);
     assert_eq!(again.destinations, up.destinations);
     assert_eq!(again.find("odd").unwrap().extra["responseType"], "json");
-    assert!(again.options.shorten_url && again.options.copy_link);
     up.remove_destination("odd").unwrap();
     assert!(Uploads::open(&dir).find("odd").is_none());
 
@@ -477,9 +475,19 @@ fn failure_chain_and_links() {
     assert_eq!((links.url.as_str(), links.server.as_str(), links.link()), ("https://cdn.test/ok.png", "live", "https://cdn.test/ok.png"));
     assert!(links.copy && links.short_url.is_empty());
     assert!(links.note.starts_with("dead failed, uploaded to live. dead: "), "{}", links.note);
+    assert_eq!(links.fell_back_from, "dead");
+    assert!(!links.fell_back_why.is_empty() && !links.fell_back_why.starts_with("dead: "), "{}", links.fell_back_why);
+    let why = &links.fell_back_why;
+    assert_eq!(links.toast(true), format!("dead failed, uploaded to live, link copied. {why}"));
+    assert_eq!(links.toast(false), format!("dead failed, uploaded to live: {}. {why}", links.link()));
+    let plain = Links { url: "https://h/x".into(), server: "live".into(), ..Default::default() };
+    assert_eq!((plain.toast(true), plain.toast(false)), ("Uploaded, link copied".into(), "Uploaded: https://h/x".into()));
+    assert_eq!(Links::default().toast(true), "Uploaded");
+    assert!(plain.opens_in_browser());
+    assert!(!Links { url: "file:///etc/passwd".into(), ..Default::default() }.opens_in_browser());
 
     // Chain off: the active server's own error, and the other one is not asked.
-    up.set_options(Options { failure_chain: false, ..Default::default() }).unwrap();
+    up.options = Options { failure_chain: false, ..Default::default() };
     let asked = server.seen.lock().unwrap().len();
     let err = upload_file_with(&up, &file, &Job::default()).unwrap_err();
     assert!(!err.starts_with("dead: ") && err.to_lowercase().contains("connect"), "{err}");
@@ -488,7 +496,7 @@ fn failure_chain_and_links() {
     // A shortener that cannot be reached (refused here: it is not local) costs only
     // the short form. No copy when the user turned that off.
     up.set_active("live").unwrap();
-    up.set_options(Options { shorten_url: true, copy_link: false, ..Default::default() }).unwrap();
+    up.options = Options { shorten_url: true, copy_link: false, ..Default::default() };
     let links = upload_file_with(&up, &file, &Job::default()).unwrap();
     assert_eq!(links.link(), "https://cdn.test/ok.png");
     assert!(!links.copy && links.note.starts_with("is.gd could not shorten the link"), "{}", links.note);

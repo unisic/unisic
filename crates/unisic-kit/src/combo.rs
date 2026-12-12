@@ -96,7 +96,7 @@ impl ComboState {
     fn new(id: &ElementId, cx: &mut App) -> Self {
         let now = Instant::now();
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             open: false,
             shown: Tween::new(0., now),
             hovered: false,

@@ -984,7 +984,9 @@ impl SettingsPage {
             .pl(px(12.))
             .rounded(px(RADIUS_S))
             .when(active, |d| d.bg(rgb(SECONDARY)))
-            .hover_fade(move |d| if active { d } else { d.bg(rgb(SURFACE_TOP)) })
+            // The kit SidebarItem's hover, not the original's surfaceTop: on the light theme
+            // that one is the white this window already has.
+            .hover_fade(move |d| if active { d } else { d.bg(alpha(TERTIARY, 0.45)) })
             .cursor_pointer()
             .child(icon(icon_name, 16.))
             .child(
@@ -1016,7 +1018,7 @@ impl SettingsPage {
             .items_center()
             .pl(px(38.))
             .rounded(px(RADIUS_S))
-            .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
+            .hover_fade(|d| d.bg(alpha(TERTIARY, 0.45)))
             .cursor_pointer()
             .when(active, |d| {
                 d.child(div().absolute().left(px(28.)).top(px(6.)).w(px(2.)).h(px(18.)).rounded(px(1.)).bg(rgb(ACCENT)))

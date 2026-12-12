@@ -1,0 +1,241 @@
+//! Instant replay: the encoder writes 2 s Matroska segments round a ring on disk, and a
+//! save copies the newest ones aside and joins them into an MP4 without re-encoding the
+//! picture. Mirrors GifRecorder's Replay output (saveInstantReplay, exportReplaySnapshot).
+
+use crate::{Scratch, audio, ffmpeg, strings};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Duration;
+use std::{fs, thread};
+
+/// Segments in a ring that keeps `seconds`: two more than the clip needs, one being
+/// written and one about to be overwritten.
+pub fn segment_count(seconds: u32) -> usize {
+    (seconds.clamp(10, 3600) as usize / 2 + 2).clamp(3, 1802)
+}
+
+/// replayHardwareEncoder: the ring's hardware H.264 encoder, or "" for software. The ring
+/// encodes for as long as it runs, so "auto" takes the first that really encodes here, and
+/// an explicit choice is used only when it encodes too: a broken one would stop the ring.
+pub fn hardware_encoder(choice: &str) -> &'static str {
+    match choice {
+        "nvenc" if ffmpeg::hw_works("nvenc") => "nvenc",
+        "vaapi" if ffmpeg::hw_works("vaapi") => "vaapi",
+        "auto" => ["nvenc", "vaapi", "amf", "qsv"].into_iter().find(|id| ffmpeg::hw_works(id)).unwrap_or(""),
+        _ => "",
+    }
+}
+
+/// The video encoder of the ring: fast H.264, since it runs for hours beside a game.
+/// `hw` as `hardware_encoder` names it. None reorders frames or queues deep (that
+/// deadlocks against -shortest at the start), and each turns a forced keyframe into an
+/// IDR frame, since every segment must decode alone.
+pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
+    let crf = ffmpeg::crf_from_percent(quality_percent).to_string();
+    let qp = ffmpeg::crf_from_percent(quality_percent).clamp(1, 40).to_string();
+    // 4:2:0 needs even sides. The tags say what the pixels are: BT.601 limited range.
+    let even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+    let tags = "setparams=range=tv:colorspace=smpte170m";
+    let hardware = match hw {
+        "nvenc" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-zerolatency", "1", "-rc", "vbr", "-cq", &crf, "-b:v", "0", "-forced-idr", "1"]))),
+        "amf" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
+        "vaapi" => Some((format!("{even},format=nv12,{tags},hwupload"), strings(&["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", &qp, "-bf", "0", "-async_depth", "1"]))),
+        "qsv" => Some((format!("{even},format=nv12,{tags}"), strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-q:v", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
+        _ => None,
+    };
+    if let Some((filter, codec)) = hardware {
+        let mut args = strings(&["-vf", &filter]);
+        args.extend(codec);
+        return args;
+    }
+    let mut args = strings(&["-vf", even]);
+    args.extend(if ffmpeg::has_encoder("libx264") || ffmpeg::encoders().is_empty() {
+        // zerolatency: no frame reordering or lookahead, which deadlock against -shortest at the start.
+        strings(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", &crf])
+    } else if ffmpeg::has_encoder("libopenh264") {
+        strings(&["-c:v", "libopenh264", "-b:v", "6M"])
+    } else {
+        strings(&["-c:v", "mpeg4", "-q:v", "3"])
+    });
+    args.extend(strings(&["-pix_fmt", "yuv420p"]));
+    args
+}
+
+/// The muxer options that make `dir` a ring of `segments` files.
+pub(crate) fn muxer_args(dir: &Path, segments: usize, seconds: u32) -> Vec<String> {
+    let list = dir.join("ring.txt");
+    let pattern = dir.join("segment-%03d.mkv");
+    strings(&[
+        // The muxer cuts only on a keyframe, and x264 would give one every 250 frames:
+        // without this a "2 s" segment is 8 s long and the ring holds far too much.
+        "-force_key_frames",
+        "expr:gte(t,n_forced*2)",
+        "-f",
+        "segment",
+        "-segment_time",
+        "2",
+        "-segment_wrap",
+        &segments.to_string(),
+        "-reset_timestamps",
+        "1",
+        // The completed segments in order, newest last. One fewer than the ring has, or
+        // the oldest entry could name the file being rewritten.
+        "-segment_list",
+        &list.to_string_lossy(),
+        "-segment_list_type",
+        "flat",
+        "-segment_list_size",
+        &(segments - 1).min(segment_count(seconds)).to_string(),
+        &pattern.to_string_lossy(),
+    ])
+}
+
+/// The ring's completed segments, oldest first, from the list ffmpeg rewrites after
+/// each one. Modification times are only the fallback for a list caught mid-rewrite:
+/// on Windows a file being written keeps its old time and sorts as the oldest.
+pub fn ring_order(dir: &Path) -> Vec<String> {
+    let listed: Vec<String> = fs::read_to_string(dir.join("ring.txt"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|n| n.starts_with("segment-") && n.ends_with(".mkv"))
+        .map(str::to_string)
+        .collect();
+    if !listed.is_empty() {
+        return listed;
+    }
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            (name.starts_with("segment-") && name.ends_with(".mkv")).then(|| (e.metadata().and_then(|m| m.modified()).ok(), name))
+        })
+        .collect();
+    files.sort();
+    files.pop(); // the newest is still being written
+    files.into_iter().map(|(_, name)| name).collect()
+}
+
+/// A running ring, as a save needs it.
+#[derive(Clone, Debug)]
+pub(crate) struct Ring {
+    pub dir: PathBuf,
+    pub segments: usize,
+    pub seconds: u32,
+    pub titles: Vec<String>,
+    /// Where clips go.
+    pub out_dir: PathBuf,
+}
+
+/// "Unisic_Replay_<stamp>", "_<game>" after it when one is known, with what a file name
+/// cannot hold made a dash.
+fn stem(game: &str) -> String {
+    let mut stem = jiff::Zoned::now().strftime("Unisic_Replay_%Y-%m-%d_%H-%M-%S").to_string();
+    let tag: String = game.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+    let tag: String = tag.trim().chars().take(60).collect();
+    if !tag.is_empty() && !tag.starts_with('.') {
+        stem.push('_');
+        stem.push_str(&tag);
+    }
+    stem
+}
+
+impl Ring {
+    /// Writes the last `seconds` of the ring to a new MP4 in the clips folder. Blocks for
+    /// the copy and the join (the picture is copied, only the sound is encoded).
+    pub fn save(&self, game: &str, cancel: &AtomicBool) -> Result<PathBuf, String> {
+        let mut segments = ring_order(&self.dir);
+        if segments.is_empty() {
+            return Err("Instant replay needs at least one completed segment".into());
+        }
+        // A full ring's oldest file is the next one the muxer truncates, maybe while it is read.
+        if segments.len() > 1 && segments.len() + 1 >= self.segments {
+            segments.remove(0);
+        }
+        let keep = segment_count(self.seconds) - 2;
+        segments.drain(..segments.len().saturating_sub(keep));
+
+        // A byte copy, not a link: the muxer reopens the ring's names and rewrites the
+        // same file, so a link would be read while it changes.
+        let snapshot = Scratch::new()?;
+        let stamp = |p: &Path| fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
+        let sources: Vec<PathBuf> = segments.iter().map(|name| self.dir.join(name)).collect();
+        // Stamped first: a slow copy can fall behind the writer, and a segment rewritten
+        // before its copy finished must fail the save, not shorten or corrupt the clip.
+        let stamps: Vec<_> = sources.iter().map(|p| stamp(p)).collect();
+        let mut concat = String::new();
+        for (i, (source, before)) in sources.iter().zip(&stamps).enumerate() {
+            if cancel.load(Relaxed) {
+                return Err("Instant replay stopped before the clip was saved".into());
+            }
+            let name = format!("{i:04}.mkv");
+            let copied = fs::copy(source, snapshot.0.join(&name)).is_ok();
+            if !copied || before.is_none() || stamp(source) != *before {
+                return Err("Could not snapshot the replay segments".into());
+            }
+            // Bare names: ffmpeg resolves them beside the list.
+            concat.push_str(&format!("file '{name}'\n"));
+        }
+        let list = snapshot.0.join("concat.txt");
+        fs::write(&list, concat).map_err(|_| "Could not prepare the replay export".to_string())?;
+
+        fs::create_dir_all(&self.out_dir).map_err(|e| format!("{}: {e}", self.out_dir.display()))?;
+        let stem = stem(game);
+        let out = (0..)
+            .map(|n| self.out_dir.join(if n == 0 { format!("{stem}.mp4") } else { format!("{stem}-{n}.mp4") }))
+            .find(|p| !p.exists())
+            .expect("an unbounded range");
+        let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy(), "-c:v", "copy", "-map", "0:v:0"]);
+        // The ring keeps its sound as FLAC, which MP4 does not carry portably.
+        args.extend(audio::final_args(false, &self.titles));
+        args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
+        let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &snapshot.0.join("export.log"))?;
+        let ended = loop {
+            if cancel.load(Relaxed) {
+                break Err("Instant replay stopped before the clip was saved".to_string());
+            }
+            if let Some(ended) = child.poll() {
+                break ended;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        drop(child);
+        if let Err(e) = ended {
+            let _ = fs::remove_file(&out);
+            return Err(e);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ring_sizes_and_names() {
+        assert_eq!((segment_count(30), segment_count(1), segment_count(100_000)), (17, 7, 1802));
+        assert!(stem("Half/Life: 2").ends_with("_Half-Life- 2"));
+        assert!(!stem(".hidden").contains("hidden"));
+        let args = muxer_args(Path::new("/r"), 17, 30);
+        assert_eq!(args[args.len() - 2..], ["16".to_string(), "/r/segment-%03d.mkv".to_string()]);
+    }
+
+    #[test]
+    fn the_list_orders_the_ring_and_times_are_the_fallback() {
+        let dir = std::env::temp_dir().join(format!("unisic-ring-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["segment-000.mkv", "segment-001.mkv", "segment-002.mkv"] {
+            fs::write(dir.join(name), name).unwrap();
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(ring_order(&dir), ["segment-000.mkv", "segment-001.mkv"], "the newest is being written");
+        // Wrapped: the list, not the names, says which is oldest.
+        fs::write(dir.join("ring.txt"), "segment-002.mkv\nsegment-000.mkv\nnoise\n").unwrap();
+        assert_eq!(ring_order(&dir), ["segment-002.mkv", "segment-000.mkv"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -1,0 +1,1389 @@
+//! TrimWindow.qml: cut a recording down to a selection, drop parts from it, reframe it,
+//! set the volume of its tracks, and save the result as a copy next to the source.
+
+mod edit;
+
+use crate::session;
+use edit::{ASPECTS, Edit, SIZES};
+use gpui::{
+    App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, SharedString, TitlebarOptions, Window, WindowBounds, WindowDecorations,
+    WindowOptions, div, img, prelude::*, px, rgb, size,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use unisic_capture::image::{self, Frame, RgbaImage};
+use unisic_kit::{
+    combo::combo_box,
+    input::text_field,
+    kit::{self, Variant},
+    settings,
+    theme::*,
+};
+use unisic_record::preview::Player;
+use unisic_record::trim::{self, Export, Probe, Temp, Track};
+
+const TOP_H: f32 = 44.;
+const INSPECTOR_W: f32 = 320.;
+/// The dock: 16 above, the transport row (32), 12, the timeline (64), 22 below.
+const DOCK_H: f32 = 146.;
+const TRACK_H: f32 = 64.;
+const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
+const SPEED_NAMES: &[&str] = &["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"];
+const HAIRLINE: Tint = ACCENT_10;
+
+const SHORTCUTS: &[(&[&str], &str)] = &[
+    (&["Space"], "Play or pause"),
+    (&["K"], "Play or pause"),
+    (&["J"], "Back 10 seconds"),
+    (&["L"], "Forward 10 seconds"),
+    (&["←"], "Back 5 seconds"),
+    (&["→"], "Forward 5 seconds"),
+    (&[","], "Previous frame"),
+    (&["."], "Next frame"),
+    (&["<"], "Slower preview"),
+    (&[">"], "Faster preview"),
+    (&["Home"], "Jump to the start of the selection"),
+    (&["End"], "Jump to the end of the selection"),
+    (&["I"], "Set start at the playhead"),
+    (&["O"], "Set end at the playhead"),
+    (&["S"], "Split at the playhead"),
+    (&["Del"], "Remove or restore the part under the playhead"),
+    (&["R"], "Loop the selection"),
+    (&["F"], "Open this frame in the editor"),
+    (&["+"], "Zoom in on the timeline"),
+    (&["-"], "Zoom out"),
+    (&["0"], "Show the whole timeline"),
+    (&["Ctrl", "Z"], "Undo"),
+    (&["Ctrl", "Shift", "Z"], "Redo"),
+    (&["Ctrl", "S"], "Save trimmed copy"),
+    (&["Ctrl", "W"], "Close"),
+    (&["?"], "Show / hide this list"),
+];
+
+/// The outputs of exports still running: a second one must not pick the same name.
+static EXPORTING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// AppContext::openTrimRecording: reads the file's length and size, then opens the window.
+/// What went wrong (no file, no ffprobe) goes to `failed`.
+pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) + 'static) {
+    cx.spawn(async move |cx| {
+        let file = path.clone();
+        let probe = cx.background_spawn(async move { trim::probe(&file) }).await;
+        let opened = cx.update(|cx| match probe {
+            Ok(probe) => {
+                let options = WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(720.)), cx))),
+                    window_min_size: Some(size(px(960.), px(600.))),
+                    // shortcut: the system's title bar, the original's "system decorations" mode;
+                    // its frameless header with window buttons is the main window's to share.
+                    window_decorations: Some(WindowDecorations::Server),
+                    titlebar: Some(TitlebarOptions { title: Some("Trim recording".into()), ..Default::default() }),
+                    app_id: Some("app.unisic.UnisicGpui".into()),
+                    ..Default::default()
+                };
+                Ok(cx.open_window(options, move |window, cx| {
+                    let view = cx.new(|cx| Trim::new(path, probe, window, cx));
+                    let asked = view.clone();
+                    window.on_window_should_close(cx, move |_, cx| asked.update(cx, |t, cx| t.may_close(cx)));
+                    view
+                }))
+            }
+            Err(e) => Err(e),
+        });
+        let opened = match opened {
+            Ok(window) => window.await.map(|_| ()).map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = opened {
+            cx.update(|cx| failed(e, cx));
+        }
+    })
+    .detach();
+}
+
+enum Loaded<T> {
+    Idle,
+    Busy,
+    Ready(T),
+    Failed,
+}
+
+#[derive(Clone)]
+enum Drag {
+    Scrub,
+    /// Pressed inside the selection: moves it once the pointer has gone 5 px.
+    Selection { press_x: f32, before: Edit, moving: bool },
+    Handle { start: bool },
+    Playhead,
+    Crop { press: f32, pos: f64 },
+}
+
+struct Saving {
+    state: Edit,
+    progress: Arc<AtomicU32>,
+    cancel: Arc<AtomicBool>,
+}
+
+pub struct Trim {
+    path: PathBuf,
+    probe: Probe,
+    gif: bool,
+    focus: FocusHandle,
+    edit: Edit,
+    history: Vec<Edit>,
+    index: usize,
+    /// The loaded state, apart from history[0] because the 200-step cap shifts that out.
+    origin: Edit,
+    /// The edit the history last looked at, and when it changed: a step is recorded once
+    /// it has rested for 400 ms, so a drag is one step.
+    seen: Edit,
+    unsettled: Option<Instant>,
+    player: Player,
+    picture: Option<Arc<RenderImage>>,
+    playhead: f64,
+    was_playing: bool,
+    /// Set by every pause we ask for: a stop near the out-point is then not taken for the file's end.
+    pause_asked: bool,
+    pending_seek: Option<f64>,
+    last_seek: Instant,
+    loop_selection: bool,
+    speed: usize,
+    lossless: bool,
+    keyframes: Loaded<Vec<f64>>,
+    strip: Loaded<(Temp, u32)>,
+    tracks: Loaded<Vec<Track>>,
+    view_start: f64,
+    view_len: f64,
+    drag: Option<Drag>,
+    name: String,
+    saving: Option<Saving>,
+    error: Option<SharedString>,
+    confirm: bool,
+    close_confirmed: bool,
+    /// A finished save closes the window at the next tick, which has the window to close.
+    closing: bool,
+    help: bool,
+}
+
+impl Trim {
+    fn new(path: PathBuf, probe: Probe, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let gif = trim::is_gif(&path);
+        // TrimWindow.qml: the frame and the size start from Settings' clipAspect and clipShortSide.
+        let mut edit = Edit::new(probe.duration);
+        let (aspect, short) = (settings::text(cx, "clipAspect"), settings::int(cx, "clipShortSide"));
+        edit.aspect = ASPECTS.iter().position(|a| a.0 == aspect).unwrap_or(0);
+        edit.short_side = SIZES.iter().position(|s| s.0 as i32 == short).unwrap_or(0);
+        let player = Player::new(&path, (probe.width, probe.height), probe.frame_duration, (1280, 720));
+        player.seek(0.);
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let this = Self {
+            gif,
+            focus,
+            history: vec![edit.clone()],
+            index: 0,
+            origin: edit.clone(),
+            seen: edit.clone(),
+            unsettled: None,
+            edit,
+            player,
+            picture: None,
+            playhead: 0.,
+            was_playing: false,
+            pause_asked: false,
+            pending_seek: None,
+            last_seek: Instant::now(),
+            loop_selection: true,
+            speed: 3,
+            lossless: false,
+            keyframes: Loaded::Idle,
+            strip: Loaded::Busy,
+            tracks: if gif { Loaded::Ready(Vec::new()) } else { Loaded::Busy },
+            view_start: 0.,
+            view_len: probe.duration,
+            drag: None,
+            name: String::new(),
+            saving: None,
+            error: None,
+            confirm: false,
+            close_confirmed: false,
+            closing: false,
+            help: false,
+            probe,
+            path,
+        };
+        // 48 tiles over-sample the strip: the timeline shows however many fit and a resize
+        // never renders it again.
+        let (file, duration) = (this.path.clone(), probe.duration);
+        cx.spawn(async move |this, cx| {
+            let strip = cx.background_spawn(async move { trim::filmstrip(&file, duration, 48, 72) }).await;
+            this.update(cx, |this, cx| {
+                this.strip = strip.map_or(Loaded::Failed, Loaded::Ready);
+                cx.notify();
+            })
+        })
+        .detach();
+        if !gif {
+            let file = this.path.clone();
+            cx.spawn(async move |this, cx| {
+                let tracks = cx.background_spawn(async move { trim::audio_tracks(&file) }).await;
+                this.update(cx, |this, cx| {
+                    if let Ok(tracks) = &tracks {
+                        this.edit.gains = vec![1.; tracks.len()];
+                        this.edit.muted = vec![false; tracks.len()];
+                        // What loading fills in is the starting point, not an edit.
+                        let fill = |e: &mut Edit| {
+                            if e.gains.len() != tracks.len() {
+                                (e.gains, e.muted) = (vec![1.; tracks.len()], vec![false; tracks.len()]);
+                            }
+                        };
+                        this.history.iter_mut().for_each(fill);
+                        fill(&mut this.origin);
+                        if this.edit == this.history[this.index] {
+                            (this.seen, this.unsettled) = (this.edit.clone(), None);
+                        }
+                    }
+                    this.tracks = tracks.map_or(Loaded::Failed, Loaded::Ready);
+                    cx.notify();
+                })
+            })
+            .detach();
+        }
+        if let Ok(script) = std::env::var("UNISIC_GPUI_TRIM_DO") {
+            cx.spawn_in(window, async move |this, cx| {
+                for step in script.split(',') {
+                    cx.background_executor().timer(Duration::from_millis(400)).await;
+                    if this.update_in(cx, |this, window, cx| this.dev_step(step, window, cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(15)).await;
+                if this.update_in(cx, |this, window, cx| this.tick(window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        this
+    }
+
+    fn duration(&self) -> f64 {
+        self.probe.duration
+    }
+
+    /// One source frame in seconds; 30 fps when the file does not say.
+    fn frame(&self) -> f64 {
+        if self.probe.frame_duration > 0.0001 { self.probe.frame_duration } else { 1. / 30. }
+    }
+
+    /// ffmpeg's -t treats the out-point as the first frame left out, so "the last frame"
+    /// previews half a frame before it.
+    fn end_preview(&self) -> f64 {
+        self.edit.start.max(self.edit.end - self.frame() / 2.)
+    }
+
+    fn crop(&self) -> Option<[u32; 4]> {
+        trim::crop_rect(ASPECTS[self.edit.aspect].0, self.probe.width, self.probe.height, self.edit.crop_pos)
+    }
+
+    /// A stream copy cannot join parts, crop or scale.
+    fn plain_cut(&self) -> bool {
+        let short = SIZES[self.edit.short_side].0;
+        self.edit.kept().len() == 1 && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
+    }
+
+    fn keys(&self) -> Option<&[f64]> {
+        match &self.keyframes {
+            Loaded::Ready(keys) if self.lossless && self.plain_cut() && !self.gif => Some(keys),
+            _ => None,
+        }
+    }
+
+    fn tracks(&self) -> &[Track] {
+        if let Loaded::Ready(tracks) = &self.tracks { tracks } else { &[] }
+    }
+
+    fn set_start(&mut self, t: f64) {
+        let v = t.min(self.edit.end - 0.1).max(0.);
+        self.edit.start = self.keys().map_or(v, |keys| trim::snap_start(keys, v, self.duration()));
+    }
+
+    fn set_end(&mut self, t: f64) {
+        self.edit.end = t.min(self.duration()).max(self.edit.start + 0.1);
+    }
+
+    fn set_view(&mut self, start: f64, len: f64) {
+        let duration = self.duration();
+        self.view_len = len.min(duration).max(duration.min(1.));
+        self.view_start = start.min(duration - self.view_len).max(0.);
+    }
+
+    fn zoom_around(&mut self, t: f64, factor: f64) {
+        self.set_view(t - (t - self.view_start) / factor, self.view_len / factor);
+    }
+
+    fn seek_to(&mut self, t: f64) {
+        let t = t.clamp(0., self.duration());
+        self.playhead = t;
+        if self.player.playing() { self.player.play(t, SPEEDS[self.speed]) } else { self.player.seek(t) }
+        self.last_seek = Instant::now();
+    }
+
+    /// A seek on every pointer move would out-run the decoder: one per 45 ms while dragging.
+    fn scrub_to(&mut self, t: f64) {
+        self.playhead = t.clamp(0., self.duration());
+        self.pending_seek = Some(t);
+    }
+
+    fn pause(&mut self) {
+        self.pause_asked = true;
+        self.player.pause();
+    }
+
+    fn play_pause(&mut self) {
+        if self.player.playing() {
+            return self.pause();
+        }
+        // Play always previews the clip: land inside the selection first.
+        let from = if self.playhead < self.edit.start - 0.05 || self.playhead > self.edit.end - 0.05 { self.edit.loop_start() } else { self.playhead };
+        self.pause_asked = false;
+        self.playhead = from;
+        self.player.play(from, SPEEDS[self.speed]);
+    }
+
+    fn step_frame(&mut self, n: f64) {
+        if self.player.playing() {
+            self.pause();
+        }
+        self.seek_to(self.playhead + n * self.frame());
+    }
+
+    fn set_speed(&mut self, ix: usize) {
+        self.speed = ix.min(SPEEDS.len() - 1);
+        if self.player.playing() {
+            self.player.play(self.playhead, SPEEDS[self.speed]);
+        }
+    }
+
+    fn set_lossless(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.lossless = on;
+        if !on || self.gif || !matches!(self.keyframes, Loaded::Idle) {
+            return self.set_start(self.edit.start);
+        }
+        // Probed only once the user asks for a copy: it reads every packet of the file.
+        self.keyframes = Loaded::Busy;
+        let file = self.path.clone();
+        cx.spawn(async move |this, cx| {
+            let keys = cx.background_spawn(async move { trim::keyframes(&file) }).await;
+            this.update(cx, |this, cx| {
+                this.keyframes = keys.map_or(Loaded::Failed, Loaded::Ready);
+                this.set_start(this.edit.start);
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    fn record_history(&mut self) {
+        self.unsettled = None;
+        if self.history[self.index] == self.edit {
+            return;
+        }
+        self.history.truncate(self.index + 1);
+        self.history.push(self.edit.clone());
+        if self.history.len() > 200 {
+            self.history.remove(0);
+        }
+        self.index = self.history.len() - 1;
+    }
+
+    fn restore(&mut self, index: Option<usize>) {
+        // An edit still settling is recorded first, so undo takes it back.
+        if self.edit != self.history[self.index] {
+            self.record_history();
+        }
+        let Some(edit) = index.and_then(|i| self.history.get(i)) else { return };
+        self.edit = edit.clone();
+        (self.seen, self.unsettled, self.index) = (self.edit.clone(), None, index.unwrap_or(0));
+    }
+
+    fn undo(&mut self) {
+        let settled = self.edit == self.history[self.index];
+        self.restore(if settled { self.index.checked_sub(1) } else { Some(self.index) });
+    }
+
+    fn redo(&mut self) {
+        self.restore(Some(self.index + 1));
+    }
+
+    fn edited(&self) -> bool {
+        self.edit != self.origin
+    }
+
+    /// Closing with edits asks first; a finished save closes freely.
+    fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.edited() && !self.close_confirmed {
+            self.confirm = true;
+            cx.notify();
+            return false;
+        }
+        true
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.may_close(cx) {
+            window.remove_window();
+        }
+    }
+
+    fn can_save(&self) -> bool {
+        self.edit.kept_length() >= 0.1 && self.saving.is_none() && (self.edit.kept().len() == 1 || !matches!(self.tracks, Loaded::Busy))
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if !self.can_save() {
+            return;
+        }
+        let kept = self.edit.kept();
+        if kept.len() > 1 && matches!(self.tracks, Loaded::Failed) {
+            // A cut in parts names every track in its graph: without the list it would drop the sound.
+            self.error = Some("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed".into());
+            return cx.notify();
+        }
+        let tracks = self.tracks();
+        let first = kept[0].start;
+        let export = Export {
+            path: self.path.clone(),
+            segments: kept.iter().map(|p| (p.start, p.end)).collect(),
+            // Only the in-point snaps: a part starting at a split copies only when that split sits on a keyframe.
+            lossless: self.keys().is_some_and(|keys| (trim::snap_start(keys, first, self.duration()) - first).abs() < 0.001),
+            gains: self.edit.live_gains(),
+            mix_track: tracks.iter().position(|t| t.mix),
+            titles: tracks.iter().map(|t| t.label.clone()).collect(),
+            crop: self.crop(),
+            size: (self.probe.width, self.probe.height),
+            short_side: SIZES[self.edit.short_side].0,
+            name: self.name.trim().to_string(),
+            quality_percent: settings::int(cx, "videoQualityPercent").max(0) as u32,
+            gif_quality: settings::int(cx, "gifQuality").max(0) as u32,
+            encoder: settings::text(cx, "videoEncoder"),
+        };
+        let output = {
+            let mut taken = EXPORTING.lock().unwrap();
+            match export.output(&taken) {
+                Ok(output) => {
+                    taken.push(output.clone());
+                    output
+                }
+                Err(e) => {
+                    self.error = Some(e.into());
+                    return cx.notify();
+                }
+            }
+        };
+        let (progress, cancel) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+        self.saving = Some(Saving { state: self.edit.clone(), progress: progress.clone(), cancel: cancel.clone() });
+        self.error = None;
+        let kind = if self.gif { "gif" } else { "video" };
+        cx.spawn(async move |this, cx| {
+            let file = output.clone();
+            let done = cx
+                .background_spawn(async move {
+                    let done = export.run(&file, &|f| progress.store((f * 100.) as u32, Relaxed), &cancel);
+                    EXPORTING.lock().unwrap().retain(|p| *p != file);
+                    // The saved size, which a crop or a scale changed.
+                    done.map(|()| trim::probe(&file).unwrap_or_default())
+                })
+                .await;
+            if done.is_ok() {
+                session::remember_file(output.clone(), kind, "", cx).await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                let Some(saving) = this.saving.take() else { return };
+                cx.notify();
+                match done {
+                    Err(e) => this.error = Some(e.into()),
+                    // An edit made while it encoded is not in the file: the window then stays, and
+                    // only what came after the export asks before closing.
+                    Ok(_) if this.edit != saving.state => this.origin = saving.state,
+                    Ok(_) => (this.close_confirmed, this.closing) = (true, true),
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The frame on screen, at full size, into the editor.
+    fn grab_frame(&mut self, cx: &mut Context<Self>) {
+        // ffmpeg's -ss takes the first frame at or after it: aim half a frame before the
+        // shown frame's start so rounding cannot pick a neighbour.
+        let frame = self.frame();
+        let t = (((self.playhead / frame + 0.001).floor() - 0.5) * frame).max(0.);
+        let file = self.path.clone();
+        cx.spawn(async move |this, cx| {
+            let png = cx.background_spawn(async move { trim::frame_png(&file, t) }).await;
+            let picture = png.and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
+            let _ = this.update(cx, |this, cx| match picture {
+                Ok(picture) => page_edit::editor::open_in_editor(picture.to_rgba8(), None, cx),
+                Err(_) => {
+                    this.error = Some("Could not read this frame".into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing {
+            return window.remove_window();
+        }
+        let mut changed = false;
+        let playing = self.player.playing();
+        if let Some(frame) = self.player.take() {
+            let (w, h) = self.player.size();
+            if let Some(picture) = RgbaImage::from_raw(w, h, frame.data) {
+                if let Some(old) = self.picture.replace(Arc::new(RenderImage::new([Frame::new(picture)]))) {
+                    let _ = window.drop_image(old);
+                }
+            }
+            // While a handle is dragged the playhead is where the pointer put it.
+            if playing && self.drag.is_none() {
+                self.playhead = frame.at;
+                self.follow_playback();
+            }
+            changed = true;
+        }
+        if self.was_playing && !playing && !self.pause_asked && self.drag.is_none() {
+            // The file itself ended: that is the selection's end when it reaches the last frame.
+            let at_end = self.playhead >= self.edit.end.min(self.duration()) - 0.25;
+            if at_end && self.loop_selection {
+                self.playhead = self.edit.loop_start();
+                self.player.play(self.playhead, SPEEDS[self.speed]);
+            }
+        }
+        changed |= self.was_playing != self.player.playing();
+        self.was_playing = self.player.playing();
+        if let Some(t) = self.pending_seek.filter(|_| self.last_seek.elapsed() >= Duration::from_millis(45)) {
+            self.pending_seek = None;
+            self.player.seek(t.clamp(0., self.duration()));
+            self.last_seek = Instant::now();
+        }
+        if self.edit != self.seen {
+            (self.seen, self.unsettled) = (self.edit.clone(), Some(Instant::now()));
+        }
+        if self.drag.is_none() && self.unsettled.is_some_and(|at| at.elapsed() >= Duration::from_millis(400)) {
+            self.record_history();
+            changed = true;
+        }
+        if self.view_len < self.duration() && (self.playhead < self.view_start || self.playhead > self.view_start + self.view_len) {
+            self.set_view(self.playhead - self.view_len * 0.1, self.view_len);
+            changed = true;
+        }
+        if changed || self.saving.is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Playback previews the cut, not the file: it skips dropped parts and stays inside the selection.
+    fn follow_playback(&mut self) {
+        let pos = self.playhead;
+        let speed = SPEEDS[self.speed];
+        match self.edit.part_at(pos) {
+            Some(part) if !part.kept => {
+                if let Some(next) = self.edit.next_kept_from(pos) {
+                    self.playhead = next + 0.01;
+                    return self.player.play(self.playhead, speed);
+                }
+            }
+            _ if pos < self.edit.end - 0.02 => return,
+            _ => {}
+        }
+        if self.loop_selection {
+            self.playhead = self.edit.loop_start();
+            self.player.play(self.playhead, speed);
+        } else {
+            self.pause();
+            let last = self.edit.kept().last().map_or(self.end_preview(), |p| p.start.max(p.end - self.frame() / 2.));
+            self.seek_to(last);
+        }
+    }
+
+    fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let (m, k) = (key.modifiers, key.key.as_str());
+        cx.notify();
+        if self.confirm || self.help {
+            if k == "escape" {
+                (self.confirm, self.help) = (false, false);
+            }
+            return;
+        }
+        match k {
+            "w" if m.control => return self.close(window, cx),
+            "s" if m.control => return self.save(cx),
+            "z" if m.control && m.shift => return self.redo(),
+            "y" if m.control => return self.redo(),
+            "z" if m.control => return self.undo(),
+            "?" => return self.help = true,
+            "/" if m.control || m.shift => return self.help = true,
+            _ => {}
+        }
+        // The name field has the keys while it is being typed in.
+        if m.control || m.alt || m.platform || !self.focus.is_focused(window) {
+            return;
+        }
+        let at = self.playhead;
+        match (k, m.shift) {
+            ("space" | "k", _) => self.play_pause(),
+            ("i", _) => self.set_start(at),
+            ("o", _) => self.set_end(at),
+            ("left", _) => self.seek_to(at - 5.),
+            ("right", _) => self.seek_to(at + 5.),
+            ("j", _) => self.seek_to(at - 10.),
+            ("l", _) => self.seek_to(at + 10.),
+            ("home", _) => self.seek_to(self.edit.start),
+            ("end", _) => self.seek_to(self.end_preview()),
+            ("r", _) => self.loop_selection = !self.loop_selection,
+            ("s", _) => self.edit.split_at(at),
+            ("delete" | "backspace", _) => self.edit.toggle_drop_at(at),
+            ("f", _) => self.grab_frame(cx),
+            ("<", _) | (",", true) => self.set_speed(self.speed.saturating_sub(1)),
+            (">", _) | (".", true) => self.set_speed(self.speed + 1),
+            (",", false) => self.step_frame(-1.),
+            (".", false) => self.step_frame(1.),
+            ("+" | "=", _) => self.zoom_around(at, 2.),
+            ("-", _) => self.zoom_around(at, 0.5),
+            ("0", _) => self.set_view(0., self.duration()),
+            _ => {}
+        }
+    }
+
+    /// UNISIC_GPUI_TRIM_DO: one scripted step, a key by its name or "name:value".
+    fn dev_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, value) = step.split_once(':').unwrap_or((step, ""));
+        let number = value.parse::<f64>().unwrap_or(0.);
+        match name {
+            "seek" => self.seek_to(number),
+            "aspect" => self.edit.aspect = (number as usize).min(ASPECTS.len() - 1),
+            "size" => self.edit.short_side = (number as usize).min(SIZES.len() - 1),
+            "crop" => self.edit.crop_pos = number.clamp(0., 1.),
+            "lossless" => self.set_lossless(true, cx),
+            "gain" => self.edit.gains.iter_mut().for_each(|g| *g = number),
+            "name" => self.name = value.to_string(),
+            "save" => self.save(cx),
+            "undo" => self.undo(),
+            "redo" => self.redo(),
+            "close" => self.close(window, cx),
+            "state" => eprintln!(
+                "trim: {:.2}..{:.2} parts {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
+                self.edit.start,
+                self.edit.end,
+                self.edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect::<Vec<_>>(),
+                self.playhead,
+                self.player.playing(),
+                self.index,
+                self.history.len(),
+                self.edited(),
+                self.picture.is_some(),
+                matches!(self.strip, Loaded::Ready(_)),
+                self.tracks().len(),
+            ),
+            // Anything else is a key, as typed: "space", "s", "delete", "i", "o".
+            key => self.key(&Keystroke { key: key.into(), ..Default::default() }, window, cx),
+        }
+        cx.notify();
+    }
+
+    // Geometry. The layout is fixed against the window's size, so a pointer position maps
+    // to the timeline without asking the elements where they ended up.
+
+    fn track_w(window: &Window) -> f32 {
+        (f32::from(window.viewport_size().width) - INSPECTOR_W - 40.).max(1.)
+    }
+
+    /// The picture's rectangle in the window: the source fitted into the preview box.
+    fn picture_rect(&self, window: &Window) -> [f32; 4] {
+        let (w, h) = (f32::from(window.viewport_size().width), f32::from(window.viewport_size().height));
+        let (bw, bh) = ((w - INSPECTOR_W - 40.).max(1.), (h - TOP_H - DOCK_H - 40.).max(1.));
+        let (sw, sh) = (self.probe.width.max(1) as f32, self.probe.height.max(1) as f32);
+        let fit = (bw / sw).min(bh / sh);
+        [20. + (bw - sw * fit) / 2., TOP_H + 20. + (bh - sh * fit) / 2., sw * fit, sh * fit]
+    }
+
+    fn time_at(&self, x: f32, window: &Window) -> f64 {
+        (self.view_start + f64::from((x - 20.) / Self::track_w(window)) * self.view_len).clamp(0., self.duration())
+    }
+
+    fn x_of(&self, t: f64, window: &Window) -> f32 {
+        if self.view_len > 0. { Self::track_w(window) * ((t - self.view_start) / self.view_len) as f32 } else { 0. }
+    }
+
+    fn press(&mut self, drag: Drag, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        if matches!(drag, Drag::Handle { .. }) {
+            self.pause();
+        }
+        self.drag = Some(drag);
+        self.moved(at, window, cx);
+    }
+
+    fn moved(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (x, y) = (f32::from(at.x), f32::from(at.y));
+        let t = self.time_at(x, window);
+        let Some(drag) = self.drag.clone() else { return };
+        match drag {
+            Drag::Scrub | Drag::Playhead => self.scrub_to(t),
+            Drag::Handle { start: true } => {
+                self.set_start(t);
+                self.scrub_to(self.edit.start);
+            }
+            Drag::Handle { start: false } => {
+                self.set_end(t);
+                self.scrub_to(self.end_preview());
+            }
+            Drag::Selection { press_x, before, moving } => {
+                if !moving && (x - press_x).abs() < 5. {
+                    return;
+                }
+                let dt = f64::from((x - press_x) / Self::track_w(window)) * self.view_len;
+                self.drag = Some(Drag::Selection { press_x, before: before.clone(), moving: true });
+                self.player.pause();
+                self.pause_asked = true;
+                let length = before.end - before.start;
+                let start = (before.start + dt).min(self.duration() - length).max(0.);
+                let start = self.keys().map_or(start, |keys| trim::snap_start(keys, start, self.duration()));
+                // The cuts travel with the selection they were made in.
+                self.edit.shift_from(&before, start, self.duration());
+                self.scrub_to(start);
+            }
+            Drag::Crop { press, pos } => {
+                let [_, _, pw, ph] = self.picture_rect(window);
+                let Some([_, _, cw, ch]) = self.crop() else { return };
+                let fit = pw / self.probe.width.max(1) as f32;
+                let horizontal = cw < self.probe.width;
+                let slack = if horizontal { pw - cw as f32 * fit } else { ph - ch as f32 * fit };
+                if slack > 0. {
+                    self.edit.crop_pos = (pos + f64::from(((if horizontal { x } else { y }) - press) / slack)).clamp(0., 1.);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn released(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let t = self.time_at(f32::from(at.x), window);
+        match self.drag.take() {
+            Some(Drag::Handle { start }) => self.seek_to(if start { self.edit.start } else { self.end_preview() }),
+            Some(Drag::Selection { moving: true, .. }) => self.seek_to(self.edit.start),
+            Some(Drag::Selection { moving: false, .. }) => self.seek_to(t),
+            Some(Drag::Playhead) => self.scrub_to(t),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = e.delta.pixel_delta(px(120.));
+        let (dx, dy) = (f32::from(delta.x) / 120., f32::from(delta.y) / 120.);
+        // Shift+wheel pans, as a sideways wheel does; a plain wheel zooms around the pointer.
+        let pan = if dx != 0. { dx } else if e.modifiers.shift { dy } else { 0. };
+        if pan != 0. {
+            self.set_view(self.view_start - f64::from(pan) * self.view_len * 0.1, self.view_len);
+        } else if dy != 0. {
+            self.zoom_around(self.time_at(f32::from(e.position.x), window), 1.25f64.powf(f64::from(dy)));
+        }
+        cx.notify();
+    }
+}
+
+/// The gain slider: the section's width less the 40 px value and its 8 px gap.
+const GAIN_W: f32 = INSPECTOR_W - 1. - 40. - 48.;
+
+fn fmt(s: f64) -> String {
+    let s = if s.is_nan() { 0. } else { s.max(0.) };
+    let m = (s / 60.).floor();
+    // Hundredths: one frame at 30 to 60 fps is 0.02 to 0.03 s, so a frame step shows.
+    format!("{m}:{:05.2}", s - m * 60.)
+}
+
+type Act = fn(&mut Trim, &mut Window, &mut Context<Trim>);
+
+impl Trim {
+    /// An icon button that stays where it is when it does not apply, dimmed and inert.
+    fn tool(&self, icon: &'static str, icon_size: f32, (w, h): (f32, f32), enabled: bool, active: bool, cx: &mut Context<Self>, act: Act) -> gpui::AnyElement {
+        if !enabled {
+            return kit::icon_button_inert(icon, icon, icon_size).w(px(w)).h(px(h)).into_any_element();
+        }
+        kit::icon_button(icon, icon, icon_size, active)
+            .w(px(w))
+            .h(px(h))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                act(this, window, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let file = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let saving = self.saving.as_ref().map(|s| s.progress.load(Relaxed));
+        let save = kit::button("save", saving.map_or("Save trimmed copy".to_string(), |p| format!("Saving {p}%")), "line-save", Variant::Filled, true)
+            .h(px(30.))
+            .rounded(px(7.))
+            .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+        let can_undo = self.index > 0 || self.edit != self.history[self.index];
+        div()
+            .h(px(TOP_H))
+            .w_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .pl(px(16.))
+            .pr(px(16.))
+            .border_b_1()
+            .border_color(HAIRLINE)
+            .child(img("unisic.svg").size(px(20.)).flex_none())
+            .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child("Trim recording"))
+            .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
+            .child(kit::txt(12.).font_family(FONT_MONO).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(file))
+            .children(self.error.clone().map(|e| kit::txt(FONT_S).max_w(px(360.)).text_color(rgb(DANGER)).child(e)))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(self.tool("line-undo", 16., (34., 30.), can_undo, false, cx, |t, _, _| t.undo()))
+                    .child(self.tool("line-redo", 16., (34., 30.), self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
+                    .child(self.tool("line-keyboard", 16., (34., 30.), true, false, cx, |t, _, _| t.help = true))
+                    .child(self.tool("line-camera", 16., (34., 30.), true, false, cx, |t, _, cx| t.grab_frame(cx)))
+                    .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() }),
+            )
+    }
+
+    fn preview(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let [px_, py, pw, ph] = self.picture_rect(window);
+        let (bx, by) = (20., TOP_H + 20.);
+        let fit = pw / self.probe.width.max(1) as f32;
+        let shade = alpha(MEDIA_BASE, 0.7);
+        let crop = self.crop().map(|[cx_, cy, cw, ch]| {
+            let (fx, fy, fw, fh) = (cx_ as f32 * fit, cy as f32 * fit, cw as f32 * fit, ch as f32 * fit);
+            let horizontal = cw < self.probe.width;
+            let bar = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(px(x)).top(px(y)).w(px(w.max(0.))).h(px(h.max(0.))).bg(shade);
+            let dragging = matches!(self.drag, Some(Drag::Crop { .. }));
+            div()
+                .absolute()
+                .left(px(px_ - bx))
+                .top(px(py - by))
+                .w(px(pw))
+                .h(px(ph))
+                .child(bar(0., 0., fx, ph))
+                .child(bar(fx + fw, 0., pw - fx - fw, ph))
+                .child(bar(fx, 0., fw, fy))
+                .child(bar(fx, fy + fh, fw, ph - fy - fh))
+                .child(
+                    div()
+                        .id("crop")
+                        .absolute()
+                        .left(px(fx))
+                        .top(px(fy))
+                        .w(px(fw))
+                        .h(px(fh))
+                        .border_2()
+                        .border_color(rgb(ACCENT))
+                        .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                                let press = f32::from(if horizontal { e.position.x } else { e.position.y });
+                                this.press(Drag::Crop { press, pos: this.edit.crop_pos }, e.position, window, cx);
+                            }),
+                        ),
+                )
+        });
+        let edge = match self.drag {
+            Some(Drag::Handle { start: false }) => Some(format!("Last frame · {}", fmt(self.edit.end))),
+            Some(Drag::Handle { start: true } | Drag::Selection { moving: true, .. }) => Some(format!("First frame · {}", fmt(self.edit.start))),
+            _ => None,
+        };
+        div()
+            .absolute()
+            .left(px(bx))
+            .top(px(20.))
+            .right(px(20.))
+            .bottom(px(DOCK_H + 20.))
+            .rounded(px(RADIUS_M))
+            .bg(rgb(MEDIA_BASE))
+            .overflow_hidden()
+            .children(self.picture.clone().map(|p| img(p).absolute().left(px(px_ - bx)).top(px(py - by)).w(px(pw)).h(px(ph)).object_fit(ObjectFit::Fill)))
+            .children(crop)
+            .children(edge.map(|text| {
+                div().absolute().left_0().right_0().bottom(px(SPACING_M)).flex().justify_center().child(
+                    div()
+                        .px(px(SPACING_M))
+                        .py(px(SPACING_S / 2.))
+                        .rounded_full()
+                        .bg(alpha(MEDIA_BASE, 0.72))
+                        .child(kit::txt(FONT_S).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ACCENT)).child(text)),
+                )
+            }))
+    }
+
+    fn transport(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (at, edit) = (self.playhead, &self.edit);
+        let part = edit.part_at(at);
+        let restores = part.is_some_and(|p| !p.kept);
+        let can_drop = edit.parts().len() > 1 && part.is_some() && (restores || edit.kept().len() > 1);
+        let can_split = at > edit.start + 0.1 && at < edit.end - 0.1;
+        let speed = combo_box("speed", SPEED_NAMES, self.speed).w(px(76.)).h(px(30.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
+            this.set_speed(ix);
+            cx.notify();
+        }));
+        div()
+            .h(px(32.))
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(self.tool(if self.player.playing() { "pause" } else { "play" }, 18., (34., 32.), true, false, cx, |t, _, _| t.play_pause()))
+                    .child(self.tool("media-repeat", 18., (34., 32.), true, self.loop_selection, cx, |t, _, _| t.loop_selection = !t.loop_selection))
+                    .child(div().w(px(8.)))
+                    .child(kit::txt(12.).font_family(FONT_MONO).child(format!("{} / {}", fmt(at), fmt(self.duration()))))
+                    .child(div().w(px(4.)))
+                    .child(speed),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(self.tool("line-minus", 16., (30., 30.), self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
+                    .child(self.tool("line-plus", 16., (30., 30.), self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
+                    .child(self.tool("line-cut", 16., (30., 30.), can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
+                    .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
+                    .child(self.tool("line-mark-in", 16., (30., 30.), true, false, cx, |t, _, _| t.set_start(t.playhead)))
+                    .child(self.tool("line-mark-out", 16., (30., 30.), true, false, cx, |t, _, _| t.set_end(t.playhead))),
+            )
+    }
+
+    fn timeline(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = Self::track_w(window);
+        let x = |t: f64| self.x_of(t, window);
+        let (x0, x1) = (x(self.edit.start), x(self.edit.end));
+        let in_view = |x: f32| (-1. ..=width + 1.).contains(&x);
+        let band = |left: f32, w: f32| div().absolute().left(px(left)).top_0().w(px(w.max(0.))).h_full();
+
+        // The strip's tiles are 72 px tall; each cell shows the tile nearest its own time.
+        let cells: Vec<gpui::AnyElement> = match &self.strip {
+            Loaded::Ready((strip, tiles)) => {
+                let tile_w = (72. * self.probe.width.max(1) as f32 / self.probe.height.max(1) as f32).round();
+                let cell_w = (tile_w * TRACK_H / 72.).round().max(16.);
+                let source: Arc<Path> = strip.0.clone().into();
+                (0..(width / cell_w).ceil() as usize)
+                    .map(|i| {
+                        let t = self.time_at(20. + (i as f32 + 0.5) * cell_w, window);
+                        let tile = ((t / self.duration().max(0.001) * f64::from(*tiles)) as u32).min(tiles - 1);
+                        let whole = img(source.clone()).absolute().left(px(-(tile as f32) * cell_w)).top_0().w(px(*tiles as f32 * cell_w)).h(px(TRACK_H));
+                        div().absolute().left(px(i as f32 * cell_w)).top_0().w(px(cell_w)).h_full().overflow_hidden().child(whole).into_any_element()
+                    })
+                    .collect()
+            }
+            other => {
+                let text = if matches!(other, Loaded::Failed) { "No thumbnails for this file" } else { "Loading thumbnails…" };
+                vec![div().size_full().flex().items_center().justify_center().child(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(text)).into_any_element()]
+            }
+        };
+        let parts = self.edit.parts();
+        let dropped = parts.iter().filter(|p| !p.kept).map(|p| {
+            band(x(p.start), x(p.end) - x(p.start))
+                .bg(alpha(MEDIA_BASE, 0.78))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().w_full().mx(px(4.)).h(px(2.)).bg(alpha(ACCENT, 0.45)))
+        });
+        let cuts = parts.iter().skip(1).map(|p| band(x(p.start) - 1., 2.).bg(rgb(ACCENT)));
+        // Keyframe ticks, thinned to one per 3 px.
+        let mut last = -3.;
+        let ticks: Vec<_> = self
+            .keys()
+            .unwrap_or(&[])
+            .iter()
+            .map(|k| x(*k))
+            .take_while(|kx| *kx <= width)
+            .filter(|kx| {
+                let keep = *kx >= 0. && *kx - last >= 3.;
+                if keep {
+                    last = *kx;
+                }
+                keep
+            })
+            .map(|kx| div().absolute().left(px(kx)).bottom_0().w(px(1.)).h(px(7.)).bg(TEXT_SECONDARY).opacity(0.8))
+            .collect();
+        let moving = matches!(self.drag, Some(Drag::Selection { moving: true, .. }));
+        let track = div()
+            .id("track")
+            .absolute()
+            .inset_0()
+            .rounded(px(8.))
+            .bg(rgb(SURFACE_HI))
+            .overflow_hidden()
+            .when(moving, |d| d.cursor(CursorStyle::ClosedHand))
+            .children(cells)
+            .child(band(0., x0).bg(alpha(MEDIA_BASE, 0.66)))
+            .child(band(x1, width - x1).bg(alpha(MEDIA_BASE, 0.66)))
+            .children(dropped)
+            .child(band(x0, x1 - x0).border_2().border_color(rgb(ACCENT)).when(!moving, |d| d.cursor(CursorStyle::OpenHand)))
+            .children(cuts)
+            .children(ticks)
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| this.wheel(e, window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    let x = f32::from(e.position.x) - 20.;
+                    let inside = x >= this.x_of(this.edit.start, window) && x <= this.x_of(this.edit.end, window);
+                    // A selection that is the whole file has nowhere to move: the press scrubs.
+                    if inside && this.edit.end - this.edit.start < this.duration() - 0.01 {
+                        this.drag = Some(Drag::Selection { press_x: f32::from(e.position.x), before: this.edit.clone(), moving: false });
+                        this.focus.focus(window, cx);
+                    } else {
+                        let t = this.time_at(f32::from(e.position.x), window);
+                        this.seek_to(t);
+                        this.press(Drag::Scrub, e.position, window, cx);
+                    }
+                }),
+            );
+        let head_x = x(self.playhead);
+        let playhead = in_view(head_x).then(|| {
+            div()
+                .id("playhead")
+                .absolute()
+                .left(px(head_x - 8.))
+                .top(px(-6.))
+                .w(px(16.))
+                .h(px(TRACK_H + 10.))
+                .flex()
+                .justify_center()
+                .cursor(CursorStyle::ResizeLeftRight)
+                .child(div().w(px(2.)).h_full().bg(rgb(TEXT_PRIMARY)))
+                .child(div().absolute().top_0().left(px(3.)).size(px(10.)).rounded_full().bg(rgb(TEXT_PRIMARY)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.press(Drag::Playhead, e.position, window, cx);
+                    }),
+                )
+        });
+        let handles = [true, false].map(|start| {
+            let hx = if start { x0 } else { x1 };
+            let held = matches!(self.drag, Some(Drag::Handle { start: s }) if s == start);
+            in_view(hx).then(|| {
+                // A fat target around a thin handle.
+                div()
+                    .id(if start { "in" } else { "out" })
+                    .absolute()
+                    .left(px(hx - 12.))
+                    .top(px(-10.))
+                    .w(px(24.))
+                    .h(px(TRACK_H + 20.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .child(
+                        div()
+                            .w(px(12.))
+                            .h(px(TRACK_H + 8.))
+                            .rounded(px(4.))
+                            .bg(if held { lighter(ACCENT, 1.2) } else { rgb(ACCENT) })
+                            .border_1()
+                            .border_color(rgb(BACKGROUND))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().w(px(2.)).h(px(16.)).rounded(px(1.)).bg(alpha(TEXT_ON_ACCENT, 0.7))),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus.focus(window, cx);
+                            this.pause();
+                            // The handle moves only once the pointer does: a press alone must not nudge it.
+                            this.drag = Some(Drag::Handle { start });
+                            cx.notify();
+                        }),
+                    )
+            })
+        });
+        div().relative().w_full().h(px(TRACK_H)).child(track).children(playhead).children(handles.into_iter().flatten())
+    }
+
+    fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let section = |title: &str| {
+            div().w_full().border_t_1().border_color(HAIRLINE).child(div().px(px(20.)).pt(px(16.)).pb(px(18.)).flex().flex_col().gap(px(12.)).child(kit::section_label(title)))
+        };
+        // Rows go into the padded column, the section's only child.
+        let rows = |section: gpui::Div, rows: Vec<gpui::AnyElement>| {
+            section.child(div().mt(px(-18.)).px(px(20.)).pb(px(18.)).flex().flex_col().gap(px(12.)).children(rows))
+        };
+        let time = |t: f64| kit::txt(12.).font_family(FONT_MONO).child(fmt(t));
+        let me = cx.entity().downgrade();
+        let name = text_field("clip-name", self.name.clone(), "Name (optional)", "").w_full().on_change(move |text, _, cx| {
+            let _ = me.update(cx, |this, _| this.name = text.to_string());
+        });
+        let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"], self.edit.aspect)
+            .w(px(170.))
+            .on_select(cx.listener(|this, &ix: &usize, _, cx| {
+                this.edit.aspect = ix;
+                cx.notify();
+            }));
+        let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).w(px(170.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
+            this.edit.short_side = ix;
+            cx.notify();
+        }));
+        // The kit's slider reports its share on a press and on every step of a drag.
+        let slide = |id: gpui::ElementId, ratio: f64, w: f32, set: fn(&mut Edit, usize, f64), i: usize, cx: &mut Context<Self>| {
+            let this = cx.weak_entity();
+            kit::slider(id, ratio as f32).w(px(w)).on_change(move |ratio, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    set(&mut this.edit, i, f64::from(ratio));
+                    cx.notify();
+                });
+            })
+        };
+        let position = slide("crop-pos".into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., 0, cx);
+        let position = kit::inspector_row("Position", "", position);
+        let plain = self.plain_cut();
+        let lossless_sub = if self.gif {
+            "A GIF is always re-rendered, so the cut lands on the exact frame."
+        } else if !plain {
+            "Removed parts, a frame or a size are re-encoded, so this is off."
+        } else if !self.lossless {
+            "Off: the selection is re-encoded and starts on the exact frame."
+        } else {
+            match self.keyframes {
+                Loaded::Busy | Loaded::Idle => "Reading keyframes…",
+                Loaded::Ready(_) => "On: copies the streams, so the start snaps to a keyframe (ticks).",
+                Loaded::Failed => "No keyframes found - saving will re-encode instead.",
+            }
+        };
+        let on = self.lossless && plain;
+        let can_copy = !self.gif && plain;
+        let switch = if can_copy {
+            kit::mini_switch("lossless", on)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_lossless(!on, cx);
+                    cx.notify();
+                }))
+                .into_any_element()
+        } else {
+            kit::mini_switch_inert("lossless", on).into_any_element()
+        };
+        let lossless = kit::inspector_row("Fast lossless cut", lossless_sub, switch);
+        let tracks = self.tracks();
+        let audio = (!tracks.is_empty()).then(|| {
+            let mut list: Vec<gpui::AnyElement> = Vec::new();
+            if tracks.iter().any(|t| t.mix) {
+                list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child("(the mix track is rebuilt from the tracks below)").into_any_element());
+            }
+            for (i, track) in tracks.iter().enumerate().filter(|(_, t)| !t.mix) {
+                let kept = !self.edit.muted.get(i).copied().unwrap_or(false);
+                let gain = self.edit.gains.get(i).copied().unwrap_or(1.);
+                let toggle = kit::mini_switch(("track", i), kept).on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(muted) = this.edit.muted.get_mut(i) {
+                        *muted = kept;
+                    }
+                    cx.notify();
+                }));
+                let slider = slide(
+                    ("gain", i).into(),
+                    gain / 2.,
+                    GAIN_W,
+                    |edit, i, ratio| {
+                        if let Some(gain) = edit.gains.get_mut(i) {
+                            // Steps of 5%.
+                            *gain = ((ratio * 2. / 0.05).round() * 5.).round() / 100.;
+                        }
+                    },
+                    i,
+                    cx,
+                );
+                let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
+                let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { "off".to_string() });
+                let row = div().w_full().flex().items_center().gap(px(8.));
+                let row = if kept { row.child(slider).child(value) } else { row.child(kit::disabled(div().child(slider), 0.5)).child(value) };
+                list.push(div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(track.label.clone(), "", toggle)).child(row).into_any_element());
+            }
+            rows(section("Audio tracks"), list)
+        });
+        let head = div()
+            .h(px(70.))
+            .px(px(20.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(div().size(px(36.)).flex_none().rounded(px(9.)).bg(rgb(SECONDARY)).flex().items_center().justify_center().child(kit::icon("line-cut", 18.).text_color(rgb(ACCENT))))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(kit::txt(14.).font_weight(FontWeight::SEMIBOLD).child("Selection"))
+                    .child(kit::txt(FONT_S).text_color(TEXT_SECONDARY).child(format!("{} of {}", fmt(self.edit.kept_length()), fmt(self.duration())))),
+            );
+        let has_size = self.probe.width > 0;
+        div()
+            .id("inspector")
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .w(px(INSPECTOR_W))
+            .bg(rgb(SURFACE))
+            .border_l_1()
+            .border_color(HAIRLINE)
+            .overflow_y_scroll()
+            .child(head)
+            .child(rows(section("Clip"), vec![name.into_any_element()]))
+            .child(rows(
+                section("Frame"),
+                vec![
+                    kit::inspector_row("Aspect", "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect), 1.).into_any_element() }).into_any_element(),
+                    if self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
+                    kit::inspector_row("Size", "", sizes).into_any_element(),
+                ],
+            ))
+            .child(rows(
+                section("Range"),
+                vec![kit::inspector_row("Start", "", time(self.edit.start)).into_any_element(), kit::inspector_row("End", "", time(self.edit.end)).into_any_element()],
+            ))
+            .child(rows(section("Saving"), vec![if can_copy { lossless.into_any_element() } else { kit::disabled(lossless, 0.5).into_any_element() }]))
+            .children(audio)
+    }
+
+    fn modal(&self, body: impl IntoElement) -> gpui::Stateful<gpui::Div> {
+        div().id("scrim").absolute().inset_0().occlude().bg(MODAL_SCRIM).flex().items_center().justify_center().child(body)
+    }
+}
+
+impl Render for Trim {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stage = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .bottom_0()
+            .right(px(INSPECTOR_W))
+            .bg(rgb(BACKGROUND_DEEP))
+            .child(self.preview(window, cx))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(DOCK_H))
+                    .bg(rgb(SURFACE))
+                    .border_t_1()
+                    .border_color(HAIRLINE)
+                    .px(px(20.))
+                    .pt(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(self.transport(cx))
+                    .child(self.timeline(window, cx)),
+            );
+        let confirm = self.confirm.then(|| {
+            let card = div()
+                .w(px(420.))
+                .p(px(24.))
+                .rounded(px(RADIUS_L))
+                .bg(rgb(SURFACE))
+                .flex()
+                .flex_col()
+                .gap(px(SPACING_M))
+                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child("Discard your changes?"))
+                .child(kit::txt(FONT_M).text_color(TEXT_SECONDARY).child("The cut, crop and audio changes are not saved. Close the trim window and discard them?"))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(SPACING_S))
+                        .child(kit::button("keep", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm = false;
+                            cx.notify();
+                        })))
+                        .child(kit::button("discard", "Discard", "", Variant::Danger, false).on_click(cx.listener(|this, _, window, _| {
+                            this.close_confirmed = true;
+                            window.remove_window();
+                        }))),
+                );
+            self.modal(card)
+        });
+        let help = self.help.then(|| {
+            let row = |(keys, label): &(&'static [&'static str], &'static str)| {
+                div().w(px(330.)).h(px(30.)).flex().items_center().gap(px(8.)).child(div().w(px(110.)).flex().gap(px(4.)).children(keys.iter().map(|k| kit::kbd(*k)))).child(kit::txt(FONT_S).child(*label))
+            };
+            let card = div()
+                .w(px(720.))
+                .p(px(24.))
+                .rounded(px(RADIUS_L))
+                .bg(rgb(SURFACE))
+                .flex()
+                .flex_col()
+                .gap(px(SPACING_M))
+                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child("Keyboard shortcuts"))
+                .child(div().flex().flex_wrap().gap_x(px(12.)).children(SHORTCUTS.iter().map(row)));
+            self.modal(card).on_click(cx.listener(|this, _, _, cx| {
+                this.help = false;
+                cx.notify();
+            }))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(PRIMARY))
+            .text_color(rgb(TEXT_PRIMARY))
+            .font_family(FONT_FAMILY)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| this.key(&e.keystroke, window, cx)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                if this.drag.is_some() {
+                    this.moved(e.position, window, cx);
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| this.released(e.position, window, cx)))
+            .child(self.header(cx))
+            .child(div().relative().flex_1().w_full().child(stage).child(self.inspector(cx)))
+            .children(confirm)
+            .children(help)
+    }
+}
+
+impl Drop for Trim {
+    fn drop(&mut self) {
+        // A closed window's export is abandoned: its half-written file is removed by the run.
+        if let Some(saving) = &self.saving {
+            saving.cancel.store(true, Relaxed);
+        }
+    }
+}

@@ -1,13 +1,15 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 use unisic_kit::{kit::*, settings, theme::*};
+use page_capture::recent_item;
+use page_edit::open::show_toast;
+use page_record::replay;
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, transparent_black,
+    ClickEvent, Context, Div, Entity, FontWeight, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, transparent_black,
 };
 
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
 const RECORDING_AVAILABLE: bool = true;
-const REPLAY_ACTIVE: bool = false;
 // Listy combo z ClipsPage.qml.
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
@@ -24,17 +26,22 @@ const FRAME_IDS: &[&str] = &["original", "16:9", "9:16", "1:1"];
 const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
 
 pub struct ClipsPage {
+    // The capture history; the Clips strip shows its saved clips.
+    history: Entity<Vec<unisic_history::Entry>>,
     game_filter: Option<String>,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
 }
 
 impl ClipsPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { game_filter: None, strip_tops: [0.; 2] }
+    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
+        let replay = replay::replay(cx);
+        cx.observe(&replay, |_, _, cx| cx.notify()).detach();
+        Self { history, game_filter: None, strip_tops: [0.; 2] }
     }
 
-    fn aside(&self, window: &Window, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
+    fn aside(&self, window: &Window, cx: &mut Context<Self>, compact: bool) -> Stateful<Div> {
         let combo_w = |entries: &[&'static str], least: f32| {
             let m = entries
                 .iter()
@@ -128,11 +135,23 @@ impl Render for ClipsPage {
         let compact = page_h < 760. || w < 3. * 200. + 2. * 14.;
         let col_y = if compact { 20. } else { 28. };
         let spacing = if compact { 18. } else { 30. };
-        let len = length_label(settings::int(cx, "instantReplaySeconds").max(0) as u32);
+        let (active, clip_secs, pending) = {
+            let r = replay::replay(cx);
+            let r = r.read(cx);
+            (r.active(), r.clip_seconds(cx), r.length_pending(cx))
+        };
+        let chosen_secs = settings::int(cx, "instantReplaySeconds").max(0) as u32;
+        let len = length_label(clip_secs);
 
         let lede: SharedString = if !RECORDING_AVAILABLE {
             "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
-        } else if REPLAY_ACTIVE {
+        } else if active && pending {
+            format!(
+                "Instant replay is running and keeps the last {len} ({} from its next start). Save a clip when something worth keeping happens.",
+                length_label(chosen_secs)
+            )
+            .into()
+        } else if active {
             format!("Instant replay is running and keeps the last {len}. Save a clip when something worth keeping happens.").into()
         } else {
             "Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.".into()
@@ -143,17 +162,18 @@ impl Render for ClipsPage {
             action_tile(
                 "replayToggle",
                 Tile {
-                    icon: if REPLAY_ACTIVE { "stop" } else { "media-record" },
-                    icon_color: rgb(if REPLAY_ACTIVE { DANGER } else { REC_DOT }),
-                    title: if REPLAY_ACTIVE { "Stop replay" } else { "Start replay" },
-                    sub: (if REPLAY_ACTIVE { "Running" } else { "Off" }).into(),
+                    icon: if active { "stop" } else { "media-record" },
+                    icon_color: rgb(if active { DANGER } else { REC_DOT }),
+                    title: if active { "Stop replay" } else { "Start replay" },
+                    sub: (if active { "Running" } else { "Off" }).into(),
                     hotkey: settings::keys(cx, "hotkeyReplayToggle"),
-                    enabled: REPLAY_ACTIVE || RECORDING_AVAILABLE,
+                    enabled: active || RECORDING_AVAILABLE,
                 },
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if active { replay::stop(cx) } else { replay::start(cx) })),
             action_tile(
                 "saveClip",
                 Tile {
@@ -162,12 +182,13 @@ impl Render for ClipsPage {
                     title: "Save clip",
                     sub: format!("The last {len}").into(),
                     hotkey: settings::keys(cx, "hotkeyInstantReplay"),
-                    enabled: REPLAY_ACTIVE,
+                    enabled: active,
                 },
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            .when(active, |tile| tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| replay::save(cx)))),
             action_tile(
                 "editClip",
                 Tile {
@@ -181,14 +202,30 @@ impl Render for ClipsPage {
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            // AppContext::openFileForEditing("video"): the file dialog, then the trim window.
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
+                cx.spawn(async move |_, cx| {
+                    if let Ok(Ok(Some(paths))) = chosen.await
+                        && let Some(path) = paths.into_iter().next()
+                    {
+                        cx.update(|cx| page_record::trim::open(path, cx, |e, cx| show_toast(e, cx)));
+                    }
+                })
+                .detach();
+            })),
         ];
+        // shortcut: a tile of the strip does nothing yet; kit's recent_strip takes no click, and
+        // the original opens the trim window from it.
+        let now = unisic_history::label::Zoned::now();
+        let clips: Vec<Recent> = self.history.read(cx).iter().filter(|e| replay::is_clip(e)).map(|e| recent_item(e, &now)).collect();
 
         let games = settings::get(cx).games();
         let played_note = if CURRENT_GAME != "" {
             Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
         } else if games.is_empty() {
-            Some(if settings::text(cx, "instantReplayAuto") == "game" || REPLAY_ACTIVE {
+            Some(if settings::text(cx, "instantReplayAuto") == "game" || active {
                 "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
             } else {
                 "Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.".into()
@@ -270,7 +307,7 @@ impl Render for ClipsPage {
                 "Clips",
                 "Recent clips",
                 "Saved clips show up here. Click one to cut it.",
-                &[],
+                &clips,
                 w,
                 page_h - 2. * col_y - top2,
                 lh,

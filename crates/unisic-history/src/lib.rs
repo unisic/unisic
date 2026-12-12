@@ -390,6 +390,14 @@ pub fn record(file: &Path, image: &RgbaImage) -> Entry {
     })
 }
 
+/// `record` for a recording, see `Store::add_recording`.
+pub fn record_recording(file: &Path, kind: &str, origin: &str, poster: Option<&RgbaImage>) -> Entry {
+    Store::default_location().and_then(|store| store.add_recording(file, kind, origin, poster)).unwrap_or_else(|e| {
+        eprintln!("unisic-gpui: capture history: {e}");
+        Entry { kind: kind.into(), origin: origin.into(), ..Entry::new(file, poster.unwrap_or(&RgbaImage::new(0, 0))) }
+    })
+}
+
 /// HistoryStore's pruneMissing and sweepThumbs: drops an entry whose file is gone from a
 /// folder that is still there (a missing folder may be an unmounted drive), forgets a
 /// thumbnail that is gone, and deletes the PNGs in `thumbs` no entry points at, which a
@@ -652,4 +660,5 @@ mod tests {
         assert!(b.size > 0);
         assert_eq!((thumb.width(), thumb.height()), (480, 300));
     }
+
 }

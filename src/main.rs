@@ -691,6 +691,8 @@ fn main() {
         });
         let history = cx.new(|_| Vec::new());
         page_history::follow(history.clone(), cx);
+        page_record::session::set_history(history.clone(), cx);
+        page_record::init(cx);
         cx.set_global(Main { history, window: None, opening: false });
         // The watched folder; an uploaded file's History tile gets its link at once.
         page_servers::sources::init(

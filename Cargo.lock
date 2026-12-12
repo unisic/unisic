@@ -3842,6 +3842,10 @@ name = "page-clips"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "page-capture",
+ "page-edit",
+ "page-record",
+ "unisic-history",
  "unisic-kit",
 ]
 
@@ -3877,7 +3881,9 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "page-capture",
+ "page-edit",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
  "unisic-record",
 ]
@@ -5796,6 +5802,8 @@ dependencies = [
  "jiff 0.2.46",
  "libc",
  "pipewire",
+ "resvg",
+ "serde_json",
  "unisic-capture",
  "wayland-client",
  "wayland-protocols-plasma",

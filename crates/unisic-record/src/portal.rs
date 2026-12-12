@@ -2,7 +2,7 @@
 // The portal shows its share dialog, where the user picks the screen or window; what
 // comes back is a PipeWire connection and a node on it.
 
-use crate::pw;
+use crate::{pw, source::Pointer};
 use std::{
     collections::HashMap,
     os::fd::OwnedFd,
@@ -51,9 +51,17 @@ fn request(bus: &Connection, method: &str, call: impl FnOnce(&str) -> zbus::Resu
     }
 }
 
+fn available_cursor_modes(bus: &Connection) -> u32 {
+    let reply = bus.call_method(DEST, PATH, Some("org.freedesktop.DBus.Properties"), "Get", &("org.freedesktop.portal.ScreenCast", "AvailableCursorModes"));
+    reply.ok().and_then(|r| r.body().deserialize::<OwnedValue>().ok()).and_then(|v| u32::try_from(v).ok()).unwrap_or(0)
+}
+
 /// Asks the user what to share (`window` offers windows, else screens) and opens the stream.
-pub fn open(window: bool, cursor: bool, fps: u32) -> Result<pw::Stream, String> {
+pub fn open(window: bool, cursor: Pointer, fps: u32) -> Result<pw::Stream, String> {
     let bus = Connection::session().map_err(|e| format!("no session bus: {e}"))?;
+    // Metadata is optional in the portal, and asking for a mode it lacks fails the whole
+    // request: without it the pointer is embedded and there is no halo.
+    let cursor = if cursor == Pointer::Metadata && available_cursor_modes(&bus) & Pointer::Metadata.mode() == 0 { Pointer::Embedded } else { cursor };
     let session_token = token();
     let created = request(&bus, "CreateSession", |t| {
         let options = HashMap::from([("handle_token", Value::from(t)), ("session_handle_token", Value::from(session_token.as_str()))]);
@@ -67,8 +75,7 @@ pub fn open(window: bool, cursor: bool, fps: u32) -> Result<pw::Stream, String> 
             // 1 monitor, 2 window.
             ("types", Value::from(if window { 2u32 } else { 1 })),
             ("multiple", Value::from(false)),
-            // 1 hidden, 2 embedded in the frames.
-            ("cursor_mode", Value::from(if cursor { 2u32 } else { 1 })),
+            ("cursor_mode", Value::from(cursor.mode())),
         ]);
         bus.call_method(DEST, PATH, CAST, "SelectSources", &(&session, options))
     })?;
@@ -83,5 +90,5 @@ pub fn open(window: bool, cursor: bool, fps: u32) -> Result<pw::Stream, String> 
         .call_method(DEST, PATH, CAST, "OpenPipeWireRemote", &(&session, HashMap::<&str, Value>::new()))
         .map_err(|e| format!("portal OpenPipeWireRemote: {e}"))?;
     let fd: zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
-    Ok(pw::Stream::open(node, Some(OwnedFd::from(fd)), fps, Box::new(Session(bus))))
+    Ok(pw::Stream::open(node, Some(OwnedFd::from(fd)), fps, cursor == Pointer::Metadata, Box::new(Session(bus))))
 }

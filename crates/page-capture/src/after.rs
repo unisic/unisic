@@ -63,8 +63,8 @@ pub const UPLOAD_FILE: FileHook = Some(crate::upload::upload_file);
 pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
 /// Opens this image in the editor, saving over it (App.editFromHistory).
 pub const EDIT_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
-/// HOOK, recording session: open the trim window on this recording (App.openTrimRecording).
-pub const TRIM_FILE: FileHook = None;
+/// Opens the trim window on this recording (App.openTrimRecording), through the router.
+pub const TRIM_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// HOOK: pin this image as a floating preview (App.previewFromHistory).
 pub const PREVIEW_FILE: FileHook = None;
 /// HOOK: copy the text found in this image (App.ocrFile).

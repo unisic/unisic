@@ -7,5 +7,8 @@ edition.workspace = true
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 page-capture = { path = "../page-capture" }
+# The trim window opens a frame of the recording in the editor.
+page-edit = { path = "../page-edit" }
 unisic-capture = { path = "../unisic-capture" }
+unisic-history = { path = "../unisic-history" }
 unisic-record = { path = "../unisic-record" }

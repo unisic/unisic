@@ -1,0 +1,647 @@
+//! The trim editor's backend: what a recording holds (length, keyframes, audio tracks),
+//! the pictures the window shows of it (filmstrip, one frame) and the export of a cut.
+//! Everything here blocks on an ffmpeg or ffprobe child; callers run it off the UI thread.
+
+use crate::{audio, ffmpeg};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::time::{Duration, SystemTime};
+use std::{env, fs, process, thread};
+
+pub const MISSING_PROBE: &str = "Trimming requires ffprobe from the ffmpeg package";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Probe {
+    pub duration: f64,
+    /// Seconds per frame; 0 when the file does not say.
+    pub frame_duration: f64,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub label: String,
+    /// The recording's own mix of the others: rebuilt from them on export, not edited.
+    pub mix: bool,
+}
+
+fn ffprobe(args: &[&str], path: &Path) -> Result<String, String> {
+    let out = Command::new("ffprobe").args(["-v", "error"]).args(args).arg(path).stdin(Stdio::null()).output().map_err(|_| MISSING_PROBE.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+pub fn is_gif(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+}
+
+pub fn probe(path: &Path) -> Result<Probe, String> {
+    if !path.exists() {
+        return Err("Recording file not found".into());
+    }
+    let said = ffprobe(&["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,width,height:format=duration", "-of", "default=nw=1"], path);
+    let probe = parse_probe(&said.map_err(|e| if e == MISSING_PROBE { e } else { "Could not read the recording duration".into() })?);
+    if probe.duration <= 0. { Err("Could not read the recording duration".into()) } else { Ok(probe) }
+}
+
+// Keyed lines: the order across sections is not a contract worth leaning on.
+fn parse_probe(said: &str) -> Probe {
+    let mut probe = Probe::default();
+    for (key, value) in said.lines().filter_map(|l| l.split_once('=')) {
+        let value = value.trim();
+        match key.trim() {
+            "duration" => probe.duration = value.parse().unwrap_or(0.),
+            "width" => probe.width = value.parse().unwrap_or(0),
+            "height" => probe.height = value.parse().unwrap_or(0),
+            // "30/1", "30000/1001"; "0/0" when unknown.
+            "avg_frame_rate" => {
+                if let Some((Ok(num), Ok(den))) = value.split_once('/').map(|(n, d)| (n.parse::<f64>(), d.parse::<f64>())) {
+                    if num > 0. && den > 0. {
+                        probe.frame_duration = den / num;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    probe
+}
+
+/// The times a stream copy can start at, ascending, from the packet flags (no decoding).
+pub fn keyframes(path: &Path) -> Result<Vec<f64>, String> {
+    let keys = parse_keyframes(&ffprobe(&["-select_streams", "v:0", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=1"], path)?);
+    if keys.is_empty() { Err("no keyframes".into()) } else { Ok(keys) }
+}
+
+fn parse_keyframes(said: &str) -> Vec<f64> {
+    let (mut start, mut raw) = (0., Vec::new());
+    for line in said.lines() {
+        let cols: Vec<&str> = line.trim().split(',').collect();
+        match cols[..] {
+            ["format", s, ..] => start = s.parse().unwrap_or(start), // "N/A" keeps 0
+            ["packet", t, flags, ..] if flags.trim().starts_with('K') => raw.extend(t.parse::<f64>()),
+            _ => {}
+        }
+    }
+    let mut keys: Vec<f64> = raw.into_iter().map(|t| t - start).filter(|t| *t >= -0.001).map(|t| t.max(0.)).collect();
+    keys.sort_by(f64::total_cmp);
+    keys
+}
+
+/// The keyframe at or before `t`: where a stream copy would really start. Backwards only,
+/// so it can never drop a frame that was asked for.
+pub fn snap_start(keyframes: &[f64], t: f64, duration: f64) -> f64 {
+    let Some(first) = keyframes.first() else { return t };
+    keyframes.iter().take_while(|k| **k <= t + 0.001).last().unwrap_or(first).clamp(0., duration)
+}
+
+pub fn audio_tracks(path: &Path) -> Result<Vec<Track>, String> {
+    if is_gif(path) {
+        return Ok(Vec::new());
+    }
+    let said = ffprobe(&["-select_streams", "a", "-show_entries", "stream=index:stream_tags=title,name,handler_name", "-of", "json"], path)?;
+    Ok(parse_tracks(&said))
+}
+
+fn parse_tracks(json: &str) -> Vec<Track> {
+    // The mix's title in every language the original was shipped in.
+    const MIX: [&str; 5] = ["Mix", "Miks", "Mezcla", "Микс", "混合"];
+    let value: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let streams = value["streams"].as_array().cloned().unwrap_or_default();
+    let tracks = streams.iter().enumerate().map(|(n, stream)| {
+        let tag = |key: &str| stream["tags"][key].as_str().unwrap_or("").to_string();
+        // MP4 names every nameless track "SoundHandler".
+        let label = [tag("title"), tag("name"), tag("handler_name")].into_iter().find(|l| !l.is_empty() && l != "SoundHandler").unwrap_or_default();
+        let mix = n == 0 && MIX.contains(&label.as_str());
+        Track { label: if label.is_empty() { format!("Track {}", n + 1) } else { label }, mix }
+    });
+    tracks.collect()
+}
+
+fn cache() -> Result<PathBuf, String> {
+    let dir = dirs::cache_dir().unwrap_or_else(env::temp_dir).join("unisic-gpui");
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// A file of ours in the cache folder, removed on drop. Ones an hour old, left by a run that
+/// was killed, are swept when the next is made; the age keeps the sweep off a running export.
+pub struct Temp(pub PathBuf);
+
+impl Temp {
+    fn new(kind: &str, ext: &str) -> Result<Self, String> {
+        static SERIAL: AtomicU32 = AtomicU32::new(0);
+        let dir = cache()?;
+        let old = |p: &Path| p.metadata().and_then(|m| m.modified()).is_ok_and(|m| SystemTime::now().duration_since(m).is_ok_and(|age| age > Duration::from_secs(3600)));
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("trim-") && old(&entry.path()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        Ok(Self(dir.join(format!("trim-{kind}-{}-{}.{ext}", process::id(), SERIAL.fetch_add(1, Relaxed)))))
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Runs ffmpeg to its end. `progress` gets 0..1 of `length` seconds written; a set `cancel`
+/// kills it.
+fn run(args: &[String], length: f64, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
+    let (log, report) = (Temp::new("log", "txt")?, Temp::new("progress", "txt")?);
+    let mut full = vec!["-progress".to_string(), report.0.to_string_lossy().into_owned()];
+    full.extend_from_slice(args);
+    let mut child = ffmpeg::Child::spawn(&full, Stdio::null(), &log.0)?;
+    loop {
+        if let Some(result) = child.poll() {
+            return result;
+        }
+        if cancel.load(Relaxed) {
+            return Err("cancelled".into());
+        }
+        if length > 0. {
+            let said = fs::read_to_string(&report.0).unwrap_or_default();
+            if let Some(us) = said.lines().rev().find_map(|l| l.strip_prefix("out_time_us=")?.trim().parse::<f64>().ok()) {
+                progress((us / (length * 1e6)).clamp(0., 1.));
+            }
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
+/// `tiles` evenly spaced frames of the file in one PNG row, `height` px tall. One pass and
+/// one decode instead of one per tile; over-sampled, so a resize never renders it again.
+pub fn filmstrip(path: &Path, duration: f64, tiles: u32, height: u32) -> Result<(Temp, u32), String> {
+    let (tiles, height) = (tiles.clamp(8, 96), height.clamp(32, 160));
+    let strip = Temp::new("strip", "png")?;
+    let vf = format!("fps={:.6},scale=-1:{height},tile={tiles}x1", f64::from(tiles) / duration.max(0.001));
+    let mut args = strings(&["-i", &path.to_string_lossy(), "-vf", &vf, "-frames:v", "1"]);
+    args.push(strip.0.to_string_lossy().into_owned());
+    run(&args, 0., &|_| (), &AtomicBool::new(false))?;
+    if strip.0.exists() { Ok((strip, tiles)) } else { Err("no filmstrip".into()) }
+}
+
+/// The frame at `t` at full size, as PNG.
+pub fn frame_png(path: &Path, t: f64) -> Result<Vec<u8>, String> {
+    let out = Command::new(ffmpeg::find()?)
+        .args(["-nostats", "-loglevel", "error", "-ss", &format!("{:.3}", t.max(0.)), "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() && !out.stdout.is_empty() { Ok(out.stdout) } else { Err("Could not read this frame".into()) }
+}
+
+/// The crop of a `w` x `h` source at `aspect` ("16:9", "9:16", "1:1"), slid along its free
+/// axis by `pos` (0..1). None when the aspect is the source's own or unknown.
+pub fn crop_rect(aspect: &str, w: u32, h: u32, pos: f64) -> Option<[u32; 4]> {
+    let r = match aspect {
+        "16:9" => 16. / 9.,
+        "9:16" => 9. / 16.,
+        "1:1" => 1.,
+        _ => return None,
+    };
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let cw = w.min((f64::from(h) * r).round() as u32) & !1;
+    let ch = h.min((f64::from(cw) / r).round() as u32) & !1;
+    if cw >= w && ch >= h {
+        return None;
+    }
+    Some([(f64::from(w - cw) * pos).round() as u32 & !1, (f64::from(h - ch) * pos).round() as u32 & !1, cw, ch])
+}
+
+pub const EVEN_CROP: &str = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+
+/// Even-sized crop (4:2:0 needs it) and a downscale so the shorter side is `short_side`
+/// px (0 = as recorded). Never upscales.
+pub fn video_tail(src: (u32, u32), crop: Option<[u32; 4]>, short_side: u32) -> String {
+    let (mut w, mut h) = src;
+    let mut chain = match crop {
+        Some([x, y, cw, ch]) if cw > 0 && ch > 0 && (cw < w || ch < h) => {
+            (w, h) = (cw & !1, ch & !1);
+            vec![format!("crop={w}:{h}:{x}:{y}")]
+        }
+        _ => vec![EVEN_CROP.to_string()],
+    };
+    let shortest = w.min(h);
+    if short_side > 0 && shortest > short_side {
+        let f = f64::from(short_side) / f64::from(shortest);
+        let even = |v: u32| (((f64::from(v) * f / 2.).round() as u32) * 2).max(2);
+        chain.push(format!("scale={}:{}", even(w), even(h)));
+    }
+    chain.join(",")
+}
+
+fn title_args(stream: usize, name: &str) -> [String; 4] {
+    // Both forms: MP4 keeps a track's name in handler_name, Matroska and WebM in title.
+    [format!("-metadata:s:a:{stream}"), format!("title={name}"), format!("-metadata:s:a:{stream}"), format!("handler_name={name}")]
+}
+
+fn untouched(gain: f64) -> bool {
+    (gain - 1.).abs() < 1e-9
+}
+
+/// The filter graph of a cut in several parts: the kept `segments` of input 0 joined, the
+/// picture through `tail` to [v], every kept track to its own output. Returns the
+/// -filter_complex value and the audio's -map/-metadata arguments.
+/// `gains`: one per source track, below 0 = dropped. `mix_track`: that track is not cut
+/// but rebuilt from the kept ones and written first.
+pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], mix_track: Option<usize>, titles: &[String], mix_title: &str) -> (String, Vec<String>) {
+    let kept: Vec<usize> = (0..gains.len()).filter(|i| gains[*i] >= 0. && Some(*i) != mix_track).collect();
+    let remix = mix_track.is_some_and(|m| m < gains.len()) && !kept.is_empty();
+    let (mut parts, mut concat_in) = (Vec::new(), String::new());
+    for (s, (from, to)) in segments.iter().enumerate() {
+        let range = format!("start={from:.3}:end={to:.3}");
+        parts.push(format!("[0:v]trim={range},setpts=PTS-STARTPTS[v{s}]"));
+        concat_in += &format!("[v{s}]");
+        for t in &kept {
+            parts.push(format!("[0:a:{t}]atrim={range},asetpts=PTS-STARTPTS[a{t}_{s}]"));
+            concat_in += &format!("[a{t}_{s}]");
+        }
+    }
+    let concat_out: String = kept.iter().map(|t| format!("[c{t}]")).collect();
+    parts.push(format!("{concat_in}concat=n={}:v=1:a={}[vc]{concat_out}", segments.len(), kept.len()));
+    parts.push(format!("[vc]{}[v]", if tail.is_empty() { "null" } else { tail }));
+    let mut mix_in = String::new();
+    for t in &kept {
+        let vol = if untouched(gains[*t]) { "anull".to_string() } else { format!("volume={:.3}", gains[*t]) };
+        if remix {
+            parts.push(format!("[c{t}]{vol},asplit=2[o{t}][m{t}]"));
+            mix_in += &format!("[m{t}]");
+        } else {
+            parts.push(format!("[c{t}]{vol}[o{t}]"));
+        }
+    }
+    let (mut args, mut out) = (Vec::new(), 0);
+    if remix {
+        parts.push(format!("{mix_in}amix=inputs={}:duration=longest:normalize=0[mix]", kept.len()));
+        args.extend(["-map".to_string(), "[mix]".to_string()]);
+        args.extend(title_args(out, mix_title));
+        out += 1;
+    }
+    for t in &kept {
+        args.extend(["-map".to_string(), format!("[o{t}]")]);
+        // Filtered streams inherit no source metadata.
+        if let Some(title) = titles.get(*t).filter(|t| !t.is_empty()) {
+            args.extend(title_args(out, title));
+        }
+        out += 1;
+    }
+    (parts.join(";"), args)
+}
+
+fn audio_codec(webm: bool) -> Vec<String> {
+    strings(if webm { &["-c:a", "libopus", "-b:a", "128k"] } else { &["-c:a", "aac", "-b:a", "192k"] })
+}
+
+/// Per-track maps for edited volumes: a muted track is not mapped, and -filter:a:N counts
+/// the kept tracks, not the source's.
+pub fn audio_edit_args(webm: bool, gains: &[f64]) -> Vec<String> {
+    let (mut args, mut kept) = (Vec::new(), 0);
+    for (i, gain) in gains.iter().enumerate().filter(|(_, g)| **g >= 0.) {
+        args.extend(["-map".to_string(), format!("0:a:{i}")]);
+        if !untouched(*gain) {
+            args.extend([format!("-filter:a:{kept}"), format!("volume={gain:.3}")]);
+        }
+        kept += 1;
+    }
+    if kept > 0 {
+        args.extend(audio_codec(webm));
+    }
+    args
+}
+
+/// As `audio_edit_args`, with the mix track replaced by a new mix of the kept stems at
+/// their gains, written first.
+pub fn audio_remix_args(webm: bool, gains: &[f64], mix_track: usize, mix_title: &str) -> Vec<String> {
+    let stems: Vec<usize> = (0..gains.len()).filter(|i| *i != mix_track && gains[*i] >= 0.).collect();
+    if stems.is_empty() {
+        return Vec::new(); // every stem muted: the file goes out without sound
+    }
+    let mut filters: Vec<String> = stems.iter().enumerate().map(|(n, i)| format!("[0:a:{i}]volume={:.3}[s{n}]", gains[*i])).collect();
+    let legs: String = (0..stems.len()).map(|n| format!("[s{n}]")).collect();
+    filters.push(format!("{legs}amix=inputs={}:duration=longest:normalize=0[remix]", stems.len()));
+    let mut args = vec!["-filter_complex".to_string(), filters.join(";"), "-map".to_string(), "[remix]".to_string()];
+    args.extend(title_args(0, mix_title));
+    for (n, i) in stems.iter().enumerate() {
+        args.extend(["-map".to_string(), format!("0:a:{i}")]);
+        if !untouched(gains[*i]) {
+            args.extend([format!("-filter:a:{}", n + 1), format!("volume={:.3}", gains[*i])]);
+        }
+    }
+    args.extend(audio_codec(webm));
+    args
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Export {
+    pub path: PathBuf,
+    /// Kept spans in seconds, ascending.
+    pub segments: Vec<(f64, f64)>,
+    /// Stream copy; the start must already sit on a keyframe. Only honoured for one
+    /// span with no crop or scale, since a copy can do neither nor join.
+    pub lossless: bool,
+    /// One per audio track, below 0 = dropped. Empty or all 1: the sound is untouched.
+    pub gains: Vec<f64>,
+    pub mix_track: Option<usize>,
+    pub titles: Vec<String>,
+    pub crop: Option<[u32; 4]>,
+    pub size: (u32, u32),
+    pub short_side: u32,
+    /// The clip's title, which becomes the file name; empty for "<source>-trimmed".
+    pub name: String,
+    pub quality_percent: u32,
+    pub gif_quality: u32,
+    /// Settings::videoEncoder. Only an explicit "vaapi" or "nvenc" that this ffmpeg has is
+    /// used; "auto" and the rest encode in software, as the original's trim does.
+    pub encoder: String,
+}
+
+impl Export {
+    fn spans(&self) -> Vec<(f64, f64)> {
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for (from, to) in self.segments.iter().map(|(from, to)| (from.max(0.), *to)) {
+            // Empty or out of order: the graph needs ascending spans.
+            if to - from >= 0.01 && spans.last().is_none_or(|last| from >= last.1) {
+                spans.push((from, to));
+            }
+        }
+        spans
+    }
+
+    /// Where the export goes: next to the source, past every existing file and the
+    /// `taken` names of exports still running (they exist only once ffmpeg writes).
+    pub fn output(&self, taken: &[PathBuf]) -> Result<PathBuf, String> {
+        let kept: f64 = self.spans().iter().map(|(from, to)| to - from).sum();
+        if !self.path.exists() || kept < 0.05 {
+            return Err("Invalid trim range".into());
+        }
+        ffmpeg::find()?;
+        let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
+        // Whatever a file system or a shell would trip over turns into a dash.
+        let clean: String = self.name.chars().map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '-' } else { c }).collect();
+        let mut base: String = clean.trim().chars().take(120).collect();
+        if base.is_empty() || base.starts_with('.') {
+            base = format!("{stem}-trimmed");
+        }
+        let ext = self.path.extension().unwrap_or_default().to_string_lossy();
+        let dir = self.path.parent().unwrap_or(Path::new("."));
+        let mut output = dir.join(format!("{base}.{ext}"));
+        let mut n = 0;
+        while output.exists() || taken.contains(&output) {
+            n += 1;
+            output = dir.join(format!("{base}-{n}.{ext}"));
+        }
+        Ok(output)
+    }
+
+    /// The ffmpeg runs of this export, in order, with `palette` as the GIF's scratch file.
+    fn steps(&self, output: &Path, palette: &Path) -> Vec<Vec<String>> {
+        let spans = self.spans();
+        let (first, last) = (spans[0], spans[spans.len() - 1]);
+        let mut tail = video_tail(self.size, self.crop, self.short_side);
+        let reframed = tail != EVEN_CROP;
+        let (input, output) = (self.path.to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
+        if is_gif(&self.path) {
+            // A GIF cannot be seeked or copied mid-file: the spans are cut in the graph and
+            // rendered again through the recorder's two palette passes.
+            let range = clip_graph(&spans, if reframed { &tail } else { "" }, &[], None, &[], "").0;
+            let palette = palette.to_string_lossy().into_owned();
+            let stats = if self.gif_quality >= 2 { "diff" } else { "full" };
+            let dither = ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][self.gif_quality.min(2) as usize];
+            return vec![
+                strings(&["-i", &input, "-filter_complex", &format!("{range};[v]palettegen=stats_mode={stats}[p]"), "-map", "[p]", &palette]),
+                strings(&["-i", &input, "-i", &palette, "-filter_complex", &format!("{range};[v][1:v]paletteuse=dither={dither}:diff_mode=rectangle[g]"), "-map", "[g]", &output]),
+            ];
+        }
+        let webm = self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("webm"));
+        let edited = self.gains.iter().any(|g| *g < 0. || !untouched(*g));
+        let edit = || match self.mix_track.filter(|m| *m < self.gains.len()) {
+            Some(mix) => audio_remix_args(webm, &self.gains, mix, "Mix"),
+            None => audio_edit_args(webm, &self.gains),
+        };
+        if self.lossless && spans.len() == 1 && !reframed {
+            // Explicit maps: ffmpeg's own choice keeps one audio stream and would drop the
+            // stems. make_zero rebases the timestamps instead of an edit list.
+            let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-i", &input, "-t", &format!("{:.3}", first.1 - first.0)]);
+            args.extend(strings(&["-avoid_negative_ts", "make_zero", "-map", "0:v:0", "-c:v", "copy"]));
+            // A filter cannot run on a copied stream: edited sound is encoded, the picture still copied.
+            args.extend(if edited { edit() } else { strings(&["-map", "0:a?", "-c:a", "copy"]) });
+            args.push(output);
+            return vec![args];
+        }
+        // -ss and -t before -i: ffmpeg seeks to the keyframe before the first cut, so a cut
+        // late in a long file does not decode all of it; later spans count from that frame.
+        let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-t", &format!("{:.3}", last.1 - first.0), "-i", &input]);
+        let vaapi = !webm && self.encoder == "vaapi" && ffmpeg::hw_available("vaapi");
+        if vaapi {
+            args.splice(0..0, strings(&["-vaapi_device", "/dev/dri/renderD128"]));
+            tail.push_str(",format=nv12,hwupload");
+        }
+        let codec: Vec<String> = if webm {
+            let crf = ffmpeg::crf_from_percent(self.quality_percent).to_string();
+            strings(&["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-row-mt", "1"])
+        } else {
+            // Past its own filter arguments: the tail above is this export's filter.
+            ffmpeg::video_args(false, self.quality_percent, &self.encoder).split_off(if vaapi { 4 } else { 2 })
+        };
+        if spans.len() == 1 {
+            args.extend(strings(&["-vf", &tail]));
+            args.extend(codec);
+            args.extend(strings(&["-map", "0:v:0"]));
+            args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
+        } else {
+            let relative: Vec<(f64, f64)> = spans.iter().map(|(from, to)| (from - first.0, to - first.0)).collect();
+            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, self.mix_track, &self.titles, "Mix");
+            args.extend(strings(&["-filter_complex", &filter, "-map", "[v]"]));
+            args.extend(codec);
+            if !audio.is_empty() {
+                args.extend(audio);
+                args.extend(audio_codec(webm));
+            }
+        }
+        args.push(output);
+        vec![args]
+    }
+
+    /// Writes the cut to `output` (from `Export::output`). A failure leaves no file.
+    pub fn run(&self, output: &Path, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
+        let palette = Temp::new("palette", "png")?;
+        let steps = self.steps(output, &palette.0);
+        let kept: f64 = self.spans().iter().map(|(from, to)| to - from).sum();
+        let count = steps.len() as f64;
+        for (i, args) in steps.iter().enumerate() {
+            let done = run(args, kept, &|f| progress((i as f64 + f) / count), cancel);
+            if let Err(e) = done {
+                let _ = fs::remove_file(output);
+                return Err(format!("Trim failed: {e}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_lines_are_read_by_key() {
+        let p = parse_probe("width=400\nheight=300\navg_frame_rate=30000/1001\nduration=2.500000\n");
+        assert_eq!((p.width, p.height, p.duration), (400, 300, 2.5));
+        assert!((p.frame_duration - 1001. / 30000.).abs() < 1e-9);
+        assert_eq!(parse_probe("avg_frame_rate=0/0\nduration=N/A\n"), Probe::default());
+    }
+
+    #[test]
+    fn keyframes_are_relative_to_the_start_and_snap_backwards() {
+        let keys = parse_keyframes("packet,1.000000,K__\npacket,1.033000,___\npacket,3.000000,K_\nformat,1.000000\n");
+        assert_eq!(keys, [0., 2.]);
+        assert_eq!([0.5, 1.9995, 2.0, 9.].map(|t| snap_start(&keys, t, 5.)), [0., 2., 2., 2.]);
+        assert_eq!(snap_start(&[], 1.5, 5.), 1.5);
+    }
+
+    #[test]
+    fn tracks_are_named_and_only_a_first_mix_counts() {
+        let json = r#"{"streams":[{"index":1,"tags":{"title":"Mix"}},{"index":2,"tags":{"handler_name":"SoundHandler"}},{"index":3,"tags":{"handler_name":"Mix"}}]}"#;
+        let tracks = parse_tracks(json);
+        assert_eq!(tracks.iter().map(|t| (t.label.as_str(), t.mix)).collect::<Vec<_>>(), [("Mix", true), ("Track 2", false), ("Mix", false)]);
+    }
+
+    #[test]
+    fn crop_and_tail_match_the_original() {
+        assert_eq!(crop_rect("9:16", 1920, 1080, 0.5), Some([656, 0, 608, 1080]));
+        assert_eq!(crop_rect("1:1", 1920, 1080, 0.), Some([0, 0, 1080, 1080]));
+        assert_eq!(crop_rect("16:9", 1920, 1080, 0.5), None);
+        assert_eq!(crop_rect("", 1920, 1080, 0.5), None);
+        assert_eq!(video_tail((1920, 1080), None, 0), EVEN_CROP);
+        assert_eq!(video_tail((1920, 1080), Some([656, 0, 608, 1080]), 480), "crop=608:1080:656:0,scale=480:852");
+        assert_eq!(video_tail((640, 360), None, 720), EVEN_CROP);
+    }
+
+    // The expected strings are those of the original's ClipGraphTest.
+    #[test]
+    fn graph_joins_parts_and_rebuilds_the_mix() {
+        let (filter, audio) = clip_graph(&[(0., 1.), (2., 3.5)], EVEN_CROP, &[1., 0.5, -1.], Some(0), &["Mix".into(), "System".into(), "Mic".into()], "Mix");
+        assert_eq!(
+            filter,
+            "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[0:a:1]atrim=start=0.000:end=1.000,asetpts=PTS-STARTPTS[a1_0];\
+             [0:v]trim=start=2.000:end=3.500,setpts=PTS-STARTPTS[v1];[0:a:1]atrim=start=2.000:end=3.500,asetpts=PTS-STARTPTS[a1_1];\
+             [v0][a1_0][v1][a1_1]concat=n=2:v=1:a=1[vc][c1];[vc]crop=trunc(iw/2)*2:trunc(ih/2)*2[v];\
+             [c1]volume=0.500,asplit=2[o1][m1];[m1]amix=inputs=1:duration=longest:normalize=0[mix]"
+        );
+        assert_eq!(audio.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -map [o1] -metadata:s:a:1 title=System -metadata:s:a:1 handler_name=System");
+        let (filter, audio) = clip_graph(&[(0., 1.)], "", &[], None, &[], "");
+        assert_eq!(filter, "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[v0]concat=n=1:v=1:a=0[vc];[vc]null[v]");
+        assert!(audio.is_empty());
+    }
+
+    #[test]
+    fn audio_edits_map_only_kept_tracks() {
+        assert_eq!(audio_edit_args(false, &[1., -1., 0.25]).join(" "), "-map 0:a:0 -map 0:a:2 -filter:a:1 volume=0.250 -c:a aac -b:a 192k");
+        assert!(audio_edit_args(true, &[-1.]).is_empty());
+        assert_eq!(
+            audio_remix_args(true, &[1., 1., 2.], 0, "Mix").join(" "),
+            "-filter_complex [0:a:1]volume=1.000[s0];[0:a:2]volume=2.000[s1];[s0][s1]amix=inputs=2:duration=longest:normalize=0[remix] -map [remix] \
+             -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -map 0:a:1 -map 0:a:2 -filter:a:2 volume=2.000 -c:a libopus -b:a 128k"
+        );
+        assert!(audio_remix_args(false, &[1., -1.], 0, "Mix").is_empty());
+    }
+
+    fn sample(ext: &str, audio: bool) -> Option<Temp> {
+        ffmpeg::find().ok()?;
+        let file = Temp::new("test", ext).unwrap();
+        let mut args = strings(&["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=3"]);
+        if audio {
+            args.extend(strings(&["-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-f", "lavfi", "-i", "sine=frequency=880:duration=3"]));
+            args.extend(strings(&["-map", "0:v", "-map", "1:a", "-map", "2:a", "-metadata:s:a:0", "title=Mix", "-metadata:s:a:1", "title=System"]));
+        }
+        args.extend(strings(&["-g", "30", &file.0.to_string_lossy()]));
+        run(&args, 0., &|_| (), &AtomicBool::new(false)).unwrap();
+        Some(file)
+    }
+
+    fn export(source: &Temp, change: impl FnOnce(&mut Export)) -> (Temp, Probe) {
+        let p = probe(&source.0).unwrap();
+        let mut e = Export { path: source.0.clone(), segments: vec![(0.5, 2.)], size: (p.width, p.height), quality_percent: 50, gif_quality: 2, ..Export::default() };
+        change(&mut e);
+        let out = Temp(e.output(&[]).unwrap());
+        e.run(&out.0, &|_| (), &AtomicBool::new(false)).unwrap();
+        let probe = probe(&out.0).unwrap();
+        (out, probe)
+    }
+
+    #[test]
+    fn a_recording_is_probed_cut_cropped_and_joined() {
+        let Some(source) = sample("mp4", true) else { return eprintln!("no ffmpeg, skipped") };
+        let p = probe(&source.0).unwrap();
+        assert_eq!((p.width, p.height), (320, 240));
+        assert!((p.duration - 3.).abs() < 0.1 && (p.frame_duration - 1. / 30.).abs() < 1e-6, "{p:?}");
+        assert_eq!(keyframes(&source.0).unwrap(), [0., 1., 2.]);
+        let tracks = audio_tracks(&source.0).unwrap();
+        assert_eq!(tracks.iter().map(|t| (t.label.as_str(), t.mix)).collect::<Vec<_>>(), [("Mix", true), ("System", false)]);
+        let (strip, tiles) = filmstrip(&source.0, p.duration, 8, 32).unwrap();
+        let strip_size = probe_size(&strip.0);
+        assert_eq!((tiles, strip_size.1, strip_size.0 / tiles), (8, 32, 43), "{strip_size:?}");
+        assert_eq!(&frame_png(&source.0, 1.).unwrap()[..4], b"\x89PNG");
+
+        let (out, cut) = export(&source, |_| ());
+        assert!(out.0.file_name().unwrap().to_string_lossy().ends_with("-trimmed.mp4"));
+        assert!((cut.duration - 1.5).abs() < 0.12, "{cut:?}");
+        assert_eq!(audio_tracks(&out.0).unwrap().len(), 2);
+
+        let (out, copy) = export(&source, |e| (e.lossless, e.segments) = (true, vec![(1., 2.)]));
+        // A copy keeps whole packets, so the container runs a little past the cut.
+        assert!((copy.duration - 1.).abs() < 0.2, "{copy:?}");
+        assert_eq!(audio_tracks(&out.0).unwrap().len(), 2, "a copy keeps every track");
+
+        let (out, joined) = export(&source, |e| {
+            e.segments = vec![(0., 0.5), (2., 3.)];
+            (e.gains, e.mix_track, e.titles) = (vec![1., 0.5], Some(0), vec!["Mix".into(), "System".into()]);
+            (e.crop, e.short_side, e.name) = (crop_rect("1:1", 320, 240, 0.5), 120, "a/b".into());
+        });
+        assert_eq!(out.0.file_name().unwrap(), "a-b.mp4");
+        assert_eq!((joined.width, joined.height), (120, 120));
+        assert!((joined.duration - 1.5).abs() < 0.12, "{joined:?}");
+        assert_eq!(audio_tracks(&out.0).unwrap().iter().map(|t| t.label.clone()).collect::<Vec<_>>(), ["Mix", "System"]);
+
+        let (out, _) = export(&source, |e| e.gains = vec![-1., -1.]);
+        assert!(audio_tracks(&out.0).unwrap().is_empty(), "every track muted");
+    }
+
+    #[test]
+    fn a_gif_is_cut_in_the_graph_and_a_bad_export_leaves_nothing() {
+        let Some(source) = sample("gif", false) else { return eprintln!("no ffmpeg, skipped") };
+        let (_out, cut) = export(&source, |e| e.segments = vec![(0., 0.5), (1., 1.5)]);
+        assert!((cut.duration - 1.).abs() < 0.12, "{cut:?}");
+
+        let bad = Export { path: source.0.clone(), segments: vec![(1., 1.)], ..Export::default() };
+        assert_eq!(bad.output(&[]), Err("Invalid trim range".into()));
+        // A crop outside the picture: ffmpeg refuses, and no file may stay.
+        let broken = Export { path: source.0.clone(), segments: vec![(0., 1.)], size: (320, 240), crop: Some([0, 0, 9000, 100]), ..Export::default() };
+        let out = broken.output(&[source.0.with_file_name(format!("{}-trimmed.gif", source.0.file_stem().unwrap().to_string_lossy()))]).unwrap();
+        assert!(out.to_string_lossy().ends_with("-trimmed-1.gif"), "{out:?}");
+        assert!(broken.run(&out, &|_| (), &AtomicBool::new(false)).is_err());
+        assert!(!out.exists());
+    }
+
+    fn probe_size(path: &Path) -> (u32, u32) {
+        let said = ffprobe(&["-show_entries", "stream=width,height", "-of", "default=nw=1"], path).unwrap();
+        let p = parse_probe(&said);
+        (p.width, p.height)
+    }
+}

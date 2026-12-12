@@ -1,3 +1,5 @@
+use crate::overlay::PointerSample;
+
 // Where frames come from. A source hands over its newest frame when asked; the recorder
 // decides when to ask (the sampler), so a source never paces anything.
 
@@ -42,6 +44,36 @@ pub trait FrameSource {
 
     /// For logs and the frame-rate report.
     fn name(&self) -> &'static str;
+
+    /// The pointer's states since the last call, oldest first, in frame pixels. Only a
+    /// source opened with `Pointer::Metadata` that can tell has any.
+    fn pointer(&mut self) -> Vec<PointerSample> {
+        Vec::new()
+    }
+}
+
+/// How the pointer gets into a recording.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pointer {
+    #[default]
+    Hidden,
+    /// The compositor draws it into the frames.
+    Embedded,
+    /// The frames come without it and its place and picture beside them, for the
+    /// recorder to draw with a halo and ripples. A source that cannot do that embeds it.
+    Metadata,
+}
+
+impl Pointer {
+    /// The wire value, the same for KWin's screencast and the ScreenCast portal.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn mode(self) -> u32 {
+        match self {
+            Pointer::Hidden => 1,
+            Pointer::Embedded => 2,
+            Pointer::Metadata => 4,
+        }
+    }
 }
 
 /// What to record.
@@ -80,7 +112,7 @@ impl Backend {
 
 /// Opens the first frame source that works for `target`. May block on the portal's dialog.
 #[cfg(target_os = "linux")]
-pub fn open(target: &Target, backend: Backend, cursor: bool, fps: u32) -> Result<Box<dyn FrameSource>, String> {
+pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
     use crate::{kwin_cast, kwin_window, portal};
     let boxed = |s: crate::pw::Stream| Box::new(s) as Box<dyn FrameSource>;
     let cast = || match target {
@@ -88,7 +120,7 @@ pub fn open(target: &Target, backend: Backend, cursor: bool, fps: u32) -> Result
         Target::Window { of, skip } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
     };
     let shot = || match target {
-        Target::Area { rect, .. } => KwinArea::open(*rect, cursor).map(|s| Box::new(s) as Box<dyn FrameSource>),
+        Target::Area { rect, .. } => KwinArea::open(*rect, cursor != Pointer::Hidden).map(|s| Box::new(s) as Box<dyn FrameSource>),
         // shortcut: stills of a window's rectangle would show whatever covers it; the screencast follows the window itself.
         Target::Window { .. } => Err("KWin stills cannot follow a window".to_string()),
     };
@@ -111,7 +143,7 @@ pub fn open(target: &Target, backend: Backend, cursor: bool, fps: u32) -> Result
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn open(_: &Target, _: Backend, _: bool, _: u32) -> Result<Box<dyn FrameSource>, String> {
+pub fn open(_: &Target, _: Backend, _: Pointer, _: u32) -> Result<Box<dyn FrameSource>, String> {
     // shortcut: Windows has no frame source yet; Windows.Graphics.Capture or DXGI duplication is the one to add.
     Err("screen recording is not supported on this system yet".into())
 }
@@ -144,6 +176,14 @@ impl<S: FrameSource> FrameSource for Cropped<S> {
 
     fn name(&self) -> &'static str {
         self.inner.name()
+    }
+
+    fn pointer(&mut self) -> Vec<PointerSample> {
+        let mut samples = self.inner.pointer();
+        for s in &mut samples {
+            (s.x, s.y) = (s.x - self.crop[0] as f64, s.y - self.crop[1] as f64);
+        }
+        samples
     }
 }
 

@@ -4,16 +4,47 @@ const COMPACT: bool = true;
 
 mod border;
 pub mod cli;
+pub mod replay;
 pub mod session;
+pub mod trim;
 
-use page_capture::{Art, tile_art};
+use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px};
+use gpui::{App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use std::time::Duration;
 use session::{Kind, Request};
-use unisic_record::{Options, Output, Phase, source::Backend};
+use unisic_record::{
+    Options, Output, Phase,
+    audio::{self, AppEntry, Audio},
+    source::Backend,
+};
 
 /// UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
 /// recording when the page opens; the seconds replace the page's duration limit.
+/// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
+/// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
+pub fn init(cx: &mut gpui::App) {
+    // Recordings opened anywhere (History, a drop, Open) land in the trim window.
+    page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| page_edit::open::show_toast(e, cx)), cx);
+    // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
+    unisic_kit::kit::set_recent_open(|file, cx| page_edit::open::open_path(file.into(), cx), cx);
+    if settings::text(cx, "instantReplayAuto") == "launch" {
+        replay::start(cx);
+    }
+    // The tray's Stop and Save rows follow the recorder and the ring.
+    let tray = |cx: &mut gpui::App| {
+        let (recording, replay) = (session::status(cx).is_some(), replay::replay(cx).read(cx).active());
+        page_capture::set_recording_state(recording, replay, cx);
+    };
+    let (session, ring) = (session::session(cx), replay::replay(cx));
+    cx.observe(&session, move |_, cx| tray(cx)).detach();
+    cx.observe(&ring, move |_, cx| tray(cx)).detach();
+    if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
+        trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
+    }
+    replay::dev(cx);
+}
+
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
     let spec = std::env::var("UNISIC_GPUI_RECORD").ok()?;
     let parsed = (|| {
@@ -54,54 +85,90 @@ const GIF_TIPS: [&str; 4] = [
     "Instant replay always saves a video, never a GIF - its length and audio options live in Video mode.",
 ];
 
-// (nazwa, opis, plakietka)
-const VIDEOS: [(&str, &str, &str); 5] = [
-    ("Unisic_2025-06-12_14-05-12.mp4", "Just now · 1920×1080", "MP4"),
-    ("Unisic_2025-06-12_13-41-30.mp4", "31 min ago · 1280×720", "MP4"),
-    ("Unisic_2025-06-12_09-17-44.webm", "5 h ago · 2560×1440", "WEBM"),
-    ("Unisic_2025-06-11_21-02-08.mp4", "Yesterday · 1920×1080", "MP4"),
-    ("Unisic_2025-06-11_16-55-19.mp4", "Yesterday · 1366×768", "MP4"),
-];
-
-const GIFS: [(&str, &str, &str); 5] = [
-    ("Unisic_2025-06-12_14-08-51.gif", "Just now · 640×360", "GIF"),
-    ("Unisic_2025-06-12_12-30-02.gif", "1 h ago · 800×450", "GIF"),
-    ("Unisic_2025-06-12_11-14-37.gif", "2 h ago · 480×320", "GIF"),
-    ("Unisic_2025-06-11_19-48-26.gif", "Yesterday · 720×405", "GIF"),
-    ("Unisic_2025-06-10_10-03-55.gif", "10/06/2025 · 600×400", "GIF"),
-];
-
 pub struct RecordPage {
+    // The capture history, newest first; Recent shows its recordings of the mode's kind.
+    history: Entity<Vec<unisic_history::Entry>>,
+    /// UAppAudioPicker's `seen`: in first-seen order; streams 0 is one gone quiet.
+    seen: Vec<AppEntry>,
+    app_audio: bool,
     strip_top: [f32; 1],
     /// What the last recording ended with: the saved file, or why there is none.
     note: Option<Result<SharedString, SharedString>>,
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
 }
 
+/// "#RRGGBB" as the recorder takes a colour.
+fn rgb_of(hex: &str) -> Option<[u8; 3]> {
+    let n = u32::from_str_radix(hex.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
+    Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+}
+
+/// The recording settings as the recorder takes them: the one place they are read.
+pub fn options(cx: &App) -> Options {
+    let int = |name| settings::int(cx, name).max(0) as u32;
+    let flag = |name| settings::flag(cx, name);
+    let defaults = Options::default();
+    Options {
+        gif_fps: int("gifFps"),
+        gif_quality: int("gifQuality"),
+        gif_max_secs: int("gifMaxDurationSec"),
+        video_fps: int("videoFps"),
+        video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
+        video_quality_percent: int("videoQualityPercent"),
+        video_max_secs: int("videoMaxDurationSec"),
+        include_cursor: flag("includeCursor"),
+        cursor_highlight: flag("cursorHighlight"),
+        cursor_halo: flag("cursorHighlightHalo"),
+        cursor_halo_color: rgb_of(&settings::text(cx, "cursorHighlightColor")).unwrap_or(defaults.cursor_halo_color),
+        cursor_click_ripple: flag("cursorClickRipple"),
+        keystrokes: flag("recordKeystrokes"),
+        countdown_secs: int("recordCountdownSec"),
+        audio: Audio {
+            system: flag("recordSystemAudio"),
+            microphone: flag("recordMicrophone"),
+            mic_source: settings::text(cx, "microphoneSource"),
+            apps: settings::get(cx).record_app_audio_apps(),
+            separate_tracks: flag("separateAudioTracks"),
+        },
+        replay_secs: int("instantReplaySeconds"),
+        video_encoder: settings::text(cx, "videoEncoder"),
+        ..defaults
+    }
+}
+
 impl RecordPage {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        Self { strip_top: [0.], note: None, dev: dev_request() }
-    }
-
-    /// The recording settings as the recorder takes them.
-    fn options(cx: &Context<Self>) -> Options {
-        let int = |name| settings::int(cx, name).max(0) as u32;
-        Options {
-            gif_fps: int("gifFps"),
-            gif_quality: int("gifQuality"),
-            gif_max_secs: int("gifMaxDurationSec"),
-            video_fps: int("videoFps"),
-            video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
-            video_quality_percent: int("videoQualityPercent"),
-            video_max_secs: int("videoMaxDurationSec"),
-            include_cursor: settings::flag(cx, "includeCursor"),
+        let replay = replay::replay(cx);
+        cx.observe(&replay, |_, _, cx| cx.notify()).detach();
+        // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode).
+        let app_audio = audio::app_list_available();
+        if app_audio {
+            cx.spawn(async move |page, cx| {
+                while let Ok(video) = page.read_with(cx, |_, cx| settings::int(cx, "recordPageMode") != 1) {
+                    if video {
+                        let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
+                        let merged = page.update(cx, |page, cx| {
+                            if merge_apps(&mut page.seen, live) {
+                                cx.notify();
+                            }
+                        });
+                        if merged.is_err() {
+                            break;
+                        }
+                    }
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                }
+            })
+            .detach();
         }
+        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], note: None, dev: dev_request() }
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
-        let mut options = Self::options(cx);
+        let mut options = options(cx);
         let output = if settings::int(cx, "recordPageMode") == 1 { Output::Gif } else { options.video_format };
         if let Some(secs) = limit {
             (options.gif_max_secs, options.video_max_secs) = (secs, secs);
@@ -277,22 +344,28 @@ impl Render for RecordPage {
         let pause_sub = match phase {
             None | Some(Phase::Done) => "Not recording".to_string(),
             Some(Phase::Starting) => "Starting".into(),
+            Some(Phase::Armed) => format!("Starting in {}", session::countdown(cx).max(1)),
             Some(Phase::Recording) => format!("Recording {clock}"),
             Some(Phase::Paused) => format!("Paused at {clock}"),
             Some(Phase::Encoding) => "Saving the file".into(),
         };
+        let (replaying, clip_secs) = {
+            let r = replay::replay(cx);
+            let r = r.read(cx);
+            (r.active(), r.clip_seconds(cx))
+        };
         let controls = [
             ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, "hotkeyPauseRecording", live),
             ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), "", live),
-            // shortcut: the replay buffer is not ported, so its tile is off; enable it with the clips work.
+            // The ring has its own recorder, so this tile is never locked by a recording.
             (
                 "replay",
                 "media-record",
-                rgb(ACCENT),
-                "Start replay",
-                format!("Last {} s, always a video", settings::int(cx, "instantReplaySeconds")),
+                rgb(if replaying { REC_DOT } else { ACCENT }),
+                if replaying { "Save replay" } else { "Start replay" },
+                format!("Last {clip_secs} s, always a video"),
                 "hotkeyInstantReplay",
-                false,
+                true,
             ),
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
@@ -301,17 +374,15 @@ impl Render for RecordPage {
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
+                "replay" => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
                 _ => tile,
             }
         });
 
-        let recent = (if gif { GIFS } else { VIDEOS }).map(|(name, meta, badge)| Recent {
-            name: name.into(),
-            meta: meta.into(),
-            badge: badge.into(),
-            video: true,
-            thumb: None,
-        });
+        // HistoryFilterModel with one kind per mode: recordings in Video mode, GIFs in GIF mode.
+        let now = unisic_history::label::Zoned::now();
+        let kind = if gif { "gif" } else { "video" };
+        let recent: Vec<Recent> = self.history.read(cx).iter().filter(|e| e.kind == kind).map(|e| recent_item(e, &now)).collect();
         let col = div()
             .flex()
             .flex_col()
@@ -391,23 +462,43 @@ impl Render for RecordPage {
                     .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            // shortcut: no audio is recorded yet, so its switches are off and disabled; wire them with the audio capture.
-            let off = |id: &'static str, label: &'static str, sub: &'static str| {
-                disabled(inspector_row(label, sub, mini_switch_inert(id, false).aria_label(label)), 0.5)
+            // A ticked application that has not played since the page opened still needs a chip to untick.
+            let apps = settings::get(cx).record_app_audio_apps();
+            let quiet = apps.iter().filter(|id| !self.seen.iter().any(|e| &e.id == *id));
+            let entries: Vec<AppEntry> =
+                self.seen.iter().cloned().chain(quiet.map(|id| AppEntry { id: id.clone(), label: id.clone(), icon: String::new(), streams: 0 })).collect();
+            let picker = if entries.is_empty() {
+                txt(12.).text_color(TEXT_TERTIARY).child(if self.app_audio {
+                    "No application is playing audio. Start playback and it appears here."
+                } else {
+                    "Requires the pw-dump and pw-record helpers."
+                })
+            } else {
+                div().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().map(|e| {
+                    let checked = apps.contains(&e.id);
+                    let label = if e.streams > 1 { format!("{} ({} streams)", e.label, e.streams) } else { e.label.clone() };
+                    let id = e.id.clone();
+                    filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked)
+                        .when(e.streams == 0, |d| d.opacity(0.6).aria_description("Not playing audio right now"))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            let mut apps = settings::get(cx).record_app_audio_apps();
+                            match apps.iter().position(|a| *a == id) {
+                                Some(at) => drop(apps.remove(at)),
+                                None => apps.push(id.clone()),
+                            }
+                            settings::update(cx, |s| s.set_record_app_audio_apps(apps));
+                        })
+                }))
             };
-            more.child(off("system-audio", "Record system audio", ""))
-            .child(off("mic", "Record microphone", ""))
-            // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
-            .child(labeled(
-                "Application audio only",
-                txt(12.)
-                    .text_color(TEXT_TERTIARY)
-                    .child("No application is playing audio. Start playback and it appears here."),
-            ))
-            .child(off(
+            more.child(Self::switch_row("system-audio", "Record system audio", "", "recordSystemAudio", cx))
+            .child(Self::switch_row("mic", "Record microphone", "", "recordMicrophone", cx))
+            .child(labeled("Application audio only", picker))
+            .child(Self::switch_row(
                 "tracks",
                 "Separate audio tracks",
                 "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
+                "separateAudioTracks",
+                cx,
             ))
             .child(inspector_row(
                 "Replay length",
@@ -424,5 +515,60 @@ impl Render for RecordPage {
                 .child(inspector_divider())
                 .child(more),
         )
+    }
+}
+
+/// UAppAudioPicker.merge: chips never reorder or vanish, an application that went quiet
+/// stays with no streams and a new one is appended. True when the list changed.
+fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
+    let before = seen.clone();
+    for e in seen.iter_mut() {
+        match live.iter().find(|l| l.id == e.id) {
+            Some(l) => *e = l.clone(),
+            None => e.streams = 0,
+        }
+    }
+    for l in live {
+        if !seen.iter().any(|e| e.id == l.id) {
+            seen.push(l);
+        }
+    }
+    *seen != before
+}
+
+/// UFilterChip of the kit, as a toggle.
+fn filter_chip(id: SharedString, label: String, checked: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(gpui::Role::CheckBox)
+        .aria_label(label.clone())
+        .aria_toggled(if checked { gpui::Toggled::True } else { gpui::Toggled::False })
+        .h(px(28.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(11.))
+        .rounded(px(14.))
+        .border_1()
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .when(checked, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
+        .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_HI))))
+        .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_chips_keep_their_place() {
+        let app = |id: &str, streams| AppEntry { id: id.into(), label: id.to_uppercase(), icon: String::new(), streams };
+        let mut seen = Vec::new();
+        assert!(merge_apps(&mut seen, vec![app("a", 1), app("b", 2)]));
+        assert!(!merge_apps(&mut seen, vec![app("b", 2), app("a", 1)]));
+        assert!(merge_apps(&mut seen, vec![app("c", 1), app("b", 3)]));
+        assert_eq!(seen, [app("a", 0), app("b", 3), app("c", 1)]);
     }
 }

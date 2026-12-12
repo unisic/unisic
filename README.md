@@ -7,7 +7,7 @@ its subsystems one at a time.
 
 **State today:** all seven pages are drawn, screenshots work (full screen, active
 window, region with annotation tools, scrolling capture on KDE) with a capture history,
-and the screen can be recorded to MP4, WebM or GIF without sound (screen, region, window; KDE checked).
+and the screen can be recorded to MP4, WebM or GIF with sound and trimmed afterwards (screen, region, window; KDE checked).
 Everything else on the pages is a faithful skeleton: the controls are there and respond, but the editor, uploads, global
 hotkeys are not behind them yet. Settings and themes are persisted. Do not use it in place of Unisic.
 
@@ -47,7 +47,12 @@ unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
 unisic-gpui --record --region --output clip.webm --duration 10
 unisic-gpui --gif --area 100,100,640,360 --output clip.gif --fps 15 --quality 2
 unisic-gpui --record --window --output clip.mp4 --cursor --source kwin-cast
+unisic-gpui --record --fullscreen --output clip.mp4 --highlight --keys --countdown 3
 ```
+
+`--highlight` draws a halo around the pointer and a ripple at each click, `--keys`
+shows the pressed keys in a badge (both read `/dev/input`; without access to it the
+halo is drawn and clicks and keys are not), `--countdown <s>` waits that long first.
 
 `--record` takes the format from the path (`.mp4`, `.webm`). A recording ends after
 `--duration` seconds, at the duration limit (30 s for a GIF unless `--duration` says
@@ -95,8 +100,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossless only) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, delay, pointer in the shot, repeat last region, one-monitor scope. Editor and upload are hooks with nothing behind them; the card's link, QR, OCR, trim and upload progress wait for those |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | the same page: search, kind and Starred/Uploaded filters, selection (click, Shift, Ctrl, keyboard), stars, copy, copy as path/Markdown/HTML, open, floating preview, convert, ZIP export (the `zip` program), drag-out, trash with confirmations, follows captures made by another process. Upload, QR, OCR, print, edit and trim are drawn disabled until their ports exist; nothing records GIFs or video yet, so those entries only come from the store's API |
 | Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); every hotkey starts unassigned, since the original's default chords are its own; export/import (also `--export-settings`, `--import-settings`); the watermark rows show a live preview of the stamp (text or logo, five patterns), though captures and recordings are not stamped yet; the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
-| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
-| Clips (instant replay) | yes | page only |
+| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples, keystroke badge and countdown, all read from the settings file like every recording option (the command line starts from the defaults and takes flags); recordings in the history; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); the `videoEncoder` setting (NVENC, VAAPI, AV1 NVENC for WebM, each probed by a real encode and falling back to software; AMF and Quick Sync for the replay ring); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list. Not there: game detection and cover art, automatic start, the game-window source, keeping the whole session, the watermark, the on-screen indicator and status dot, sound in the trim preview, a recording's capture card |
+| Clips (instant replay) | yes | start, stop and save from the Clips and Record pages, the tray told what runs, clips listed from the history; a recording opened from History, a drop or Open lands in the trim window. The rest is in the Recording row's "Not there" |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload), `--upload <file>`, "Upload a file…", "Upload clipboard" (file, image or text), the watched folder and a QR code of the copied text, every transfer through the `curl` program; the upload settings are read from the settings file; not yet called after a capture or from History (`page_servers::sources::upload_path` is the entry point); the "upload format" re-encode is missing, a copied image gets no History entry, the QR code opens in a plain window, not the preview window; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
@@ -127,11 +132,11 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 ## Where it is worse
 
 - **It does a fraction of the job.** See the table: of the capture, annotate, share and
-  record workflow, only "capture, annotate on the overlay and save" and silent
-  recording exist.
+  record workflow, only "capture, annotate on the overlay and save" and
+  recording with trimming exist.
 - **Recording is checked on KDE only.** The KWin screencast and KWin stills were run;
   the portal path (every other desktop) is written but its share dialog was never
-  answered, so it has never produced a frame. Recordings have no sound. A window that
+  answered, so it has never produced a frame. The trim preview is silent. A window that
   is resized ends its recording. Windows has no frame source.
 - **It depends on a fork of GPUI.** One commit on top of 0.3.0 today, but it is ours to
   rebase whenever GPUI moves.
@@ -193,8 +198,13 @@ server to a slot and drop it, or keep it in hand), `UNISIC_GPUI_SERVERS_KEYS=tab
 does not go to this machine's loopback),
 `UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
 (the Record page starts that recording when it opens; with `region`, set
-`UNISIC_GPUI_REGION` too) and `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
-records that process's biggest window, not the active one).
+`UNISIC_GPUI_REGION` too), `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
+records that process's biggest window, not the active one), `UNISIC_GPUI_TRIM=<file>`
+(opens that recording in the trim window),
+`UNISIC_GPUI_REPLAY="x,y,w,h[:start,save@<s>,stop@<s>]"` (instant replay records that
+rectangle of the first screen, and the steps run at those seconds after start) and
+`UNISIC_GPUI_TRIM_DO="seek:2,s,delete,aspect:3,size:2,crop:0.2,gain:0.5,lossless,name:x,undo,redo,save,close,state"`
+(drives it, a step every 400 ms; any other word is a key such as `space`, `i`, `o`).
 
 A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
 instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray` overrides

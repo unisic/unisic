@@ -1282,11 +1282,22 @@ pub fn source_tile(
 
 /// One RecentStrip entry. `badge` is "" for none and is drawn upper-case.
 pub struct Recent {
+    /// The file a click opens, through `set_recent_open`; None for a tile that opens nothing.
+    pub file: Option<Arc<Path>>,
     pub name: SharedString,
     pub meta: SharedString,
     pub badge: SharedString,
     pub video: bool,
     pub thumb: Option<Arc<Path>>,
+}
+
+/// What a click on a RecentStrip tile does with its file (RecentStrip's onActivated).
+struct RecentOpen(fn(&Path, &mut App));
+
+impl gpui::Global for RecentOpen {}
+
+pub fn set_recent_open(open: fn(&Path, &mut App), cx: &mut App) {
+    cx.set_global(RecentOpen(open));
 }
 
 /// A capture's thumbnail over its bordered box, as the QML Image there: cropped to fill
@@ -1351,6 +1362,13 @@ pub fn recent_strip(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(name.join(", "))
+                .when_some(it.file.clone(), |d, file| {
+                    d.on_click(move |_, _, cx| {
+                        if let Some(open) = cx.try_global::<RecentOpen>().map(|o| o.0) {
+                            open(&file, cx);
+                        }
+                    })
+                })
                 .child(
                     div()
                         .relative()

@@ -74,6 +74,21 @@ pub fn options(cx: &App) -> unisic_after::Options {
     o
 }
 
+/// Whether a recording and the instant replay run, as the recorder last said.
+#[derive(Clone, Copy, PartialEq)]
+struct Recording(bool, bool);
+
+impl gpui::Global for Recording {}
+
+/// The recorder tells the tray what runs; called on every change of its state.
+pub fn set_recording_state(recording: bool, replay: bool, cx: &mut App) {
+    let now = Recording(recording, replay);
+    if cx.try_global::<Recording>() != Some(&now) {
+        cx.set_global(now);
+        tray_state(cx);
+    }
+}
+
 pub fn dev_options(cx: &mut App) {
     if let Ok(list) = std::env::var("UNISIC_GPUI_OPTIONS") {
         cx.set_global(DevOptions(list));
@@ -83,16 +98,15 @@ pub fn dev_options(cx: &mut App) {
 
 /// Tells the tray what only this crate knows: whether there is a region to repeat,
 /// and the screens for its "Capture monitor" submenu.
-// shortcut: recording and replay go out as false, nothing here knows them; whoever
-// ports those must merge the two before the tray shows a running recording.
 fn tray_state(cx: &mut App) {
     let has_last_region = options(cx).last_region.is_some();
+    let Recording(recording, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false));
     let screens = cx.background_spawn(async { unisic_capture::screens() });
     cx.spawn(async move |cx| {
         // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
         let screens = screens.await;
         cx.update(|cx| {
-            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording: false, replay: false, has_last_region, screens }, cx)
+            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens }, cx)
         });
     })
     .detach();
@@ -464,7 +478,7 @@ const RECENT: [(&str, &str, &str); 4] = [
 ];
 
 /// RecentStrip's delegate texts for one history entry.
-fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let ext = e.file.extension().unwrap_or_default().to_string_lossy();
     let (badge, video) = match e.kind.as_str() {
         "image" => ("".into(), false),
@@ -474,6 +488,7 @@ fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     // Dimensions only for a still: a recording's would need a demux.
     let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
     Recent {
+        file: Some(e.file.as_path().into()),
         name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
         meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
         badge,
@@ -570,6 +585,7 @@ impl Render for CapturePage {
             RECENT
                 .into_iter()
                 .map(|(name, meta, badge)| Recent {
+                    file: None,
                     name: name.into(),
                     meta: meta.into(),
                     badge: badge.into(),

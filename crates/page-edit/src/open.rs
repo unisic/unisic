@@ -11,6 +11,22 @@ pub fn show_toast(text: impl Into<String>, cx: &mut App) {
     unisic_kit::feedback::show_toast(cx, text.into(), false)
 }
 
+/// Where a recording goes (AppContext::openTrimRecording): the trim window, named by the
+/// crate that has it, which sits above this one.
+struct Recordings(fn(PathBuf, &mut App));
+
+impl gpui::Global for Recordings {}
+
+pub fn set_recordings(open: fn(PathBuf, &mut App), cx: &mut App) {
+    cx.set_global(Recordings(open));
+}
+
+/// A video, or a GIF that moves.
+pub fn is_recording(path: &Path) -> bool {
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    matches!(ext.as_str(), "mp4" | "webm" | "mkv" | "mov") || (ext == "gif" && frames_over_one(path))
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Refusal {
     Missing,
@@ -52,6 +68,12 @@ fn refusal_text(path: &Path, why: Refusal) -> String {
 
 /// Opens `path` in the editor as the file it edits, or says why not.
 pub fn open_path(path: PathBuf, cx: &mut App) {
+    if let Some(open) = cx.try_global::<Recordings>().map(|r| r.0)
+        && path.is_file()
+        && is_recording(&path)
+    {
+        return open(path, cx);
+    }
     cx.spawn(async move |cx| {
         let loading = path.clone();
         let loaded = cx.background_spawn(async move { check(&loading).map_err(|why| refusal_text(&loading, why)).and_then(|()| ops::load(&loading).map_err(|_| refusal_text(&loading, Refusal::Type))) }).await;
@@ -68,7 +90,7 @@ pub fn open_dropped(paths: &[PathBuf], cx: &mut App) {
     if paths.is_empty() {
         return show_toast("Nothing to open in that drop", cx);
     }
-    let openable: Vec<&PathBuf> = paths.iter().filter(|p| check(p).is_ok()).collect();
+    let openable: Vec<&PathBuf> = paths.iter().filter(|p| check(p).is_ok() || (p.is_file() && is_recording(p))).collect();
     let Some(&chosen) = openable.first() else {
         let folder = paths.iter().any(|p| p.is_dir());
         return show_toast(if folder { "Unisic opens files, not folders" } else { "Unisic cannot edit this file type" }, cx);

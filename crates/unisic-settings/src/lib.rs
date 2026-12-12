@@ -176,25 +176,13 @@ macro_rules! accessor {
 }
 pub(crate) use {accessor, kind, settings};
 
-// HotkeyDefaults.h and OcrEngines.h: the defaults differ on Windows.
+// OcrEngines.h: the default differs on Windows.
 #[cfg(windows)]
 mod platform {
-    pub const HOTKEY_FULLSCREEN: &str = "Ctrl+Shift+Print";
-    pub const HOTKEY_REGION: &str = "Print, Ctrl+Print";
-    pub const HOTKEY_WINDOW: &str = "Alt+Print";
-    pub const HOTKEY_RECORD: &str = "Shift+Print";
-    pub const HOTKEY_OCR: &str = "Meta+Shift+O";
-    pub const HOTKEY_COPY_LAST: &str = "Meta+Shift+L";
     pub const OCR_DEFAULT_ENGINE: &str = "windows";
 }
 #[cfg(not(windows))]
 mod platform {
-    pub const HOTKEY_FULLSCREEN: &str = "Meta+Shift+1";
-    pub const HOTKEY_REGION: &str = "Meta+Shift+2";
-    pub const HOTKEY_WINDOW: &str = "Meta+Shift+3";
-    pub const HOTKEY_RECORD: &str = "Meta+Shift+R";
-    pub const HOTKEY_OCR: &str = "Meta+Shift+T";
-    pub const HOTKEY_COPY_LAST: &str = "Meta+Shift+C";
     pub const OCR_DEFAULT_ENGINE: &str = "paddle";
 }
 pub use platform::*;

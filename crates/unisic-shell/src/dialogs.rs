@@ -140,7 +140,7 @@ pub(crate) fn close(cx: &mut App) {
             Some(Dialog::SystemCheck) => shell.system_check_seen = true,
             None => {}
         }
-        shell.save();
+        crate::save(cx);
     }
     cx.refresh_windows();
 }

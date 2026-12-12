@@ -1,0 +1,113 @@
+// What happens to a capture once it exists, after AppContext::finishCapture in
+// unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
+// waiting for another. The card that reports it is card.rs.
+
+use crate::{CaptureOptions, options};
+use gpui::{AppContext, ClipboardItem, Entity};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use unisic_after::{Options, clipboard, save};
+use unisic_capture::Image;
+use unisic_history::{Entry, label::Zoned};
+
+/// A finished capture, as the hooks and the card get it.
+#[derive(Clone)]
+pub struct Capture {
+    pub image: Arc<Image>,
+    /// Where it was saved; None with "Save to disk" off or after a failed save.
+    pub file: Option<PathBuf>,
+    /// Its history entry, when it was saved.
+    pub entry: Option<Entry>,
+}
+
+/// HOOK, uploads session: called for every capture when "Upload to the server" is on,
+/// and from the card's Upload button. Start the upload of `capture` here; "Copy link to
+/// clipboard" (Options::copy_link) is yours to honour when it finishes.
+pub fn upload_hook(_capture: &Capture, _cx: &mut gpui::App) {}
+
+/// HOOK, editor session: called for every capture when "Open the editor" is on, and
+/// from the card's Edit button. Open `capture` in the editor here.
+pub fn open_in_editor_hook(_capture: &Capture, _cx: &mut gpui::App) {}
+
+fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>), String> {
+    let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &Zoned::now())
+        .map_err(|e| format!("Could not save the capture: {e}"))?;
+    // The thumbnail is made here too, while the picture is still in memory.
+    Ok((unisic_history::record(&saved.path, image), saved.note))
+}
+
+/// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
+fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
+    let png = save::encode(image, "png", 100).map_err(|e| format!("Could not copy the capture: {e}"))?.bytes;
+    match clipboard::copy_image(png.clone()) {
+        Ok(_) => Ok(None),
+        Err(_) => Ok(Some(png)),
+    }
+}
+
+/// Runs the steps that are switched on and returns what went wrong, if anything.
+/// The capture joins `history` as soon as it is saved.
+pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
+    let options = history.read_with(cx, |_, cx| options(cx));
+    let image = Arc::new(image);
+    // Both start now; neither waits for the other.
+    let save = options.save.then(|| {
+        let (image, options) = (image.clone(), options.clone());
+        cx.background_spawn(async move { save_step(&image, &options) })
+    });
+    let copy = options.copy.then(|| {
+        let image = image.clone();
+        cx.background_spawn(async move { copy_step(&image) })
+    });
+    let mut problems = Vec::new();
+    let mut capture = Capture { image, file: None, entry: None };
+    match save {
+        Some(save) => match save.await {
+            Ok((entry, note)) => {
+                problems.extend(note);
+                capture.file = Some(entry.file.clone());
+                capture.entry = Some(entry);
+            }
+            Err(e) => problems.push(e),
+        },
+        None => {}
+    }
+    let png = match copy {
+        Some(copy) => copy.await.unwrap_or_else(|e| {
+            problems.push(e);
+            None
+        }),
+        None => None,
+    };
+    history.update(cx, |list, cx| {
+        if let Some(entry) = &capture.entry {
+            list.insert(0, entry.clone());
+            list.truncate(unisic_history::LIMIT);
+            cx.notify();
+            // %i% counts the captures saved under it.
+            if options.template.contains("%i%") {
+                cx.default_global::<CaptureOptions>().0.counter += 1;
+            }
+        }
+        if let Some(png) = png {
+            // No backend of ours here (Windows, macOS, X11): the platform clipboard.
+            cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));
+        }
+        if options.upload {
+            upload_hook(&capture, cx);
+        }
+        if options.open_editor {
+            open_in_editor_hook(&capture, cx);
+        }
+    });
+    (!problems.is_empty()).then(|| problems.join("; "))
+}
+
+/// `--output` on the command line: exactly that file (see save_exact), and the history.
+pub fn save_cli(image: &Image, output: &Path, format: &str) -> Result<PathBuf, String> {
+    let path = save::save_exact(image, output, format).map_err(|e| e.to_string())?;
+    unisic_history::record(&path, image);
+    Ok(path)
+}

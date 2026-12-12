@@ -4,6 +4,7 @@ const COMPACT: bool = true;
 // Flip to see Recent with no captures; else the samples fill it until the first real one.
 const SHOW_EMPTY: bool = false;
 
+pub mod after;
 pub mod region;
 pub mod scroll;
 mod selection;
@@ -270,40 +271,23 @@ impl CapturePage {
     }
 }
 
-/// Saves a shot to the default folder and adds it to the history, or shows why it
-/// failed. `None` was cancelled and only frees the page for the next one.
+/// Runs the after-capture steps on a shot, or shows why it failed. `None` was
+/// cancelled and only frees the page for the next one.
 async fn keep(
     this: WeakEntity<CapturePage>,
     history: Entity<Vec<Entry>>,
     shot: Result<Option<Image>, String>,
     cx: &mut impl AppContext,
 ) {
-    let saved = match shot {
-        Ok(Some(image)) => Some(
-            cx.background_spawn(async move {
-                let dir = unisic_capture::default_folder().ok_or("no Pictures folder")?;
-                let path = unisic_capture::save_new(&image, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-                // The thumbnail is made here too, while the picture is still in memory.
-                Ok::<_, String>(unisic_history::record(&path, &image))
-            })
-            .await,
-        ),
+    let problem = match shot {
+        Ok(Some(image)) => Some(after::finish(image, &history, cx).await),
         Ok(None) => None,
-        Err(e) => Some(Err(e)),
+        Err(e) => Some(Some(e)),
     };
-    if let Some(Ok(entry)) = &saved {
-        history.update(cx, |list, cx| {
-            list.insert(0, entry.clone());
-            list.truncate(unisic_history::LIMIT);
-            cx.notify();
-        });
-    }
     let _ = this.update(cx, |this, cx| {
         this.busy = false;
-        match saved {
-            Some(Ok(_)) => this.error = None,
-            Some(Err(e)) => this.error = Some(e.into()),
-            None => {}
+        if let Some(problem) = problem {
+            this.error = problem.map(Into::into);
         }
         cx.notify();
     });
@@ -458,6 +442,7 @@ impl Render for CapturePage {
 
         let mut number = 0;
         // Kolejnosc jak AppContext::finishCapture: zapis, schowek, upload, link, edytor.
+        let save_folder = options.folder.clone().or_else(unisic_capture::default_folder);
         let steps = [options.save, options.copy, options.upload, options.copy_link, options.open_editor];
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
             let on = steps[i];
@@ -474,6 +459,10 @@ impl Render for CapturePage {
             let sub_text = txt(12.).text_color(TEXT_SECONDARY).overflow_hidden().whitespace_nowrap();
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
+            let sub: SharedString = match (i, &save_folder) {
+                (0, Some(folder)) => folder.to_string_lossy().into_owned().into(),
+                _ => sub.into(),
+            };
             let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
             let switch = if enabled {
                 mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {

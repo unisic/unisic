@@ -5,13 +5,14 @@
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
 mod audio;
+mod color;
 mod help;
 mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, AnchoredPositionMode, ClickEvent, Context, Div, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
-    WindowAppearance, anchored, deferred, div, img, point, prelude::*, px, relative,
+    AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    WindowAppearance, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
     cell::RefCell,
@@ -377,6 +378,8 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // UColorPopup, while it is open.
+    picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
@@ -557,6 +560,7 @@ impl SettingsPage {
             found: None,
             notice: None,
             help: None,
+            picker: None,
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
@@ -1365,6 +1369,206 @@ impl SettingsPage {
             .into_any_element()
     }
 
+    // haloColorPopup.open(): the popup starts from the colour it last showed, white the first time.
+    fn open_picker(&mut self, setting: &'static str, cx: &mut Context<Self>) {
+        self.picker = Some(Picker { setting, hsv: [0., 0., 1.], drag: None, moved: 0 });
+        cx.notify();
+    }
+
+    // onColChanged: every change is written at once; Done only closes.
+    fn pick(&mut self, hsv: [f32; 3], typed: bool, cx: &mut Context<Self>) {
+        let Some(p) = &mut self.picker else { return };
+        p.hsv = hsv;
+        if !typed {
+            p.moved += 1;
+        }
+        let (setting, hex) = (p.setting, format!("#{:06X}", color::rgb_of(hsv)));
+        set(cx, setting, hex);
+        cx.notify();
+    }
+
+    // The square (saturation across, value up) or the hue strip: a press inside starts
+    // a drag that goes on outside it, as a MouseArea keeps its grab.
+    fn picker_area(&self, hue: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let page = cx.entity().downgrade();
+        canvas(
+            |_, _, _| {},
+            move |bounds: Bounds<Pixels>, _, window, _| {
+                let at = move |p: gpui::Point<Pixels>| {
+                    let x = (f32::from(p.x - bounds.origin.x) / f32::from(bounds.size.width)).clamp(0., 1.);
+                    let y = (f32::from(p.y - bounds.origin.y) / f32::from(bounds.size.height)).clamp(0., 1.);
+                    (x, y)
+                };
+                let moved = move |this: &mut SettingsPage, p, cx: &mut Context<SettingsPage>| {
+                    let Some(picker) = &this.picker else { return };
+                    let ((x, y), [h, s, v]) = (at(p), picker.hsv);
+                    this.pick(if hue { [x, s, v] } else { [h, x, 1. - y] }, false, cx);
+                };
+                let down = page.clone();
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && e.button == MouseButton::Left && bounds.contains(&e.position) {
+                        cx.stop_propagation();
+                        down.update(cx, |this, cx| {
+                            if let Some(p) = &mut this.picker {
+                                p.drag = Some(hue);
+                            }
+                            moved(this, e.position, cx);
+                        })
+                        .ok();
+                    }
+                });
+                let drag = page.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && e.pressed_button == Some(MouseButton::Left) {
+                        drag.update(cx, |this, cx| {
+                            if this.picker.as_ref().is_some_and(|p| p.drag == Some(hue)) {
+                                moved(this, e.position, cx);
+                            }
+                        })
+                        .ok();
+                    }
+                });
+                let up = page.clone();
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        up.update(cx, |this, _| {
+                            if let Some(p) = &mut this.picker {
+                                p.drag = None;
+                            }
+                        })
+                        .ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    // UColorPopup: the square, the hue strip, the theme's swatches, the colour as hex,
+    // Done. shortcut: the arrow keys do not nudge the square and the strip, the page has
+    // no focus order; add them with it. The hex field applies while typed, not on Enter.
+    fn color_popup(&self, p: &Picker, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let vp = window.viewport_size();
+        let [h, s, v] = p.hsv;
+        let col = color::rgb_of(p.hsv);
+        fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
+            this.picker = None;
+            cx.notify();
+        }
+        let ring = |d: Div| d.absolute().border_2().border_color(rgb(MEDIA_TEXT));
+        let stops = [0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF, 0xFF0000].map(rgb);
+        let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
+        let square = div()
+            .relative()
+            .w(px(PICKER_W))
+            .h(px(150.))
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(RADIUS_S))
+                    .overflow_hidden()
+                    .bg(linear_gradient(90., linear_color_stop(rgb(0xFFFFFF), 0.), linear_color_stop(rgb(color::rgb_of([h, 1., 1.])), 1.)))
+                    .child(div().size_full().bg(linear_gradient(180., linear_color_stop(gpui::transparent_black(), 0.), linear_color_stop(rgb(0x000000), 1.)))),
+            )
+            .child(
+                ring(div())
+                    .left(px(s * PICKER_W - 7.))
+                    .top(px((1. - v) * 150. - 7.))
+                    .size(px(14.))
+                    .rounded_full()
+                    .child(div().size_full().rounded_full().border_1().border_color(gpui::Rgba { a: 0.5, ..rgb(MEDIA_BASE) })),
+            )
+            .child(self.picker_area(false, cx));
+        let strip = div()
+            .relative()
+            .w(px(PICKER_W))
+            .h(px(18.))
+            .child(div().size_full().rounded(px(9.)).overflow_hidden().flex().children(runs))
+            .child(ring(div()).left(px(h * PICKER_W - 3.)).top(px(-2.)).w(px(6.)).h(px(22.)).rounded(px(3.)))
+            .child(self.picker_area(true, cx));
+        let swatches = div().flex().gap(px(6.)).children(SWATCHES.iter().enumerate().map(|(i, &c)| {
+            let on = c == col;
+            mark(
+                div().child(
+                    div()
+                        .id(("picker-swatch", i))
+                        .size(px(22.))
+                        .rounded(px(RADIUS_S))
+                        .bg(rgb(c))
+                        .map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let hue = this.picker.as_ref().map_or(0., |p| p.hsv[0]);
+                            this.pick(color::hsv_of(c, hue), false, cx);
+                        })),
+                ),
+                format!("picker.swatch.{i}"),
+            )
+        }));
+        let hex = text_field(("picker-hex", p.moved), format!("#{col:06X}"), "#RRGGBB", "")
+            .w(px(PICKER_W - 34. * 2. - SPACING_S * 2.))
+            .h(px(34.))
+            .on_change({
+                let page = cx.entity().downgrade();
+                move |t, _, cx| {
+                    if let Some(rgb) = color::parse(t) {
+                        page.update(cx, |this, cx| {
+                            let hue = this.picker.as_ref().map_or(0., |p| p.hsv[0]);
+                            this.pick(color::hsv_of(rgb, hue), true, cx);
+                        })
+                        .ok();
+                    }
+                }
+            });
+        let hex_row = div()
+            .flex()
+            .items_center()
+            .gap(px(SPACING_S))
+            // requestScreenPick has no listener on this page: the button only closes.
+            .child(icon_button("picker-screen", "color-picker", 16., false).size(px(34.)).on_click(cx.listener(close)))
+            .child(div().size(px(34.)).flex_none().rounded(px(RADIUS_S)).bg(rgb(col)).border_1().border_color(DIVIDER))
+            .child(mark(div().child(hex), "picker.hex".to_owned()));
+        deferred(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+                div()
+                    .id("picker-scrim")
+                    .w(vp.width)
+                    .h(vp.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::Rgba { a: 0.25, ..rgb(MEDIA_BASE) })
+                    .occlude()
+                    .on_click(cx.listener(close))
+                    .child(
+                        div()
+                            .id("picker")
+                            .occlude()
+                            // A press on the popup is not a press beside it.
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .p(px(SPACING_L - 1.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(SPACING_M))
+                            .rounded(px(RADIUS_L))
+                            .bg(rgb(SURFACE))
+                            .border_1()
+                            .border_color(DIVIDER)
+                            .child(square)
+                            .child(strip)
+                            .child(swatches)
+                            .child(hex_row)
+                            .child(div().flex().justify_end().child(mark(
+                                div().child(button("picker-done", "Done", "", Variant::Filled, true).on_click(cx.listener(close))),
+                                "picker.done".to_owned(),
+                            ))),
+                    ),
+            ),
+        )
+        .into_any_element()
+    }
+
     // UConfirmDialog with showCancel off: the "?" of a row, closed by its button or a
     // press beside it. shortcut: Escape does not close it, the page holds no key focus.
     fn help_dialog(&self, title: SharedString, text: SharedString, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1797,6 +2001,14 @@ impl SettingsPage {
                             |d, n| d.on_click(move |_, _, cx| set(cx, n, hex.clone())),
                         )
                     }))
+                    // Any colour, not just the five: only the recording halo has it,
+                    // which must contrast with whatever is recorded.
+                    .when(matches!(bind, Bind::Color("cursorHighlightColor")), |d| {
+                        let more = icon_button(("more-colors", key), "color-picker", 16., false)
+                            .size(px(30.))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_picker("cursorHighlightColor", cx)));
+                        d.items_center().child(mark(div().child(more), "moreColors".to_owned()))
+                    })
                     .into_any_element()
             }
             _ => return None,
@@ -1929,8 +2141,21 @@ impl Render for SettingsPage {
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
             .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
+            .children(self.picker.as_ref().map(|p| self.color_popup(p, window, cx)))
     }
 }
+
+// UColorPopup's state: the setting it writes, hue, saturation and value from 0 to 1,
+// the part a held press is moving (the hue strip, or the square), and a count of the
+// changes that did not come from the hex field, which then shows the new colour.
+struct Picker {
+    setting: &'static str,
+    hsv: [f32; 3],
+    drag: Option<bool>,
+    moved: usize,
+}
+
+const PICKER_W: f32 = 240.;
 
 // What ffmpeg said last: its first line without the "[pulse @ 0x..]" head, 200 characters at most.
 fn monitor_failure(stderr: &str) -> String {
@@ -2001,7 +2226,8 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
-        Ctl::Dots(c, _) => c.len() as f32 * 32. - 6.,
+        // The halo's row has "More colors" after the dots; the width is only compared with half a card.
+        Ctl::Dots(c, _) => c.len() as f32 * 32. - 6. + 36.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
         Ctl::Task(_) => 150. + SPACING_S + 150.,
         _ => 0.,
@@ -2415,9 +2641,9 @@ const RECORDING: &[Group] = &[
             )
             .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
             row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
-                .set(Bind::Flag("cursorHighlightHalo")).needs("cursorHighlight"),
+                .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
-                .set(Bind::Color("cursorHighlightColor")).needs("cursorHighlight,cursorHighlightHalo"),
+                .set(Bind::Color("cursorHighlightColor")).shown("cursorHighlight,cursorHighlightHalo"),
             row("line-click", "Show a ripple on click", "Draws an expanding ring wherever you click.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorClickRipple")).shown("cursorHighlight").needs("?input").hint(CLICKS_BLOCKED),
             row(
@@ -3574,6 +3800,33 @@ mod tests {
         assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
         assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
         assert_eq!(monitor_failure("  \n"), "The microphone stopped");
+    }
+
+    #[gpui::test]
+    fn more_colors_picks_any_colour_for_the_halo(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("picker", cx);
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_include_cursor(true) | s.set_cursor_highlight(true));
+        });
+        show(&view, "Recording", cx);
+        click("moreColors", cx);
+        assert!(view.read_with(cx, |v, _| v.picker.is_some()));
+        click("picker.swatch.6", cx);
+        assert_eq!(saved(&file, cx).cursor_highlight_color(), "#17153B");
+        // A press in the middle of the hue strip turns the hue to cyan and keeps the rest.
+        let before = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
+        let swatch = at("picker.swatch.0", cx);
+        cx.simulate_click(point(swatch.left() + px(PICKER_W / 2.), swatch.top() - px(SPACING_M + 9.)), Modifiers::default());
+        cx.run_until_parked();
+        let after = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
+        assert!((after[0] - 0.5).abs() < 0.01 && after[1..] == before[1..], "{after:?}");
+        click("picker.hex", cx);
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input("#2ED573");
+        cx.run_until_parked();
+        assert_eq!(saved(&file, cx).cursor_highlight_color(), "#2ED573");
+        click("picker.done", cx);
+        assert!(view.read_with(cx, |v, _| v.picker.is_none()));
     }
 
     #[gpui::test]

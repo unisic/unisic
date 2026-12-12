@@ -612,9 +612,10 @@ mod tests {
         let (out, joined) = export(&source, |e| {
             e.segments = vec![(0., 0.5), (2., 3.)];
             (e.gains, e.mix_track, e.titles) = (vec![1., 0.5], Some(0), vec!["Mix".into(), "System".into()]);
-            (e.crop, e.short_side, e.name) = (crop_rect("1:1", 320, 240, 0.5), 120, "a/b".into());
+            // The pid, because test runs of other checkouts share the cache folder.
+            (e.crop, e.short_side, e.name) = (crop_rect("1:1", 320, 240, 0.5), 120, format!("a/b{}", process::id()));
         });
-        assert_eq!(out.0.file_name().unwrap(), "a-b.mp4");
+        assert_eq!(out.0.file_name().unwrap().to_string_lossy(), format!("a-b{}.mp4", process::id()));
         assert_eq!((joined.width, joined.height), (120, 120));
         assert!((joined.duration - 1.5).abs() < 0.12, "{joined:?}");
         assert_eq!(audio_tracks(&out.0).unwrap().iter().map(|t| t.label.clone()).collect::<Vec<_>>(), ["Mix", "System"]);

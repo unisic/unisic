@@ -224,7 +224,8 @@ struct Shared {
     phase: AtomicU8,
     stop: AtomicBool,
     abort: AtomicBool,
-    paused: AtomicBool,
+    /// Since when, while paused.
+    paused: Mutex<Option<Instant>>,
     commit: AtomicBool,
     elapsed_ms: AtomicU64,
     /// The replay ring while it runs.
@@ -243,7 +244,7 @@ impl Shared {
             phase: AtomicU8::new(Phase::Starting as u8),
             stop: AtomicBool::new(false),
             abort: AtomicBool::new(false),
-            paused: AtomicBool::new(false),
+            paused: Mutex::default(),
             commit: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(0),
             ring: Mutex::new(None),
@@ -319,11 +320,12 @@ impl Recorder {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.shared.paused.store(paused, Relaxed);
+        let mut since = self.shared.paused.lock().unwrap();
+        *since = if paused { since.or(Some(Instant::now())) } else { None };
     }
 
     pub fn paused(&self) -> bool {
-        self.shared.paused.load(Relaxed)
+        self.shared.paused.lock().unwrap().is_some()
     }
 
     /// Saves the last seconds of a running instant replay as a clip and returns its file.
@@ -738,13 +740,17 @@ fn run(
         }
         let wall = started.elapsed();
         // The ring records continuously: a pause would be a hole in every clip.
-        let paused = shared.paused.load(Relaxed) && !replay;
-        match (paused, pause_began) {
-            (true, None) => {
-                pause_began = Some(wall);
+        let asked = shared.paused.lock().unwrap().filter(|_| !replay);
+        let paused = asked.is_some();
+        match (asked, pause_began) {
+            (Some(at), None) => {
+                // From the request, not from this tick: a tick held up by the encoder or the
+                // source would record on past the pause.
+                let after = pauses.last().map_or(Duration::ZERO, |p| p.1);
+                pause_began = Some(at.saturating_duration_since(started).clamp(after.min(wall), wall));
                 shared.set(Phase::Paused);
             }
-            (false, Some(began)) => {
+            (None, Some(began)) => {
                 pauses.push((began, wall));
                 paused_total += wall - began;
                 pause_began = None;
@@ -940,6 +946,24 @@ mod tests {
         }
     }
 
+    /// A source that says when it was asked for its second frame and takes 1.5 s over each from then on.
+    struct Slow(Bars, Arc<AtomicBool>);
+
+    impl FrameSource for Slow {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            // Not the frame the recorder waits for before its clock starts.
+            if self.0.0 > 0 {
+                self.1.store(true, Relaxed);
+                thread::sleep(Duration::from_millis(1500));
+            }
+            self.0.latest(frame)
+        }
+
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+    }
+
     fn scratch_dirs() -> Vec<PathBuf> {
         let mine = format!("rec-{}-", std::process::id());
         fs::read_dir(cache_root().unwrap())
@@ -999,6 +1023,24 @@ mod tests {
         assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
         assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // A pause counts from the request, however long the tick under way takes.
+        let entered = Arc::new(AtomicBool::new(false));
+        let gate = entered.clone();
+        // Before the recorder's own clock starts, so `before` can only be ahead of it.
+        let began = std::time::Instant::now();
+        let rec = Recorder::start(move || Ok(Box::new(Slow(Bars(0), gate))), Output::Mp4, dir.join("s.mp4"), options.clone());
+        while !entered.load(Relaxed) && began.elapsed() < Duration::from_secs(20) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        rec.set_paused(true);
+        let before = began.elapsed();
+        while rec.phase() != Phase::Paused && began.elapsed() < Duration::from_secs(30) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(rec.elapsed() <= before, "recorded on after the pause: {:?} of {before:?}", rec.elapsed());
+        rec.abort();
+        assert_eq!(rec.finish(), Ok(None));
 
         // An abort leaves neither the file nor the scratch folder.
         let webm = dir.join("c.webm");

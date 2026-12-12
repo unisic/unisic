@@ -176,16 +176,12 @@ impl<E> Animated<E> {
     }
 }
 
-/// Where on one axis to scale by `s` from, for a box at `lo`, `size` long, so both of its
-/// edges come in by the same number of device pixels. gpui snaps each edge on its own, so
-/// around the plain centre a box on a half pixel (centred in its row) moved one edge only.
-fn scale_origin(lo: f32, size: f32, s: f32, sf: f32) -> f32 {
-    if s == 1. {
-        return lo + size / 2.;
-    }
+/// The middle of a box as it is painted: gpui puts each edge on a device pixel, and the
+/// paint scale works on those, so a box on a half pixel is scaled around its painted centre.
+fn painted_centre(lo: f32, size: f32, sf: f32) -> f32 {
     // gpui's round_half_toward_zero.
-    let snapped = ((lo * sf).abs() - 0.5).ceil().copysign(lo) / sf;
-    (snapped - lo * s) / (1. - s) + size / 2.
+    let snap = |v: f32| ((v * sf).abs() - 0.5).ceil().copysign(v) / sf;
+    (snap(lo) + snap(lo + size)) / 2.
 }
 
 struct AnimState {
@@ -277,8 +273,8 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
     ) {
         let sf = window.scale_factor();
         let origin = gpui::point(
-            gpui::px(scale_origin(bounds.left().into(), bounds.size.width.into(), *scale, sf)),
-            gpui::px(scale_origin(bounds.top().into(), bounds.size.height.into(), *scale, sf)),
+            gpui::px(painted_centre(bounds.left().into(), bounds.size.width.into(), sf)),
+            gpui::px(painted_centre(bounds.top().into(), bounds.size.height.into(), sf)),
         );
         window.with_paint_scale(*scale, origin, |window| el.paint(window, cx));
         if let Some(hitbox) = hitbox.take() {
@@ -338,15 +334,11 @@ impl<E: ParentElement> ParentElement for Animated<E> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_pressed_box_on_a_half_pixel_comes_in_on_both_sides() {
-        let snap = |v: f32| (v.abs() - 0.5).ceil().copysign(v);
-        for lo in [200., 200.5, 200.25, 0.5] {
-            let (size, s) = (34., 0.96);
-            let o = super::scale_origin(lo, size, s, 1.);
-            let at = |p: f32| snap(o + (p - o) * s);
-            assert_eq!(at(lo) - snap(lo), snap(lo + size) - at(lo + size), "lo {lo}");
-            assert_eq!(at(lo) - snap(lo), 1., "lo {lo}");
-        }
+    fn a_box_on_a_half_pixel_scales_around_its_painted_centre() {
+        assert_eq!(super::painted_centre(285.5, 34., 1.), 302.);
+        assert_eq!(super::painted_centre(285., 34., 1.), 302.);
+        assert_eq!(super::painted_centre(285.25, 34., 2.), 302.);
+        assert_eq!(super::painted_centre(285.5, 34., 2.), 302.5);
     }
 
     use super::*;

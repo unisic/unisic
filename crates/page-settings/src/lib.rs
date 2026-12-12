@@ -1967,17 +1967,8 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).w(px(w)).into_any_element(),
-            Ctl::Value(text) => div()
-                .id(("value", key))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .text_size(px(FONT_M))
-                .text_color(TEXT_SECONDARY)
-                .hover(|d| d.text_color(rgb(ACCENT)))
-                .cursor_pointer()
-                .child(text)
-                .into_any_element(),
+            // Not a link as in the original: there are no patch notes to open yet.
+            Ctl::Value(text) => div().h(px(44.)).flex().items_center().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text).into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             Ctl::Button("Listen", ..) => {
@@ -2021,13 +2012,20 @@ impl SettingsPage {
                     })
                 })
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
+                .when(text == "Copy diagnostics", |b| {
+                    b.on_click(|_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text()));
+                        unisic_shell::toast("Diagnostics copied", cx);
+                    })
+                })
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                .children(names.iter().enumerate().map(|(i, n)| icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.))))
+                // Disabled: the activity log and the sounds they act on are not in this build yet.
+                .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {
                 let Bind::Level(n) = bind else { return Some(slider(("slider", key), ratio).w(px(w)).into_any_element()) };
@@ -2295,7 +2293,7 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                 .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(r.help)),
         )
-        .child(button(("button", key), text, icon_name, Variant::Filled, false))
+        .child(button(("button", key), text, icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://ko-fi.com/unisic")))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -2539,7 +2537,7 @@ const GENERAL: &[Group] = &[
                 "line-tag",
                 "Current version",
                 "The Unisic version you are running. Click it to see what's new.",
-                Ctl::Value("v0.8.10 · build 1"),
+                Ctl::Value(if cfg!(debug_assertions) { concat!("v", env!("CARGO_PKG_VERSION"), " · dev") } else { concat!("v", env!("CARGO_PKG_VERSION")) }),
             ),
             row(
                 "line-refresh",
@@ -2559,20 +2557,12 @@ const GENERAL: &[Group] = &[
                 "line-search",
                 "Check now",
                 "Ask GitHub for the latest release immediately.",
-                Ctl::Button("Check now", "", Variant::Tonal, 0.),
+                // No updater in this build yet.
+                Ctl::Off(&Ctl::Button("Check now", "", Variant::Tonal, 0.)),
             ),
         ],
     },
-    Group {
-        title: "Statistics",
-        rows: &[row(
-            "line-chart",
-            "Screenshots taken",
-            "0 today, 0 this month, 0 this year, 0 in all.",
-            Ctl::Icons(&["folder-open", "globe"]),
-        )
-        .more()],
-    },
+    // No "Statistics" group: nothing counts screenshots into unisic.stats in this build yet.
     Group {
         title: "Diagnostics",
         rows: &[
@@ -2761,7 +2751,8 @@ const CLIPS: &[Group] = &[
                 "Instant replay status",
                 "Off: nothing is being kept.",
                 Ctl::Pair(
-                    &Ctl::Button("Start", "", Variant::Tonal, 110.),
+                    // Instant replay is started from the Clips page; this row waits for its status.
+                    &Ctl::Off(&Ctl::Button("Start", "", Variant::Tonal, 110.)),
                     &Ctl::Off(&Ctl::Button("Save clip", "", Variant::Filled, 110.)),
                 ),
             ),
@@ -2968,16 +2959,8 @@ const EDITOR: &[Group] = &[
             tool("sticker", "Sticker", "sticker"),
         ],
     },
-    Group {
-        title: "Background removal",
-        rows: &[
-            note(
-                "\"Remove background\" in the editor's More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory.",
-            ),
-            caption("ONNX Runtime: not installed, it is downloaded with the model\nModel: not downloaded"),
-            row("", "", "", Ctl::Bare(&Ctl::Button("Download (183 MB)", "folder-cloud", Variant::Tonal, 0.))),
-        ],
-    },
+    // No "Background removal" group: it shows only where App.backgroundRemover.available,
+    // and this build has no remover.
     Group {
         title: "Editor tool icons",
         rows: &[
@@ -3840,9 +3823,9 @@ mod tests {
         for l in &labels {
             assert!(!help::detail(l).is_empty(), "no explanation for {l}");
         }
-        // The seven rows of the Developer pane, which only a dev build has.
+        // The seven rows of the Developer pane, which only a dev build has, and the statistics row.
         let unused: Vec<&str> = help::DETAILS.iter().map(|d| d.0).filter(|l| !rows().iter().any(|r| !help::detail(r.label).is_empty() && r.label.starts_with(l))).collect();
-        assert_eq!(unused.len(), 7, "{unused:?}");
+        assert_eq!(unused.len(), 8, "{unused:?}");
         assert!(help::DETAILS.iter().all(|d| !d.1.contains('\u{2014}') && !d.2.contains('\u{2014}')));
     }
 

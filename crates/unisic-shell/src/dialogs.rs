@@ -84,6 +84,11 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
 }
 
 /// Opens a dialog on request (Settings): closing it latches nothing.
+/// What "Copy diagnostics" puts on the clipboard.
+pub fn diagnostics_text() -> String {
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default())
+}
+
 pub fn show(dialog: Dialog, cx: &mut App) {
     open(dialog, false, cx);
 }

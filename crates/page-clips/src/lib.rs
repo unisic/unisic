@@ -53,6 +53,7 @@ impl ClipsPage {
         let combo = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str, ids: &'static [&'static str]| {
             let at = settings::word_at(ids, &settings::text(cx, name));
             combo_box(id, options, at)
+                .inert(id == "style" && !settings::flag(cx, "clipIndicator"))
                 .on_select(move |&ix: &usize, _, cx| settings::set(cx, name, ids[ix]))
                 .aria_label(format!("{label}: {}", options[at]))
         };

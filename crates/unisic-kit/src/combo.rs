@@ -163,6 +163,7 @@ pub struct ComboBox {
     on_select: Option<OnSelect>,
     face: Option<Face>,
     custom: Option<(SharedString, OnCustom)>,
+    inert: bool,
 }
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
@@ -171,7 +172,7 @@ struct Face(Box<dyn FnOnce(f32) -> AnyElement>, Rgba, Rgba);
 /// UComboBox (and UValueCombo, 130 wide), 220 wide by default: `options` with the one
 /// at `selected` shown. The list opens on a click, or on Space or Enter when the field
 /// has focus; `on_select` gets the picked index, and the page stores it.
-/// Disable with `disabled(c, 1.)`: the QML one only stops reacting.
+/// Disable with `disabled(c.inert(true), 1.)`: the QML one only stops reacting.
 pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], selected: usize) -> ComboBox {
     let id = id.into();
     ComboBox {
@@ -195,10 +196,17 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         on_select: None,
         face: None,
         custom: None,
+        inert: false,
     }
 }
 
 impl ComboBox {
+    /// Off the Tab chain, for a field under `disabled()`: its layer stops the pointer only.
+    pub fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
     /// Called with the index the user picked, from the list or with Up and Down.
     pub fn on_select(mut self, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(f));
@@ -271,7 +279,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert } = self;
         let (value_text, on_custom) = match custom {
             Some((t, f)) => (Some(t), Some(f)),
             None => (None, None),
@@ -320,7 +328,7 @@ impl RenderOnce for ComboBox {
         let key_custom = on_custom.clone();
         let spinner = on_custom.is_some();
         let base = base
-            .track_focus(&focus)
+            .track_focus(&focus.clone().tab_stop(!inert))
             .bg(mix(rgb(SURFACE_HI), lit(), hover))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
@@ -669,5 +677,40 @@ mod tests {
         cx.simulate_keystrokes("escape");
         cx.simulate_click(at(400., 400.), Modifiers::default());
         assert_eq!(value(cx), 7);
+    }
+
+    struct Pair {
+        picked: [usize; 2],
+        inert: bool,
+    }
+
+    impl gpui::Render for Pair {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pick = |at: usize| {
+                cx.listener(move |this: &mut Self, &ix: &usize, _, cx| {
+                    this.picked[at] = ix;
+                    cx.notify();
+                })
+            };
+            div()
+                .size_full()
+                .child(combo_box("a", &["0", "1", "2", "3"], self.picked[0]).on_select(pick(0)))
+                .child(crate::kit::disabled(div().child(combo_box("b", &["0", "1", "2", "3"], self.picked[1]).inert(self.inert).on_select(pick(1))), 1.))
+        }
+    }
+
+    // Closed and focused, Down picks the next option: that tells which field Tab reached.
+    #[gpui::test]
+    fn tab_skips_an_inert_combo(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::kit::bind_text_keys);
+        for (inert, want) in [(true, [2, 0]), (false, [1, 1])] {
+            let (view, cx) = cx.add_window_view(|_, _| Pair { picked: [0, 0], inert });
+            for _ in 0..2 {
+                cx.update(|window, cx| window.focus_next(cx));
+                cx.run_until_parked();
+                cx.simulate_keystrokes("down");
+            }
+            assert_eq!(view.read_with(cx, |v, _| v.picked), want, "inert {inert}");
+        }
     }
 }

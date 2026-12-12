@@ -647,6 +647,7 @@ pub struct TextField {
     escape_clears: bool,
     autofocus: bool,
     read_only: bool,
+    inert: bool,
     on_change: Option<OnChange>,
 }
 
@@ -671,6 +672,7 @@ pub fn text_field(
         escape_clears: false,
         autofocus: false,
         read_only: false,
+        inert: false,
         on_change: None,
     }
 }
@@ -721,6 +723,12 @@ impl TextField {
         self
     }
 
+    /// Off the Tab chain, for a field under `disabled()`: its layer stops the pointer only.
+    pub fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
     /// Keeps the text in `input`, which the owner holds, so it can ask about and edit it.
     pub fn over(mut self, input: &Entity<TextInput>) -> Self {
         self.input = Some(input.clone());
@@ -758,7 +766,7 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, on_change } =
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, inert, on_change } =
             self;
         let input = input.unwrap_or_else(|| {
             window.use_keyed_state(id.clone(), cx, |_, cx| {
@@ -836,7 +844,7 @@ impl RenderOnce for TextField {
         let content = div().flex_1().min_w_0().relative().text_color(rgb(TEXT_PRIMARY)).children(placeholder).child(line);
         let base = base
             .key_context(CONTEXT)
-            .track_focus(&focus)
+            .track_focus(&focus.clone().tab_stop(!inert))
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(MouseButton::Left, window.listener_for(&input, TextInput::mouse_down))
             .on_action(act::<Backspace>(&input, window, |i, w, cx| if !i.read_only && i.edit.backspace() { i.edited(w, cx) }))

@@ -78,8 +78,44 @@ fn resolve(c: u32) -> Rgba {
         0 => 0xFF00_0000 | c,
         i => COLORS[i as usize - 1].load(Relaxed),
     };
+    argb(c)
+}
+
+fn argb(c: u32) -> Rgba {
     let [a, r, g, b] = c.to_be_bytes().map(|x| x as f32 / 255.);
     Rgba { r, g, b, a }
+}
+
+/// The WCAG contrast ratio of two opaque colours.
+fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let lum = |c: Rgba| {
+        let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    };
+    let (a, b) = (lum(a) + 0.05, lum(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+fn legible_of(ink: Rgba, text: Rgba, ground: Rgba, tint: f32) -> Rgba {
+    let over = |i: f32, g: f32| g + (i - g) * tint;
+    let ground = Rgba { r: over(ink.r, ground.r), g: over(ink.g, ground.g), b: over(ink.b, ground.b), a: 1. };
+    if contrast(ink, ground) >= 4.5 { ink } else { text }
+}
+
+/// `ink` for small text on `ground` tinted with it at `tint`; TEXT_PRIMARY in a theme
+/// whose `ink` would not read there (a chip in `danger` on a light or a muted theme).
+pub fn legible(ink: u32, ground: u32, tint: f32) -> Rgba {
+    legible_of(rgb(ink), rgb(TEXT_PRIMARY), rgb(ground), tint)
+}
+
+const fn tray_ink_on(dark: bool) -> u32 {
+    if dark { TRAY_ON_DARK } else { TRAY_ON_LIGHT }
+}
+
+/// The bundled tray icons' tint on a Settings tile: by the theme in use, since the tile is
+/// drawn in it, not by the desktop's scheme as the tray itself is.
+pub fn tray_ink() -> Rgba {
+    rgb(tray_ink_on(is_dark()))
 }
 
 pub const PRIMARY: u32 = token(Token::Primary, 0x17153B);
@@ -345,6 +381,49 @@ mod tests {
         apply(&unisic);
         assert!(is_dark());
         assert_eq!(hex(rgb(ACCENT_LIGHTER)), 0xFFE0C1F0);
+    }
+
+    #[test]
+    fn chips_and_tray_tiles_read_in_every_theme() {
+        use Token::*;
+        let system = themes::System::default();
+        for (id, _) in themes::list() {
+            let p = themes::palette(&id, &system);
+            let c = |t: Token| Rgba { a: 1., ..argb(p.get(t)) };
+            let ground = c(Surface);
+            let ink = legible_of(c(Danger), c(TextPrimary), ground, 0.18);
+            let tinted = legible_of(ink, ink, ground, 0.18);
+            let over = |i: f32, g: f32| g + (i - g) * 0.18;
+            let d = c(Danger);
+            let chip = Rgba { r: over(d.r, ground.r), g: over(d.g, ground.g), b: over(d.b, ground.b), a: 1. };
+            assert_eq!(tinted, ink);
+            assert!(contrast(ink, chip) >= 4.5, "{id}: chip text {}", contrast(ink, chip));
+            let tile = contrast(rgb(tray_ink_on(p.is_dark)), c(SurfaceHi));
+            assert!(tile >= 4.5, "{id}: tray tile {tile}");
+        }
+    }
+
+    // Hover is a change of colour, nothing else.
+    #[test]
+    fn no_hover_underlines() {
+        fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, bad);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let s = std::fs::read_to_string(&p).unwrap();
+                    if s.lines().any(|l| l.contains("hover") && l.contains(concat!(".under", "line()"))) {
+                        bad.push(p.display().to_string());
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut bad = Vec::new();
+        walk(&root.join("crates"), &mut bad);
+        walk(&root.join("src"), &mut bad);
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[test]

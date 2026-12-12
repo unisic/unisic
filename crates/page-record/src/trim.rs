@@ -1265,7 +1265,7 @@ impl Trim {
             .child(rows(
                 section("Frame"),
                 vec![
-                    kit::inspector_row("Aspect", "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect), 1.).into_any_element() }).into_any_element(),
+                    kit::inspector_row("Aspect", "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
                     if self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
                     kit::inspector_row("Size", "", sizes).into_any_element(),
                 ],

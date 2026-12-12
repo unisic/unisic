@@ -1066,7 +1066,7 @@ fn chip(text: &'static str, color: u32) -> Div {
         .border_color(alpha(color, 0.5))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(color))
+        .text_color(legible(color, SURFACE, 0.18))
         .child(text)
 }
 

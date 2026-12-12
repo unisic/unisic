@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use gpui::{AnyElement, Context, FontWeight, HighlightStyle, InteractiveText, MouseButton, SharedString, StyledText, Window, div, prelude::*, px};
-use unisic_kit::kit::{Variant, button, icon};
+use unisic_kit::kit::{AnimateExt, Variant, button, icon};
 use unisic_kit::theme::*;
 
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
@@ -314,7 +314,7 @@ impl Render for Notes {
                     .text_size(px(FONT_S))
                     .text_color(rgb(ACCENT))
                     .cursor_pointer()
-                    .hover(|d| d.underline())
+                    .hover_fade(|d| d.text_color(rgb(ACCENT_LIGHTER)))
                     .on_click(|_, _, cx| cx.open_url("https://github.com/unisic/unisic/releases"))
                     .child("Full release history →"),
             )

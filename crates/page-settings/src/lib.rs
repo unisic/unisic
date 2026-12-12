@@ -14,7 +14,7 @@ pub mod watermark;
 
 use gpui::{
     AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
-    WindowAppearance, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
+    anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
     cell::RefCell,
@@ -1743,7 +1743,6 @@ impl SettingsPage {
     // folder, a file chosen from elsewhere, and "+". 38 px pictures; the chosen one has
     // the accent ground and a 2 px frame.
     fn tray_tiles(&self, key: usize, cx: &mut Context<Self>) -> Div {
-        let dark = matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark);
         let chosen = settings::get(cx).tray_icon_path();
         let presets = tray_icon_presets();
         let tile = |i: usize, sel: bool, tip: SharedString| {
@@ -1789,7 +1788,7 @@ impl SettingsPage {
                 // The path the original stores for a bundled icon, so an export reads the same there.
                 let path = format!(":/resources/icons/{name}.svg");
                 tile(i + 1, chosen == path, icon_label(&path).into())
-                    .child(icon(name, 38.).text_color(rgb(if dark { TRAY_ON_DARK } else { TRAY_ON_LIGHT })))
+                    .child(icon(name, 38.).text_color(tray_ink()))
                     .on_click(choose(path))
             }))
             .children(presets.iter().enumerate().map(|(i, path)| file_tile(own + i, path)))
@@ -1995,7 +1994,7 @@ impl SettingsPage {
                     })
                     .into_any_element()
             }
-            Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).w(px(w)).into_any_element(),
+            Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).inert(!live).w(px(w)).into_any_element(),
             Ctl::Cap(what) => {
                 let has = dev::capable(what);
                 div().text_size(px(FONT_L)).text_color(if has { rgb(ACCENT) } else { TEXT_TERTIARY.rgba() }).child(if has { "✓" } else { "-" }).into_any_element()
@@ -2104,7 +2103,7 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Field(shown, placeholder, w) => {
-                let field = self.field(("field", key), shown, placeholder, bind, cx).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
+                let field = self.field(("field", key), shown, placeholder, bind, cx).inert(!live).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
                 if !matches!(bind, Bind::Text("filenameTemplate")) {
                     return Some(field.into_any_element());
                 }
@@ -2122,12 +2121,12 @@ impl SettingsPage {
                 // taskPresetCard.usesUpload.
                 let task = bind.setting().map(|n| text(s, n)).unwrap_or_default();
                 let uploads = task == "default" || task == "all" || task.contains("upload");
-                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).w(px(150.))), dest.to_owned());
+                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).inert(!(uploads && live)).w(px(150.))), dest.to_owned());
                 div()
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
-                    .child(self.combo(key, TASK, 0, bind, cx).w(px(150.)))
+                    .child(self.combo(key, TASK, 0, bind, cx).inert(!live).w(px(150.)))
                     .child(if uploads && live { to } else { disabled(to, 0.5) })
                     .into_any_element()
             }

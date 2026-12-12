@@ -1,9 +1,6 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
 const COMPACT: bool = true;
-// Flip to see Recent with no captures; else the samples fill it until the first real one.
-const SHOW_EMPTY: bool = false;
-
 pub mod after;
 pub mod upload;
 pub mod card;
@@ -469,14 +466,6 @@ const STEPS: [(&str, &str, bool); 5] = [
     ("Open the editor", "Annotate and share from there", false),
 ];
 
-// (nazwa, opis, plakietka)
-const RECENT: [(&str, &str, &str); 4] = [
-    ("Unisic_2025-06-12_14-12-03.png", "Just now · 1920×1080", "Uploaded"),
-    ("Unisic_2025-06-12_13-58-47.png", "14 min ago · 1280×720", ""),
-    ("Unisic_2025-06-12_10-22-15.png", "4 h ago · 2560×1440", ""),
-    ("Unisic_2025-06-11_18-30-20.png", "Yesterday · 840×560", ""),
-];
-
 /// RecentStrip's delegate texts for one history entry.
 pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let ext = e.file.extension().unwrap_or_default().to_string_lossy();
@@ -581,22 +570,8 @@ impl Render for CapturePage {
         });
 
         let history = self.history.read(cx);
-        let recent: Vec<Recent> = if history.is_empty() && !SHOW_EMPTY {
-            RECENT
-                .into_iter()
-                .map(|(name, meta, badge)| Recent {
-                    file: None,
-                    name: name.into(),
-                    meta: meta.into(),
-                    badge: badge.into(),
-                    video: false,
-                    thumb: None,
-                })
-                .collect()
-        } else {
-            let now = label::Zoned::now();
-            history.iter().map(|e| recent_item(e, &now)).collect()
-        };
+        let now = label::Zoned::now();
+        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
         let col = div()
             .flex()
             .flex_col()

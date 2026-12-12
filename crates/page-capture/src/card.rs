@@ -3,9 +3,9 @@
 // with the capture's thumbnail and what can be done with it next.
 //
 // Kept from the original: the five layouts, the corner and margin, the order and the
-// hiding of actions, the auto-hide that waits while the pointer is on the card. Not
-// here yet: the floating preview on a thumbnail click, dragging the file out, and what
-// a recording or an upload adds (badge, progress, link, QR, trim).
+// hiding of actions, the auto-hide that waits while the pointer is on the card, the
+// floating preview on a thumbnail click and the drag of the file out. Not here yet:
+// what a recording or an upload adds (badge, progress, link, QR, trim).
 
 use crate::after::{self, Capture};
 use gpui::{
@@ -214,6 +214,7 @@ impl Card {
                     let _ = this.update(cx, |this, cx| match copied {
                         Ok(png) => {
                             after::copy_fallback(png, cx);
+                            unisic_kit::feedback::show_toast(cx, "Copied to clipboard", false);
                             // 900 ms of checkmark, as actionConfirmTimer.
                             this.copied = 9;
                             cx.notify();
@@ -233,6 +234,21 @@ impl Card {
             }
             _ => {}
         }
+    }
+
+    /// The capture as a file, for the preview and for a drag: its own when it was
+    /// saved (true), else a scratch PNG, as CaptureNotification::dragUri writes.
+    // shortcut: the scratch PNG is encoded on the UI thread at the first click or drag
+    // of an unsaved capture, some 100 ms for a 4K shot; move it off when that is felt.
+    fn file_for_handover(&self) -> Option<(std::path::PathBuf, bool)> {
+        if let Some(file) = self.capture.file.clone().filter(|f| f.exists()) {
+            return Some((file, true));
+        }
+        let file = std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.capture.image)));
+        if !file.exists() {
+            self.capture.image.save(&file).ok()?;
+        }
+        Some((file, false))
     }
 
     /// The buttons in the user's order, only those that can run now (ActionRow).
@@ -258,6 +274,15 @@ impl Card {
                 .aria_label(name)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(id, window, cx)))
         }))
+    }
+}
+
+/// What follows the pointer while the thumbnail is dragged.
+struct Ghost(Arc<RenderImage>);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        img(self.0.clone()).w(px(120.)).h(px(75.)).rounded(px(6.)).object_fit(ObjectFit::Cover).opacity(0.85)
     }
 }
 
@@ -291,8 +316,46 @@ impl Render for Card {
         };
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
         let picture = |radius: f32| img(self.thumb.clone()).size_full().rounded(px(radius)).object_fit(ObjectFit::Cover);
-        let thumb = |width: f32, radius: f32| {
-            div().w(px(width)).flex_none().rounded(px(radius)).bg(rgb(BACKGROUND)).overflow_hidden().child(picture(radius))
+        // DragThumb: a click opens the floating preview, a drag past the card's edge
+        // hands the file to another app.
+        let drag_thumb = |cx: &mut Context<Self>| {
+            let ghost = self.thumb.clone();
+            let card = cx.entity();
+            div()
+                .id("thumb")
+                .absolute()
+                .inset_0()
+                .cursor_pointer()
+                .role(gpui::Role::Button)
+                .aria_label("Capture thumbnail")
+                .aria_description("Opens the floating preview. Drag it to another app to hand over the file.")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some((file, own)) = this.file_for_handover() {
+                        crate::preview::open_with(&file, own, cx);
+                    }
+                }))
+                .on_drag((), move |_: &(), _, _, cx| cx.new(|_| Ghost(ghost.clone())))
+                .external_drag_payload(move |_: &(), _, cx| {
+                    let (file, _) = card.read(cx).file_for_handover()?;
+                    Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new([(file, false)])))
+                })
+        };
+        let thumb = |width: f32, radius: f32, cx: &mut Context<Self>| {
+            div()
+                .relative()
+                .w(px(width))
+                .flex_none()
+                .rounded(px(radius))
+                .bg(rgb(BACKGROUND))
+                .overflow_hidden()
+                .child(picture(radius))
+                // Always there, not only under the pointer: the thumbnail is a control.
+                .child(
+                    div().absolute().inset_0().rounded(px(radius)).bg(alpha(MEDIA_BASE, 0.32)).flex().items_center().justify_center().child(
+                        icon("fullscreen", 22f32.min((if width < 40. { 36f32 } else { 100. } * 0.4).round())).text_color(rgb(MEDIA_TEXT)),
+                    ),
+                )
+                .child(drag_thumb(cx))
         };
         let close = |size: f32, icon_size: f32, cx: &mut Context<Self>| {
             icon_button("dismiss", "close", icon_size, false)
@@ -305,7 +368,7 @@ impl Render for Card {
         let body = match self.style.as_str() {
             "compact" => {
                 let text_w = w - 16. - 76. - 8. - 20.;
-                div().absolute().inset(px(7.)).flex().gap(px(8.)).child(thumb(76., RADIUS_M).h_full()).child(
+                div().absolute().inset(px(7.)).flex().gap(px(8.)).child(thumb(76., RADIUS_M, cx).h_full()).child(
                     div().w(px(text_w)).flex().flex_col().justify_center().gap(px(3.)).child(status(text_w, secondary, window)).child(self.actions(28., 15., 1., cx)),
                 )
             }
@@ -317,7 +380,7 @@ impl Render for Card {
                     .inset(px(7.))
                     .flex()
                     .items_center()
-                    .child(thumb(36., 6.).h(px(36.)))
+                    .child(thumb(36., 6., cx).h(px(36.)))
                     .child(div().w(px(8.)).flex_none())
                     .child(status(text_w, secondary, window))
                     .child(div().w(px(6.)).flex_none())
@@ -342,6 +405,7 @@ impl Render for Card {
                 .bg(rgb(BACKGROUND))
                 .overflow_hidden()
                 .child(picture(RADIUS_L - 1.))
+                .child(drag_thumb(cx))
                 .child(
                     div()
                         .absolute()
@@ -369,7 +433,7 @@ impl Render for Card {
                 ),
             _ => {
                 let text_w = w - 20. - 132.;
-                div().absolute().inset(px(9.)).flex().gap(px(10.)).child(thumb(122., RADIUS_M).h_full()).child(
+                div().absolute().inset(px(9.)).flex().gap(px(10.)).child(thumb(122., RADIUS_M, cx).h_full()).child(
                     div()
                         .w(px(text_w))
                         .flex()

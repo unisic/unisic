@@ -76,6 +76,15 @@ pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError>
     platform::capture(&target, cursor)
 }
 
+/// Keeps our windows titled `caption` over the others, or lets them go again. Blocks
+/// for a moment. Err where nothing can be asked (anything but KWin so far).
+pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux::keep_above(caption, on);
+    #[cfg(not(target_os = "linux"))]
+    Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
+}
+
 /// Every monitor at once, each in its own image at its native resolution where the
 /// backend allows. Never asks through a dialog.
 pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {

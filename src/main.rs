@@ -301,6 +301,7 @@ impl Render for Unisic {
                             .child(self.page_view.clone()),
                     ),
             )
+            .children(unisic_kit::feedback::toast_layer(window, cx))
             .when(resizable, |d| {
                 d.children(
                     [

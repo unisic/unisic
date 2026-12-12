@@ -223,3 +223,30 @@ mod tests {
         assert!(text.starts_with("[Desktop Entry]\n"));
     }
 }
+
+/// Keeps our windows titled `caption` above the others, or lets them go. Only KWin can
+/// be asked: a Wayland client has no say in its own stacking.
+pub fn keep_above(caption: &str, on: bool) -> Result<(), String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    let bus = Connection::session().map_err(|e| e.to_string())?;
+    let pid = std::process::id();
+    let plugin = format!("unisic-gpui-above-{pid}");
+    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
+    let script = format!(
+        r#"var all = workspace.windowList();
+for (var i = 0; i < all.length; ++i)
+    if (all[i].pid == {pid} && all[i].caption == {caption:?})
+        all[i].keepAbove = {on};
+"#
+    );
+    fs::write(&path, script).map_err(|e| format!("{}: {e}", path.display()))?;
+    let run = || -> zbus::Result<()> {
+        let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), &plugin))?.body().deserialize()?;
+        bus.call_method(DEST, format!("/Scripting/Script{id}"), Some("org.kde.kwin.Script"), "run", &())?;
+        Ok(())
+    };
+    let ran = run().map_err(|e| e.to_string());
+    let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
+    let _ = fs::remove_file(&path);
+    ran
+}

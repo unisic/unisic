@@ -6,7 +6,7 @@ mod kwin;
 mod portal;
 mod screencopy;
 
-pub use kwin::ensure_desktop_file;
+pub use kwin::{ensure_desktop_file, keep_above};
 
 use crate::{CaptureError, Image, Monitor, Target};
 use std::time::Duration;

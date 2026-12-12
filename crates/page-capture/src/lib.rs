@@ -6,6 +6,8 @@ const SHOW_EMPTY: bool = false;
 
 pub mod after;
 pub mod card;
+pub mod files;
+pub mod preview;
 pub mod region;
 pub mod scroll;
 mod selection;

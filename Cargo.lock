@@ -5099,6 +5099,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "unisic-kit",
  "zbus 5.19.0",
 ]
 

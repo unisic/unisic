@@ -317,6 +317,7 @@ impl Render for Unisic {
                     .map(resize_zone),
                 )
             })
+            .children(unisic_shell::dialogs::overlay(cx))
     }
 }
 

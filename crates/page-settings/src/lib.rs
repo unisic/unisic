@@ -7,7 +7,7 @@ use gpui::{
     prelude::*, px, relative, rgb,
 };
 use std::collections::{HashMap, HashSet};
-use unisic_shell::{Action, Shell, autostart, hotkeys, tray};
+use unisic_shell::{Action, Shell, autostart, dialogs, hotkeys, tray};
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -645,6 +645,7 @@ impl SettingsPage {
                 .min_w(px(w))
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
                 .when(text == "Apply hotkeys", |b| b.on_click(|_, _, cx| cx.global::<Shell>().hotkeys.apply_all()))
+                .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()

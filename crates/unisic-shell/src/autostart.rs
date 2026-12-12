@@ -25,7 +25,11 @@ pub fn enabled() -> bool {
 
 #[cfg(target_os = "linux")]
 pub fn set(on: bool) -> io::Result<()> {
-    let path = path()?;
+    set_at(path()?, on)
+}
+
+#[cfg(target_os = "linux")]
+fn set_at(path: PathBuf, on: bool) -> io::Result<()> {
     if !on {
         return match std::fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -55,5 +59,17 @@ mod tests {
         let text = super::entry("/home/a b/unisic \"x\"");
         assert!(text.contains("Exec=\"/home/a b/unisic \\\"x\\\"\" --tray-only\n"), "{text}");
         assert!(text.starts_with("[Desktop Entry]\nType=Application\n"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn set_writes_and_removes_the_file() {
+        let path = std::env::temp_dir().join(format!("unisic-autostart-{}", std::process::id())).join("a.desktop");
+        super::set_at(path.clone(), true).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains(" --tray-only\n"));
+        super::set_at(path.clone(), false).unwrap();
+        assert!(!path.exists());
+        super::set_at(path.clone(), false).unwrap(); // already off is not an error
+        let _ = std::fs::remove_dir(path.parent().unwrap());
     }
 }

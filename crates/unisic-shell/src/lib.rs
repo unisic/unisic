@@ -5,7 +5,12 @@
 // Every way to start something (a tile, a hotkey, the tray menu, a second launch) ends
 // in `dispatch`, which hands the action to the one handler `run` was given.
 
+// Off Linux the backends are stubs, so the shared halves (wire format, menu layout,
+// desktop entry text) have no caller there; they stay compiled and tested.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 pub mod autostart;
+pub mod dialogs;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
@@ -212,6 +217,7 @@ pub struct Shell {
     pub hotkeys: hotkeys::Hotkeys,
     /// A tray host shows our icon; without one, closing the window must quit.
     pub tray_shown: bool,
+    dialog: Option<dialogs::Dialog>,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
 }
@@ -225,7 +231,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     let options = Options { close_to_tray: true, autostart: autostart::enabled(), tray_hidden: Vec::new() };
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
-    cx.set_global(Shell { options, hotkeys, tray_shown: false, tray, handler: Rc::new(handler) });
+    cx.set_global(Shell { options, hotkeys, tray_shown: false, dialog: dialogs::from_env(), tray, handler: Rc::new(handler) });
     hotkeys::observe_recording(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {

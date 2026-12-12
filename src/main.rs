@@ -277,11 +277,15 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
-            // The open router: a dropped file, or Ctrl+V that no text field
+            // The open router: files dragged over and dropped, or Ctrl+V that no text field
             // took. Off while a dialog owns the window: the editor would open behind it.
             .when(!modal, |d| {
+                d.on_drag_move(|e: &gpui::DragMoveEvent<gpui::ExternalPaths>, _, cx| {
+                    let verdict = page_edit::open::verdict(e.drag(cx).paths());
+                    page_edit::open::drag_over(verdict, cx)
+                })
                 // gpui hands over local files only, so there is never a remote url to report.
-                d.on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
+                .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
                 .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
                     if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
                         page_edit::open::paste(cx);
@@ -315,6 +319,7 @@ impl Render for Unisic {
                             .child(self.page_view.clone()),
                     ),
             )
+            .children(page_edit::open::drop_overlay(cx).filter(|_| !modal))
             .children(page_edit::open::toast(window, cx))
             .when(resizable, |d| {
                 d.children(

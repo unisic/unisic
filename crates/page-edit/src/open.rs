@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{Animation, AnimationExt, App, ClipboardEntry, Global, PathPromptOptions, Role, Window, div, prelude::*, px, rgb};
+use gpui::{Animation, AnimationExt, App, ClipboardEntry, FontWeight, Global, PathPromptOptions, Role, Window, div, prelude::*, px, rgb};
 use image::RgbaImage;
 use std::{
     path::{Path, PathBuf},
@@ -192,6 +192,7 @@ fn route_drop(paths: &[PathBuf], remote: bool) -> (Option<String>, Option<&PathB
 
 /// A drop of files: the first one that can open wins, and a note says where the rest went.
 pub fn open_dropped(paths: &[PathBuf], remote: bool, cx: &mut App) {
+    cx.default_global::<DragOver>().verdict = None;
     let (note, chosen) = route_drop(paths, remote);
     if let Some(note) = note {
         show_toast(note, cx);
@@ -246,10 +247,106 @@ pub fn open_dialog(cx: &mut App) {
     .detach();
 }
 
+/// What the drop overlay may promise about the files held over the window.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Verdict {
+    Image,
+    Video,
+    No,
+    Maybe,
+}
+
+/// Main.qml's payloadVerdict: the first file whose name the router takes settles it, as
+/// the drop opens that one and ignores the rest.
+pub fn verdict(paths: &[PathBuf]) -> Verdict {
+    if paths.is_empty() {
+        return Verdict::Maybe;
+    }
+    match paths.iter().find_map(|p| name_kind(p)) {
+        Some(Kind::Image) => Verdict::Image,
+        Some(Kind::Video) => Verdict::Video,
+        None => Verdict::No,
+    }
+}
+
+/// The verdict on the drag now over the main window; `pinned` keeps it up with no drag
+/// (the dev switch).
+#[derive(Default)]
+struct DragOver {
+    verdict: Option<Verdict>,
+    pinned: bool,
+}
+
+impl Global for DragOver {}
+
+/// Call on every move of a file drag over the main window.
+pub fn drag_over(verdict: Verdict, cx: &mut App) {
+    let verdict = Some(verdict);
+    if cx.default_global::<DragOver>().verdict != verdict {
+        cx.global_mut::<DragOver>().verdict = verdict;
+        cx.refresh_windows();
+    }
+}
+
+/// The "drop to open" card over everything below the title bar, while files are dragged
+/// over the window. A late child of the main window, under the toast.
+pub fn drop_overlay(cx: &mut App) -> Option<impl IntoElement + use<>> {
+    let dragging = cx.has_active_drag();
+    let over = cx.default_global::<DragOver>();
+    if !dragging && !over.pinned {
+        // The drag left; a later drag of something else must not find this verdict.
+        over.verdict = None;
+    }
+    let verdict = over.verdict?;
+    let will_open = matches!(verdict, Verdict::Image | Verdict::Video);
+    let (glyph, headline) = match verdict {
+        Verdict::Image => ("image", "Drop to open in the editor"),
+        Verdict::Video => ("play", "Drop to open in the trim window"),
+        Verdict::No => ("close", "Unisic cannot open this"),
+        Verdict::Maybe => ("image", "Drop to try opening it"),
+    };
+    // The 2 px border is inside QML's 32 px margin.
+    let card = div()
+        .w(px(460.))
+        .max_w_full()
+        .p(px(SPACING_XL - 2.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(SPACING_M))
+        .rounded(px(RADIUS_XL))
+        .bg(alpha(ACCENT, if will_open { 0.12 } else { 0.06 }))
+        .border_2()
+        .border_color(if will_open { ACCENT_FULL } else { DIVIDER })
+        .child(icon(glyph, 44.).text_color(if will_open { ACCENT_FULL } else { TEXT_TERTIARY }))
+        .child(txt(FONT_L).w_full().text_center().font_weight(FontWeight::SEMIBOLD).child(headline))
+        .child(txt(FONT_M).w_full().text_center().text_color(TEXT_SECONDARY).child("Images open in the editor, recordings in the trim window."));
+    Some(
+        div()
+            .absolute()
+            .top(px(CHROME_TOP))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .px(px(SPACING_XL))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(alpha(BACKGROUND_DEEP, 0.86))
+            .child(card),
+    )
+}
+
 /// Dev switches for the router with no pointer: UNISIC_GPUI_DROP="<path>:<path>" is a
 /// drop of those files on the main window (an entry that is not an absolute path counts
-/// as a remote url), UNISIC_GPUI_PASTE=1 is a Ctrl+V.
+/// as a remote url), UNISIC_GPUI_DRAG="<path>:<path>" holds them over it without
+/// dropping (empty for a drag whose files are not known yet), UNISIC_GPUI_PASTE=1 is a
+/// Ctrl+V.
 pub fn dev(cx: &mut App) {
+    if let Some(paths) = std::env::var_os("UNISIC_GPUI_DRAG") {
+        let verdict = Some(verdict(&std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
+        cx.set_global(DragOver { verdict, pinned: true });
+    }
     if let Some(paths) = std::env::var_os("UNISIC_GPUI_DROP") {
         let (local, remote): (Vec<_>, Vec<_>) = std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()).partition(|p| p.is_absolute());
         open_dropped(&local, !remote.is_empty(), cx);
@@ -337,6 +434,17 @@ mod tests {
         // The chosen file is gone: open_path says so, and no note runs ahead of it.
         assert_eq!(drop(&["gone.png", "a.png"], false), (None, Some(p("gone.png"))));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_overlay_promises_what_the_first_openable_name_says() {
+        let v = |names: &[&str]| verdict(&names.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(v(&[]), Verdict::Maybe);
+        assert_eq!(v(&["/a/shot.JPEG"]), Verdict::Image);
+        // A GIF is guessed as a recording here; the drop itself counts its frames.
+        assert_eq!(v(&["/a/anim.gif"]), Verdict::Video);
+        assert_eq!(v(&["/a/notes.txt", "/a/clip.mkv", "/a/shot.png"]), Verdict::Video);
+        assert_eq!(v(&["/a/folder", "/a/notes.txt"]), Verdict::No);
     }
 
     #[test]

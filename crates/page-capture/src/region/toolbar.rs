@@ -50,6 +50,8 @@ pub struct State<'a> {
     /// What the active tool draws with, 0xRRGGBB.
     pub color: u32,
     pub width: f32,
+    /// Picking for a scrolling capture: no tools, and the button says what it starts.
+    pub scroll: bool,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -127,23 +129,30 @@ pub fn toolbar(
     let mut flow_items = vec![CHIP; flow.len()];
     flow.push(div().w(px(1.)).h(px(CHIP)).flex().items_center().child(divider()).into_any_element());
     flow_items.push(1.);
+    if state.scroll {
+        flow.clear();
+        flow_items.clear();
+    }
+    let confirm = if state.scroll { "Start scrolling" } else { "Capture" };
 
     // UButton compact: 14 px sides, a 16 px icon, 7 px gap, 13 px semibold text.
-    let capture_w = (14. + 16. + 7. + text_width(window, "Capture", FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();
+    let capture_w = (14. + 16. + 7. + text_width(window, confirm, FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();
     let max_bar = (screen.0 - 40.).max(200.);
-    let ends = 2. * ICON_BUTTON + capture_w + 3. * GAP;
-    let flow_w = natural(&flow_items).min(max_bar - ends).max(45.);
+    let ends = if state.scroll { ICON_BUTTON + capture_w + GAP } else { 2. * ICON_BUTTON + capture_w + 3. * GAP };
+    let flow_w = if state.scroll { 0. } else { natural(&flow_items).min(max_bar - ends).max(45.) };
     let flow_lines = lines(&flow_items, flow_w);
     let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
 
     // The sub-row: the Shapes group's chips and a divider, then the tool's props.
     let mut sub: Vec<(AnyElement, f32)> = Vec::new();
-    if tools.shapes_active() {
+    if tools.shapes_active() && !state.scroll {
         sub.extend(shapes().map(|t| (tool_chip_for(t), CHIP)));
         sub.push((divider().into_any_element(), 1.));
     }
     let mut line_h = CHIP;
-    if let Some((strip, (w, h))) = props(tools.active, &state, &act) {
+    if !state.scroll
+        && let Some((strip, (w, h))) = props(tools.active, &state, &act)
+    {
         sub.push((strip, w));
         line_h = line_h.max(h);
     }
@@ -181,10 +190,12 @@ pub fn toolbar(
                 .flex()
                 .items_center()
                 .gap(px(GAP))
-                .child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
-                // Scrolling capture comes with its own slice.
-                .child(icon_button_inert("scroll", "chevron-down", 15.))
-                .child(button("capture", "Capture", "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
+                .when(!state.scroll, |d| {
+                    d.child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
+                        // Scrolling capture comes with its own slice.
+                        .child(icon_button_inert("scroll", "chevron-down", 15.))
+                })
+                .child(button("capture", confirm, "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
                 .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {

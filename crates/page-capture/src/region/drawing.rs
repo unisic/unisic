@@ -62,6 +62,9 @@ impl Session {
     /// The tool letters, once a selection exists (before it, a tool would leave the user
     /// unable to select), and undo/redo. Whether the key was taken.
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
+        if self.spot.is_some() {
+            return false;
+        }
         let m = &key.modifiers;
         let action = match key.key.as_str() {
             "z" if m.control => Some(if m.shift { Action::Redo } else { Action::Undo }),
@@ -155,6 +158,7 @@ impl Overlay {
             can_redo: marks.can_redo(),
             color: u32::from_be_bytes([0, r, g, b]),
             width: s.drawing.width,
+            scroll: s.spot.is_some(),
         };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {

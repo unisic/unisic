@@ -22,16 +22,9 @@ const AUTO_IDS: &[&str] = &["off", "launch", "game"];
 const STYLE_IDS: &[&str] = &["pill", "compact", "dot", "tinted"];
 const FRAME_IDS: &[&str] = &["original", "16:9", "9:16", "1:1"];
 const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
-// clips/recentGames, najnowsze pierwsze: nazwa i "Last played".
-const GAMES: [(&str, &str); 4] = [
-    ("Hades II", "11/28/26, 9:42 PM"),
-    ("Baldur's Gate 3", "11/27/26, 8:15 PM"),
-    ("Cyberpunk 2077", "11/25/26, 10:03 PM"),
-    ("Stardew Valley", "11/22/26, 6:30 PM"),
-];
 
 pub struct ClipsPage {
-    game_filter: Option<&'static str>,
+    game_filter: Option<String>,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
 }
@@ -191,9 +184,10 @@ impl Render for ClipsPage {
             ),
         ];
 
+        let games = settings::get(cx).games();
         let played_note = if CURRENT_GAME != "" {
             Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
-        } else if GAMES.is_empty() {
+        } else if games.is_empty() {
             Some(if settings::text(cx, "instantReplayAuto") == "game" || REPLAY_ACTIVE {
                 "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
             } else {
@@ -204,11 +198,12 @@ impl Render for ClipsPage {
         };
         let per_row = ((w + 10.) / 160.).floor().max(1.);
         let card_w = ((w - (per_row - 1.) * 10.) / per_row).floor();
-        let cards = GAMES.iter().take(per_row as usize).enumerate().map(|(i, &(name, when))| {
-            let checked = self.game_filter == Some(name);
-            game_card(i, name, when, card_w, checked, lh).on_click(cx.listener(
+        let none = games.is_empty();
+        let cards = games.into_iter().take(per_row as usize).enumerate().map(|(i, (name, when))| {
+            let checked = self.game_filter.as_ref() == Some(&name);
+            game_card(i, &name, when, card_w, checked, lh).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
-                    this.game_filter = if checked { None } else { Some(name) };
+                    this.game_filter = if checked { None } else { Some(name.clone()) };
                     cx.notify();
                 },
             ))
@@ -257,7 +252,7 @@ impl Render for ClipsPage {
                     .children(played_note.map(|t| {
                         div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(t)
                     }))
-                    .when(!GAMES.is_empty(), |d| d.child(div().flex().gap(px(10.)).children(cards))),
+                    .when(!none, |d| d.child(div().flex().gap(px(10.)).children(cards))),
             )
             .child(recent_strip(
                 "clipsSessionGrid",
@@ -309,8 +304,8 @@ fn length_label(s: u32) -> String {
 // GameCard.qml bez obrazka: odcien palety i pierwsza litera nazwy.
 fn game_card(
     ix: usize,
-    name: &'static str,
-    when: &'static str,
+    name: &str,
+    when: String,
     width: f32,
     checked: bool,
     lh: f32,
@@ -377,7 +372,7 @@ fn game_card(
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(REC_BADGE_TEXT))
-                        .child(name),
+                        .child(name.to_owned()),
                 ),
         )
         .child(

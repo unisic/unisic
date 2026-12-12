@@ -54,9 +54,32 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// Recently played games, newest first: the name and when it was last played.
+    /// An entry is "<epoch seconds>\t<name>[\t<cover path>]".
+    pub fn games(&self) -> Vec<(String, String)> {
+        self.recent_games().iter().map(|e| game(e, &jiff::tz::TimeZone::system())).collect()
+    }
+}
+
+fn game(entry: &str, tz: &jiff::tz::TimeZone) -> (String, String) {
+    let mut f = entry.split('\t');
+    let when = f.next().and_then(|s| s.parse().ok()).and_then(|s| jiff::Timestamp::from_second(s).ok());
+    // shortcut: en_US short date for every locale, upgrade when the app is translated.
+    let when = when.map(|t| t.to_zoned(tz.clone()).strftime("%-m/%-d/%y, %-I:%M %p").to_string());
+    (f.next().unwrap_or("").to_owned(), when.unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recent_game_is_split_into_name_and_time() {
+        let utc = jiff::tz::TimeZone::UTC;
+        assert_eq!(game("1795902120\tHades II\t/c.jpg", &utc), ("Hades II".into(), "11/28/26, 9:42 PM".into()));
+        assert_eq!(game("x", &utc), (String::new(), String::new()));
+    }
 
     #[test]
     fn a_template_becomes_a_safe_file_name() {

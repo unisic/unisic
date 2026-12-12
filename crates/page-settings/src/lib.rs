@@ -1487,6 +1487,13 @@ const RECORDING: &[Group] = &[
                 Ctl::Combo(ENCODER, 0, 240.),
             )
             .more().set(Bind::Ids("videoEncoder", &["auto", "software", "vaapi", "nvenc"])),
+            row(
+                "line-info",
+                "WebM is slow to save",
+                "VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 on the Record page for fast, hardware-accelerated saves.",
+                Ctl::None,
+            )
+            .needs("videoFormat=webm"),
         ],
     },
     Group {
@@ -1555,6 +1562,12 @@ const RECORDING: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
+            row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
+                .set(Bind::Flag("cursorHighlightHalo")).needs("cursorHighlight"),
+            row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
+                .set(Bind::Color("cursorHighlightColor")).needs("cursorHighlight,cursorHighlightHalo"),
+            row("line-click", "Show a ripple on click", "Draws an expanding ring wherever you click.", Ctl::Switch(true))
+                .set(Bind::Flag("cursorClickRipple")).needs("cursorHighlight"),
             row(
                 "line-keyboard",
                 "Show pressed keys",
@@ -1715,6 +1728,8 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("clipStatusDot")),
+            row("line-position", "Dot corner", "", Ctl::Combo(CORNER, 1, 220.))
+                .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).needs("clipStatusDot"),
             row("", "", "", Ctl::Preview(0., 132., BACKGROUND_DEEP)),
         ],
     },
@@ -2362,6 +2377,7 @@ const REC_STAMP_SIZE: &[&str] = &["50%", "75%", "100%", "125%", "150%", "200%", 
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
 const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCE: &[&str] = &["Whole screen", "Game window"];
+const CORNER: &[&str] = &["Top left", "Top right", "Bottom left", "Bottom right"];
 const INDICATOR: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
 const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
 const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];

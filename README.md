@@ -8,7 +8,7 @@ its subsystems one at a time.
 **State today:** all seven pages are drawn, and screenshots work (full screen, active
 window, region with annotation tools, scrolling capture on KDE) with a capture history.
 Everything else on the pages is a faithful skeleton: the controls are there and respond, but recording, the editor, uploads, global
-hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
+hotkeys are not behind them yet. Settings and themes are persisted. Do not use it in place of Unisic.
 
 ## Build and run
 
@@ -46,6 +46,8 @@ crates/unisic-kit       theme tokens and the shared controls (the QML kit's coun
 crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui dependency
 crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
                         dependency; the same rasterizer draws the preview and the file
+crates/unisic-settings  every setting, its file, import/export and the theme palettes, no
+                        gpui dependency
 crates/unisic-history   history list + thumbnails, no gpui dependency
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
@@ -68,13 +70,13 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
-| Settings | persisted, export/import | controls drawn, nothing persisted |
+| Settings | persisted, export/import | persisted in one JSON file, export/import (also `--export-settings`, `--import-settings`); the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
 | Recording, GIF, clips | yes | pages only |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes | page only |
 | Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
 | Translations | eight languages | English only |
-| Themes | nine palettes, system bridge, community themes | the default palette only |
+| Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the system theme reads KDE's kdeglobals only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
 | Packaging, self-update | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
 
@@ -114,8 +116,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
   shared with the rest of a KDE desktop while GPUI is linked into the binary, so do not
   assume this side wins until a release build has been compared.
-- **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
-  rather than by grapheme, the Settings search field is static, the Window tile
+- **Known defects:** Backspace deletes by `char`
+  rather than by grapheme, the Window tile
   captures the app's own window, a single monitor cannot be captured through the portal
   or GNOME, emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame, a control
@@ -135,7 +137,10 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
 capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
-captures and the history at other folders).
+captures and the history at other folders), `UNISIC_GPUI_CONFIG` (the folder that holds
+`settings.json` and `themes/`, by default `~/.config/unisic-gpui`), `UNISIC_GPUI_VIDEOS`
+(the default recordings folder), `UNISIC_GPUI_SET="name=value;name=value"` (change
+settings at start by their original names, e.g. `themeName=light;imageQuality=80`).
 
 ## License
 

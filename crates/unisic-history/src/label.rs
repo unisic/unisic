@@ -127,6 +127,11 @@ mod tests {
     #[test]
     fn sizes_as_qt_words_them() {
         assert_eq!(size_text(0), "");
+        // HistoryFilterTest::sizeText.
+        assert_eq!(size_text(761), "761 bytes");
+        assert_eq!(size_text(852_000), "832 KiB");
+        assert_eq!(size_text(6_752_000), "6.4 MiB");
+        assert_eq!(size_text(52_428_800), "50 MiB");
         assert_eq!(size_text(512), "512 bytes");
         assert_eq!(size_text(412 * 1024 + 300), "412 KiB");
         assert_eq!(size_text(1_258_291), "1.2 MiB");

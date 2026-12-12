@@ -1,8 +1,9 @@
 // Capture history after unisic/src/history/HistoryStore.cpp: history.json, the entries
 // newest first, and thumbs/, one small PNG per entry, in this app's own data directory.
-// Ported so far: adding a saved screenshot, loading, and the startup reconciliation.
-// Everything here blocks; call it off the UI thread.
+// Every change is one read-modify-write of the file, so a capture another process
+// (the CLI) added meanwhile is kept. Everything here blocks; call it off the UI thread.
 
+pub mod filter;
 pub mod label;
 
 use image::{
@@ -34,7 +35,19 @@ pub struct Entry {
     pub height: u32,
     /// Bytes, when the capture was saved.
     pub size: u64,
+    /// Starred: Delete and Clear all keep the entry and its file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub favorite: bool,
+    /// Where an upload put it; empty until one finishes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// "replay", "clip" or "session" for what the recorder saved by itself; else empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
 }
+
+/// What addresses an entry across reloads and filters: its time, in nanoseconds.
+pub type Id = i128;
 
 impl Entry {
     /// A screenshot just saved at `file`, without a thumbnail.
@@ -47,8 +60,55 @@ impl Entry {
             width: image.width(),
             height: image.height(),
             size: fs::metadata(file).map_or(0, |m| m.len()),
+            favorite: false,
+            url: String::new(),
+            origin: String::new(),
         }
     }
+
+    pub fn id(&self) -> Id {
+        self.time.as_nanosecond()
+    }
+
+    /// HistoryStore::categoryOf, the chip an entry is filed under: its kind, except
+    /// that a replay and a session are recordings told apart by where they came from.
+    pub fn category(&self) -> &str {
+        let name = self.file.file_name().unwrap_or_default().to_string_lossy();
+        match self.origin.as_str() {
+            "replay" | "clip" => "replay",
+            "session" => "session",
+            // Entries from before the origin was kept: the name every replay export gets.
+            _ if self.kind == "video" && name.starts_with("Unisic_Replay_") => "replay",
+            _ => &self.kind,
+        }
+    }
+}
+
+/// HistoryStore::fileIsForGame: whether a replay or session file was recorded in the
+/// game `tag`. The whole game field after the stamp, so "Eternal" does not match
+/// "..._Doom_Eternal"; then the endings a name can grow: "-<n>" on a clash and
+/// "-trimmed" on a clip cut from it.
+pub fn file_is_for_game(file: &Path, tag: &str) -> bool {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let Some(rest) = stem.strip_prefix("Unisic_Replay_").or_else(|| stem.strip_prefix("Unisic_Session_")) else { return false };
+    // "2026-12-04_16-09-30_" and then the game.
+    let stamp = "dddd-dd-dd_dd-dd-dd_";
+    let stamped = rest.len() > stamp.len()
+        && rest.is_char_boundary(stamp.len())
+        && rest.bytes().zip(stamp.bytes()).all(|(c, s)| if s == b'd' { c.is_ascii_digit() } else { c == s });
+    if tag.is_empty() || !stamped {
+        return false;
+    }
+    let game = &rest[stamp.len()..];
+    let unnumbered = |name: &str| -> String {
+        let digits = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        match digits.strip_suffix('-') {
+            Some(base) if digits.len() < name.len() => base.into(),
+            _ => name.into(),
+        }
+    };
+    let is = |name: &str| name == tag || unnumbered(name) == tag;
+    is(game) || unnumbered(game).strip_suffix("-trimmed").or_else(|| game.strip_suffix("-trimmed")).is_some_and(is)
 }
 
 /// One history.json and its thumbs/ folder.
@@ -95,23 +155,99 @@ impl Store {
     /// Records the capture just saved at `file`, its thumbnail made from `image`, the
     /// picture still in memory, so the file is never read back.
     pub fn add(&self, file: &Path, image: &RgbaImage) -> io::Result<Entry> {
-        let mut entry = Entry::new(file, image);
-        let mut png = Vec::new();
-        make_thumb(image).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
-        fs::create_dir_all(self.thumbs())?;
-        let thumb = self.thumbs().join(format!("{}.png", entry.time.as_nanosecond()));
-        fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
-        entry.thumb = Some(thumb);
+        self.add_entry(Entry::new(file, image), Some(image))
+    }
 
-        let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut entries = self.read()?;
-        entries.insert(0, entry.clone());
-        let evicted = entries.split_off(entries.len().min(LIMIT));
-        self.write(&entries)?;
+    /// Records a GIF or a recording just saved at `file`: `kind` is "gif" or "video",
+    /// `origin` as in `Entry`, and `poster` a frame of it for the thumbnail, when the
+    /// recorder has one. The size in pixels is the poster's.
+    pub fn add_recording(&self, file: &Path, kind: &str, origin: &str, poster: Option<&RgbaImage>) -> io::Result<Entry> {
+        let mut entry = Entry::new(file, poster.unwrap_or(&RgbaImage::new(0, 0)));
+        entry.kind = kind.into();
+        entry.origin = origin.into();
+        self.add_entry(entry, poster)
+    }
+
+    fn add_entry(&self, mut entry: Entry, picture: Option<&RgbaImage>) -> io::Result<Entry> {
+        if let Some(picture) = picture.filter(|p| p.width() > 0 && p.height() > 0) {
+            let mut png = Vec::new();
+            make_thumb(picture).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+            fs::create_dir_all(self.thumbs())?;
+            let thumb = self.thumbs().join(format!("{}.png", entry.id()));
+            fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
+            entry.thumb = Some(thumb);
+        }
+        let added = entry.clone();
+        let evicted = self.change(move |entries| {
+            entries.insert(0, entry);
+            entries.split_off(entries.len().min(LIMIT))
+        })?;
         for thumb in evicted.into_iter().filter_map(|e| e.thumb) {
             let _ = fs::remove_file(thumb);
         }
-        Ok(entry)
+        Ok(added)
+    }
+
+    /// One read-modify-write of the list.
+    fn change<T>(&self, edit: impl FnOnce(&mut Vec<Entry>) -> T) -> io::Result<T> {
+        let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut entries = self.read()?;
+        let before = entries.clone();
+        let out = edit(&mut entries);
+        if entries != before {
+            self.write(&entries)?;
+        }
+        Ok(out)
+    }
+
+    /// HistoryStore::removeByIds: drops the entries and their thumbnails and hands the
+    /// entries back, for the caller to move the files to the trash. A starred one stays.
+    pub fn remove(&self, ids: &[Id]) -> io::Result<Vec<Entry>> {
+        let removed = self.change(|entries| {
+            let (gone, kept) = std::mem::take(entries).into_iter().partition(|e| !e.favorite && ids.contains(&e.id()));
+            *entries = kept;
+            gone
+        })?;
+        for thumb in removed.iter().filter_map(|e: &Entry| e.thumb.as_ref()) {
+            let _ = fs::remove_file(thumb);
+        }
+        Ok(removed)
+    }
+
+    pub fn set_favorite(&self, ids: &[Id], favorite: bool) -> io::Result<()> {
+        self.change(|entries| entries.iter_mut().filter(|e| ids.contains(&e.id())).for_each(|e| e.favorite = favorite))
+    }
+
+    /// Renames the entry's file within its folder and returns the entry as it is now.
+    /// `name` is a file name, not a path; given without an extension it keeps the
+    /// file's, so a rename cannot turn a PNG into something nothing opens. Never
+    /// replaces another file.
+    pub fn rename(&self, id: Id, name: &str) -> io::Result<Entry> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+            return Err(io::Error::other("not a file name"));
+        }
+        self.change(|entries| {
+            let entry = entries.iter_mut().find(|e| e.id() == id).ok_or_else(|| io::Error::other("no such entry"))?;
+            let mut to = entry.file.with_file_name(name);
+            if to.extension().is_none()
+                && let Some(ext) = entry.file.extension()
+            {
+                to.set_extension(ext);
+            }
+            if to != entry.file {
+                // hard_link then remove: unlike rename it fails when `to` exists.
+                fs::hard_link(&entry.file, &to).or_else(|e| match e.kind() {
+                    io::ErrorKind::AlreadyExists => Err(io::Error::new(e.kind(), "a file with this name is already there")),
+                    // A filesystem without hard links (FAT, some network shares).
+                    _ if !to.exists() => fs::rename(&entry.file, &to),
+                    _ => Err(e),
+                })?;
+                let _ = fs::remove_file(&entry.file);
+                entry.file = to;
+            }
+            Ok(entry.clone())
+        })?
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {
@@ -224,6 +360,9 @@ mod tests {
             width: 1920,
             height: 1080,
             size: 1234,
+            favorite: false,
+            url: String::new(),
+            origin: String::new(),
         }
     }
 
@@ -298,6 +437,78 @@ mod tests {
         assert!(changed && !again);
         assert_eq!(entries, [entry(&kept, Some(&kept_thumb)), entry(&dir.join("unmounted/x.png"), None), entry(&kept, None)]);
         assert_eq!(files, (true, false, false, true));
+    }
+
+    #[test]
+    fn remove_star_and_rename_go_through_the_file() {
+        let dir = temp("edit");
+        let store = Store::new(dir.join("data"));
+        let shot = |name: &str| {
+            let file = dir.join(name);
+            let image = RgbaImage::from_pixel(8, 6, image::Rgba([200, 40, 90, 255]));
+            image.save(&file).unwrap();
+            store.add(&file, &image).unwrap()
+        };
+        let (plain, starred) = (shot("plain.png"), shot("starred.png"));
+        store.set_favorite(&[starred.id()], true).unwrap();
+        // HistoryFilterTest::batchDeleteSkipsStarred.
+        let removed = store.remove(&[plain.id(), starred.id()]).unwrap();
+        let left = store.load().unwrap();
+        let thumbs = (plain.thumb.as_ref().unwrap().exists(), starred.thumb.as_ref().unwrap().exists());
+        // The entry goes, the file is the caller's to trash.
+        let file_left = plain.file.exists();
+
+        let renamed = store.rename(starred.id(), "kept").unwrap();
+        let clash = shot("clash.png");
+        let refused = store.rename(clash.id(), "kept.png");
+        let bad = [store.rename(clash.id(), "../up.png").is_err(), store.rename(clash.id(), " ").is_err(), store.rename(1, "x.png").is_err()];
+        let after = store.load().unwrap();
+        let on_disk = (dir.join("kept.png").exists(), dir.join("starred.png").exists(), dir.join("clash.png").exists());
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(removed.iter().map(Entry::id).collect::<Vec<_>>(), [plain.id()]);
+        assert_eq!(left.iter().map(|e| (e.id(), e.favorite)).collect::<Vec<_>>(), [(starred.id(), true)]);
+        assert_eq!(thumbs, (false, true));
+        assert!(file_left);
+        assert_eq!(renamed.file, dir.join("kept.png"));
+        assert!(refused.is_err() && bad == [true; 3]);
+        assert_eq!(after.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [dir.join("clash.png"), dir.join("kept.png")]);
+        assert_eq!(on_disk, (true, false, true));
+    }
+
+    #[test]
+    fn a_recording_is_listed_with_its_kind_and_poster() {
+        let dir = temp("recording");
+        let store = Store::new(dir.join("data"));
+        fs::write(dir.join("a.gif"), b"gif").unwrap();
+        fs::write(dir.join("renamed-by-user.mp4"), b"mp4!").unwrap();
+        let poster = RgbaImage::from_pixel(640, 360, image::Rgba([1, 2, 3, 255]));
+        let gif = store.add_recording(&dir.join("a.gif"), "gif", "", Some(&poster)).unwrap();
+        let clip = store.add_recording(&dir.join("renamed-by-user.mp4"), "video", "replay", None).unwrap();
+        // HistoryFilterTest::replayOriginSurvivesReload.
+        let loaded = store.load().unwrap();
+        let thumb = image::open(gif.thumb.as_ref().unwrap()).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(loaded, [clip.clone(), gif.clone()]);
+        assert_eq!((gif.kind.as_str(), gif.category(), gif.size, gif.width, gif.height), ("gif", "gif", 3, 640, 360));
+        assert_eq!((thumb.width(), thumb.height()), (480, 270));
+        assert_eq!((clip.kind.as_str(), clip.category(), clip.thumb.is_none(), clip.size), ("video", "replay", true, 4));
+    }
+
+    #[test]
+    fn file_is_for_game_matches_the_whole_field() {
+        let is = |file: &str, tag: &str| file_is_for_game(Path::new(file), tag);
+        let doom_eternal = "/c/Unisic_Replay_2026-12-04_16-09-30_Doom Eternal.mp4";
+        assert!(is(doom_eternal, "Doom Eternal"));
+        assert!(!is(doom_eternal, "Eternal"));
+        assert!(!is(doom_eternal, "Doom"));
+        assert!(!is("/c/Unisic_Replay_2026-12-04_16-09-30_Super_Doom.mp4", "Doom"));
+        assert!(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-2.mp4", "Doom"));
+        assert!(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-2.mp4", "Doom-2"));
+        assert!(is("/c/Unisic_Session_2026-12-04_16-09-30_Doom-trimmed-1.mp4", "Doom"));
+        assert!(!is("/c/Unisic_Replay_2026-12-04_16-09-30.mp4", "Doom"));
+        assert!(!is("/c/My clip_Doom.mp4", "Doom"));
+        assert!(!is(doom_eternal, ""));
     }
 
     #[test]

@@ -25,3 +25,18 @@ page-edit = { path = "crates/page-edit" }
 page-history = { path = "crates/page-history" }
 page-servers = { path = "crates/page-servers" }
 page-settings = { path = "crates/page-settings" }
+
+# Per-pixel loops over whole screens: unoptimized they take seconds, which a dev build
+# would show as a slow capture.
+[profile.dev.package.unisic-capture]
+opt-level = 3
+[profile.dev.package.page-capture]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.zune-inflate]
+opt-level = 3

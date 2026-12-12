@@ -14,6 +14,7 @@ pub enum Tone {
     Rec,
     Busy,
     Ok,
+    Error,
 }
 
 struct Pill {
@@ -31,16 +32,29 @@ const PILLS: [Pill; 3] = [
 // What a pill adds around its texts: the padding, the 18 px icon and the gap.
 const PILL_CHROME: f32 = 3. * SPACING_M + 18.;
 
-/// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted"), at most `max` wide.
 fn pill(p: &Pill, look: &str, max: f32, window: &Window) -> Div {
+    osd_pill(p.tone, p.title.into(), p.detail, look, max, window)
+}
+
+/// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted"), at most `max` wide: the
+/// preview here and the indicator on the screen are this one drawing.
+pub fn osd_pill(kind: Tone, title: gpui::SharedString, detail: &str, look: &str, max: f32, window: &Window) -> Div {
+    struct P<'a> {
+        tone: Tone,
+        title: gpui::SharedString,
+        detail: &'a str,
+    }
+    let p = &P { tone: kind, title, detail };
     let tone = match p.tone {
         Tone::Rec => rgb(REC_DOT),
         Tone::Busy => rgb(ACCENT),
         Tone::Ok => rgb(SUCCESS),
+        Tone::Error => rgb(DANGER),
     };
     let tinted = look == "tinted";
     let mark = match p.tone {
         Tone::Ok => icon("checkmark", 18.).text_color(tone).into_any_element(),
+        Tone::Error => icon("close", 18.).text_color(tone).into_any_element(),
         _ => {
             let dot = div().size(px(10.)).rounded_full().bg(tone);
             let dot = if p.tone == Tone::Busy {
@@ -68,7 +82,7 @@ fn pill(p: &Pill, look: &str, max: f32, window: &Window) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if tinted { tone } else { rgb(REC_BADGE_TEXT) })
                 .truncate()
-                .child(p.title),
+                .child(p.title.clone()),
         )
         .children(detail);
     // The height is the row's (two lines of text at most) plus the padding.
@@ -105,6 +119,20 @@ fn pill_widths(p: &Pill, look: &str, max: f32, window: &Window) -> (f32, f32) {
     (max.min(title.max(detail).min(max - PILL_CHROME) + PILL_CHROME), title + PILL_CHROME)
 }
 
+/// ClipStatusDotMark: a dark ring around the red, so it reads on a bright scene and a dark one.
+pub fn status_dot() -> Div {
+    div()
+        .size(px(16.))
+        .rounded_full()
+        .bg(REC_BADGE_BG)
+        .border_1()
+        .border_color(alpha(REC_BADGE_TEXT, 0.18))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(px(8.)).rounded_full().bg(rgb(REC_DOT)))
+}
+
 /// ClipOsdPreview: the indicator in its three states on a mock scene, "" for no pills,
 /// and the status dot in `dot_corner` ("" while it is off).
 pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
@@ -125,21 +153,12 @@ pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
         .child(pill(&PILLS[0], look, max, window))
         .child(pill(&PILLS[1], look, max, window))
         .child(pill(&PILLS[2], look, third, window));
-    let dot = div()
+    let dot = status_dot()
         .absolute()
         .when(dot_corner.ends_with("left"), |d| d.left(px(10.)))
         .when(!dot_corner.ends_with("left"), |d| d.right(px(10.)))
         .when(dot_corner.starts_with("top"), |d| d.top(px(10.)))
-        .when(!dot_corner.starts_with("top"), |d| d.bottom(px(10.)))
-        .size(px(16.))
-        .rounded_full()
-        .bg(REC_BADGE_BG)
-        .border_1()
-        .border_color(alpha(REC_BADGE_TEXT, 0.18))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(div().size(px(8.)).rounded_full().bg(rgb(REC_DOT)));
+        .when(!dot_corner.starts_with("top"), |d| d.bottom(px(10.)));
     div()
         .relative()
         .w_full()

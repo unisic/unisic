@@ -4,7 +4,7 @@
 //
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
-mod previews;
+pub mod previews;
 pub mod watermark;
 
 use gpui::{

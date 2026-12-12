@@ -72,7 +72,7 @@ fn put(frame: &mut Frame, x: i32, y: i32, rgb: [u8; 3], a: f32) {
 }
 
 /// `sprite` over the frame with its top-left at x, y, faded by `opacity`.
-fn blit(frame: &mut Frame, sprite: &Sprite, x: i32, y: i32, opacity: f32) {
+pub(crate) fn blit(frame: &mut Frame, sprite: &Sprite, x: i32, y: i32, opacity: f32) {
     let order = order(frame.format);
     for sy in 0..sprite.height as i32 {
         let fy = y + sy;

@@ -3880,8 +3880,12 @@ name = "page-record"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "jiff 0.2.46",
  "page-capture",
  "page-edit",
+ "page-settings",
+ "resvg",
+ "unisic-after",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",

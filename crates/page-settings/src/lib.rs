@@ -86,6 +86,12 @@ enum Ctl {
     PickImage,
     // UAppAudioPicker: a chip for each application playing audio, under the row's text.
     AppAudio,
+    // A tool's freedesktop icon name (its id in the editorToolIcons map): the tool's
+    // icon and label, and a field whose placeholder is the stock name.
+    IconName(&'static str),
+    // A hotkey's task preset (the row's Bind::Ids) and, beside it, the destination it
+    // uploads to (this setting), which waits for a preset that uploads.
+    Task(&'static str),
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -119,6 +125,8 @@ enum Bind {
     FileName,
     // Combo: the theme list, read from the themes folder.
     Theme,
+    // Combo: "Use active destination" and the upload destinations, by name.
+    Dest(&'static str),
     // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
     Mic,
     // Slider over the setting's range; the number in the row's label follows it.
@@ -135,6 +143,7 @@ impl Bind {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
             Bind::Mic => Some("microphoneSource"),
+            Bind::Dest(n) => Some(n),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
@@ -301,12 +310,19 @@ pub struct SettingsPage {
     stamps: [RefCell<Option<(String, Arc<RenderImage>)>>; 2],
     // The microphones: ids ("" is the default input), and the labels as the combo wants them.
     mics: (Vec<String>, &'static [&'static str]),
+    // The upload destinations: names ("" is the active one), and the labels for the combo.
+    dests: (Vec<String>, &'static [&'static str]),
     // The applications seen playing audio while the Recording pane is open.
     apps: Vec<audio::App>,
 }
 
 // shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
 // and once per press of Reload. Give the combo owned options if that ever adds up.
+// The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
+fn icon_overrides(json: &str) -> serde_json::Map<String, serde_json::Value> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
 // The folder an empty path field stands for, named in its placeholder.
 fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedString {
     let clips = || if s.clip_save_directory().trim().is_empty() { s.video_save_directory() } else { s.clip_save_directory() };
@@ -371,9 +387,23 @@ fn added_tray_icon(path: &Path, dir: &Path) -> Result<(String, bool), String> {
     Ok((dest.to_string_lossy().into_owned(), true))
 }
 
+// App.uploads.destinations, by name. A test keeps off the user's servers file, which
+// opening the list may write its built-in servers into.
+fn destination_names() -> Vec<String> {
+    if cfg!(test) {
+        return vec!["Imgur".into()];
+    }
+    unisic_upload::Uploads::open_default().map(|u| u.names()).unwrap_or_default()
+}
+
 fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
-    let (mut ids, mut names) = (vec![String::new()], vec!["Default input"]);
-    for (id, label) in mics {
+    name_list("Default input", mics)
+}
+
+// A combo's list that starts with `first`, which stands for no choice (an empty id).
+fn name_list(first: &'static str, rest: impl IntoIterator<Item = (String, String)>) -> (Vec<String>, &'static [&'static str]) {
+    let (mut ids, mut names) = (vec![String::new()], vec![first]);
+    for (id, label) in rest {
         ids.push(id);
         // shortcut: leaked on every Refresh, since the kit's combo wants static labels;
         // give the combo owned labels if a list is ever refreshed without a click.
@@ -397,7 +427,7 @@ fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
             for (i, r) in grp.rows.iter().enumerate() {
                 let card = !matches!(
                     r.ctl,
-                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
+                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
                 if card && !r.label.is_empty() && r.label.to_lowercase().contains(&q) {
                     out.push((t, g, key(t, g, i), r.label));
@@ -449,6 +479,7 @@ impl SettingsPage {
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
+            dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
             apps: vec![],
         };
         // Loaded once on open, so the combo is ready before its pane is visited.
@@ -962,6 +993,33 @@ impl SettingsPage {
                     }))
                     .into_any_element();
             }
+            Ctl::IconName(id) => {
+                let name = icon_overrides(&settings::get(cx).editor_tool_icons()).get(id).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+                // shortcut: the tool's bundled icon, not the desktop theme's one the
+                // name stands for; draw that once the editor has a system icon style.
+                return div()
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(icon(r.icon, 18.).text_color(TEXT_SECONDARY))
+                    .child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                    .child(mark(
+                        div().child(text_field(("icon-name", key), name, r.icon, "").w(px(200.)).on_change(move |t, _, cx| {
+                            // SettingsPage.setIconOverride: an empty name drops the tool from the map.
+                            settings::update(cx, |s| {
+                                let mut map = icon_overrides(&s.editor_tool_icons());
+                                match t.trim() {
+                                    "" => drop(map.remove(id)),
+                                    name => drop(map.insert(id.to_owned(), name.into())),
+                                }
+                                s.set_editor_tool_icons(&serde_json::Value::Object(map).to_string())
+                            });
+                        })),
+                        format!("editorToolIcons.{id}"),
+                    ))
+                    .into_any_element();
+            }
             Ctl::Bare(c) => {
                 return div()
                     .flex()
@@ -1293,6 +1351,7 @@ impl SettingsPage {
         let options = match bind {
             Bind::Theme => self.themes.1,
             Bind::Mic => self.mics.1,
+            Bind::Dest(_) => self.dests.1,
             _ => options,
         };
         let at = match bind {
@@ -1301,6 +1360,7 @@ impl SettingsPage {
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
+            Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -1308,6 +1368,7 @@ impl SettingsPage {
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
+                Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Mic => {
                     let id = this.mics.0.get(ix).cloned().unwrap_or_default();
                     settings::update(cx, |s| s.set_microphone_source(&id));
@@ -1337,7 +1398,7 @@ impl SettingsPage {
     fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
-            Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio => return None,
+            Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio | Ctl::IconName(_) => return None,
             Ctl::PickImage => {
                 let Bind::Text(name) = bind else { return None };
                 let label = if text(s, name).is_empty() { "Choose image…" } else { "Change image…" };
@@ -1467,6 +1528,19 @@ impl SettingsPage {
                 .children(self.control(key, *a, bind, live, cx))
                 .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, cx))
                 .into_any_element(),
+            Ctl::Task(dest) => {
+                // taskPresetCard.usesUpload.
+                let task = bind.setting().map(|n| text(s, n)).unwrap_or_default();
+                let uploads = task == "default" || task == "all" || task.contains("upload");
+                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).w(px(150.))), dest.to_owned());
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_S))
+                    .child(self.combo(key, TASK, 0, bind, cx).w(px(150.)))
+                    .child(if uploads && live { to } else { disabled(to, 0.5) })
+                    .into_any_element()
+            }
             Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => {
                 let chosen = match bind {
@@ -1655,6 +1729,7 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
         Ctl::Dots(c, _) => c.len() as f32 * 32. - 6.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
+        Ctl::Task(_) => 150. + SPACING_S + 150.,
         _ => 0.,
     }
 }
@@ -2336,9 +2411,35 @@ const EDITOR: &[Group] = &[
         rows: &[
             note("Choose the icon set for the drawing tools only; the main app icons stay fixed."),
             row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])),
+            note("Optional: override individual tools with a freedesktop icon name.").shown("editorIconStyle=system"),
+            icon_name("select-rectangular", "Select", "select"),
+            icon_name("hand-pointing", "Edit shapes", "edit"),
+            icon_name("draw-freehand", "Pen", "pen"),
+            icon_name("draw-line", "Line", "line"),
+            icon_name("draw-arrow", "Arrow", "arrow"),
+            icon_name("measure", "Measure", "measure"),
+            icon_name("draw-rectangle", "Rectangle", "rect"),
+            icon_name("draw-ellipse", "Ellipse", "ellipse"),
+            icon_name("callout", "Callout", "callout"),
+            icon_name("draw-text", "Text", "text"),
+            icon_name("draw-highlight", "Highlight", "highlight"),
+            icon_name("blur", "Blur", "blur"),
+            icon_name("pixelate", "Pixelate", "pixelate"),
+            icon_name("draw-eraser", "Smart eraser", "smarterase"),
+            icon_name("magnify", "Magnifier", "magnify"),
+            icon_name("spotlight", "Spotlight", "spotlight"),
+            icon_name("color-picker", "Eyedropper", "eyedropper"),
+            icon_name("number", "Step marker", "step"),
+            icon_name("transform-crop", "Crop", "crop"),
+            icon_name("cut", "Cut out", "cutout"),
+            icon_name("sticker", "Sticker", "sticker"),
         ],
     },
 ];
+
+const fn icon_name(icon: &'static str, label: &'static str, id: &'static str) -> Row {
+    row(icon, label, "", Ctl::IconName(id)).shown("editorIconStyle=system")
+}
 
 const fn tool(icon: &'static str, label: &'static str, id: &'static str) -> Row {
     row(icon, label, "", Ctl::Bare(&Ctl::Switch(true))).set(Bind::Shown("hiddenTools", id))
@@ -2818,9 +2919,9 @@ const HOTKEYS: &[Group] = &[
             note(
                 "Each screenshot hotkey can run its own action profile without changing the global After capture switches.",
             ),
-            row("line-monitor", "Full screen hotkey", "", TASK_PAIR).set(Bind::Ids("fullScreenTask", TASK_IDS)),
-            row("line-rect", "Region hotkey", "", TASK_PAIR).set(Bind::Ids("regionTask", TASK_IDS)),
-            row("line-window", "Window hotkey", "", TASK_PAIR).set(Bind::Ids("windowTask", TASK_IDS)),
+            row("line-monitor", "Full screen hotkey", "", Ctl::Task("fullScreenTaskDestination")).set(Bind::Ids("fullScreenTask", TASK_IDS)),
+            row("line-rect", "Region hotkey", "", Ctl::Task("regionTaskDestination")).set(Bind::Ids("regionTask", TASK_IDS)),
+            row("line-window", "Window hotkey", "", Ctl::Task("windowTaskDestination")).set(Bind::Ids("windowTask", TASK_IDS)),
         ],
     },
     Group { title: NO_HOTKEYS, rows: &[row("", "", "", Ctl::Binder)] },
@@ -2885,7 +2986,6 @@ const TASK_IDS: &[&str] = &[
     "default", "copy", "edit", "save", "upload", "copy-save", "copy-edit", "copy-upload", "save-upload", "copy-save-upload",
     "all",
 ];
-const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo(TASK, 0, 150.), &Ctl::Combo(TASK_DEST, 0, 150.));
 
 #[cfg(test)]
 mod tests {
@@ -2910,6 +3010,10 @@ mod tests {
             let kind = |n: &str| &DEFS.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{}: no setting {n}", r.label)).kind;
             let combo = match r.ctl {
                 Ctl::Combo(o, ..) | Ctl::Labeled(o, ..) | Ctl::Pair(&Ctl::Combo(o, ..), _) => Some(o),
+                Ctl::Task(dest) => {
+                    assert!(matches!(kind(dest), Kind::Str(_)));
+                    Some(TASK)
+                }
                 _ => None,
             };
             let ok = match r.bind {
@@ -2920,7 +3024,7 @@ mod tests {
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme | Bind::FileName | Bind::Mic => true,
+                Bind::Theme | Bind::FileName | Bind::Mic | Bind::Dest(_) => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;
@@ -3113,6 +3217,48 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| v.found.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_task_destination_waits_for_a_preset_that_uploads(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("tasks", cx);
+        show(&view, "Hotkeys", cx);
+        // "Use global actions" may upload, so the destination can be picked: the list
+        // opens under the combo and its second entry is the one server of the test.
+        let pick = |cx: &mut VisualTestContext| {
+            let b = at("regionTaskDestination", cx);
+            cx.simulate_click(b.center(), Modifiers::default());
+            cx.run_until_parked();
+            cx.simulate_click(point(b.center().x, b.bottom() + px(60.)), Modifiers::default());
+            cx.run_until_parked();
+        };
+        pick(cx);
+        assert_eq!(saved(&file, cx).region_task_destination(), "Imgur");
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_region_task_destination("") | s.set_region_task("copy"));
+        });
+        cx.run_until_parked();
+        pick(cx);
+        assert_eq!(saved(&file, cx).region_task_destination(), "");
+    }
+
+    #[gpui::test]
+    fn a_tool_icon_name_is_kept_in_the_map_and_dropped_when_emptied(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("icons", cx);
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_editor_icon_style("system") | s.set_editor_tool_icons(r#"{"pen":"x","line":"draw-line-symbolic"}"#));
+        });
+        show(&view, "Editor", cx);
+        click("editorToolIcons.arrow", cx);
+        cx.simulate_input("go-next");
+        cx.run_until_parked();
+        let map = |s: Settings| icon_overrides(&s.editor_tool_icons());
+        assert_eq!(serde_json::Value::Object(map(saved(&file, cx))), serde_json::json!({"pen": "x", "line": "draw-line-symbolic", "arrow": "go-next"}));
+        click("editorToolIcons.pen", cx);
+        cx.simulate_keystrokes("backspace");
+        cx.run_until_parked();
+        assert!(!map(saved(&file, cx)).contains_key("pen"));
+        assert!(icon_overrides("not json").is_empty() && icon_overrides("[1]").is_empty());
     }
 
     #[gpui::test]

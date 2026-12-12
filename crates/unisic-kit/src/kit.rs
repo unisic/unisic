@@ -338,19 +338,24 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         })))
 }
 
-struct Tip(SharedString);
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(8.))
-            .py(px(4.))
-            .rounded(px(RADIUS_S))
-            .bg(rgb(PRIMARY))
-            .border_1()
-            .border_color(DIVIDER)
-            .child(txt(FONT_S).text_color(rgb(TEXT_PRIMARY)).child(self.0.clone()))
-    }
+/// UHoverTip over a 40 px anchor: centred 8 px above it, fading in with `h` over a few
+/// pixels of travel. Add it as the anchor's child; it takes no input.
+// shortcut: no 320 ms arming delay and no flip below at the window's top edge; add both
+// if a toolbar ever sits at the top.
+fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
+    gpui::deferred(
+        div().absolute().bottom(px(48. - 4. * (1. - h))).left(px(-140.)).w(px(320.)).flex().justify_center().opacity(h).child(
+            div()
+                .px(px(10.))
+                .py(px(6.))
+                .rounded(px(RADIUS_S))
+                .bg(TOOLTIP_BG)
+                .border_1()
+                .border_color(alpha(0xFFFFFF, 0.18))
+                .shadow(drop_shadow(SHADOW, 2., 8.))
+                .child(txt(FONT_S).whitespace_nowrap().text_color(rgb(TOOLTIP_TEXT)).child(text)),
+        ),
+    )
 }
 
 /// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name and
@@ -361,7 +366,6 @@ pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<Share
     div()
         .id(icon_name)
         .role(Role::Button)
-        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
         .aria_label(label)
         .aria_toggled(toggled(active))
         .size(px(40.))
@@ -376,7 +380,9 @@ pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<Share
         } else {
             TEXT_PRIMARY
         })))
-        .fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))))
+        .fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+            d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0., |d| d.child(hover_tip(tip, h)))
+        })
 }
 
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border

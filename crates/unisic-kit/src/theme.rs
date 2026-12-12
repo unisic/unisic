@@ -70,6 +70,8 @@ pub fn lighter(c: u32, f: f32) -> Rgba {
 pub const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
 pub const EDGE_LIGHT: Rgba = alpha(0xFFFFFF, 0.07);
 pub const SHADOW: Rgba = alpha(0x000000, 0.45);
+pub const TOOLTIP_BG: Rgba = alpha(0x000000, 0.85);
+pub const TOOLTIP_TEXT: u32 = 0xFFFFFF;
 pub const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
 pub const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
 pub const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);

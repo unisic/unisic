@@ -94,7 +94,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
 | Settings | persisted, export/import | controls drawn, nothing persisted |
-| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples and keystroke badge (command line only); countdown; recordings in the history; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo). Not there: instant replay and clips, sound in the trim preview, hardware encoders for a trimmed copy, a microphone picker |
+| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples and keystroke badge (command line only); countdown; recordings in the history; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list. Not there: game detection and cover art, automatic start, the game-window source, keeping the whole session, the watermark, the on-screen indicator and status dot, hardware encoders, sound in the trim preview, a microphone picker |
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
@@ -186,7 +186,9 @@ does not go to this machine's loopback),
 (the Record page starts that recording when it opens; with `region`, set
 `UNISIC_GPUI_REGION` too), `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
 records that process's biggest window, not the active one), `UNISIC_GPUI_TRIM=<file>`
-(opens that recording in the trim window) and
+(opens that recording in the trim window),
+`UNISIC_GPUI_REPLAY="x,y,w,h[:start,save@<s>,stop@<s>]"` (instant replay records that
+rectangle of the first screen, and the steps run at those seconds after start) and
 `UNISIC_GPUI_TRIM_DO="seek:2,s,delete,aspect:3,size:2,crop:0.2,gain:0.5,lossless,name:x,undo,redo,save,close,state"`
 (drives it, a step every 400 ms; any other word is a key such as `space`, `i`, `o`).
 

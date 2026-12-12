@@ -3569,6 +3569,10 @@ name = "page-clips"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "page-capture",
+ "page-edit",
+ "page-record",
+ "unisic-history",
  "unisic-kit",
 ]
 

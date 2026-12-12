@@ -1,15 +1,16 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 use unisic_kit::{kit::*, theme::*};
+use page_capture::recent_item;
+use page_edit::open::show_toast;
+use page_record::replay;
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
+    ClickEvent, Context, Div, Entity, FontWeight, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, transparent_black,
 };
 
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
 const RECORDING_AVAILABLE: bool = true;
-const REPLAY_ACTIVE: bool = false;
 // Listy combo z ClipsPage.qml.
-const LENGTH_SECONDS: [u32; 9] = [10, 15, 30, 60, 120, 300, 600, 1800, 3600];
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
@@ -18,22 +19,17 @@ const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const CURRENT_GAME: &str = "";
 const HOTKEY_INSTANT_REPLAY: &[&str] = &["Meta", "Shift", "I"];
-// clips/recentGames, najnowsze pierwsze: nazwa i "Last played".
-const GAMES: [(&str, &str); 4] = [
-    ("Hades II", "11/28/26, 9:42 PM"),
-    ("Baldur's Gate 3", "11/27/26, 8:15 PM"),
-    ("Cyberpunk 2077", "11/25/26, 10:03 PM"),
-    ("Stardew Valley", "11/22/26, 6:30 PM"),
-];
+// clips/recentGames, newest first: name and "Last played".
+// shortcut: empty, because GameDetector is not ported; fill it from game detection.
+const GAMES: [(&str, &str); 0] = [];
 
 pub struct ClipsPage {
-    system_audio: bool,
-    microphone: bool,
+    // The capture history; the Clips strip shows its saved clips.
+    history: Entity<Vec<unisic_history::Entry>>,
     indicator: bool,
     keep_session: bool,
     open_replay: bool,
     game_filter: Option<&'static str>,
-    length: usize,
     source: usize,
     auto: usize,
     style: usize,
@@ -44,15 +40,16 @@ pub struct ClipsPage {
 }
 
 impl ClipsPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
+        let replay = replay::replay(cx);
+        cx.observe(&replay, |_, _, cx| cx.notify()).detach();
         Self {
-            system_audio: true,
-            microphone: false,
+            history,
             indicator: true,
             keep_session: false,
             open_replay: false,
             game_filter: None,
-            length: 2,
             source: 0,
             auto: 0,
             style: 0,
@@ -62,7 +59,42 @@ impl ClipsPage {
         }
     }
 
-    fn aside(&self, window: &Window, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
+    fn aside(&self, window: &Window, cx: &mut Context<Self>, compact: bool) -> Stateful<Div> {
+        // instantReplaySeconds, clipSystemAudio and clipMicrophone live with the ring, which the Record page starts too.
+        let (length, system_audio, microphone) = {
+            let r = replay::replay(cx);
+            let r = r.read(cx);
+            (replay::LENGTHS.iter().position(|s| *s == r.seconds).unwrap_or(2), r.system_audio, r.microphone)
+        };
+        let ring = |change: fn(&mut replay::Replay, usize)| {
+            cx.listener(move |_, ix: &usize, _, cx| {
+                replay::replay(cx).update(cx, |r, cx| {
+                    change(r, *ix);
+                    cx.notify();
+                });
+            })
+        };
+        let ring_switch = |id: &'static str, label: &'static str, on: bool, flip: fn(&mut replay::Replay)| {
+            inspector_row(
+                label,
+                "",
+                mini_switch(id, on).aria_label(label).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    replay::replay(cx).update(cx, |r, cx| {
+                        flip(r);
+                        cx.notify();
+                    });
+                })),
+            )
+        };
+        let length_row = inspector_row(
+            "Replay length",
+            "",
+            combo_box("length", LENGTHS, length).on_select(ring(|r, ix| r.seconds = replay::LENGTHS[ix])).aria_label(format!("Replay length: {}", LENGTHS[length])).w(px(104.)),
+        );
+        let audio_rows = [
+            ring_switch("systemAudio", "Record system audio", system_audio, |r| r.system_audio = !r.system_audio),
+            ring_switch("mic", "Record microphone", microphone, |r| r.microphone = !r.microphone),
+        ];
         let combo_w = |entries: &[&'static str], least: f32| {
             let m = entries
                 .iter()
@@ -90,7 +122,7 @@ impl ClipsPage {
             .child(
                 inspector_section(compact, true)
                     .child(section_label("Instant replay").id("replayHeading").role(Role::Heading))
-                    .child(combo_row("length", "Replay length", LENGTHS, self.length, |p| &mut p.length, 104.))
+                    .child(length_row)
                     .child(combo_row(
                         "source",
                         "What to record",
@@ -100,12 +132,7 @@ impl ClipsPage {
                         combo_w(SOURCES, 150.),
                     ))
                     .child(labeled("Start automatically", combo("auto", "Start automatically", AUTO, self.auto, |p| &mut p.auto).w_full()))
-                    .child(switch("systemAudio", "Record system audio", self.system_audio, |p| {
-                        p.system_audio = !p.system_audio
-                    }))
-                    .child(switch("mic", "Record microphone", self.microphone, |p| {
-                        p.microphone = !p.microphone
-                    }))
+                    .children(audio_rows)
                     .child(switch("osd", "On-screen indicator", self.indicator, |p| {
                         p.indicator = !p.indicator
                     }))
@@ -160,10 +187,23 @@ impl Render for ClipsPage {
         let compact = page_h < 760. || w < 3. * 200. + 2. * 14.;
         let col_y = if compact { 20. } else { 28. };
         let spacing = if compact { 18. } else { 30. };
-        let len = length_label(LENGTH_SECONDS[self.length]);
+        let (active, clip_secs, pending, chosen_secs) = {
+            let r = replay::replay(cx);
+            let r = r.read(cx);
+            (r.active(), r.clip_seconds(), r.length_pending(), r.seconds)
+        };
+        #[allow(non_snake_case)]
+        let REPLAY_ACTIVE = active;
+        let len = length_label(clip_secs);
 
         let lede: SharedString = if !RECORDING_AVAILABLE {
             "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
+        } else if REPLAY_ACTIVE && pending {
+            format!(
+                "Instant replay is running and keeps the last {len} ({} from its next start). Save a clip when something worth keeping happens.",
+                length_label(chosen_secs)
+            )
+            .into()
         } else if REPLAY_ACTIVE {
             format!("Instant replay is running and keeps the last {len}. Save a clip when something worth keeping happens.").into()
         } else {
@@ -185,7 +225,8 @@ impl Render for ClipsPage {
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if active { replay::stop(cx) } else { replay::start(cx) })),
             action_tile(
                 "saveClip",
                 Tile {
@@ -199,7 +240,8 @@ impl Render for ClipsPage {
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            .when(active, |tile| tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| replay::save(cx)))),
             action_tile(
                 "editClip",
                 Tile {
@@ -213,8 +255,24 @@ impl Render for ClipsPage {
                 cell_w,
                 compact,
                 window,
-            ),
+            )
+            // AppContext::openFileForEditing("video"): the file dialog, then the trim window.
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
+                cx.spawn(async move |_, cx| {
+                    if let Ok(Ok(Some(paths))) = chosen.await
+                        && let Some(path) = paths.into_iter().next()
+                    {
+                        cx.update(|cx| page_record::trim::open(path, cx, |e, cx| show_toast(e, cx)));
+                    }
+                })
+                .detach();
+            })),
         ];
+        // shortcut: a tile of the strip does nothing yet; kit's recent_strip takes no click, and
+        // the original opens the trim window from it.
+        let now = unisic_history::label::Zoned::now();
+        let clips: Vec<Recent> = self.history.read(cx).iter().filter(|e| replay::is_clip(e)).map(|e| recent_item(e, &now)).collect();
 
         let played_note = if CURRENT_GAME != "" {
             Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
@@ -300,7 +358,7 @@ impl Render for ClipsPage {
                 "Clips",
                 "Recent clips",
                 "Saved clips show up here. Click one to cut it.",
-                &[],
+                &clips,
                 w,
                 page_h - 2. * col_y - top2,
                 lh,

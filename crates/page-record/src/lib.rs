@@ -4,6 +4,7 @@ const COMPACT: bool = true;
 
 mod border;
 pub mod cli;
+pub mod replay;
 pub mod session;
 pub mod trim;
 
@@ -33,6 +34,7 @@ pub fn dev_trim(cx: &mut gpui::App) {
     if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
         trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
     }
+    replay::dev(cx);
 }
 
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
@@ -96,7 +98,6 @@ pub struct RecordPage {
     gif_max: usize,
     video_quality: usize,
     video_max: usize,
-    replay: usize,
     strip_top: [f32; 1],
     /// What the last recording ended with: the saved file, or why there is none.
     note: Option<Result<SharedString, SharedString>>,
@@ -108,6 +109,8 @@ impl RecordPage {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        let replay = replay::replay(cx);
+        cx.observe(&replay, |_, _, cx| cx.notify()).detach();
         // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode).
         let app_audio = audio::app_list_available();
         if app_audio {
@@ -147,7 +150,6 @@ impl RecordPage {
             gif_max: 4,
             video_quality: 2,
             video_max: 0,
-            replay: 2,
             strip_top: [0.],
             note: None,
             dev: dev_request(),
@@ -360,11 +362,16 @@ impl Render for RecordPage {
             Some(Phase::Paused) => format!("Paused at {clock}"),
             Some(Phase::Encoding) => "Saving the file".into(),
         };
+        let (replaying, clip_secs, replay_at) = {
+            let r = replay::replay(cx);
+            let r = r.read(cx);
+            (r.active(), r.clip_seconds(), replay::LENGTHS.iter().position(|s| *s == r.seconds).unwrap_or(2))
+        };
         let controls = [
             ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, live),
             ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), live),
-            // shortcut: the replay buffer is not ported, so its tile is off; enable it with the clips work.
-            ("replay", "media-record", rgb(ACCENT), "Start replay", "Last 30 s, always a video".to_string(), false),
+            // The ring has its own recorder, so this tile is never locked by a recording.
+            ("replay", "media-record", rgb(if replaying { REC_DOT } else { ACCENT }), if replaying { "Save replay" } else { "Start replay" }, format!("Last {clip_secs} s, always a video"), true),
         ]
         .map(|(id, icon, icon_color, title, sub, enabled)| {
             let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: &[], enabled };
@@ -372,6 +379,7 @@ impl Render for RecordPage {
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
+                "replay" => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
                 _ => tile,
             }
         });
@@ -521,7 +529,13 @@ impl Render for RecordPage {
             .child(inspector_row(
                 "Replay length",
                 "",
-                combo_box("replay", REPLAY, self.replay).on_select(assign(cx, |s| &mut s.replay)).w(px(104.)).aria_label("Replay length"),
+                combo_box("replay", REPLAY, replay_at).on_select(cx.listener(|_, ix: &usize, _, cx| {
+                    replay::replay(cx).update(cx, |r, cx| {
+                        r.seconds = replay::LENGTHS[*ix];
+                        cx.notify();
+                    });
+                    cx.notify();
+                })).w(px(104.)).aria_label("Replay length"),
             ))
         };
 

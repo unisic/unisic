@@ -1,0 +1,600 @@
+// Screen recording after unisic/src/record/GifRecorder.cpp: a frame source, a sampler at
+// the chosen frame rate, and ffmpeg as a child process. The frames go into ffmpeg's stdin
+// as a lossless intermediate; stopping converts that into the GIF (two palette passes),
+// MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
+
+pub mod ffmpeg;
+#[cfg(target_os = "linux")]
+pub mod kwin_cast;
+#[cfg(target_os = "linux")]
+pub mod kwin_window;
+mod mkv;
+#[cfg(target_os = "linux")]
+pub mod portal;
+#[cfg(target_os = "linux")]
+pub mod pw;
+pub mod source;
+
+use source::{Frame, FrameSource};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Gif,
+    Mp4,
+    WebM,
+}
+
+impl Output {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Output::Gif => "gif",
+            Output::Mp4 => "mp4",
+            Output::WebM => "webm",
+        }
+    }
+
+    /// From a file name's extension, for the CLI.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        [Output::Gif, Output::Mp4, Output::WebM].into_iter().find(|o| o.extension() == ext)
+    }
+}
+
+/// The recording settings, with the defaults of unisic/src/Settings.h. This is the one
+/// place to fill from the settings crate once it exists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub gif_fps: u32,
+    /// 0 fast/small, 1 balanced, 2 best: palette statistics and dither.
+    pub gif_quality: u32,
+    /// Seconds; 0 is no limit.
+    pub gif_max_secs: u32,
+    pub video_fps: u32,
+    /// "mp4" or "webm" in the original; here the type.
+    pub video_format: Output,
+    /// 0..100, mapped onto CRF 40..0.
+    pub video_quality_percent: u32,
+    pub video_max_secs: u32,
+    pub include_cursor: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            gif_fps: 15,
+            gif_quality: 2,
+            gif_max_secs: 30,
+            video_fps: 30,
+            video_format: Output::Mp4,
+            video_quality_percent: 50,
+            video_max_secs: 0,
+            include_cursor: false,
+        }
+    }
+}
+
+impl Options {
+    pub fn fps(&self, output: Output) -> u32 {
+        (if output == Output::Gif { self.gif_fps } else { self.video_fps }).clamp(1, 240)
+    }
+
+    pub fn max_duration(&self, output: Output) -> Option<Duration> {
+        let secs = if output == Output::Gif { self.gif_max_secs } else { self.video_max_secs };
+        (secs > 0).then(|| Duration::from_secs(secs.into()))
+    }
+}
+
+/// A finished recording, as the history and the after-capture pipeline need it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finished {
+    pub path: PathBuf,
+    pub output: Output,
+    pub width: u32,
+    pub height: u32,
+    /// Size of the file in bytes.
+    pub bytes: u64,
+    /// Recorded time, pauses left out.
+    pub duration: Duration,
+    /// Frames sampled from the source.
+    pub frames: u64,
+    /// How many of them the source had a new picture for; the rest repeat the one before.
+    pub fresh: u64,
+    /// Ticks of the frame rate the source or the encoder was too slow for.
+    pub dropped: u64,
+    /// Why it ended by itself, when it did (the source went away, its size changed).
+    pub note: Option<String>,
+}
+
+impl Finished {
+    /// The history's kind of entry: "gif" or "video".
+    pub fn kind(&self) -> &'static str {
+        if self.output == Output::Gif { "gif" } else { "video" }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Opening the source, waiting for its first frame.
+    Starting,
+    Recording,
+    Paused,
+    /// Stopped; ffmpeg is writing the final file.
+    Encoding,
+    Done,
+}
+
+struct Shared {
+    phase: AtomicU8,
+    stop: AtomicBool,
+    abort: AtomicBool,
+    paused: AtomicBool,
+    elapsed_ms: AtomicU64,
+}
+
+impl Shared {
+    fn set(&self, phase: Phase) {
+        self.phase.store(phase as u8, Relaxed);
+    }
+
+    fn aborted(&self) -> bool {
+        self.abort.load(Relaxed)
+    }
+
+    fn stopping(&self) -> bool {
+        self.stop.load(Relaxed) || signalled()
+    }
+}
+
+/// A recording in progress. Dropping it discards the recording.
+pub struct Recorder {
+    shared: Arc<Shared>,
+    thread: Option<thread::JoinHandle<Result<Option<Finished>, String>>>,
+}
+
+impl Recorder {
+    /// Starts recording to `path`. `open` runs on the recording's thread, so it may
+    /// block (a portal dialog). A missing ffmpeg is reported before `open` is called.
+    pub fn start(
+        open: impl FnOnce() -> Result<Box<dyn FrameSource>, String> + Send + 'static,
+        output: Output,
+        path: PathBuf,
+        options: Options,
+    ) -> Self {
+        let shared = Arc::new(Shared {
+            phase: AtomicU8::new(Phase::Starting as u8),
+            stop: AtomicBool::new(false),
+            abort: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            elapsed_ms: AtomicU64::new(0),
+        });
+        let theirs = shared.clone();
+        let thread = thread::spawn(move || {
+            let result = run(&theirs, open, output, &path, &options);
+            theirs.set(Phase::Done);
+            result
+        });
+        Self { shared, thread: Some(thread) }
+    }
+
+    pub fn phase(&self) -> Phase {
+        [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done][self.shared.phase.load(Relaxed) as usize]
+    }
+
+    /// Recorded time so far, pauses left out.
+    pub fn elapsed(&self) -> Duration {
+        Duration::from_millis(self.shared.elapsed_ms.load(Relaxed))
+    }
+
+    /// Ends the recording and lets it encode; `finish` then returns the file.
+    pub fn stop(&self) {
+        self.shared.stop.store(true, Relaxed);
+    }
+
+    /// Ends the recording and throws it away.
+    pub fn abort(&self) {
+        self.shared.abort.store(true, Relaxed);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.shared.paused.store(paused, Relaxed);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.shared.paused.load(Relaxed)
+    }
+
+    /// Waits for the recording to end by itself, by `stop` or by `abort`. None when it was aborted.
+    pub fn finish(mut self) -> Result<Option<Finished>, String> {
+        let thread = self.thread.take().expect("finish is the only taker");
+        thread.join().unwrap_or_else(|_| Err("the recorder crashed".into()))
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.abort();
+            let _ = thread.join();
+        }
+    }
+}
+
+static SIGNALLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a signal asked the recordings to stop, see `stop_on_signals`.
+pub fn signalled() -> bool {
+    SIGNALLED.load(Relaxed)
+}
+
+/// Makes SIGINT and SIGTERM stop every recording of this process as `Recorder::stop`
+/// does, so the file is finished and nothing is left behind. For the CLI; a window
+/// that wants to keep its own signal handling does not call this.
+pub fn stop_on_signals() {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" fn on_signal(_: libc::c_int) {
+            SIGNALLED.store(true, Relaxed);
+        }
+        let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        // SAFETY: the handler only stores into an atomic, which is async-signal-safe.
+        unsafe {
+            libc::signal(libc::SIGINT, handler);
+            libc::signal(libc::SIGTERM, handler);
+        }
+    }
+}
+
+/// Unisic_<date>_<time>.<ext> in the captures folder, the original's default name.
+pub fn default_path(output: Output) -> Result<PathBuf, String> {
+    let dir = unisic_capture::default_folder().ok_or("no pictures folder")?;
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let stem = jiff::Zoned::now().strftime("Unisic_%Y-%m-%d_%H-%M-%S").to_string();
+    let mut n = 0;
+    loop {
+        let name = if n == 0 { format!("{stem}.{}", output.extension()) } else { format!("{stem}-{n}.{}", output.extension()) };
+        let path = dir.join(name);
+        if !path.exists() {
+            return Ok(path);
+        }
+        n += 1;
+    }
+}
+
+/// Where the intermediates go: gigabytes, so the cache folder on disk, never /tmp (often RAM).
+pub(crate) fn cache_root() -> Result<PathBuf, String> {
+    std::env::var_os("UNISIC_GPUI_DATA")
+        .map(|data| PathBuf::from(data).join("cache"))
+        .or_else(|| dirs::cache_dir().map(|d| d.join("app.unisic.UnisicGpui")))
+        .ok_or_else(|| "no cache folder".to_string())
+}
+
+/// One recording's scratch folder, removed with everything in it on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = cache_root()?;
+        sweep(&root);
+        let dir = root.join(format!("rec-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Removes the scratch folders of processes that died without cleaning up (SIGKILL, a
+/// crash). A folder is stale when no process has its pid; a live recording of another
+/// instance keeps its own.
+fn sweep(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("rec-")).and_then(|n| n.split('-').next()?.parse::<u32>().ok()) else {
+            continue;
+        };
+        // shortcut: liveness is read from /proc, so only Linux sweeps; add a check per platform when recording reaches it.
+        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// The output file, removed again unless the recording got as far as `keep`.
+struct Partial<'a>(&'a Path, bool);
+
+impl Drop for Partial<'_> {
+    fn drop(&mut self) {
+        if !self.1 {
+            let _ = fs::remove_file(self.0);
+        }
+    }
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
+/// Waits for `child`; None when the recording was aborted meanwhile (the guard kills it).
+fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String> {
+    loop {
+        if shared.aborted() {
+            return Ok(None);
+        }
+        if let Some(ended) = child.poll() {
+            return ended.map(Some);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn run(
+    shared: &Shared,
+    open: impl FnOnce() -> Result<Box<dyn FrameSource>, String>,
+    output: Output,
+    path: &Path,
+    options: &Options,
+) -> Result<Option<Finished>, String> {
+    // Before the source: a share dialog answered for nothing is worse than an early no.
+    ffmpeg::find()?;
+    // Also before the source: a folder that is not there would only show after the whole recording.
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    let path_str = |p: &Path| p.to_string_lossy().into_owned();
+
+    let mut source = open()?;
+    let mut frame = Frame::default();
+    let waiting = Instant::now();
+    while !source.latest(&mut frame)? {
+        if shared.aborted() || shared.stopping() {
+            return Ok(None);
+        }
+        if waiting.elapsed() > Duration::from_secs(15) {
+            return Err(format!("{} sent no frame in 15 s", source.name()));
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let (width, height, format) = (frame.width, frame.height, frame.format);
+    let frame_bytes = width as usize * height as usize * 4;
+    if frame_bytes == 0 || frame.data.len() != frame_bytes {
+        return Err(format!("{} sent a bad first frame ({width}x{height}, {} bytes)", source.name(), frame.data.len()));
+    }
+
+    // Only now: a recording given up while its source opens must leave nothing to clean.
+    let scratch = Scratch::new()?;
+    let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
+    let fps = options.fps(output);
+    let limit = options.max_duration(output);
+    // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
+    let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
+    args.extend(ffmpeg::lossless_args());
+    // The timestamps are ours; without this the muxer resamples them to a constant rate.
+    args.extend(strings(&["-fps_mode", "passthrough", &path_str(&intermediate)]));
+    let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
+    let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
+    let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| match encoder.poll() {
+        Some(Err(said)) => said,
+        _ => format!("writing to ffmpeg: {e}"),
+    };
+    if let Err(e) = stdin.write_all(&mkv::header(width, height, format.fourcc(), fps)) {
+        return Err(died(&mut encoder, e));
+    }
+
+    shared.set(Phase::Recording);
+    let period = Duration::from_secs(1) / fps;
+    let mut started = Instant::now();
+    let mut next = started;
+    let (mut dropped, mut fresh) = (0u64, 1u64);
+    let (mut paused_total, mut pause_began) = (Duration::ZERO, None::<Instant>);
+    let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
+    loop {
+        if shared.aborted() {
+            return Ok(None);
+        }
+        if shared.stopping() {
+            break;
+        }
+        if shared.paused.load(Relaxed) {
+            // Nothing is written while paused and the clock below skips the span, so the file has no gap to cut out.
+            pause_began.get_or_insert_with(Instant::now);
+            shared.set(Phase::Paused);
+            thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if let Some(began) = pause_began.take() {
+            paused_total += began.elapsed();
+            next = Instant::now();
+            shared.set(Phase::Recording);
+        }
+        let active = started.elapsed() - paused_total;
+        if limit.is_some_and(|limit| active >= limit) {
+            break;
+        }
+        // The first frame is the one the wait above already took.
+        if frames > 0 {
+            match source.latest(&mut frame) {
+                Ok(new) => fresh += u64::from(new),
+                Err(e) => {
+                    note = Some(format!("{} ended: {e}", source.name()));
+                    break;
+                }
+            }
+            if (frame.width, frame.height, frame.format) != (width, height, format) || frame.data.len() != frame_bytes {
+                // shortcut: the intermediate has one fixed size, so a resized window ends the recording; scale to the first size to go on.
+                note = Some(format!("the source changed size to {}x{}", frame.width, frame.height));
+                break;
+            }
+        }
+        // Strictly rising: two frames on one millisecond would collapse into one.
+        let pts = (active.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
+        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(&frame.data));
+        if let Err(e) = written {
+            return Err(died(&mut encoder, e));
+        }
+        (frames, last_pts) = (frames + 1, Some(pts));
+        shared.elapsed_ms.store(pts, Relaxed);
+        if frames == 1 {
+            // The first write waits for ffmpeg to come up; the clock starts when it has.
+            started = Instant::now();
+            next = started;
+        }
+        next += period;
+        let now = Instant::now();
+        if next > now {
+            thread::sleep(next - now);
+        } else {
+            // Whole ticks missed under backpressure are dropped, not made up: the timestamps carry the time.
+            let behind = ((now - next).as_nanos() / period.as_nanos()) as u32;
+            dropped += u64::from(behind);
+            next += period * behind;
+        }
+    }
+
+    shared.set(Phase::Encoding);
+    drop(stdin); // EOF: the encoder flushes and exits
+    if wait(encoder, shared)?.is_none() {
+        return Ok(None);
+    }
+    let mut partial = Partial(path, false);
+    let input = path_str(&intermediate);
+    let passes: Vec<Vec<String>> = if output == Output::Gif {
+        // Two commands, not one split graph: palettegen holds every frame until EOF, gigabytes for a long recording.
+        vec![
+            strings(&["-i", &input, "-vf", &ffmpeg::gif_palette_gen(fps, options.gif_quality), &path_str(&palette)]),
+            strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality), &path_str(path)]),
+        ]
+    } else {
+        let mut args = strings(&["-i", &input]);
+        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent));
+        args.push(path_str(path));
+        vec![args]
+    };
+    for args in passes {
+        if wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared)?.is_none() {
+            return Ok(None);
+        }
+    }
+    let bytes = fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    partial.1 = true;
+    Ok(Some(Finished {
+        path: std::path::absolute(path).unwrap_or_else(|_| path.into()),
+        output,
+        width,
+        height,
+        bytes,
+        duration: Duration::from_millis(last_pts.unwrap_or(0)) + period,
+        frames,
+        fresh,
+        dropped,
+        note,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use source::PixelFormat;
+
+    /// A moving bar, a new frame on every call.
+    struct Bars(u32);
+
+    impl FrameSource for Bars {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            (frame.width, frame.height, frame.format) = (64, 48, PixelFormat::Bgrx);
+            frame.data.clear();
+            for _y in 0..48 {
+                for x in 0..64 {
+                    frame.data.extend_from_slice(if x == self.0 % 64 { &[255, 255, 255, 0] } else { &[40, 20, 10, 0] });
+                }
+            }
+            self.0 += 1;
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "bars"
+        }
+    }
+
+    fn scratch_dirs() -> Vec<PathBuf> {
+        let mine = format!("rec-{}-", std::process::id());
+        fs::read_dir(cache_root().unwrap())
+            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(&mine)).collect())
+            .unwrap_or_default()
+    }
+
+    // One test, because they share the process-wide data folder variable.
+    #[test]
+    fn records_pauses_limits_aborts_and_cleans_up() {
+        if ffmpeg::find().is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        let dir = std::env::temp_dir().join(format!("unisic-record-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // SAFETY: set before any thread of this test reads it.
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        let options = Options { gif_fps: 30, gif_max_secs: 1, video_fps: 30, ..Default::default() };
+
+        // The duration limit ends a GIF by itself.
+        let gif = dir.join("a.gif");
+        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), options.clone()).finish().unwrap().unwrap();
+        assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
+        assert!((25..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
+        assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
+        assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
+
+        // Paused time is not recorded.
+        let mp4 = dir.join("b.mp4");
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), options.clone());
+        thread::sleep(Duration::from_millis(400));
+        rec.set_paused(true);
+        thread::sleep(Duration::from_millis(600));
+        assert_eq!(rec.phase(), Phase::Paused);
+        let at_pause = rec.elapsed();
+        rec.set_paused(false);
+        thread::sleep(Duration::from_millis(300));
+        rec.stop();
+        let done = rec.finish().unwrap().unwrap();
+        assert!(at_pause < Duration::from_millis(500), "{at_pause:?}");
+        assert!(done.duration < Duration::from_millis(1000), "pause was recorded: {:?}", done.duration);
+        assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // An abort leaves neither the file nor the scratch folder.
+        let webm = dir.join("c.webm");
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::WebM, webm.clone(), options.clone());
+        thread::sleep(Duration::from_millis(300));
+        rec.abort();
+        assert_eq!(rec.finish(), Ok(None));
+        assert!(!webm.exists());
+
+        // A source that fails to open is an error, and nothing is left either.
+        let failed = Recorder::start(|| Err("no source".into()), Output::Mp4, dir.join("d.mp4"), options).finish();
+        assert_eq!(failed, Err("no source".into()));
+        assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+
+        // A dead process's scratch folder goes at the next start; pid 4194305 is past pid_max.
+        let stale = cache_root().unwrap().join("rec-4194305-0");
+        fs::create_dir_all(&stale).unwrap();
+        sweep(&cache_root().unwrap());
+        assert!(!stale.exists() || !cfg!(target_os = "linux"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

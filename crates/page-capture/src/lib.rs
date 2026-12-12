@@ -11,6 +11,7 @@ mod selection;
 use unisic_capture::{Image, Target};
 use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
+use unisic_shell::Action;
 use gpui::{
     App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
@@ -59,6 +60,18 @@ impl CapturePage {
             history,
             dev_region: region::dev_mode() || scroll::dev_mode(),
             scroll_ok: false,
+        }
+    }
+
+    /// What `unisic_shell::dispatch` ends in while this page is up: the tiles, the tray
+    /// and the hotkeys all start a capture here.
+    pub fn run(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            Action::CaptureFullscreen => self.shoot(Some(Target::FullScreen), window, cx),
+            Action::CaptureWindow => self.shoot(Some(Target::ActiveWindow), window, cx),
+            Action::CaptureRegion => self.shoot(None, window, cx),
+            Action::CaptureScroll => self.scroll(window, cx),
+            _ => {}
         }
     }
 
@@ -157,6 +170,44 @@ impl CapturePage {
         })
         .detach();
     }
+}
+
+/// The actions `CapturePage::run` and `headless` take.
+pub const ACTIONS: &[Action] =
+    &[Action::CaptureFullscreen, Action::CaptureRegion, Action::CaptureWindow, Action::CaptureScroll];
+
+/// A capture with no Capture page to run it: the window is closed to the tray, or shows
+/// another page. Nothing is hidden first; a failure goes to stderr.
+pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
+    let page = WeakEntity::new_invalid();
+    let log = move |shot: Result<Option<Image>, String>| shot.inspect_err(|e| eprintln!("unisic-gpui: {}: {e}", action.id()));
+    cx.spawn(async move |cx| {
+        let target = match action {
+            Action::CaptureFullscreen => Target::FullScreen,
+            Action::CaptureWindow => Target::ActiveWindow,
+            Action::CaptureRegion | Action::CaptureScroll => {
+                let frozen = cx.background_spawn(async { region::freeze() }).await;
+                let monitors = match frozen {
+                    Ok(monitors) => monitors,
+                    Err(e) => return keep(page, history, log(Err(e.to_string())), cx).await,
+                };
+                return cx.update(|cx| {
+                    let done = move |picked, cx: &mut App| {
+                        cx.spawn(async move |cx| keep(page, history, log(picked), cx).await).detach()
+                    };
+                    if action == Action::CaptureScroll {
+                        scroll::open(monitors, None, cx, done)
+                    } else {
+                        region::open(monitors, None, cx, done)
+                    }
+                });
+            }
+            _ => return,
+        };
+        let shot = cx.background_spawn(async move { unisic_capture::capture(target) }).await;
+        keep(page, history, log(shot.map(Some).map_err(|e| e.to_string())), cx).await;
+    })
+    .detach();
 }
 
 /// Saves a shot to the default folder and adds it to the history, or shows why it
@@ -294,16 +345,15 @@ impl Render for CapturePage {
             let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 2, enabled };
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
-            let target = match id {
-                "fullScreen" => Some(Target::FullScreen),
-                "window" => Some(Target::ActiveWindow),
-                "region" => None,
-                "scroll" if enabled => {
-                    return tile.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.scroll(window, cx)));
-                }
+            let action = match id {
+                "fullScreen" => Action::CaptureFullscreen,
+                "window" => Action::CaptureWindow,
+                "region" => Action::CaptureRegion,
+                "scroll" if enabled => Action::CaptureScroll,
                 _ => return tile,
             };
-            tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(target.clone(), window, cx)))
+            // The same door the tray and the hotkeys use; it comes back to `run`.
+            tile.on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
 
         let gif_sub = match settings::int(cx, "gifMaxDurationSec") {

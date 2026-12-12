@@ -34,6 +34,11 @@ pub struct Entry {
     pub height: u32,
     /// Bytes, when the capture was saved.
     pub size: u64,
+    /// The link of the last upload, and the link that deletes it; empty when none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(default, rename = "deleteUrl", skip_serializing_if = "String::is_empty")]
+    pub delete_url: String,
 }
 
 impl Entry {
@@ -47,6 +52,8 @@ impl Entry {
             width: image.width(),
             height: image.height(),
             size: fs::metadata(file).map_or(0, |m| m.len()),
+            url: String::new(),
+            delete_url: String::new(),
         }
     }
 }
@@ -112,6 +119,17 @@ impl Store {
             let _ = fs::remove_file(thumb);
         }
         Ok(entry)
+    }
+
+    /// HistoryStore::setUrl: the links of an upload, on the newest entry of `file`.
+    /// False when the file is not in the history.
+    pub fn set_links(&self, file: &Path, url: &str, delete_url: &str) -> io::Result<bool> {
+        let file = std::path::absolute(file)?;
+        let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut entries = self.read()?;
+        let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(false) };
+        (entry.url, entry.delete_url) = (url.into(), delete_url.into());
+        self.write(&entries).map(|()| true)
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {
@@ -224,6 +242,8 @@ mod tests {
             width: 1920,
             height: 1080,
             size: 1234,
+            url: String::new(),
+            delete_url: String::new(),
         }
     }
 
@@ -312,6 +332,11 @@ mod tests {
         };
         let a = shot("a.png", 1920, 1080);
         let b = shot("b.png", 640, 400);
+        // An upload's links go on the entry of its file, and only there.
+        assert!(store.set_links(&dir.join("a.png"), "https://h.test/a", "https://h.test/del").unwrap());
+        assert!(!store.set_links(&dir.join("absent.png"), "x", "").unwrap());
+        let a = Entry { url: "https://h.test/a".into(), delete_url: "https://h.test/del".into(), ..a };
+        assert!(fs::read_to_string(store.json()).unwrap().contains("\"deleteUrl\":\"https://h.test/del\""));
         let loaded = store.load().unwrap();
         let thumb = image::open(b.thumb.as_ref().unwrap()).unwrap();
         fs::remove_dir_all(&dir).unwrap();

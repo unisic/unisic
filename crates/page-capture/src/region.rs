@@ -17,7 +17,6 @@ use uuid::Uuid;
 mod dev;
 mod drawing;
 mod toolbar;
-mod tools;
 
 pub use dev::freeze;
 
@@ -48,11 +47,13 @@ struct Session {
     _closed: Subscription,
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
-    drawing: drawing::Drawing,
+    drawing: unisic_tools::Drawing,
     /// Where the selection was when the session ended in a scrolling capture.
     spot: Rc<Cell<Option<crate::scroll::Spot>>>,
     /// Picking for a scrolling capture: confirm starts it.
     scroll: bool,
+    /// The confirm button's label.
+    confirm: &'static str,
     /// This desktop can take a scrolling capture, so the toolbar offers the switch.
     scroll_ok: bool,
 }
@@ -63,12 +64,77 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
     open_for(false, monitors, owner, cx, done)
 }
 
+/// A rectangle picked for something that is not a shot (a recording).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    /// The monitor it is on: its name and logical geometry.
+    pub screen: String,
+    pub geometry: [i32; 4],
+    /// x, y, width, height in the desktop's logical layout.
+    pub rect: [i32; 4],
+    /// Image pixels per logical pixel on that monitor.
+    pub scale: f64,
+}
+
+/// The overlays with the plain selection only, no drawing tools; `confirm` labels the
+/// button. Calls `done` once with the place, None when cancelled.
+pub fn pick(
+    confirm: &'static str,
+    monitors: Vec<Monitor>,
+    owner: Option<WindowId>,
+    cx: &mut App,
+    done: impl FnOnce(Result<Option<Place>, String>, &mut App) + 'static,
+) {
+    open_with(true, confirm, monitors, owner, cx, move |picked, spot, cx| {
+        let place = picked.map(|_| {
+            spot.map(|s| {
+                let [gx, gy, gw, gh] = s.geometry;
+                let (sx, sy) = (s.size.0 as f64 / gw.max(1) as f64, s.size.1 as f64 / gh.max(1) as f64);
+                let r = s.rect;
+                let rect = [
+                    gx + (r.left as f64 / sx).round() as i32,
+                    gy + (r.top as f64 / sy).round() as i32,
+                    (r.width() as f64 / sx).round() as i32,
+                    (r.height() as f64 / sy).round() as i32,
+                ];
+                Place { screen: s.name, geometry: s.geometry, rect, scale: sx }
+            })
+        });
+        done(place, cx)
+    })
+}
+
 pub(crate) fn open_for(
     scroll: bool,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
+) {
+    let confirm = if scroll { "Start scrolling" } else { "Capture" };
+    open_with(scroll, confirm, monitors, owner, cx, move |picked, spot, cx| match (picked, spot) {
+        (Ok(_), Some(spot)) => {
+            // A shot that switched to scrolling: the asking window is back on screen by
+            // now and may lie over the region, so it stays down until the capture ends.
+            let owner = owner.filter(|_| !scroll);
+            isolate(owner, true, cx);
+            crate::scroll::start(spot, cx, move |picked, cx| {
+                isolate(owner, false, cx);
+                done(picked, cx)
+            })
+        }
+        (picked, _) => done(picked, cx),
+    })
+}
+
+/// `done` also gets where the selection was when the session ended on a spot, not a crop.
+fn open_with(
+    scroll: bool,
+    confirm: &'static str,
+    monitors: Vec<Monitor>,
+    owner: Option<WindowId>,
+    cx: &mut App,
+    done: impl FnOnce(Picked, Option<crate::scroll::Spot>, &mut App) + 'static,
 ) {
     let screens: Vec<Screen> = monitors
         .into_iter()
@@ -83,19 +149,7 @@ pub(crate) fn open_for(
         .collect();
     let spot = Rc::new(Cell::new(None));
     let taken = spot.clone();
-    let done = move |picked: Picked, cx: &mut App| match (picked, taken.take()) {
-        (Ok(_), Some(spot)) => {
-            // A shot that switched to scrolling: the asking window is back on screen by
-            // now and may lie over the region, so it stays down until the capture ends.
-            let owner = owner.filter(|_| !scroll);
-            isolate(owner, true, cx);
-            crate::scroll::start(spot, cx, move |picked, cx| {
-                isolate(owner, false, cx);
-                done(picked, cx)
-            })
-        }
-        (picked, _) => done(picked, cx),
-    };
+    let done = move |picked: Picked, cx: &mut App| done(picked, taken.take(), cx);
     let session = cx.new(|cx: &mut Context<Session>| {
         let closed = cx.on_window_closed({
             let session = cx.weak_entity();
@@ -107,7 +161,7 @@ pub(crate) fn open_for(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, scroll_ok: false }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, confirm, scroll_ok: false }
     });
     if !scroll {
         let supported = crate::scroll::supported(cx);
@@ -158,7 +212,7 @@ pub(crate) fn open_for(
 /// the name is matched that way, and the logical bounds only when no name matches
 /// (X11, a compositor without output names). gpui's Wayland bounds divide by the integer
 /// scale, so they are wrong at fractional scales and are not tried first.
-pub(crate) fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
+pub fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
     let ids = name_ids(name);
     let by_name = displays.iter().find(|d| !name.is_empty() && d.uuid().is_ok_and(|id| ids.contains(&id)));
     let by_bounds = || {
@@ -210,7 +264,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: None }
+                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: Default::default() }
             })
         }
     };
@@ -399,10 +453,12 @@ impl Overlay {
         if e.button != MouseButton::Left {
             return;
         }
-        let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
+        let (p, reach, index, scale) = (self.at(e.position), self.reach(), self.index, self.scale.0 as f32);
         self.session.update(cx, |s, cx| {
             cx.notify();
-            if s.draw_press(index, p) {
+            // Image pixels per logical one, so a mark's handles reach as far as the selection's.
+            s.drawing.reach = scale;
+            if s.draw_press(index, p, drawing::mods(&e.modifiers)) {
                 return;
             }
             // One selection across all monitors, so Enter on any overlay confirms it.
@@ -498,9 +554,7 @@ impl Render for Overlay {
             Hit::Inside => CursorStyle::OpenHand,
             Hit::Outside => CursorStyle::Crosshair,
         };
-        let chrome = session.chrome(self.index).map(|(b, handles)| {
-            ([b[0] / sx - 2., b[1] / sy - 2., b[2] / sx + 2., b[3] / sy + 2.], handles.into_iter().map(|h| (h[0] / sx, h[1] / sy)).collect::<Vec<_>>())
-        });
+        let chrome = session.chrome(self.index);
         let bar = shown.map(|sel| self.toolbar(sel, window, cx));
         let this = cx.entity();
         div()
@@ -520,13 +574,8 @@ impl Render for Overlay {
                         }
                         paint_selection(bounds, shown, hover, &label, window, cx);
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
-                        if let Some(([l, t, r, b], handles)) = &chrome {
-                            let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
-                            window.paint_quad(quad(rect(*l, *t, r - l, b - t), px(0.), gpui::transparent_black(), px(1.), rgb(ACCENT), BorderStyle::Dashed));
-                            for &(x, y) in handles {
-                                let d = 2. * HANDLE + 1.;
-                                window.paint_quad(quad(rect(x - d / 2., y - d / 2., d, d), px(d / 2.), rgb(ACCENT), px(1.), rgb(PRIMARY), BorderStyle::Solid));
-                            }
+                        if let Some(chrome) = &chrome {
+                            unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);
                         }
                         // On the window, not a hitbox: a drag goes on past the overlay's edge.
                         let t = this.clone();

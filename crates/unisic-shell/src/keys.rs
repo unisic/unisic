@@ -1,0 +1,292 @@
+// Key chords in the three forms the shell needs: the portable string the settings show
+// and store ("Meta+Shift+1, Print", Qt's QKeySequence::PortableText), the combined Qt
+// key ints KGlobalAccel speaks, and the portal's trigger string. After
+// unisic/src/hotkeys/ShortcutFormat.h and GlobalHotkeys.cpp.
+
+use gpui::{Keystroke, Modifiers};
+
+const SHIFT: i32 = 0x0200_0000;
+const CTRL: i32 = 0x0400_0000;
+const ALT: i32 = 0x0800_0000;
+const META: i32 = 0x1000_0000;
+const MODS: i32 = SHIFT | CTRL | ALT | META;
+
+// Qt::Key values with a name of their own; printable ASCII is its own code.
+const NAMED: &[(&str, i32)] = &[
+    ("Esc", 0x0100_0000),
+    ("Tab", 0x0100_0001),
+    ("Backspace", 0x0100_0003),
+    ("Return", 0x0100_0004),
+    ("Enter", 0x0100_0005),
+    ("Ins", 0x0100_0006),
+    ("Del", 0x0100_0007),
+    ("Pause", 0x0100_0008),
+    ("Print", 0x0100_0009),
+    ("Home", 0x0100_0010),
+    ("End", 0x0100_0011),
+    ("Left", 0x0100_0012),
+    ("Up", 0x0100_0013),
+    ("Right", 0x0100_0014),
+    ("Down", 0x0100_0015),
+    ("PgUp", 0x0100_0016),
+    ("PgDown", 0x0100_0017),
+    ("Menu", 0x0100_0055),
+    ("Space", 0x20),
+];
+const F1: i32 = 0x0100_0030;
+
+// The digit row and its US-position shifted symbols (ShortcutFormat::shiftedSymbolFor).
+const SHIFTED: &[(char, char)] = &[
+    ('1', '!'),
+    ('2', '@'),
+    ('3', '#'),
+    ('4', '$'),
+    ('5', '%'),
+    ('6', '^'),
+    ('7', '&'),
+    ('8', '*'),
+    ('9', '('),
+    ('0', ')'),
+    ('-', '_'),
+    ('=', '+'),
+];
+
+fn key_code(name: &str) -> Option<i32> {
+    if let Some(&(_, code)) = NAMED.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+        return Some(code);
+    }
+    if let Some(n) = name.strip_prefix(['F', 'f']).and_then(|n| n.parse::<i32>().ok())
+        && (1..=35).contains(&n)
+    {
+        return Some(F1 + n - 1);
+    }
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_graphic() => Some(c.to_ascii_uppercase() as i32),
+        _ => None,
+    }
+}
+
+fn key_name(code: i32) -> Option<String> {
+    if let Some(&(name, _)) = NAMED.iter().find(|(_, c)| *c == code) {
+        return Some(name.into());
+    }
+    if (F1..F1 + 35).contains(&code) {
+        return Some(format!("F{}", code - F1 + 1));
+    }
+    u8::try_from(code).ok().filter(u8::is_ascii_graphic).map(|c| (c as char).to_string())
+}
+
+/// One chord ("Meta+Shift+1") as a combined Qt key, None when it does not parse.
+fn chord(text: &str) -> Option<i32> {
+    // The key itself may be "+": split the modifiers off from the left.
+    let mut rest = text.trim();
+    let mut mods = 0;
+    loop {
+        let Some((head, tail)) = rest.split_once('+').filter(|(_, tail)| !tail.is_empty()) else { break };
+        mods |= match head {
+            "Meta" => META,
+            "Ctrl" => CTRL,
+            "Alt" => ALT,
+            "Shift" => SHIFT,
+            _ => return None,
+        };
+        rest = tail;
+    }
+    key_code(rest).map(|key| mods | key)
+}
+
+/// GlobalHotkeys::keysFor: every chord of a ", " list as a combined Qt key. A chord
+/// that does not parse is dropped, never forwarded: the daemon persists what it is
+/// handed, so a dead key would replace the user's real bindings.
+pub fn parse(list: &str) -> Vec<i32> {
+    list.split(", ").filter_map(chord).collect()
+}
+
+fn chord_text(key: i32) -> Option<String> {
+    let mut text = String::new();
+    for (bit, name) in [(META, "Meta+"), (CTRL, "Ctrl+"), (ALT, "Alt+"), (SHIFT, "Shift+")] {
+        if key & bit != 0 {
+            text.push_str(name);
+        }
+    }
+    text.push_str(&key_name(key & !MODS)?);
+    Some(text)
+}
+
+fn shifted(base: i32) -> Option<i32> {
+    SHIFTED.iter().find(|(b, _)| *b as i32 == base).map(|(_, s)| *s as i32)
+}
+
+fn unshifted(symbol: i32) -> Option<i32> {
+    SHIFTED.iter().find(|(_, s)| *s as i32 == symbol).map(|(b, _)| *b as i32)
+}
+
+/// KWin on Wayland reports a pressed Shift+digit with the shift consumed by the symbol
+/// (Meta+Shift+1 arrives as Meta+!, on some paths Meta+Shift+!), so a binding stored
+/// only in digit form never fires. All three encodings go to the daemon as alternates.
+pub fn expand_shift_digits(keys: &[i32]) -> Vec<i32> {
+    let mut out = keys.to_vec();
+    for &k in keys {
+        if k & SHIFT == 0 {
+            continue;
+        }
+        let Some(symbol) = shifted(k & !MODS) else { continue };
+        for variant in [(k & MODS) | symbol, (k & MODS & !SHIFT) | symbol] {
+            if !out.contains(&variant) {
+                out.push(variant);
+            }
+        }
+    }
+    out
+}
+
+/// GlobalHotkeys::portableFromKeys: the daemon's keys as a ", " list, with the variants
+/// of `expand_shift_digits` folded back into their digit chord.
+pub fn format(keys: &[i32]) -> String {
+    let derived = |k: i32| unshifted(k & !MODS).is_some_and(|base| keys.contains(&((k & MODS) | SHIFT | base)));
+    let parts: Vec<String> = keys.iter().filter(|&&k| k != 0 && !derived(k)).filter_map(|&k| chord_text(k)).collect();
+    parts.join(", ")
+}
+
+/// The daemon reorders alternates in its replies, so bindings compare as sets.
+pub fn same(a: &[i32], b: &[i32]) -> bool {
+    a.iter().all(|k| b.contains(k)) && b.iter().all(|k| a.contains(k))
+}
+
+/// "Meta+Ctrl" for the modifiers held while a recorder waits for the key.
+pub fn held(m: &Modifiers) -> String {
+    let names = [(m.platform, "Meta"), (m.control, "Ctrl"), (m.alt, "Alt"), (m.shift, "Shift")];
+    names.iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect::<Vec<_>>().join("+")
+}
+
+/// A recorded key press as a portable chord, None for a key that cannot be bound.
+// shortcut: maps a shifted symbol to its US digit-row key without checking the physical
+// key (gpui gives no scan code), so Shift+8 on a layout whose `*` sits elsewhere records
+// the wrong key; check the scan code once gpui exposes it.
+pub fn from_keystroke(k: &Keystroke) -> Option<String> {
+    let mut m = k.modifiers;
+    let key = k.key.as_str();
+    let name = match key {
+        "escape" => "Esc".into(),
+        "enter" => "Return".into(),
+        "insert" => "Ins".into(),
+        "delete" => "Del".into(),
+        "pageup" => "PgUp".into(),
+        "pagedown" => "PgDown".into(),
+        "space" | "tab" | "backspace" | "home" | "end" | "left" | "right" | "up" | "down" | "print" | "pause"
+        | "menu" => {
+            let mut name = key.to_string();
+            name[..1].make_ascii_uppercase();
+            name
+        }
+        _ => {
+            let mut chars = key.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_ascii_graphic() => {
+                    // gpui drops Shift from a shifted symbol; the daemon matches physical
+                    // keys and KDE's own settings store "Meta+Shift+1", never "Meta+!".
+                    match SHIFTED.iter().find(|(_, s)| *s == c) {
+                        Some((base, _)) => {
+                            m.shift = true;
+                            base.to_string()
+                        }
+                        None => c.to_ascii_uppercase().to_string(),
+                    }
+                }
+                _ => key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).map(|n| format!("F{n}"))?,
+            }
+        }
+    };
+    let text = if held(&m).is_empty() { name } else { format!("{}+{name}", held(&m)) };
+    // Only what round-trips through the daemon's encoding is a binding.
+    chord(&text).and_then(chord_text)
+}
+
+/// PortalGlobalShortcuts::toPortalTrigger: the first chord in the XDG shortcuts syntax
+/// ("CTRL+SHIFT+a"), empty when there is none.
+pub fn portal_trigger(list: &str) -> String {
+    let Some(&key) = parse(list).first() else { return String::new() };
+    let Some(name) = key_name(key & !MODS) else { return String::new() };
+    let name = match name.as_str() {
+        "Esc" => "Escape",
+        "PgUp" => "Prior",
+        "PgDown" => "Next",
+        "Del" => "Delete",
+        "Ins" => "Insert",
+        "Space" => "space",
+        "," => "comma",
+        "." => "period",
+        ";" => "semicolon",
+        "'" => "apostrophe",
+        "/" => "slash",
+        "\\" => "backslash",
+        "[" => "bracketleft",
+        "]" => "bracketright",
+        "-" => "minus",
+        "=" => "equal",
+        "`" => "grave",
+        other => other,
+    };
+    // Letter keysyms are lowercase in the spec.
+    let name = if name.len() == 1 { name.to_ascii_lowercase() } else { name.to_string() };
+    let mut parts: Vec<&str> = Vec::new();
+    for (bit, text) in [(CTRL, "CTRL"), (ALT, "ALT"), (SHIFT, "SHIFT"), (META, "LOGO")] {
+        if key & bit != 0 {
+            parts.push(text);
+        }
+    }
+    parts.push(&name);
+    parts.join("+")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_strings_round_trip_through_qt_keys() {
+        // Values from Qt: Meta 0x10000000, Shift 0x02000000, Key_1 0x31, Key_Print 0x01000009.
+        assert_eq!(parse("Meta+Shift+1, Print"), [0x1200_0031, 0x0100_0009]);
+        assert_eq!(parse("Ctrl+Esc"), [0x0400_0000 | 0x0100_0000]);
+        assert_eq!(parse("Meta+Ctrl+Alt+Shift+F11"), [0x1E00_0000 | 0x0100_003A]);
+        assert_eq!(parse("Ctrl++"), [0x0400_0000 | 0x2B]);
+        assert_eq!(parse(""), [] as [i32; 0]);
+        assert_eq!(parse("Meta+Bogus, F9"), [0x0100_0038]);
+        for list in ["Meta+Shift+1, Print", "Ctrl+Alt+Del", "Meta+Ctrl+Alt+Shift+F11", "Ctrl++", "Alt+Space", "F9"] {
+            assert_eq!(format(&parse(list)), list);
+        }
+    }
+
+    #[test]
+    fn shift_digit_variants_expand_and_fold_back() {
+        let keys = expand_shift_digits(&parse("Meta+Shift+1, F9"));
+        assert_eq!(keys, [0x1200_0031, 0x0100_0038, 0x1200_0021, 0x1000_0021]);
+        assert_eq!(format(&keys), "Meta+Shift+1, F9");
+        // A symbol bound on its own is a binding, not a variant.
+        assert_eq!(format(&parse("Meta+!")), "Meta+!");
+        assert!(same(&[1, 2], &[2, 1]));
+        assert!(!same(&[1], &[1, 2]));
+    }
+
+    #[test]
+    fn recorded_keys_become_portable_chords() {
+        let rec = |s: &'static str| from_keystroke(&Keystroke::parse(s).unwrap());
+        assert_eq!(rec("super-shift-s").as_deref(), Some("Meta+Shift+S"));
+        // gpui reports Shift+1 as "!" with the shift dropped.
+        assert_eq!(rec("super-!").as_deref(), Some("Meta+Shift+1"));
+        assert_eq!(rec("ctrl-alt-delete").as_deref(), Some("Ctrl+Alt+Del"));
+        assert_eq!(rec("f9").as_deref(), Some("F9"));
+        assert_eq!(rec("ctrl-space").as_deref(), Some("Ctrl+Space"));
+        assert_eq!(rec("print").as_deref(), Some("Print"));
+        assert_eq!(rec("ctrl-xf86audioplay"), None);
+    }
+
+    #[test]
+    fn portal_triggers() {
+        assert_eq!(portal_trigger("Meta+Shift+S, Print"), "SHIFT+LOGO+s");
+        assert_eq!(portal_trigger("Ctrl+Esc"), "CTRL+Escape");
+        assert_eq!(portal_trigger("Ctrl+Alt+PgUp"), "CTRL+ALT+Prior");
+        assert_eq!(portal_trigger(""), "");
+    }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "unisic-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+unisic-kit = { path = "../unisic-kit" }
+unisic-annotate = { path = "../unisic-annotate" }
+# Both already built for gpui: its RenderImage frames, and the grapheme breaks for the caret.
+unicode-segmentation = "1.14"
+image = { version = "0.25.10", default-features = false }

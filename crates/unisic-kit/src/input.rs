@@ -614,6 +614,7 @@ pub struct TextField {
     pills: Option<Pills>,
     input: Option<Entity<TextInput>>,
     header: bool,
+    autofocus: bool,
     on_change: Option<OnChange>,
 }
 
@@ -635,6 +636,7 @@ pub fn text_field(
         pills: None,
         input: None,
         header: false,
+        autofocus: false,
         on_change: None,
     }
 }
@@ -660,6 +662,12 @@ pub fn header_search(input: &Entity<TextInput>) -> TextField {
 }
 
 impl TextField {
+    /// QML's forceFocus on open: the field takes the keyboard when it is first drawn.
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
     /// Called with the whole text after every edit.
     pub fn on_change(mut self, f: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
@@ -691,8 +699,14 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, on_change } = self;
-        let input = input.unwrap_or_else(|| window.use_keyed_state(id.clone(), cx, |_, cx| TextInput::new(&id, &value, cx)));
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, autofocus, on_change } = self;
+        let input = input.unwrap_or_else(|| {
+            window.use_keyed_state(id.clone(), cx, |_, cx| {
+                let mut input = TextInput::new(&id, &value, cx);
+                input.dev_focus |= autofocus;
+                input
+            })
+        });
         let focus = input.read(cx).focus.clone();
         let focused = focus.is_focused(window);
         // QML's activeFocus drops while the window is inactive; gpui's focus stays.

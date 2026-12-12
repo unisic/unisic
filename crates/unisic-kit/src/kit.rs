@@ -10,7 +10,7 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, DispatchPhase, Div, ElementId, FontWeight, HitboxBehavior, Img, KeyDownEvent, MouseButton,
+    App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Rgba, Role, SharedString, Stateful, Svg, TextRun,
     Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
 };
@@ -344,7 +344,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
 /// top edge leaves no room, fading in with `h` over a few pixels of travel. Add it as the
 /// anchor's child; it takes no input.
 // shortcut: no 320 ms arming delay; add it if tips start flashing while the pointer crosses a toolbar.
-fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
+pub fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
     // Anchored at the chip's centre and padded by half a chip plus the gap on both sides,
     // so switching the anchor at the window edge lands the tip the same distance below.
     let tip = div().py(px(24. + 4. * h)).opacity(h).child(
@@ -623,114 +623,30 @@ impl RenderOnce for Slider {
     }
 }
 
-/// The portable name of a pressed chord ("Meta+Shift+S"), as ShortcutFormat::portable
-/// writes it: modifiers in Qt's order, a shifted digit row symbol as its digit. None
-/// for a key that cannot be a shortcut on its own name here (a bare modifier).
-pub fn shortcut_name(k: &gpui::Keystroke) -> Option<String> {
-    let m = &k.modifiers;
-    let key = match k.key.as_str() {
-        "" | "shift" | "control" | "alt" | "super" | "meta" | "fn" => return None,
-        "enter" => "Return".into(),
-        "escape" => "Esc".into(),
-        "pageup" => "PgUp".into(),
-        "pagedown" => "PgDown".into(),
-        "insert" => "Ins".into(),
-        "delete" => "Del".into(),
-        // Shift already says the symbol is the shifted one; the hotkey is the key itself.
-        sym if m.shift && sym.chars().count() == 1 => match "!@#$%^&*()_+".find(sym) {
-            Some(at) => "1234567890-=".chars().nth(at).unwrap().to_string(),
-            None => sym.to_uppercase(),
-        },
-        // "s" is S, "f5" is F5, "print" is Print.
-        name => name[..1].to_uppercase() + &name[1..],
-    };
-    let mods = [(m.control, "Ctrl+"), (m.shift, "Shift+"), (m.alt, "Alt+"), (m.platform, "Meta+")];
-    Some(mods.iter().filter(|m| m.0).map(|m| m.1).collect::<String>() + &key)
-}
-
-// The recorder of one shortcut_list: its focus, and the modifiers held while it listens.
-struct Recorder {
-    focus: gpui::FocusHandle,
-    recording: bool,
-    held: gpui::Modifiers,
-}
-
-/// UShortcutList: a chip per binding in `list` ("A+B, C") with its remove button, then
-/// the add button while there are fewer than four. The add button records in place:
-/// a click (or Space, Enter) listens, the next chord is added, Escape or losing the
-/// focus gives up. `on_change` gets the whole new list.
-pub fn shortcut_list(id: impl Into<ElementId>, list: &str, name: &'static str) -> ShortcutList {
-    ShortcutList { id: id.into(), list: list.to_owned(), name, on_change: Rc::new(|_, _, _| {}) }
-}
-
-#[derive(IntoElement)]
-pub struct ShortcutList {
-    id: ElementId,
-    list: String,
-    name: &'static str,
-    on_change: Rc<dyn Fn(String, &mut Window, &mut App)>,
-}
-
-impl ShortcutList {
-    pub fn on_change(mut self, f: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Rc::new(f);
-        self
-    }
-}
-
-impl RenderOnce for ShortcutList {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ShortcutList { id, list, name, on_change } = self;
-        shortcut_list_body(id, &list, name, on_change, window, cx)
-    }
-}
-
-fn shortcut_list_body(
-    id: ElementId,
+/// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while
+/// there are fewer than four. The add button is UShortcutRecorder in its addStyle:
+/// `recording` is Some while it listens, with its focus and the modifiers held so far
+/// ("Meta+Shift"). The host records the chord; `on_add` starts or stops the listening,
+/// `on_remove` gets the index of the chip whose × was clicked.
+pub fn shortcut_list(
+    id: impl Into<ElementId>,
     list: &str,
     name: &'static str,
-    on_change: Rc<dyn Fn(String, &mut Window, &mut App)>,
-    window: &mut Window,
-    cx: &mut App,
+    recording: Option<(&FocusHandle, &str)>,
+    on_add: impl Fn(&mut Window, &mut App) + 'static,
+    on_remove: impl Fn(&usize, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let keys: Vec<String> = list.split(", ").filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    let keys: Vec<SharedString> =
+        list.split(", ").filter(|s| !s.is_empty()).map(|s| s.to_string().into()).collect();
     let n = keys.len();
-    let state = window.use_keyed_state(id.clone(), cx, |_, cx| Recorder {
-        focus: cx.focus_handle(),
-        recording: false,
-        held: Default::default(),
-    });
-    let focus = state.read(cx).focus.clone();
-    let focused = focus.is_focused(window);
-    if !focused && state.read(cx).recording {
-        state.update(cx, |s, _| s.recording = false);
-    }
-    let recording = state.read(cx).recording;
-    let held = state.read(cx).held;
-    let label: SharedString = if recording {
-        let held: String =
-            [(held.platform, "Meta"), (held.control, "Ctrl"), (held.alt, "Alt"), (held.shift, "Shift")]
-                .iter()
-                .filter(|m| m.0)
-                .map(|m| m.1)
-                .collect::<Vec<_>>()
-                .join("+");
-        if held.is_empty() { "Press shortcut...".into() } else { format!("{held}+...").into() }
-    } else if n == 0 {
-        "+ Add shortcut".into()
-    } else {
-        "+ Add alternative".into()
-    };
-    let (click_state, key_state, mods_state) = (state.clone(), state.clone(), state.clone());
-    let (click_focus, record, all) = (focus.clone(), on_change.clone(), keys.clone());
+    let on_remove = Rc::new(on_remove);
     div()
         .id(id)
         .flex()
         .flex_wrap()
         .gap(px(6.))
-        .children(keys.iter().cloned().enumerate().map(|(i, k)| {
-            let (on_change, mut rest) = (on_change.clone(), keys.clone());
-            rest.remove(i);
+        .children(keys.into_iter().enumerate().map(|(i, k)| {
+            let on_remove = on_remove.clone();
             // QML: text at 10, close button 20 wide at 2 from the right, all inside the border.
             div()
                 .id(("chip", i))
@@ -753,76 +669,35 @@ fn shortcut_list_body(
                         .size(px(20.))
                         .aria_label("Remove this binding")
                         .aria_description(name)
-                        .on_click(move |_, window, cx| on_change(rest.join(", "), window, cx)),
+                        .on_click(move |_, window, cx| on_remove(&i, window, cx)),
                 )
         }))
         .when(n < 4, |d| {
-            d.child(
-                div()
-                    .id("add")
-                    .track_focus(&focus)
-                    .h(px(32.))
-                    .map(|d| if recording { d.w(px(150.)) } else { d.px(px(13.)) })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(RADIUS_M))
-                    .map(|d| if recording || focused { d.border_2().border_color(ACCENT_FULL) } else { d.border_1().border_color(ACCENT_55) })
-                    .map(|d| if recording { d.bg(alpha(ACCENT, 0.16)) } else { d.hover(|s| s.bg(ACCENT_10)) })
-                    .cursor_pointer()
-                    .role(Role::Button)
-                    .aria_description(name)
-                    .text_size(px(FONT_S + 1.))
-                    .text_color(rgb(ACCENT))
-                    .on_click(move |_, window, cx| {
-                        window.focus(&click_focus, cx);
-                        click_state.update(cx, |s, cx| {
-                            s.recording = true;
-                            s.held = Default::default();
-                            cx.notify();
-                        });
-                    })
-                    .on_modifiers_changed(move |e, _, cx| {
-                        mods_state.update(cx, |s, cx| {
-                            if s.recording {
-                                s.held = e.modifiers;
-                                cx.notify();
-                            }
-                        })
-                    })
-                    .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                        let k = &e.keystroke;
-                        let plain = !k.modifiers.modified();
-                        if !key_state.read(cx).recording {
-                            if plain && matches!(k.key.as_str(), "space" | "enter") {
-                                key_state.update(cx, |s, cx| {
-                                    s.recording = true;
-                                    cx.notify();
-                                });
-                                cx.stop_propagation();
-                            }
-                            return;
-                        }
-                        cx.stop_propagation();
-                        // Escape gives up; Backspace and Delete record nothing, which adds nothing.
-                        let chord = if plain && matches!(k.key.as_str(), "escape" | "backspace" | "delete") {
-                            Some(String::new())
-                        } else {
-                            shortcut_name(k)
-                        };
-                        let Some(chord) = chord else { return };
-                        key_state.update(cx, |s, cx| {
-                            s.recording = false;
-                            cx.notify();
-                        });
-                        if !chord.is_empty() && !all.contains(&chord) {
-                            let mut next = all.clone();
-                            next.push(chord);
-                            record(next.join(", "), window, cx);
-                        }
-                    })
-                    .child(label),
-            )
+            let label: SharedString = match recording {
+                Some((_, "")) => "Press shortcut...".into(),
+                Some((_, held)) => format!("{held}+...").into(),
+                None if n == 0 => "+ Add shortcut".into(),
+                None => "+ Add alternative".into(),
+            };
+            let add = div()
+                .id("add")
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .role(Role::Button)
+                .aria_description(name)
+                .text_size(px(FONT_S + 1.))
+                .text_color(rgb(ACCENT))
+                .on_click(move |_, window, cx| on_add(window, cx));
+            d.child(match recording {
+                // 2 px border inside the box: the text stays where the idle one was.
+                Some((focus, _)) => add.track_focus(focus).w(px(150.)).bg(alpha(ACCENT, 0.16)).border_2().border_color(rgb(ACCENT)),
+                None => add.px(px(13.)).border_1().border_color(ACCENT_55).hover(|s| s.bg(ACCENT_10)),
+            }
+            .child(label))
         })
 }
 
@@ -1670,48 +1545,6 @@ mod tests {
         cx.simulate_mouse_down(at(60., 45.), MouseButton::Left, none);
         cx.simulate_mouse_up(at(60., 45.), MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |v, _| v.heard), 1.);
-    }
-
-    struct Keys {
-        list: String,
-    }
-
-    impl Render for Keys {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let hear = cx.listener(|this, list: &String, _, cx| {
-                this.list = list.clone();
-                cx.notify();
-            });
-            div().size_full().child(shortcut_list("keys", &self.list, "Region").on_change(move |l, w, cx| hear(&l, w, cx)))
-        }
-    }
-
-    // With no binding the add button is the first thing in the window.
-    #[gpui::test]
-    fn shortcut_list_records_a_chord_in_place(cx: &mut gpui::TestAppContext) {
-        use gpui::{Modifiers, point};
-        let (view, cx) = cx.add_window_view(|_, _| Keys { list: String::new() });
-        let add = point(px(20.), px(16.));
-        let list = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.list.clone());
-        // Not listening yet: a key is not a shortcut.
-        cx.simulate_keystrokes("ctrl-k");
-        cx.simulate_click(add, Modifiers::default());
-        cx.simulate_keystrokes("escape");
-        cx.simulate_keystrokes("ctrl-k");
-        assert_eq!(list(cx), "");
-        cx.simulate_click(add, Modifiers::default());
-        cx.simulate_keystrokes("ctrl-shift-k");
-        assert_eq!(list(cx), "Ctrl+Shift+K");
-    }
-
-    #[test]
-    fn a_chord_is_named_the_way_the_settings_store_it() {
-        let name = |k: &'static str| shortcut_name(&gpui::Keystroke::parse(k).unwrap());
-        assert_eq!(name("ctrl-shift-alt-super-s").unwrap(), "Ctrl+Shift+Alt+Meta+S");
-        assert_eq!(name("super-shift-!").unwrap(), "Shift+Meta+1");
-        assert_eq!(name("f5").unwrap(), "F5");
-        assert_eq!(name("ctrl-pagedown").unwrap(), "Ctrl+PgDown");
-        assert_eq!(name("alt-enter").unwrap(), "Alt+Return");
     }
 
     #[test]

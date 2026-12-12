@@ -29,6 +29,13 @@ pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, it
 
 fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
     let w = item.width;
+    let at = match item.angle {
+        a if a != 0. && item.can_rotate() => {
+            let c = item.center();
+            at.pre_concat(Transform::from_rotate_at(a, c[0], c[1]))
+        }
+        _ => at,
+    };
     let round = Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
     let paint = paint(item.color);
     match &item.shape {
@@ -111,6 +118,14 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             // below the centre.
             let size = r.floor();
             text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
+        }
+        Shape::Image { a, b, picture } => {
+            let (pw, ph) = picture.size();
+            if let (Some(r), Some(src)) = (box_of(*a, *b), sk::PixmapRef::from_bytes(picture.data(), pw, ph)) {
+                let fit = Transform::from_row(r.width() / pw as f32, 0., 0., r.height() / ph as f32, r.left(), r.top());
+                let paint = sk::PixmapPaint { quality: sk::FilterQuality::Bilinear, ..Default::default() };
+                pixmap.draw_pixmap(0, 0, src, &paint, at.pre_concat(fit), None);
+            }
         }
         Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Erase(..) => {}
     }
@@ -219,7 +234,7 @@ fn rounded_rect(r: sk::Rect, radius: f32, tail: Option<[Point; 3]>) -> Option<sk
     p.finish()
 }
 
-fn premultiply(rgba: &mut [u8]) {
+pub(crate) fn premultiply(rgba: &mut [u8]) {
     for p in rgba.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] < 255) {
         for c in 0..3 {
             p[c] = ((p[c] as u32 * p[3] as u32 + 127) / 255) as u8;
@@ -356,7 +371,7 @@ mod tests {
 
     #[test]
     fn step_marker_has_a_ring_and_a_number() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add_step([60., 60.], DEFAULT_COLOR);
         let img = drawn(a.items(), [0., 0.]);
         let r = step_radius(crate::SIZE);
@@ -540,6 +555,23 @@ mod tests {
         }
         assert_eq!(px(&img, 60, 90)[0], 10, "outside the box nothing changes");
         assert_eq!(px(&img, 30, 60)[0], 90);
+    }
+
+    #[test]
+    fn a_picture_fills_its_box_and_turns_with_it() {
+        let picture = std::sync::Arc::new(crate::Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap());
+        assert!(crate::Picture::new(2, 2, vec![0; 4]).is_none());
+        let mut pic = item(Shape::Image { a: [20., 40.], b: [80., 60.], picture }, 1.);
+        let img = drawn(std::slice::from_ref(&pic), [0., 0.]);
+        assert_eq!((px(&img, 25, 50), px(&img, 75, 50), px(&img, 50, 30)), ([255, 0, 0, 255], [0, 0, 255, 255], [255; 4]));
+        // A quarter turn clockwise about (50, 50): the red left half is now on top.
+        pic.angle = 90.;
+        let img = drawn(&[pic], [0., 0.]);
+        assert_eq!((px(&img, 50, 25), px(&img, 50, 75), px(&img, 25, 50)), ([255, 0, 0, 255], [0, 0, 255, 255], [255; 4]));
+        let mut rect = item(Shape::Rect([20., 45.], [80., 55.]), 2.);
+        rect.angle = 90.;
+        let img = drawn(&[rect], [0., 0.]);
+        assert!(px(&img, 50, 20)[0] > 200 && px(&img, 20, 50) == [255; 4]);
     }
 
     #[test]

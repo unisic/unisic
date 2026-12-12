@@ -2,9 +2,42 @@
 // Geometria zawsze z galezi `compact` QML, jak na Capture.
 const COMPACT: bool = true;
 
+mod border;
+pub mod cli;
+pub mod session;
+
 use page_capture::{Art, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px};
+use session::{Kind, Request};
+use unisic_record::{Options, Output, Phase, source::Backend};
+
+/// UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
+/// recording when the page opens; the seconds replace the page's duration limit.
+fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
+    let spec = std::env::var("UNISIC_GPUI_RECORD").ok()?;
+    let parsed = (|| {
+        let mut parts = spec.split(':');
+        let gif = match parts.next()? {
+            "gif" => true,
+            "video" => false,
+            _ => return None,
+        };
+        let kind = match parts.next()? {
+            "screen" => Kind::Screen,
+            "region" => Kind::Region,
+            "window" => Kind::Window,
+            _ => return None,
+        };
+        let secs = parts.next().map(|s| s.parse().ok()).unwrap_or(Some(0))?;
+        let backend = parts.next().map_or(Some(Backend::Auto), Backend::parse)?;
+        Some((gif, kind, (secs > 0).then_some(secs), backend))
+    })();
+    if parsed.is_none() {
+        eprintln!("UNISIC_GPUI_RECORD: want gif|video:screen|region|window[:seconds[:source]], got {spec:?}");
+    }
+    parsed
+}
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 // The UComboBox and UValueCombo lists of RecordPage.qml.
@@ -40,11 +73,72 @@ const GIFS: [(&str, &str, &str); 5] = [
 
 pub struct RecordPage {
     strip_top: [f32; 1],
+    /// What the last recording ended with: the saved file, or why there is none.
+    note: Option<Result<SharedString, SharedString>>,
+    dev: Option<(bool, Kind, Option<u32>, Backend)>,
 }
 
 impl RecordPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { strip_top: [0.] }
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let session = session::session(cx);
+        cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        Self { strip_top: [0.], note: None, dev: dev_request() }
+    }
+
+    /// The recording settings as the recorder takes them.
+    fn options(cx: &Context<Self>) -> Options {
+        let int = |name| settings::int(cx, name).max(0) as u32;
+        Options {
+            gif_fps: int("gifFps"),
+            gif_quality: int("gifQuality"),
+            gif_max_secs: int("gifMaxDurationSec"),
+            video_fps: int("videoFps"),
+            video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
+            video_quality_percent: int("videoQualityPercent"),
+            video_max_secs: int("videoMaxDurationSec"),
+            include_cursor: settings::flag(cx, "includeCursor"),
+        }
+    }
+
+    fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
+        let mut options = Self::options(cx);
+        let output = if settings::int(cx, "recordPageMode") == 1 { Output::Gif } else { options.video_format };
+        if let Some(secs) = limit {
+            (options.gif_max_secs, options.video_max_secs) = (secs, secs);
+        }
+        self.note = None;
+        let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
+        let page = cx.weak_entity();
+        session::start(request, Some(window.window_handle()), cx, move |ended, cx| {
+            let note = match ended {
+                Ok(Some(done)) => {
+                    eprintln!(
+                        "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes",
+                        done.path.display(),
+                        done.width,
+                        done.height,
+                        done.frames,
+                        done.duration.as_secs_f64(),
+                        done.bytes
+                    );
+                    let name = done.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    Some(Ok(match done.note {
+                        Some(why) => format!("Saved {name} ({why})."),
+                        None => format!("Saved {name}."),
+                    }
+                    .into()))
+                }
+                Ok(None) => None,
+                Err(e) => {
+                    eprintln!("unisic-gpui: recording: {e}");
+                    Some(Err(e.into()))
+                }
+            };
+            let _ = page.update(cx, |page, cx| {
+                page.note = note;
+                cx.notify();
+            });
+        });
     }
 
     // A switch over the bool setting `name`.
@@ -66,8 +160,14 @@ fn fps(id: &'static str, name: &'static str, cx: &mut Context<RecordPage>) -> im
 
 impl Render for RecordPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((gif, kind, limit, backend)) = self.dev.take() {
+            settings::set(cx, "recordPageMode", gif as i32);
+            cx.defer_in(window, move |this, window, cx| this.record(kind, limit, backend, window, cx));
+        }
         // The mode lives in the settings (recordPageMode), so it is the same after a restart.
         let gif = settings::int(cx, "recordPageMode") == 1;
+        let status = session::status(cx);
+        let idle = status.is_none();
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
         // Zrodla trzy w rzedzie albo jedno pod drugim, sterowanie zawsze w trzech kolumnach, jak w QML.
@@ -86,18 +186,27 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(txt(13.).text_color(TEXT_SECONDARY).child(if gif {
-                        "Press Screen or Region to start recording an optimized .gif."
-                    } else {
-                        "Press Screen, Region or Window to start recording to a video file."
-                    })),
+                    .child(match &self.note {
+                        Some(Err(why)) => txt(13.).text_color(rgb(DANGER)).child(why.clone()),
+                        Some(Ok(saved)) => txt(13.).text_color(TEXT_SECONDARY).child(saved.clone()),
+                        None => txt(13.).text_color(TEXT_SECONDARY).child(if gif {
+                            "Press Screen or Region to start recording an optimized .gif."
+                        } else {
+                            "Press Screen, Region or Window to start recording to a video file."
+                        }),
+                    }),
             )
             .child(
                 segmented(
                     "mode",
                     &["Video", "GIF"],
                     Some(gif as usize),
-                    |ix: &usize, _, cx| settings::set(cx, "recordPageMode", *ix as i32),
+                    |ix: &usize, _, cx| {
+                        // The mode names what the running recording saves; it stays put until that ends.
+                        if session::status(cx).is_none() {
+                            settings::set(cx, "recordPageMode", *ix as i32);
+                        }
+                    },
                 )
                 .aria_label("Recording mode")
                 .w(px(180.))
@@ -115,7 +224,7 @@ impl Render for RecordPage {
                     hotkey: settings::keys(cx, if gif { "hotkeyGifScreen" } else { "hotkeyRecordScreen" }),
                     bindable: true,
                     sub_lines: 2,
-                    enabled: true,
+                    enabled: idle,
                 },
             ),
             (
@@ -127,7 +236,7 @@ impl Render for RecordPage {
                     hotkey: settings::keys(cx, if gif { "hotkeyGif" } else { "hotkeyRecord" }),
                     bindable: true,
                     sub_lines: 2,
-                    enabled: true,
+                    enabled: idle,
                 },
             ),
             (
@@ -140,18 +249,42 @@ impl Render for RecordPage {
                     hotkey: if gif { vec![] } else { settings::keys(cx, "hotkeyRecordWindow") },
                     bindable: !gif,
                     sub_lines: 2,
-                    enabled: !gif,
+                    enabled: !gif && idle,
                 },
             ),
         ]
         .map(|(id, art, t)| {
-            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT)
+            let enabled = t.enabled;
+            let tile = source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT);
+            let kind = match id {
+                "screen" => Kind::Screen,
+                "region" => Kind::Region,
+                _ => Kind::Window,
+            };
+            if enabled {
+                tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.record(kind, None, Backend::Auto, window, cx)))
+            } else {
+                tile
+            }
         });
 
-        // Bez nagrywania pauza i stop nie maja czego dotyczyc, wiec sa wylaczone.
+        // Without a recording pause and stop have nothing to act on, so they are disabled.
+        let phase = status.map(|s| s.phase);
+        let live = matches!(phase, Some(Phase::Recording | Phase::Paused));
+        let paused = phase == Some(Phase::Paused);
+        let secs = status.map_or(0, |s| s.elapsed.as_secs());
+        let clock = format!("{:02}:{:02}", secs / 60, secs % 60);
+        let pause_sub = match phase {
+            None | Some(Phase::Done) => "Not recording".to_string(),
+            Some(Phase::Starting) => "Starting".into(),
+            Some(Phase::Recording) => format!("Recording {clock}"),
+            Some(Phase::Paused) => format!("Paused at {clock}"),
+            Some(Phase::Encoding) => "Saving the file".into(),
+        };
         let controls = [
-            ("pause", "pause", rgb(ACCENT), "Pause", "Not recording".to_owned(), "hotkeyPauseRecording", false),
-            ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_owned(), "", false),
+            ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, "hotkeyPauseRecording", live),
+            ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), "", live),
+            // shortcut: the replay buffer is not ported, so its tile is off; enable it with the clips work.
             (
                 "replay",
                 "media-record",
@@ -159,12 +292,17 @@ impl Render for RecordPage {
                 "Start replay",
                 format!("Last {} s, always a video", settings::int(cx, "instantReplaySeconds")),
                 "hotkeyInstantReplay",
-                true,
+                false,
             ),
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
             let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled };
-            action_tile(id, t, cell_w, COMPACT, window)
+            let tile = action_tile(id, t, cell_w, COMPACT, window);
+            match id {
+                "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
+                "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
+                _ => tile,
+            }
         });
 
         let recent = (if gif { GIFS } else { VIDEOS }).map(|(name, meta, badge)| Recent {
@@ -253,14 +391,12 @@ impl Render for RecordPage {
                     .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            more.child(Self::switch_row(
-                "system-audio",
-                "Record system audio",
-                "",
-                "recordSystemAudio",
-                cx,
-            ))
-            .child(Self::switch_row("mic", "Record microphone", "", "recordMicrophone", cx))
+            // shortcut: no audio is recorded yet, so its switches are off and disabled; wire them with the audio capture.
+            let off = |id: &'static str, label: &'static str, sub: &'static str| {
+                disabled(inspector_row(label, sub, mini_switch_inert(id, false).aria_label(label)), 0.5)
+            };
+            more.child(off("system-audio", "Record system audio", ""))
+            .child(off("mic", "Record microphone", ""))
             // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
             .child(labeled(
                 "Application audio only",
@@ -268,12 +404,10 @@ impl Render for RecordPage {
                     .text_color(TEXT_TERTIARY)
                     .child("No application is playing audio. Start playback and it appears here."),
             ))
-            .child(Self::switch_row(
+            .child(off(
                 "tracks",
                 "Separate audio tracks",
                 "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
-                "separateAudioTracks",
-                cx,
             ))
             .child(inspector_row(
                 "Replay length",

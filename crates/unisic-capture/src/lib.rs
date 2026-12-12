@@ -88,6 +88,11 @@ impl AreaGrabber {
     pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
         self.0.grab(rect)
     }
+
+    /// The same with the pointer drawn in, for a recording's frames.
+    pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
+        self.0.grab_with_cursor(rect)
+    }
 }
 
 /// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic; UNISIC_GPUI_PICTURES

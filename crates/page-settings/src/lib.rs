@@ -19,6 +19,7 @@ use unisic_kit::{
     theme::*,
 };
 use unisic_settings::{DEFS, Kind, Settings, themes};
+use unisic_shell::{Action, Shell, autostart, dialogs, hotkeys, tray};
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -64,8 +65,12 @@ enum Ctl {
     Labeled(&'static [&'static str], usize, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
     Note(Tint),
-    // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
-    Keys,
+    // Pod karta: UShortcutList z HotkeyRow; skroty akcji trzyma unisic_shell.
+    Keys(Action),
+    // Przelacznik opcji powloki (unisic_shell::Options), nie lokalny.
+    Shell(ShellOpt),
+    // Objasnienie zalezne od tego, czym pulpit wiaze skroty.
+    HotkeyNote,
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
     Bare(&'static Ctl),
     // Jak Bare, ale kontrolka przy prawej krawedzi (anchors.right).
@@ -105,8 +110,6 @@ enum Bind {
     Level(&'static str),
     // Field or path row: the text.
     Text(&'static str),
-    // Shortcut list: the bindings, "A+B, C".
-    Keys(&'static str),
     // Colour dots: "#RRGGBB".
     Color(&'static str),
 }
@@ -118,7 +121,7 @@ impl Bind {
             Bind::Theme => Some("themeName"),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
-            Bind::Level(n) | Bind::Text(n) | Bind::Keys(n) | Bind::Color(n) => Some(n),
+            Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
         }
     }
 }
@@ -176,6 +179,12 @@ fn holds(cond: &str, s: &Settings) -> bool {
         let on = flag(s, name) || !text(s, name).trim().is_empty();
         on != c.starts_with('!')
     })
+}
+
+#[derive(Clone, Copy)]
+enum ShellOpt {
+    CloseToTray,
+    Autostart,
 }
 
 #[derive(Clone, Copy)]
@@ -263,6 +272,8 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
+    dev_record: bool,
 }
 
 // shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
@@ -321,6 +332,7 @@ impl SettingsPage {
             searches: 0,
             found: None,
             notice: None,
+            dev_record: true,
         }
     }
 
@@ -641,6 +653,15 @@ impl SettingsPage {
             }
             Ctl::Tiles => return self.tray_tiles(key, cx).into_any_element(),
             Ctl::TrayMenu => return self.tray_menu(key, cx).into_any_element(),
+            Ctl::HotkeyNote => {
+                let how = match cx.try_global::<Shell>().map(|s| s.hotkeys.backend) {
+                    Some(hotkeys::Backend::KGlobalAccel) => "Registered through KDE global shortcuts (KGlobalAccel).",
+                    Some(hotkeys::Backend::Portal) => "Registered through the desktop's GlobalShortcuts portal, which may ask you to confirm them.",
+                    _ => "Global hotkeys are not available in this session, so nothing here is bound.",
+                };
+                let text = format!("{how} Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.");
+                return small_text(text, TEXT_TERTIARY.rgba()).into_any_element();
+            }
             Ctl::Labeled(options, at, w) => {
                 return div()
                     .flex()
@@ -659,10 +680,6 @@ impl SettingsPage {
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
             _ => r.label.into(),
-        };
-        let keys = match r.bind {
-            Bind::Keys(n) => text(s, n),
-            _ => String::new(),
         };
         let found = self.found == Some(key);
         let detail = if warn { r.hint } else { r.help };
@@ -752,13 +769,32 @@ impl SettingsPage {
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY.rgba())))
             .when_some(
                 match r.ctl {
-                    Ctl::Keys => {
-                        let name = r.bind.setting().unwrap_or_default();
-                        Some(div().child(shortcut_list(("keys", key), &keys, r.label).on_change(move |keys, _, cx| set(cx, name, keys))))
-                    }
+                    Ctl::Keys(action) => Some(action),
                     _ => None,
                 },
-                |d, l| d.child(l.when(!on, |l| disabled(l, 0.45))),
+                |d, action| {
+                    let keys = cx.try_global::<Shell>().map(|s| &s.hotkeys);
+                    // Bez sposobu na skrot globalny wiersz zostaje, wylaczony.
+                    let on = on && keys.is_some_and(|k| k.backend != hotkeys::Backend::None);
+                    let list = keys.map_or("", |k| k.binding(action));
+                    let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
+                    let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
+                    let l = shortcut_list(
+                        ("keys", key),
+                        list,
+                        r.label,
+                        recording.map(|r| (&r.focus, r.held.as_str())),
+                        move |window, cx| hotkeys::record(action, window, cx),
+                        move |&i, _, cx| {
+                            let keys = &cx.global::<Shell>().hotkeys;
+                            keys.set(action, hotkeys::without(keys.binding(action), i));
+                        },
+                    )
+                    .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
+                    d.child(l.when(!on, |l| disabled(l, 0.45)))
+                        // Kto trzyma klawisz: w wierszu, nie w powiadomieniu przy starcie.
+                        .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
+                },
             )
             .into_any_element()
     }
@@ -772,10 +808,12 @@ impl SettingsPage {
             .bg(rgb(SURFACE_HI))
             .border_1()
             .border_color(DIVIDER)
-            .children(TRAY_MENU.iter().enumerate().map(|(i, &(entry, icon_name, label, group, locked))| {
+            .children(tray::MENU.iter().enumerate().map(|(i, &(icon_name, action, label, group))| {
                 let id = key * 32 + i;
-                let shown = locked || !listed(&settings::get(cx).hidden_tray_items(), entry);
-                let starts = i > 0 && TRAY_MENU[i - 1].3 != group;
+                let locked = group == tray::LOCKED_GROUP;
+                let hidden = cx.try_global::<Shell>().is_some_and(|s| s.options.tray_hidden.contains(&action));
+                let shown = locked || !hidden;
+                let starts = i > 0 && tray::MENU[i - 1].3 != group;
                 div()
                     .when(starts, |d| d.child(div().mx(px(SPACING_S)).my(px(SPACING_S)).h(px(1.)).bg(DIVIDER)))
                     .child(
@@ -800,10 +838,16 @@ impl SettingsPage {
                             )
                             .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
                             .when(!locked, |d| {
-                                d.hover(|d| d.bg(ACCENT_18)).cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
-                                    let hidden = toggled(&settings::get(cx).hidden_tray_items(), entry);
-                                    settings::update(cx, |s| s.set_hidden_tray_items(&hidden));
-                                }))
+                                d.hover(|d| d.bg(ACCENT_18)).cursor_pointer().on_click(move |_, _, cx| {
+                                    let Some(shell) = cx.try_global::<Shell>() else { return };
+                                    let mut options = shell.options.clone();
+                                    if hidden {
+                                        options.tray_hidden.retain(|a| *a != action);
+                                    } else {
+                                        options.tray_hidden.push(action);
+                                    }
+                                    unisic_shell::set_options(options, cx);
+                                })
                             }),
                     )
             }))
@@ -896,6 +940,26 @@ impl SettingsPage {
         let s = settings::get(cx);
         Some(match ctl {
             Ctl::None => return None,
+            Ctl::Shell(opt) => {
+                let options = cx.try_global::<Shell>().map(|s| s.options.clone());
+                let checked = options.as_ref().is_some_and(|o| match opt {
+                    ShellOpt::CloseToTray => o.close_to_tray,
+                    ShellOpt::Autostart => o.autostart,
+                });
+                // Nie na tym systemie: przelacznik zostaje, wylaczony.
+                let can = options.is_some() && (matches!(opt, ShellOpt::CloseToTray) || autostart::SUPPORTED);
+                let sw = switch(("switch", key), checked).when(live && can, |d| {
+                    d.on_click(move |_, _, cx| {
+                        let mut options = cx.global::<Shell>().options.clone();
+                        match opt {
+                            ShellOpt::CloseToTray => options.close_to_tray = !checked,
+                            ShellOpt::Autostart => options.autostart = !checked,
+                        }
+                        unisic_shell::set_options(options, cx);
+                    })
+                });
+                if can { sw.into_any_element() } else { disabled(div().child(sw), 0.5).into_any_element() }
+            }
             Ctl::Switch(default) => {
                 let checked = match bind {
                     Bind::Flag(n) => flag(s, n),
@@ -953,6 +1017,10 @@ impl SettingsPage {
                         }
                     })
                 })
+                // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
+                .when(text == "Apply hotkeys", |b| b.on_click(|_, _, cx| cx.global::<Shell>().hotkeys.apply_all()))
+                .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
+                .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
@@ -1083,6 +1151,9 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.dev_record) {
+            window.defer(cx, hotkeys::dev_record);
+        }
         let compact = page_size(window).1 < 760.;
         div()
             .size_full()
@@ -1150,7 +1221,7 @@ const STACK_AT: f32 = (655. - SPACING_M) / 2.;
 // Nominalna szerokosc kontrolki; przyciski szacowane po 7 px na znak.
 fn ctl_width(ctl: Ctl) -> f32 {
     match ctl {
-        Ctl::Switch(_) => 50.,
+        Ctl::Switch(_) | Ctl::Shell(_) => 50.,
         Ctl::Combo(_, _, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) => ctl_width(*c),
@@ -1370,14 +1441,14 @@ const GENERAL: &[Group] = &[
                 "line-tray",
                 "Closing the window minimizes to tray",
                 "Close button hides to the tray instead of quitting.",
-                Ctl::Switch(true),
+                Ctl::Shell(ShellOpt::CloseToTray),
             )
             .more().set(Bind::Flag("minimizeToTrayOnClose")),
             row(
                 "line-power",
                 "Start at login (minimized to tray)",
                 "Launches Unisic automatically when you log in.",
-                Ctl::Switch(false),
+                Ctl::Shell(ShellOpt::Autostart),
             )
             .more(),
         ],
@@ -1633,9 +1704,9 @@ const CLIPS: &[Group] = &[
                 "line-save",
                 "Save clip",
                 "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyInstantReplay")),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys).set(Bind::Keys("hotkeyReplayToggle")),
+                Ctl::Keys(Action::InstantReplay),
+            ),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
         ],
     },
     Group {
@@ -2189,40 +2260,11 @@ const APPEARANCE: &[Group] = &[
     },
 ];
 
-// AppContext trayEntryTable: id (w hiddenTrayItems), ikona, etykieta, grupa, zablokowany.
-const TRAY_MENU: &[(&str, &str, &str, u8, bool)] = &[
-    ("region", "region", "Capture region", 0, false),
-    ("full-screen", "monitor", "Capture full screen", 0, false),
-    ("screen-under-cursor", "monitor", "Capture screen under cursor", 0, false),
-    ("monitor-pick", "monitor", "Capture monitor", 0, false),
-    ("window", "window", "Capture window", 0, false),
-    ("scroll", "chevron-down", "Capture scrolling region", 0, false),
-    ("recapture", "region", "Re-capture last region", 0, false),
-    ("measure", "measure", "Measure", 0, false),
-    ("ocr", "ocr", "Select text…", 0, false),
-    ("video-region", "media-record", "Record video (region)", 1, false),
-    ("video-screen", "media-record", "Record video (full screen)", 1, false),
-    ("video-window", "media-record", "Record video (window)", 1, false),
-    ("gif-region", "gif", "Record GIF (region)", 1, false),
-    ("gif-screen", "gif", "Record GIF (full screen)", 1, false),
-    ("replay-start", "media-record", "Start instant replay", 1, false),
-    ("replay-save", "document-save", "Save instant replay", 1, false),
-    ("stop-recording", "stop", "Stop recording", 1, false),
-    ("copy-last", "content-copy", "Copy last capture", 2, false),
-    ("upload-file", "upload-cloud", "Upload a file…", 2, false),
-    ("upload-clipboard", "document-send", "Upload clipboard", 2, false),
-    ("qr-clipboard", "view-preview", "QR code of copied text", 2, false),
-    ("open", "monitor", "Open Unisic", 4, true),
-    ("quit", "close", "Quit", 4, true),
-];
-
 const HOTKEYS: &[Group] = &[
     Group {
         title: "Global hotkeys",
         rows: &[
-            note(
-                "Registered through KDE global shortcuts (KGlobalAccel). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.",
-            ),
+            row("", "", "", Ctl::HotkeyNote),
             row("", "", "", Ctl::End(&Ctl::Button("Apply hotkeys", "", Variant::Filled, 0.))),
             note(
                 "Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.",
@@ -2232,67 +2274,67 @@ const HOTKEYS: &[Group] = &[
     Group {
         title: "Screenshots",
         rows: &[
-            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys).more().set(Bind::Keys("hotkeyFullScreen")),
-            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys).more().set(Bind::Keys("hotkeyRegion")),
+            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys(Action::CaptureFullscreen)).more(),
+            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys(Action::CaptureRegion)).more(),
             row(
                 "line-scroll",
                 "Scrolling region",
                 "Hotkey: capture a scrolling region (long screenshot).",
-                Ctl::Keys,
+                Ctl::Keys(Action::CaptureScroll),
             )
-            .more().set(Bind::Keys("hotkeyScroll")),
-            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys).more().set(Bind::Keys("hotkeyWindow")),
+            .more(),
+            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys(Action::CaptureWindow)).more(),
             row(
                 "line-text-scan",
                 "OCR region (copy text)",
                 "Hotkey: select a region, its text lands in the clipboard.",
-                Ctl::Keys,
+                Ctl::Keys(Action::OcrRegion),
             )
-            .more().set(Bind::Keys("hotkeyOcr")),
+            .more(),
             row(
                 "line-copy",
                 "Copy last capture",
                 "Hotkey: puts the most recent screenshot back on the clipboard.",
-                Ctl::Keys,
+                Ctl::Keys(Action::CopyLast),
             )
-            .more().set(Bind::Keys("hotkeyCopyLast")),
+            .more(),
             row(
                 "line-ruler",
                 "Measure",
                 "Hotkey: select a region and measure distances and angles in it.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyMeasure")),
+                Ctl::Keys(Action::Measure),
+            ),
         ],
     },
     Group {
         title: "Recording",
         rows: &[
-            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys).more().set(Bind::Keys("hotkeyRecord")),
-            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys).more().set(Bind::Keys("hotkeyGif")),
+            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys(Action::RecordVideo)).more(),
+            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys(Action::RecordGif)).more(),
             row(
                 "line-monitor",
                 "Video of the full screen",
                 "Hotkey: start or stop a video of the whole screen.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyRecordScreen")),
+                Ctl::Keys(Action::RecordScreen),
+            ),
             row(
                 "line-monitor",
                 "GIF of the full screen",
                 "Hotkey: start or stop a GIF of the whole screen.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyGifScreen")),
+                Ctl::Keys(Action::GifScreen),
+            ),
             row(
                 "line-window",
                 "Video of a window",
                 "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyRecordWindow")),
+                Ctl::Keys(Action::RecordWindow),
+            ),
             row(
                 "line-pause",
                 "Pause or resume recording",
                 "Hotkey: pause the running recording, or resume it.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyPauseRecording")),
+                Ctl::Keys(Action::PauseRecording),
+            ),
         ],
     },
     Group {
@@ -2302,16 +2344,16 @@ const HOTKEYS: &[Group] = &[
                 "line-save",
                 "Save clip",
                 "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys,
+                Ctl::Keys(Action::InstantReplay),
             )
-            .more().set(Bind::Keys("hotkeyInstantReplay")),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys).set(Bind::Keys("hotkeyReplayToggle")),
+            .more(),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
             row(
                 "line-cut",
                 "Open in the clip editor",
                 "Hotkey: pick a recording and cut it in the clip editor.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyTrimVideo")),
+                Ctl::Keys(Action::TrimVideo),
+            ),
         ],
     },
     Group {
@@ -2321,21 +2363,21 @@ const HOTKEYS: &[Group] = &[
                 "line-pencil",
                 "Edit an image",
                 "Hotkey: pick an image file and open it in the editor.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyEditImage")),
-            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys).set(Bind::Keys("hotkeyUploadFile")),
+                Ctl::Keys(Action::EditImage),
+            ),
+            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys(Action::UploadFile)),
             row(
                 "line-clipboard",
                 "Upload clipboard",
                 "Hotkey: upload the copied file, image or text.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyUploadClipboard")),
+                Ctl::Keys(Action::UploadClipboard),
+            ),
             row(
                 "line-qr",
                 "QR code of copied text",
                 "Hotkey: show the copied text as a QR code.",
-                Ctl::Keys,
-            ).set(Bind::Keys("hotkeyQrClipboard")),
+                Ctl::Keys(Action::QrClipboard),
+            ),
         ],
     },
     Group {
@@ -2444,7 +2486,7 @@ mod tests {
                 Bind::Index(n) => matches!(kind(n), &Kind::Int(_, 0, hi) if hi as usize + 1 == combo.unwrap().len()),
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
-                Bind::Shown(n, _) | Bind::Text(n) | Bind::Keys(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
+                Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
                 Bind::Theme | Bind::FileName => true,
             };
             assert!(ok, "{}", r.label);
@@ -2459,7 +2501,7 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(bound > 150, "{bound}");
+        assert!(bound > 130, "{bound}");
         for r in rows() {
             for c in r.needs.split(',').chain(r.live.split(',')).filter(|c| !c.is_empty()) {
                 let name = c.trim_start_matches('!').split('=').next().unwrap();

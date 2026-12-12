@@ -10,7 +10,8 @@ use gpui::{
 };
 use gpui_platform::application;
 use pages::Page;
-use std::borrow::Cow;
+use std::{borrow::Cow, path::{Path, PathBuf}};
+use unisic_capture::Target;
 use unisic_kit::{kit, theme::*};
 
 actions!(
@@ -313,7 +314,69 @@ impl Render for Unisic {
     }
 }
 
+const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window] --output <path>";
+
+/// No arguments opens the window; a capture flag takes one shot to --output and exits.
+fn parse_cli(args: &[String]) -> Result<Option<(Target, PathBuf)>, String> {
+    if args.is_empty() {
+        return Ok(None);
+    }
+    let (mut target, mut output) = (None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let t = match arg.as_str() {
+            "--fullscreen" => Target::FullScreen,
+            "--window" => Target::ActiveWindow,
+            "--output" => {
+                output = Some(args.next().ok_or("--output needs a path")?.into());
+                continue;
+            }
+            other => return Err(format!("unknown argument {other:?}")),
+        };
+        if target.replace(t).is_some() {
+            return Err("pick one of --fullscreen and --window".into());
+        }
+    }
+    match (target, output) {
+        (Some(target), Some(output)) => Ok(Some((target, output))),
+        (Some(_), None) => Err("--output <path> is required".into()),
+        (None, _) => Err("--output needs --fullscreen or --window".into()),
+    }
+}
+
+fn cli_capture(target: Target, output: &Path) -> i32 {
+    let saved = unisic_capture::capture(target)
+        .map_err(|e| e.to_string())
+        .and_then(|image| unisic_capture::save_png(&image, output).map_err(|e| format!("{}: {e}", output.display())));
+    match saved {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("unisic-gpui: {e}");
+            1
+        }
+    }
+}
+
+fn install_desktop_file() {
+    match unisic_capture::ensure_desktop_file() {
+        Ok(Some(path)) => eprintln!("installed {} (lets KWin take screenshots silently)", path.display()),
+        Ok(None) => {}
+        Err(e) => eprintln!("unisic-gpui: desktop file for KWin capture: {e}"),
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = parse_cli(&args).unwrap_or_else(|e| {
+        eprintln!("unisic-gpui: {e}\n{USAGE}");
+        std::process::exit(2)
+    });
+    if let Some((target, output)) = cli {
+        install_desktop_file();
+        std::process::exit(cli_capture(target, &output));
+    }
+    // A first run waits on kbuildsycoca6 for a second or two; the window need not.
+    std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).run(|cx: &mut App| {
         cx.bind_keys([
             KeyBinding::new("ctrl-1", ShowCapture, None),
@@ -374,4 +437,25 @@ fn main() {
         .detach_and_log_err(cx);
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Option<(Target, PathBuf)>, String> {
+        parse_cli(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn cli() {
+        assert_eq!(parse(&[]), Ok(None));
+        assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), Ok(Some((Target::FullScreen, "/tmp/a.png".into()))));
+        assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Target::ActiveWindow, "b.png".into()))));
+        assert!(parse(&["--fullscreen"]).is_err());
+        assert!(parse(&["--output", "a.png"]).is_err());
+        assert!(parse(&["--fullscreen", "--output"]).is_err());
+        assert!(parse(&["--fullscreen", "--window", "--output", "a.png"]).is_err());
+        assert!(parse(&["--region", "--output", "a.png"]).is_err());
+    }
 }

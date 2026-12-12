@@ -17,6 +17,7 @@ edition.workspace = true
 gpui.workspace = true
 gpui_platform = { version = "0.3.0", features = ["wayland"] }
 unisic-kit = { path = "crates/unisic-kit" }
+unisic-capture = { path = "crates/unisic-capture" }
 page-capture = { path = "crates/page-capture" }
 page-record = { path = "crates/page-record" }
 page-clips = { path = "crates/page-clips" }

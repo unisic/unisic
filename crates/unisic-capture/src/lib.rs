@@ -2,6 +2,7 @@
 // the original's order. Everything here blocks; call it off the UI thread.
 
 mod pixels;
+pub mod stitch;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

@@ -212,13 +212,19 @@ pub fn modifiers_changed(modifiers: &gpui::Modifiers, window: &mut gpui::Window,
 
 /// UNISIC_GPUI_RECORD="capture-region=super-shift-f9": starts that row's recorder and
 /// presses the chord inside the app, since a test cannot press keys on the desktop.
+/// "capture-region=" only starts the recorder.
 pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
     // Leaked once per run: gpui parses keystrokes only from 'static text.
     let Ok(spec) = std::env::var("UNISIC_GPUI_RECORD").map(|s| &*s.leak()) else { return };
-    let parsed = spec.split_once('=').and_then(|(id, key)| Some((Action::from_id(id)?, gpui::Keystroke::parse(key).ok()?)));
-    let Some((action, keystroke)) = parsed else { return eprintln!("UNISIC_GPUI_RECORD: expected <action id>=<gpui keystroke>, got {spec:?}") };
+    let parsed = spec.split_once('=').and_then(|(id, key)| Some((Action::from_id(id)?, key)));
+    let Some((action, key)) = parsed else { return eprintln!("UNISIC_GPUI_RECORD: expected <action id>=<gpui keystroke>, got {spec:?}") };
     record(action, window, cx);
-    window.dispatch_keystroke(keystroke, cx);
+    // No keystroke leaves the recorder listening, to look at.
+    match gpui::Keystroke::parse(key) {
+        Ok(keystroke) => drop(window.dispatch_keystroke(keystroke, cx)),
+        Err(_) if key.is_empty() => {}
+        Err(e) => eprintln!("UNISIC_GPUI_RECORD: {e}"),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -277,8 +283,9 @@ mod linux {
     }
 
     /// KGlobalAccel's canonical id: component, action, and their display names.
-    fn id(action: Action) -> [&'static str; 4] {
-        [COMPONENT, action.id(), COMPONENT_FRIENDLY, action.label()]
+    // A Vec: an array would go out as a struct (ssss), the daemon wants a list (as).
+    fn id(action: Action) -> Vec<&'static str> {
+        vec![COMPONENT, action.id(), COMPONENT_FRIENDLY, action.label()]
     }
 
     fn kga_keys(bus: &Connection, method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Result<Vec<i32>, String> {

@@ -26,6 +26,11 @@ use unisic_record::{
 pub fn init(cx: &mut gpui::App) {
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
     page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| page_edit::open::show_toast(e, cx)), cx);
+    // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
+    unisic_kit::kit::set_recent_open(|file, cx| page_edit::open::open_path(file.into(), cx), cx);
+    if settings::text(cx, "instantReplayAuto") == "launch" {
+        replay::start(cx);
+    }
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
         let (recording, replay) = (session::status(cx).is_some(), replay::replay(cx).read(cx).active());

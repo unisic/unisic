@@ -488,6 +488,7 @@ pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     // Dimensions only for a still: a recording's would need a demux.
     let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
     Recent {
+        file: Some(e.file.as_path().into()),
         name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
         meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
         badge,
@@ -584,6 +585,7 @@ impl Render for CapturePage {
             RECENT
                 .into_iter()
                 .map(|(name, meta, badge)| Recent {
+                    file: None,
                     name: name.into(),
                     meta: meta.into(),
                     badge: badge.into(),

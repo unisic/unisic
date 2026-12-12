@@ -85,13 +85,15 @@ pub fn start(cx: &mut App) {
         ..Audio::default()
     };
     let seconds = options.replay_secs;
+    // GifRecorder::clipDirectory: the clips' folder, else the videos', else the captures'.
+    let clips = ["clipSaveDirectory", "videoSaveDirectory"].iter().map(|name| settings::text(cx, name)).find(|d| !d.is_empty()).map(std::path::PathBuf::from);
     cx.spawn(async move |cx| {
         let started = async {
             let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
             let monitor = monitors.first().ok_or("no screen")?;
             let scale = monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64;
             let target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale };
-            let clips = unisic_capture::default_folder().ok_or("no pictures folder")?;
+            let clips = clips.or_else(unisic_capture::default_folder).ok_or("no pictures folder")?;
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
             Ok::<_, String>(Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps), Output::Replay, clips, options))
         }
@@ -177,7 +179,10 @@ pub fn save(cx: &mut App) {
             match saved {
                 Ok(path) => {
                     eprintln!("unisic-gpui: clip saved {}", path.display());
-                    show_toast(format!("Saved {}", path.display()), cx)
+                    show_toast(format!("Saved {}", path.display()), cx);
+                    if settings::flag(cx, "clipOpenReplay") {
+                        crate::trim::open(path, cx, |e, cx| show_toast(e, cx));
+                    }
                 }
                 Err(e) => show_toast(format!("Clip not saved: {e}"), cx),
             }

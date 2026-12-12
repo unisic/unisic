@@ -368,9 +368,10 @@ pub fn stop_on_signals() {
     }
 }
 
-/// Unisic_<date>_<time>.<ext> in the captures folder, the original's default name.
-pub fn default_path(output: Output) -> Result<PathBuf, String> {
-    let dir = unisic_capture::default_folder().ok_or("no pictures folder")?;
+/// Unisic_<date>_<time>.<ext>, the original's default name, in `folder` or else the
+/// captures folder.
+pub fn default_path(output: Output, folder: Option<PathBuf>) -> Result<PathBuf, String> {
+    let dir = folder.or_else(unisic_capture::default_folder).ok_or("no pictures folder")?;
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let stem = jiff::Zoned::now().strftime("Unisic_%Y-%m-%d_%H-%M-%S").to_string();
     let mut n = 0;

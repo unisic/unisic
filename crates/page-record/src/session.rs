@@ -229,9 +229,13 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             target
         }
     };
+    // Settings::videoSaveDirectory holds recordings; a GIF goes with the captures.
+    let videos = cx.update(|cx| {
+        Some(unisic_kit::settings::text(cx, "videoSaveDirectory")).filter(|d| output != Output::Gif && !d.is_empty()).map(PathBuf::from)
+    });
     let path = match path {
         Some(path) => path,
-        None => unisic_record::default_path(output)?,
+        None => unisic_record::default_path(output, videos)?,
     };
     let (cursor, fps, countdown) = (options.pointer(), options.fps(output), options.countdown_secs.min(10));
     let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);

@@ -155,6 +155,9 @@ impl Render for Preview {
         let ratio = (self.opacity - OPACITY.0) / (OPACITY.1 - OPACITY.0);
         let bar = div()
             .id("bar")
+            .role(gpui::Role::TitleBar)
+            .aria_label("Preview window bar")
+            .aria_description("Drag to move the preview")
             .h(px(BAR))
             .flex_none()
             .px(px(8.))
@@ -189,6 +192,7 @@ impl Render for Preview {
             .size(px(22.))
             .cursor(CursorStyle::ResizeUpLeftDownRight)
             .aria_label("Resize the preview")
+            .aria_description("Drag to resize; the aspect ratio is kept")
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 cx.stop_propagation();
                 window.start_window_resize(ResizeEdge::BottomRight);

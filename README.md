@@ -30,6 +30,8 @@ unisic-gpui --fullscreen --output shot.png
 unisic-gpui --window     --output shot.png
 unisic-gpui --region     --output shot.png
 unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
+unisic-gpui --monitor    --output shot.png   # the screen under the pointer
+unisic-gpui --screen DP-1 --output shot      --format webp
 ```
 
 Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
@@ -66,8 +68,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
-| After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
-| History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
+| After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossless only) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, delay, pointer in the shot, repeat last region, one-monitor scope. Editor and upload are hooks with nothing behind them; the card's link, QR, OCR, trim and upload progress wait for those |
+| History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | the same page: search, kind and Starred/Uploaded filters, selection (click, Shift, Ctrl, keyboard), stars, copy, copy as path/Markdown/HTML, open, floating preview, convert, ZIP export (the `zip` program), drag-out, trash with confirmations, follows captures made by another process. Upload, QR, OCR, print, edit and trim are drawn disabled until their ports exist; nothing records GIFs or video yet, so those entries only come from the store's API |
 | Settings | persisted, export/import | controls drawn, nothing persisted |
 | Recording, GIF, clips | yes | pages only |
 | Editor, OCR, QR, background removal | yes | page only |
@@ -135,7 +137,12 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
 capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
-captures and the history at other folders).
+captures and the history at other folders), `UNISIC_GPUI_OPTIONS="key=value;..."` (the
+after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region`, ...),
+`UNISIC_GPUI_SHOOT=fullscreen|window|region|last|monitor` (take that shot at start),
+`UNISIC_GPUI_CARD=window|<action>` (the capture card in an ordinary window, or one of
+its actions run by itself), `UNISIC_GPUI_HISTORY="select=0,2;star;menu=1;..."` (what a
+pointer or the keyboard would do on the History page, one step every half second).
 
 ## License
 

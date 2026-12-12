@@ -393,10 +393,26 @@ impl Render for Card {
                 .inset(px(5.))
                 .flex()
                 .items_center()
-                .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(ACCENT)))
-                .child(div().w(px(8.)).flex_none())
-                .child(status(w - 12. - 12. - 8. - 6. - 20., secondary, window))
-                .child(div().w(px(6.)).flex_none())
+                // The pill itself is the action: a click opens the floating preview.
+                .child(
+                    div()
+                        .id("pill")
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .role(gpui::Role::Button)
+                        .aria_label("Open the floating preview")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            if let Some((file, own)) = this.file_for_handover() {
+                                crate::preview::open_with(&file, own, cx);
+                            }
+                        }))
+                        .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(ACCENT)))
+                        .child(div().w(px(8.)).flex_none())
+                        .child(status(w - 12. - 12. - 8. - 6. - 20., secondary, window))
+                        .child(div().w(px(6.)).flex_none()),
+                )
                 .child(close(20., 10., cx)),
             "thumbnail" => div()
                 .absolute()

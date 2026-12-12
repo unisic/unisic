@@ -803,6 +803,21 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         onClicked: overlayController.startScrollCapture(overlayWindow)
                     }
+                    UIconButton {
+                        id: readTextButton
+                        visible: annotationToolsEnabled && canvas.hasSelection && overlayPurpose === "shot"
+                        activeFocusOnTab: false
+                        iconName: "ocr"
+                        iconSize: 15
+                        accessibleName: qsTr("Read text")
+                        accessibleDescription: qsTr("Open the selection in the editor to select and copy its text")
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: {
+                            if (textEditor.visible)
+                                root.commitTextBox()
+                            overlayController.confirmAndReadText(overlayWindow)
+                        }
+                    }
 
                     UButton {
                         id: captureButton

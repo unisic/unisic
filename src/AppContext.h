@@ -848,7 +848,8 @@ public:
     // historyId: the entry this capture already owns, so the upload URL updates
     // it instead of adding a second tile (0 = no entry yet).
     void uploadImage(const QImage &img, UploadDone done, quint64 historyId = 0);
-    void openEditor(const QImage &img, const QString &overwritePath = {}, quint64 historyId = 0);
+    void openEditor(const QImage &img, const QString &overwritePath = {}, quint64 historyId = 0,
+                    bool pickText = false);
     // Floating, pinnable, translucent preview of a capture. Returns false when
     // the window could not be created. `sourcePath` is the file the image came
     // from (history); the preview then offers edit/copy/upload/OCR on it.

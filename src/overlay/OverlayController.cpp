@@ -64,6 +64,7 @@ void OverlayController::begin(bool annotationTools, Purpose purpose)
     m_annotationTools = annotationTools;
     m_purpose = purpose;
     m_copyRequested = false; // never inherit a Ctrl+C from a previous session
+    m_readTextRequested = false;
     m_screens = QGuiApplication::screens().toVector();
     m_frozen.clear();
     m_frozen.resize(m_screens.size());
@@ -322,6 +323,15 @@ void OverlayController::confirmAndCopy(QQuickWindow *win)
     if (!canvas || !canvas->hasSelection())
         return;
     m_copyRequested = true;
+    confirmFromWindow(win);
+}
+
+void OverlayController::confirmAndReadText(QQuickWindow *win)
+{
+    auto *canvas = win ? win->findChild<AnnotationCanvas *>(QStringLiteral("overlayCanvas")) : nullptr;
+    if (!canvas || !canvas->hasSelection())
+        return;
+    m_readTextRequested = true;
     confirmFromWindow(win);
 }
 

@@ -1618,7 +1618,13 @@ void AppContext::captureRegionWithTool(int initialTool)
         m_overlay->pickAnnotatedImage([this, inhibited](const QImage &img) {
             m_captureInFlight = false;
             endCaptureIsolation();
-            if (!img.isNull()) {
+            if (!img.isNull() && m_overlay->takeReadTextRequested()) {
+                // Read text (#159): the shot goes to the editor's text pick
+                // only, so none of the after-capture actions run.
+                m_nextCaptureTask = {};
+                clearCliCapture(tr("Capture canceled"));
+                openEditor(img, {}, 0, true);
+            } else if (!img.isNull()) {
                 // Persist the rect for re-capture BEFORE finishCapture so a
                 // task preset that uploads/deletes still leaves the region.
                 const QRect r = m_overlay->lastRegionLogical();
@@ -5515,7 +5521,8 @@ void AppContext::uploadFromHistory(const QString &filePath, const QString &watch
         noteWatchJob(job);
 }
 
-void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId)
+void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId,
+                            bool pickText)
 {
     if (!m_engine)
         return;
@@ -5558,6 +5565,8 @@ void AppContext::openEditor(const QImage &img, const QString &overwritePath, qui
         }
         win->show();
         win->requestActivate();
+        if (pickText)
+            session->startOcrPick(); // the canvas was bound in the window's onCompleted
     } else {
         delete obj;
         session->deleteLater();

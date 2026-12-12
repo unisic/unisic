@@ -5705,6 +5705,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-log"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "jiff",
+ "libc",
+ "regex",
+]
+
+[[package]]
 name = "unisic-record"
 version = "0.1.0"
 dependencies = [
@@ -5741,6 +5751,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unisic-kit",
+ "unisic-log",
  "unisic-settings",
  "zbus 5.19.0",
 ]

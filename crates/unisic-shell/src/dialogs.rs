@@ -1,5 +1,6 @@
 // The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
-// The Welcome tour's body is in welcome.rs; both share the overlay and its keys.
+// The Welcome tour's body is in welcome.rs, the activity log's in logview.rs and the
+// release notes' in notes.rs; all share the overlay and its keys.
 
 use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
 use unisic_kit::kit::{Variant, button};
@@ -11,6 +12,10 @@ use crate::Shell;
 pub enum Dialog {
     SystemCheck,
     Welcome,
+    /// ULogViewer: General > Activity log > View log.
+    Log,
+    /// UPatchNotes: a click on the version.
+    Notes,
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
@@ -134,6 +139,8 @@ pub(crate) fn close(cx: &mut App) {
     }
     let shell = cx.global_mut::<Shell>();
     let closed = shell.dialog.take();
+    // Each opening starts over: the log at its tail, the notes in the interface language.
+    (shell.log, shell.notes) = (None, None);
     if shell.mark_seen {
         match closed {
             Some(Dialog::Welcome) => {
@@ -143,7 +150,7 @@ pub(crate) fn close(cx: &mut App) {
                 }
             }
             Some(Dialog::SystemCheck) => shell.system_check_seen = true,
-            None => {}
+            _ => {}
         }
         crate::save(cx);
     }
@@ -171,18 +178,20 @@ pub fn recording_available() -> bool {
     true
 }
 
-/// UNISIC_GPUI_DIALOG=system-check or welcome[:<step>] opens it at startup, for a
-/// look without a click.
+/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log or notes opens it at startup,
+/// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {
     let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
     match spec.split_once(':').unwrap_or((&spec, "0")) {
         ("system-check", _) => (Some(Dialog::SystemCheck), 0),
         ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
+        ("log", _) => (Some(Dialog::Log), 0),
+        ("notes", _) => (Some(Dialog::Notes), 0),
         _ => (None, 0),
     }
 }
 
-fn key(dialog: Dialog, e: &KeyDownEvent, cx: &mut App) {
+fn key(dialog: Dialog, e: &KeyDownEvent, window: &Window, cx: &mut App) {
     // A listening recorder owns every key, Escape included.
     if cx.global::<Shell>().hotkeys.recording.is_some() {
         return;
@@ -191,6 +200,13 @@ fn key(dialog: Dialog, e: &KeyDownEvent, cx: &mut App) {
         (_, "escape") => close(cx),
         (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
         (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
+        // Home and End belong to the filter field while it has the keyboard.
+        (Dialog::Log, key) if cx.global::<Shell>().dialog_focus.is_focused(window) => {
+            let Some(log) = cx.global::<Shell>().log.clone() else { return };
+            if !log.update(cx, |log, cx| log.key(key, cx)) {
+                return;
+            }
+        }
         _ => return,
     }
     cx.stop_propagation();
@@ -205,16 +221,25 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     if shell.hotkeys.recording.is_none() && !focus.contains_focused(window, cx) {
         window.focus(&focus, cx);
     }
-    let shell = cx.global::<Shell>();
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
-        Dialog::Welcome => crate::welcome::body(shell).into_any_element(),
+        Dialog::Welcome => crate::welcome::body(cx.global::<Shell>()).into_any_element(),
+        Dialog::Log => {
+            let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
+            cx.global_mut::<Shell>().log = Some(view.clone());
+            view.into_any_element()
+        }
+        Dialog::Notes => {
+            let view = cx.global::<Shell>().notes.clone().unwrap_or_else(|| cx.new(crate::notes::Notes::new));
+            cx.global_mut::<Shell>().notes = Some(view.clone());
+            view.into_any_element()
+        }
     };
     Some(
         div()
             .id("dialog")
             .track_focus(&focus)
-            .on_key_down(move |e, _, cx| key(dialog, e, cx))
+            .on_key_down(move |e, window, cx| key(dialog, e, window, cx))
             .absolute()
             .inset_0()
             // The tour leaves the title bar free (Main.qml: topMargin chromeTop).

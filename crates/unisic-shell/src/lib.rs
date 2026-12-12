@@ -15,6 +15,8 @@ pub mod dialogs;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
+pub mod logview;
+pub mod notes;
 mod store;
 pub mod tray;
 pub mod welcome;
@@ -271,6 +273,9 @@ pub struct Shell {
     /// What the Welcome tour edits that belongs to the settings crate.
     pub welcome: welcome::Prefs,
     dialog: Option<dialogs::Dialog>,
+    /// The open activity log and release notes: what they filter and show.
+    log: Option<gpui::Entity<logview::LogView>>,
+    notes: Option<gpui::Entity<notes::Notes>>,
     /// The first-run dialogs latch themselves on close; one opened from Settings does not.
     mark_seen: bool,
     show_welcome: bool,
@@ -336,6 +341,9 @@ fn show_tray_icon(cx: &App) {
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
+    // Only here, in the window process: a batch mode's stderr is its output.
+    unisic_log::install();
+    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit("quit") }).detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
@@ -347,6 +355,8 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         tray_shown: false,
         welcome,
         dialog,
+        log: None,
+        notes: None,
         mark_seen: false,
         show_welcome,
         system_check_seen,

@@ -1968,7 +1968,22 @@ impl SettingsPage {
             }
             Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).w(px(w)).into_any_element(),
             // Not a link as in the original: there are no patch notes to open yet.
-            Ctl::Value(text) => div().h(px(44.)).flex().items_center().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text).into_any_element(),
+            // The version: a click shows its release notes and marks them seen.
+            Ctl::Value(text) => div()
+                .id(("value", key))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .text_size(px(FONT_M))
+                .text_color(TEXT_SECONDARY)
+                .hover(|d| d.text_color(rgb(ACCENT)))
+                .cursor_pointer()
+                .on_click(|_, _, cx| {
+                    dialogs::show(dialogs::Dialog::Notes, cx);
+                    settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
+                })
+                .child(text)
+                .into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             Ctl::Button("Listen", ..) => {
@@ -2021,10 +2036,31 @@ impl SettingsPage {
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
+            // The activity log's three: view, copy with the diagnostics, show the file.
+            Ctl::Icons(names @ ["magnify", ..]) => div()
+                .flex()
+                .gap(px(SPACING_S))
+                .children(names.iter().zip(["View log", "Copy with log", "Show log file"]).enumerate().map(|(i, (n, tip))| {
+                    let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).on_click(move |_, _, cx| match i {
+                        0 => dialogs::show(dialogs::Dialog::Log, cx),
+                        1 => {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log()));
+                            unisic_shell::toast("Diagnostics and log copied", cx);
+                        }
+                        _ => unisic_shell::logview::show_log_file(cx),
+                    });
+                    // The tip is made for a 40 px anchor; this box centres one on the 34 px button.
+                    let anchor = div().absolute().top(px(-3.)).left(px(-3.)).size(px(40.));
+                    div()
+                        .relative()
+                        .child(button)
+                        .fade(("icon-tip", key * 10 + i), 0., ANIM_FAST, move |d, _, h| d.when(h > 0., |d| d.child(anchor.child(hover_tip(tip.into(), h)))))
+                }))
+                .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                // Disabled: the activity log and the sounds they act on are not in this build yet.
+                // Disabled: the sounds they act on are not in this build yet.
                 .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {

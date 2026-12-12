@@ -1,0 +1,12 @@
+[package]
+name = "unisic-log"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dirs = "6"
+jiff = "0.2"
+regex = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

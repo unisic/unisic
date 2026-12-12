@@ -5,4 +5,6 @@ edition.workspace = true
 
 [dependencies]
 dirs = "6"
+# The date and time in a capture's file name; the version unisic-capture already uses.
+jiff = "0.2.46"
 serde_json = "1"

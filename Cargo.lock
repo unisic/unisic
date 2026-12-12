@@ -5526,6 +5526,7 @@ name = "unisic-settings"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "jiff",
  "serde_json",
 ]
 

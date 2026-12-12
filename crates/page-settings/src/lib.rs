@@ -65,7 +65,7 @@ enum Ctl {
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
     Note(Tint),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
-    Keys(&'static str),
+    Keys,
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
     Bare(&'static Ctl),
     // Jak Bare, ale kontrolka przy prawej krawedzi (anchors.right).
@@ -97,6 +97,8 @@ enum Bind {
     Value(&'static str),
     // Combo: the option's index.
     Index(&'static str),
+    // Note: the file name the template gives right now.
+    FileName,
     // Combo: the theme list, read from the themes folder.
     Theme,
     // Slider over the setting's range; the number in the row's label follows it.
@@ -114,6 +116,7 @@ impl Bind {
         match self {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
+            Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Keys(n) | Bind::Color(n) => Some(n),
         }
@@ -596,6 +599,10 @@ impl SettingsPage {
     fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
+            Ctl::Note(color) if matches!(r.bind, Bind::FileName) => {
+                let name = format!("Preview: {}", settings::get(cx).next_file_name());
+                return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
+            }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
             Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
@@ -745,8 +752,9 @@ impl SettingsPage {
             .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY.rgba())))
             .when_some(
                 match r.ctl {
-                    Ctl::Keys(list) => {
-                        Some(shortcut_list(("keys", key), if r.bind.setting().is_some() { &keys } else { list }, r.label))
+                    Ctl::Keys => {
+                        let name = r.bind.setting().unwrap_or_default();
+                        Some(div().child(shortcut_list(("keys", key), &keys, r.label).on_change(move |keys, _, cx| set(cx, name, keys))))
                     }
                     _ => None,
                 },
@@ -840,7 +848,13 @@ impl SettingsPage {
 
     fn combo(&self, key: usize, options: &'static [&'static str], at: usize, bind: Bind, cx: &Context<Self>) -> ComboBox {
         if let Bind::Value(n) = bind {
-            return settings::value_combo(("combo", key), cx, n, options);
+            let combo = settings::value_combo(("combo", key), cx, n, options);
+            // The overlay icons come in even sizes only.
+            return if n == "overlayIconSize" {
+                combo.value(format!("{} px", int(settings::get(cx), n)), move |v, _, cx| set(cx, n, (v as f32 / 2.).round() as i32 * 2))
+            } else {
+                combo
+            };
         }
         let s = settings::get(cx);
         let options = if let Bind::Theme = bind { self.themes.1 } else { options };
@@ -1150,8 +1164,8 @@ fn ctl_width(ctl: Ctl) -> f32 {
 // Ikony z resources/icons/tray w kolejnosci QDir (po nazwie); App.trayIconThumb barwi je jednym kolorem.
 const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
 
-fn small_text(text: &'static str, color: Rgba) -> Div {
-    div().w_full().text_size(px(FONT_S)).text_color(color).child(text)
+fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
+    div().w_full().text_size(px(FONT_S)).text_color(color).child(text.into())
 }
 
 // Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
@@ -1606,9 +1620,9 @@ const CLIPS: &[Group] = &[
                 "line-save",
                 "Save clip",
                 "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys("Meta+Shift+I"),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyInstantReplay")),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys("")).set(Bind::Keys("hotkeyReplayToggle")),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys).set(Bind::Keys("hotkeyReplayToggle")),
         ],
     },
     Group {
@@ -1930,7 +1944,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 Ctl::Stack(&[
                     note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)"),
                     row("", "", "", Ctl::Bare(&Ctl::Field("Unisic_%date%_%time%", "", 0.))).set(Bind::Text("filenameTemplate")),
-                    row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)),
+                    row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)).set(Bind::FileName),
                 ], 4.),
             ),
             row(
@@ -2203,66 +2217,66 @@ const HOTKEYS: &[Group] = &[
     Group {
         title: "Screenshots",
         rows: &[
-            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys("Meta+Shift+1")).more().set(Bind::Keys("hotkeyFullScreen")),
-            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys("Meta+Shift+2")).more().set(Bind::Keys("hotkeyRegion")),
+            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys).more().set(Bind::Keys("hotkeyFullScreen")),
+            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys).more().set(Bind::Keys("hotkeyRegion")),
             row(
                 "line-scroll",
                 "Scrolling region",
                 "Hotkey: capture a scrolling region (long screenshot).",
-                Ctl::Keys(""),
+                Ctl::Keys,
             )
             .more().set(Bind::Keys("hotkeyScroll")),
-            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys("Meta+Shift+3")).more().set(Bind::Keys("hotkeyWindow")),
+            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys).more().set(Bind::Keys("hotkeyWindow")),
             row(
                 "line-text-scan",
                 "OCR region (copy text)",
                 "Hotkey: select a region, its text lands in the clipboard.",
-                Ctl::Keys("Meta+Shift+T"),
+                Ctl::Keys,
             )
             .more().set(Bind::Keys("hotkeyOcr")),
             row(
                 "line-copy",
                 "Copy last capture",
                 "Hotkey: puts the most recent screenshot back on the clipboard.",
-                Ctl::Keys("Meta+Shift+C"),
+                Ctl::Keys,
             )
             .more().set(Bind::Keys("hotkeyCopyLast")),
             row(
                 "line-ruler",
                 "Measure",
                 "Hotkey: select a region and measure distances and angles in it.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyMeasure")),
         ],
     },
     Group {
         title: "Recording",
         rows: &[
-            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys("Meta+Shift+R")).more().set(Bind::Keys("hotkeyRecord")),
-            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys("Meta+Shift+G")).more().set(Bind::Keys("hotkeyGif")),
+            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys).more().set(Bind::Keys("hotkeyRecord")),
+            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys).more().set(Bind::Keys("hotkeyGif")),
             row(
                 "line-monitor",
                 "Video of the full screen",
                 "Hotkey: start or stop a video of the whole screen.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyRecordScreen")),
             row(
                 "line-monitor",
                 "GIF of the full screen",
                 "Hotkey: start or stop a GIF of the whole screen.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyGifScreen")),
             row(
                 "line-window",
                 "Video of a window",
                 "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyRecordWindow")),
             row(
                 "line-pause",
                 "Pause or resume recording",
                 "Hotkey: pause the running recording, or resume it.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyPauseRecording")),
         ],
     },
@@ -2273,15 +2287,15 @@ const HOTKEYS: &[Group] = &[
                 "line-save",
                 "Save clip",
                 "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys("Meta+Shift+I"),
+                Ctl::Keys,
             )
             .more().set(Bind::Keys("hotkeyInstantReplay")),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys("")).set(Bind::Keys("hotkeyReplayToggle")),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys).set(Bind::Keys("hotkeyReplayToggle")),
             row(
                 "line-cut",
                 "Open in the clip editor",
                 "Hotkey: pick a recording and cut it in the clip editor.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyTrimVideo")),
         ],
     },
@@ -2292,20 +2306,20 @@ const HOTKEYS: &[Group] = &[
                 "line-pencil",
                 "Edit an image",
                 "Hotkey: pick an image file and open it in the editor.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyEditImage")),
-            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys("")).set(Bind::Keys("hotkeyUploadFile")),
+            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys).set(Bind::Keys("hotkeyUploadFile")),
             row(
                 "line-clipboard",
                 "Upload clipboard",
                 "Hotkey: upload the copied file, image or text.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyUploadClipboard")),
             row(
                 "line-qr",
                 "QR code of copied text",
                 "Hotkey: show the copied text as a QR code.",
-                Ctl::Keys(""),
+                Ctl::Keys,
             ).set(Bind::Keys("hotkeyQrClipboard")),
         ],
     },
@@ -2415,7 +2429,7 @@ mod tests {
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Keys(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme => true,
+                Bind::Theme | Bind::FileName => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;

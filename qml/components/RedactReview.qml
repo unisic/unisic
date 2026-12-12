@@ -9,6 +9,7 @@ import Unisic.Kit
 // it outlined, so it stays findable) and puts it back. Each flip is one undo
 // step. Anchored to the button that opened it, contained by UFlyout's rule.
 Popup {
+    enter: UPopupEnter {}
     id: root
 
     property var canvas: null

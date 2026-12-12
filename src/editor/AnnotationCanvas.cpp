@@ -197,7 +197,7 @@ void AnnotationCanvas::setColorPicking(bool on)
 namespace {
 enum PropId { PStroke, PFillColor, PFillEnabled, PWidth, PFontSize, PFontFamily,
               PBold, PItalic, PUnderline, POutline, POutlineColor, PTextBg,
-              PTextBgColor, PGeometry, PStepSize, PArrowHead };
+              PTextBgColor, PGeometry, PStepSize, PArrowHead, PSpotShape };
 }
 
 void AnnotationCanvas::setStrokeColor(const QColor &c)
@@ -247,13 +247,13 @@ void AnnotationCanvas::setArrowHeadStyle(int style)
 
 void AnnotationCanvas::setHighlightMode(int mode)
 {
-    mode = qBound(int(HlFreehand), mode, int(HlText));
+    mode = qBound(int(HlFreehand), mode, int(HlUnderline));
     if (m_highlightMode == mode) return;
     m_highlightMode = mode;
     emit highlightModeChanged();
     // Text-snap needs the glyph boxes; request them once if the switch happened
     // while already on the Highlight tool (setTool only asks on tool entry).
-    if (m_tool == Highlight && mode == HlText
+    if (m_tool == Highlight && mode >= HlText
         && !m_glyphBoxesReady && !m_glyphBoxesRequested) {
         m_glyphBoxesRequested = true;
         emit glyphBoxesRequested();
@@ -267,6 +267,26 @@ void AnnotationCanvas::setSpotlightShape(int shape)
     if (m_spotlightShape == shape) return;
     m_spotlightShape = shape;
     emit spotlightShapeChanged();
+    routeToSelected(PSpotShape);
+}
+
+void AnnotationCanvas::setSpotlightBlur(bool on)
+{
+    if (m_spotlightBlur == on) return;
+    m_spotlightBlur = on;
+    emit spotlightBlurChanged();
+    // The outside is one area shared by every Spotlight, so its look is one
+    // setting: it restyles the ones already drawn, as one undo step.
+    bool any = false;
+    for (const Annot &a : std::as_const(m_items))
+        any |= a.type == Spotlight;
+    if (!any)
+        return;
+    pushUndo();
+    for (Annot &a : m_items)
+        if (a.type == Spotlight)
+            a.spotBlur = on;
+    update();
 }
 
 void AnnotationCanvas::setSticker(const QString &sticker)
@@ -794,6 +814,8 @@ void AnnotationCanvas::applyStyleToSelected()
     // a selected size box must not turn it back into a distance line.
     if ((a.type == Rect || a.type == Ellipse || a.type == Callout) && a.redactGroup == 0)
         a.filled = m_fillEnabled;
+    if (a.type == Spotlight)
+        a.filled = m_spotlightShape == 1;
     a.width = m_strokeWidth;
     a.arrowHeadStyle = m_arrowHeadStyle;
     a.fontSize = m_fontSize;
@@ -829,6 +851,7 @@ void AnnotationCanvas::applyPropTo(Annot &a, int propId) const
     case POutlineColor: a.outlineColor = m_textOutlineColor; break;
     case PTextBg: a.textBg = m_textBackground; break;
     case PTextBgColor: a.textBgColor = m_textBgColor; break;
+    case PSpotShape: if (a.type == Spotlight) a.filled = m_spotlightShape == 1; break;
     default: break;
     }
 }
@@ -948,6 +971,7 @@ void AnnotationCanvas::selectAnnot(int index)
             b.bold = m_fontBold; b.italic = m_fontItalic; b.underline = m_fontUnderline;
             b.outlined = m_textOutline; b.outlineColor = m_textOutlineColor;
             b.textBg = m_textBackground; b.textBgColor = m_textBgColor;
+            m_spotShapeBackup = m_spotlightShape;
             m_styleBackupValid = true;
         }
         // Seed the "current" props from the shape so the props bar shows its
@@ -974,6 +998,8 @@ void AnnotationCanvas::selectAnnot(int index)
         setTextOutlineColor(a.outlineColor);
         setTextBackground(a.textBg);
         setTextBackgroundColor(a.textBgColor);
+        if (a.type == Spotlight)
+            setSpotlightShape(a.filled ? 1 : 0);
         m_suppressStyleToSelected = false;
     } else if (index < 0) {
         restoreStyleBackup();
@@ -1027,6 +1053,7 @@ void AnnotationCanvas::restoreStyleBackup()
     setTextOutlineColor(b.outlineColor);
     setTextBackground(b.textBg);
     setTextBackgroundColor(b.textBgColor);
+    setSpotlightShape(m_spotShapeBackup);
 }
 
 void AnnotationCanvas::selectAnnotAt(qreal imgX, qreal imgY, bool keepGroup)
@@ -1666,6 +1693,7 @@ bool AnnotationCanvas::applyTextAwareHighlight(const Annot &stroke)
         Annot a;
         a.type = Highlight;
         a.rect = b;                 // text-height band over the crossed glyphs
+        a.filled = m_highlightMode == HlUnderline;
         a.color = stroke.color;
         a.width = stroke.width;
         m_items.append(a);
@@ -2648,6 +2676,12 @@ void AnnotationCanvas::drawAnnot(QPainter &p, const Annot &a) const
                 p.setBrush(Qt::NoBrush);
                 p.drawPath(path);
             }
+        } else if (a.filled) {
+            // Underline: a solid line just below the snapped text line.
+            const QRectF r = a.rect.normalized();
+            const qreal t = qMax(2.0, r.height() * 0.1);
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            p.fillRect(QRectF(r.left(), r.bottom() + t * 0.5, r.width(), t), c);
         } else {
             // Rectangle band (rect mode) or per-line text-snap band.
             p.setPen(Qt::NoPen);
@@ -2659,9 +2693,20 @@ void AnnotationCanvas::drawAnnot(QPainter &p, const Annot &a) const
     case Step: {
         const qreal r = qMax(14.0, a.stepSize * 0.9);
         const QPointF c = a.rect.topLeft();
+        QPainterPath badge;
+        badge.addEllipse(c, r, r);
+        // A pointer only once the tip clears the badge: a click's jitter
+        // must not grow a stub.
+        const QLineF toTip(c, a.rect.bottomRight());
+        if (toTip.length() > r * 1.3) {
+            const QPointF n = QPointF(-toTip.dy(), toTip.dx()) * (r * 0.6 / toTip.length());
+            QPainterPath tail;
+            tail.addPolygon(QPolygonF({c + n, toTip.p2(), c - n, c + n}));
+            badge = badge.united(tail);
+        }
         p.setPen(QPen(QColor(255, 255, 255, 230), 2));
         p.setBrush(a.color);
-        p.drawEllipse(c, r, r);
+        p.drawPath(badge);
         QFont f;
         f.setPixelSize(int(r));
         f.setBold(true);
@@ -2942,9 +2987,11 @@ void AnnotationCanvas::drawItem(QPainter &p, const Annot &a, bool chrome) const
 void AnnotationCanvas::drawSpotlights(QPainter &p) const
 {
     QPainterPath holes;
-    auto add = [&holes](const Annot &a) {
+    bool blur = false;
+    auto add = [&holes, &blur](const Annot &a) {
         if (a.type != Spotlight)
             return;
+        blur |= a.spotBlur;
         QPainterPath hole;
         if (a.filled)
             hole.addEllipse(a.rect.normalized());
@@ -2956,14 +3003,29 @@ void AnnotationCanvas::drawSpotlights(QPainter &p) const
         add(a);
     if (m_drawing)
         add(m_current);
+    if (!blur)
+        m_spotBlurImg = QImage();
     if (holes.isEmpty())
         return;
     QPainterPath dim;
     dim.addRect(QRectF(QPointF(0, 0), QSizeF(m_base.size())));
+    dim = dim.subtracted(holes);
     p.save();
+    if (blur) {
+        // The shared outside is one area, so it blurs once if any spotlight asks.
+        if (m_spotBlurKey != m_base.cacheKey() || m_spotBlurImg.isNull()) {
+            const QSize s = m_base.size();
+            m_spotBlurImg = m_base.scaled(qMax(1, s.width() / 12), qMax(1, s.height() / 12),
+                                          Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                .scaled(s, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            m_spotBlurKey = m_base.cacheKey();
+        }
+        p.setClipPath(dim, Qt::IntersectClip);
+        p.drawImage(0, 0, m_spotBlurImg);
+    }
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 150));
-    p.drawPath(dim.subtracted(holes));
+    p.setBrush(QColor(0, 0, 0, blur ? 90 : 150));
+    p.drawPath(dim);
     p.restore();
 }
 
@@ -3347,6 +3409,7 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent *e)
     emit hoverPointChanged();
     const QPointF img = toImage(e->position().x(), e->position().y());
     m_dragStart = img;
+    m_stepTailIndex = -1; // a release lost to a grab change must not leak into this press
 
     if (e->button() == Qt::RightButton) {
         // Don't fire the copy/confirm shortcut mid-gesture: a right press during
@@ -3412,6 +3475,7 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent *e)
         a.stepSize = m_stepSize;
         a.number = ++m_stepCounter;
         m_items.append(a);
+        m_stepTailIndex = m_items.size() - 1;
         update();
         e->accept();
         return;
@@ -3592,6 +3656,7 @@ void AnnotationCanvas::beginDraw(const QPointF &at)
     // Spotlight does the same: an ellipse hole (1) or a rectangle (0).
     if (m_tool == Spotlight)
         m_current.filled = (m_spotlightShape == 1);
+    m_current.spotBlur = m_tool == Spotlight && m_spotlightBlur;
     if (m_tool == Sticker)
         m_current.image = stickerImage();
     m_current.width = m_strokeWidth;
@@ -3869,6 +3934,15 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent *e)
             // the whole scrim + base resample.
             updateImgRect(ocrCaretSpanDirty(prev, c));
         }
+        e->accept();
+        return;
+    }
+
+    // A Step press held and dragged points the badge at what it numbers.
+    if (m_stepTailIndex >= 0 && m_stepTailIndex < m_items.size()
+        && m_items[m_stepTailIndex].type == Step) {
+        m_items[m_stepTailIndex].rect.setBottomRight(img);
+        update();
         e->accept();
         return;
     }
@@ -4180,6 +4254,12 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
 
+    if (m_stepTailIndex >= 0) {
+        m_stepTailIndex = -1;
+        e->accept();
+        return;
+    }
+
     // A drawing-tool press that never moved: a plain CLICK — select (or
     // deselect, on empty space) the shape under the cursor, Edit-tool style.
     if (m_drag == PendingDraw) {
@@ -4296,7 +4376,7 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent *e)
                     m_items.append(m_current);
                     selectDrawn(m_items.size() - 1);
                 }
-            } else if (m_current.type == Highlight && m_highlightMode == HlText
+            } else if (m_current.type == Highlight && m_highlightMode >= HlText
                 && applyTextAwareHighlight(m_current)) {
                 // snapped to text - a batch of line annotations, nothing single
                 // to hand back to the user

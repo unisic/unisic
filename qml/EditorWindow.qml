@@ -546,6 +546,7 @@ Window {
     // lock is on; scaleImage() owns the caps, and a refusal keeps the dialog
     // open with the limits spelled out.
     Popup {
+        enter: UPopupEnter {}
         id: resizeDialog
         property bool keepAspect: true
         property bool refused: false
@@ -1267,9 +1268,28 @@ Window {
                             text: editorSession.statusText !== "" ? editorSession.statusText
                                   : editorWindow.dirty ? qsTr("Unsaved changes")
                                   : editorWindow.statusLine
-                            color: Theme.textSecondary
+                            color: Qt.tint(Theme.textSecondary,
+                                           Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, flash))
                             font.pixelSize: Theme.fontS
                             font.weight: Font.DemiBold
+                            // A finished save, copy or upload lights the line in the
+                            // accent and lets it settle back, so a copy or save is
+                            // noticed without reading the line. ~0.9 s per export, then idles.
+                            property real flash: 0
+                            NumberAnimation on flash {
+                                id: exportFlash
+                                running: false
+                                from: 1; to: 0
+                                duration: 900
+                                easing.type: Easing.InQuad
+                            }
+                            Connections {
+                                target: editorSession
+                                function onStatusTextChanged() {
+                                    if (editorSession.statusText !== "" && editorSession.statusExported)
+                                        exportFlash.restart()
+                                }
+                            }
                         }
                     }
                 }

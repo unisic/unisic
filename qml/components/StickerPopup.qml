@@ -9,6 +9,7 @@ import Unisic.Kit
 // UColorPopup is one. A pick goes to the canvas and to the front of the quick
 // row in the tool's options (EditorWindow.qml).
 Popup {
+    enter: UPopupEnter {}
     id: root
 
     // For AnnotationCanvas::stickerArt (the art a cell shows is the file the

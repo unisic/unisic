@@ -65,6 +65,10 @@ private slots:
     void smartEraseOverlappingStrokesStayOnBackground();
     void magnifyPlacesCentredTwoXLoupe();
     void spotlightDimsOutsideSharedHoles();
+    void spotlightBlursOutside();
+    void spotlightOptionsRestyleDrawnOnes();
+    void stepDragGrowsPointer();
+    void underlineHighlightDrawsUnderText();
     void rotateFlipScaleWholeImage();
     void cutOutRemovesStripAndJoins();
     void stickersStampDragAndInsertFile();
@@ -2540,4 +2544,113 @@ void AnnotationCanvasTest::smartEraseOverlappingStrokesStayOnBackground()
                                          .arg(worst)));
     // Text the strokes never covered is untouched.
     QCOMPARE(out.pixelColor(335, 66), QColor(30, 30, 30));
+}
+
+// A blurring Spotlight smooths the picture outside its hole and leaves the hole
+// sharp: on 1 px stripes the outside goes flat, the inside keeps both colours.
+void AnnotationCanvasTest::spotlightBlursOutside()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(200);
+    canvas.setHeight(200);
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    for (int y = 0; y < 200; ++y)
+        for (int x = 0; x < 200; ++x)
+            image.setPixelColor(x, y, x % 2 ? Qt::white : Qt::black);
+    canvas.setImage(image);
+    canvas.setTool(AnnotationCanvas::Spotlight);
+    canvas.setSpotlightBlur(true);
+    drag(canvas, QPointF(100, 100), QPointF(180, 180));
+
+    const QImage out = canvas.rendered();
+    const int outside = qAbs(out.pixelColor(20, 20).lightness() - out.pixelColor(21, 20).lightness());
+    QVERIFY2(outside < 40, "outside the hole the stripes are blurred together");
+    QCOMPARE(out.pixelColor(140, 140), QColor(Qt::black));
+    QCOMPARE(out.pixelColor(141, 140), QColor(Qt::white));
+}
+
+// A Step press dragged away grows a pointer toward the release; a click stays
+// a round badge.
+void AnnotationCanvasTest::stepDragGrowsPointer()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(200);
+    canvas.setHeight(200);
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    canvas.setImage(image);
+    canvas.setTool(AnnotationCanvas::Step);
+    canvas.setStrokeColor(QColor(220, 30, 40));
+    canvas.setStepSize(22);
+
+    drag(canvas, QPointF(40, 40), QPointF(150, 150));
+    click(canvas, QPointF(160, 40));
+    QCOMPARE(canvas.annotCount(), 2);
+
+    const QImage out = canvas.rendered();
+    const auto red = [&out](int x, int y) {
+        const QColor c = out.pixelColor(x, y);
+        return c.red() > 180 && c.green() < 80;
+    };
+    QVERIFY2(red(110, 110), "the pointer runs from the badge toward the release");
+    QVERIFY2(red(120, 120), "the pointer reaches toward the release point");
+    QVERIFY2(!red(160, 160), "and stops at it");
+    QVERIFY2(!red(160, 80), "a clicked badge grows no pointer");
+}
+
+// Underline mode snaps to the text like the Text mode, then draws a solid line
+// under the line instead of a band over it.
+void AnnotationCanvasTest::underlineHighlightDrawsUnderText()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(200);
+    canvas.setHeight(160);
+    QImage image(200, 160, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    canvas.setImage(image);
+    canvas.setGlyphBoxes({
+        {QRect(20, 50, 20, 16), QStringLiteral("a"), 0, 100.f, false},
+        {QRect(40, 50, 20, 16), QStringLiteral("b"), 0, 100.f, false},
+        {QRect(60, 50, 20, 16), QStringLiteral("c"), 0, 100.f, false},
+    });
+    canvas.setTool(AnnotationCanvas::Highlight);
+    canvas.setHighlightMode(AnnotationCanvas::HlUnderline);
+    canvas.setStrokeColor(QColor(220, 30, 40));
+    canvas.setStrokeWidth(8);
+
+    drag(canvas, QPointF(25, 58), QPointF(75, 58));
+    QCOMPARE(canvas.annotCount(), 1);
+    const QImage out = canvas.rendered();
+    QCOMPARE(out.pixelColor(50, 58), QColor(Qt::white));
+    const QColor under = out.pixelColor(50, 68);
+    QVERIFY2(under.red() > 180 && under.green() < 80, "a solid line lies under the text");
+}
+
+// The Spotlight options act on what is already drawn: the shape on the
+// selected spotlight, the outside on every spotlight, each one undo step.
+void AnnotationCanvasTest::spotlightOptionsRestyleDrawnOnes()
+{
+    TestAnnotationCanvas canvas;
+    canvas.setWidth(200);
+    canvas.setHeight(200);
+    QImage image(200, 200, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::white);
+    canvas.setImage(image);
+    canvas.setTool(AnnotationCanvas::Spotlight);
+    canvas.setSpotlightShape(0);
+    drag(canvas, QPointF(40, 40), QPointF(160, 160));
+    QCOMPARE(canvas.rendered().pixelColor(42, 42), QColor(Qt::white));
+
+    canvas.selectAnnotAt(100, 100);
+    canvas.setSpotlightShape(1);
+    QVERIFY2(canvas.rendered().pixelColor(42, 42) != QColor(Qt::white),
+             "the selected rectangle became an ellipse, its corner is dimmed");
+    canvas.selectAnnotAt(5, 5);
+    QCOMPARE(canvas.spotlightShape(), 0); // the user's own pick comes back
+
+    canvas.setSpotlightBlur(true);
+    const int blurredDim = canvas.rendered().pixelColor(10, 10).lightness();
+    canvas.undo();
+    QVERIFY2(canvas.rendered().pixelColor(10, 10).lightness() < blurredDim,
+             "undo brings back the plain, darker dim");
 }

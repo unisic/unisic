@@ -615,26 +615,74 @@ Flow {
         }
     }
 
-    // ---- spotlight shape (rectangle / ellipse hole in the dim) ----
+    // ---- spotlight: the hole's shape, then what happens outside it ----
+    // Two captioned groups, so "how it looks outside" never reads as a third
+    // shape. The shape follows a selected spotlight; the outside is shared by
+    // all of them (AnnotationCanvas::setSpotlightBlur).
     Cell {
         visible: root.has("spotlightShape")
-        Row {
+        title: root.inspector ? qsTr("Shape") : ""
+        Column {
             visible: root.has("spotlightShape")
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
-            ToolChip {
-                activeFocusOnTab: root.controlsFocusable && enabled
-                iconName: "draw-rectangle"; iconStyle: "custom"; label: qsTr("Rectangle")
-                active: root.canvas.spotlightShape === 0
-                anchors.verticalCenter: parent.verticalCenter
-                onClicked: root.canvas.spotlightShape = 0
+            spacing: 2
+            Text {
+                visible: root.variant === "bar"
+                text: qsTr("Shape")
+                color: Theme.textTertiary
+                font.pixelSize: 10
+                anchors.horizontalCenter: parent.horizontalCenter
+                Accessible.ignored: true
             }
-            ToolChip {
-                activeFocusOnTab: root.controlsFocusable && enabled
-                iconName: "draw-ellipse"; iconStyle: "custom"; label: qsTr("Ellipse")
-                active: root.canvas.spotlightShape === 1
-                anchors.verticalCenter: parent.verticalCenter
-                onClicked: root.canvas.spotlightShape = 1
+            Row {
+                spacing: 4
+                ToolChip {
+                    activeFocusOnTab: root.controlsFocusable && enabled
+                    iconName: "draw-rectangle"; iconStyle: "custom"; label: qsTr("Rectangle")
+                    active: root.canvas.spotlightShape === 0
+                    onClicked: root.canvas.spotlightShape = 0
+                }
+                ToolChip {
+                    activeFocusOnTab: root.controlsFocusable && enabled
+                    iconName: "draw-ellipse"; iconStyle: "custom"; label: qsTr("Ellipse")
+                    active: root.canvas.spotlightShape === 1
+                    onClicked: root.canvas.spotlightShape = 1
+                }
+            }
+        }
+        Divider {
+            visible: root.has("spotlightShape")
+        }
+    }
+    Cell {
+        visible: root.has("spotlightShape")
+        title: root.inspector ? qsTr("Outside") : ""
+        Column {
+            visible: root.has("spotlightShape")
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text {
+                visible: root.variant === "bar"
+                text: qsTr("Outside")
+                color: Theme.textTertiary
+                font.pixelSize: 10
+                anchors.horizontalCenter: parent.horizontalCenter
+                Accessible.ignored: true
+            }
+            Row {
+                spacing: 4
+                ToolChip {
+                    activeFocusOnTab: root.controlsFocusable && enabled
+                    iconName: "spotlight"; iconStyle: "custom"; label: qsTr("Darken outside")
+                    active: !root.canvas.spotlightBlur
+                    onClicked: root.canvas.spotlightBlur = false
+                }
+                ToolChip {
+                    activeFocusOnTab: root.controlsFocusable && enabled
+                    iconName: "blur"; iconStyle: "custom"; label: qsTr("Darken and blur outside")
+                    active: root.canvas.spotlightBlur
+                    onClicked: root.canvas.spotlightBlur = true
+                }
             }
         }
         Divider {
@@ -744,6 +792,13 @@ Flow {
                 active: root.canvas.highlightMode === AnnotationCanvas.HlText
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: root.canvas.highlightMode = AnnotationCanvas.HlText
+            }
+            ToolChip {
+                activeFocusOnTab: root.controlsFocusable && enabled
+                icon: "U"; label: qsTr("Underline")
+                active: root.canvas.highlightMode === AnnotationCanvas.HlUnderline
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: root.canvas.highlightMode = AnnotationCanvas.HlUnderline
             }
         }
         Divider {

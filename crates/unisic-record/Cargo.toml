@@ -11,3 +11,7 @@ unisic-capture = { path = "../unisic-capture" }
 [target.'cfg(target_os = "linux")'.dependencies]
 # prctl(PR_SET_PDEATHSIG) for the ffmpeg children and the stop signal handler.
 libc = "0.2"
+pipewire = "0.10"
+wayland-client = "0.31.15"
+wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }

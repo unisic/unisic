@@ -64,6 +64,7 @@ pub struct State<'a> {
     pub width: f32,
     /// Picking for a scrolling capture: no tools, and the button says what it starts.
     pub scroll: bool,
+    pub confirm: &'static str,
     pub can_scroll: bool,
     pub spot_round: bool,
     pub measure_box: bool,
@@ -151,7 +152,7 @@ pub fn toolbar(
         flow.clear();
         flow_items.clear();
     }
-    let confirm = if state.scroll { "Start scrolling" } else { "Capture" };
+    let confirm = state.confirm;
 
     // UButton compact: 14 px sides, a 16 px icon, 7 px gap, 13 px semibold text.
     let capture_w = (14. + 16. + 7. + text_width(window, confirm, FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();

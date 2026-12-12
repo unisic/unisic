@@ -434,8 +434,16 @@ fn install_desktop_file() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(request) = page_record::cli::parse(&args) {
+        let request = request.unwrap_or_else(|e| {
+            eprintln!("unisic-gpui: {e}\n{USAGE}\n{}", page_record::cli::USAGE);
+            std::process::exit(2)
+        });
+        install_desktop_file();
+        std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
+    }
     let cli = parse_cli(&args).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: {e}\n{USAGE}");
+        eprintln!("unisic-gpui: {e}\n{USAGE}\n{}", page_record::cli::USAGE);
         std::process::exit(2)
     });
     if let Some((shot, output)) = cli {

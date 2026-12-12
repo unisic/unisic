@@ -2,6 +2,10 @@
 // Geometria zawsze z galezi `compact` QML, jak na Capture.
 const COMPACT: bool = true;
 
+mod border;
+pub mod cli;
+pub mod session;
+
 use page_capture::{Art, tile_art};
 use unisic_kit::{kit::*, theme::*};
 use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};

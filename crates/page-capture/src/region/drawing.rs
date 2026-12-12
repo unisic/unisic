@@ -351,6 +351,7 @@ impl Overlay {
             color: u32::from_be_bytes([0, r, g, b]),
             width: s.drawing.width,
             scroll: s.scroll,
+            confirm: s.confirm,
             can_scroll: s.scroll_ok,
             spot_round: s.drawing.spot_round,
             measure_box: s.drawing.measure_box,

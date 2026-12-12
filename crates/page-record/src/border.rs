@@ -1,0 +1,186 @@
+// The frame around a region being recorded, after unisic/qml/RecordBorder.qml: a layer
+// surface over the region's monitor that draws only outside the region, so no source
+// records it, and takes input only on its badge.
+
+use crate::session::{self, Session};
+use gpui::{
+    Animation, AnimationExt, AsyncApp, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, Render, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, canvas, div, point, prelude::*, px, rgb, size,
+};
+use page_capture::region::{self, Place};
+use std::{cell::Cell, rc::Rc, time::Duration};
+use unisic_kit::{kit, theme::*};
+use unisic_record::Phase;
+
+pub struct Border {
+    place: Place,
+    /// The badge's bounds, as last given to the compositor as the input region.
+    input: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+pub async fn open(place: Place, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
+    let [x, y, w, h] = place.geometry.map(|v| v as f32);
+    let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
+    #[cfg(target_os = "linux")]
+    let kind = {
+        use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        gpui::WindowKind::LayerShell(LayerShellOptions {
+            // As the scrolling capture's overlay: KWin's blur forks skip a "dock".
+            namespace: "dock".into(),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            exclusive_zone: Some(px(-1.)),
+            keyboard_interactivity: KeyboardInteractivity::None,
+            ..Default::default()
+        })
+    };
+    #[cfg(not(target_os = "linux"))]
+    let kind = gpui::WindowKind::PopUp;
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        kind,
+        display_id: display.map(|d| d.id()),
+        focus: false,
+        show: true,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        app_id: Some("app.unisic.UnisicGpui".into()),
+        titlebar: None,
+        ..Default::default()
+    };
+    let opened = cx.update(|cx| {
+        cx.open_window(options, move |window, cx| {
+            // Nothing until the badge is laid out: the frame must never eat a click.
+            window.set_input_region(Some(&[]));
+            cx.new(|cx| {
+                cx.observe(&session, |_, _, cx| cx.notify()).detach();
+                Border { place, input: Default::default() }
+            })
+        })
+    });
+    opened.await.map_err(|e| e.to_string())
+}
+
+/// mm:ss, h:mm:ss from an hour on.
+fn clock(secs: u64) -> String {
+    let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+}
+
+fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .size(px(22.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|d| d.bg(alpha(REC_BADGE_TEXT, 0.18)))
+        .active(|d| d.bg(alpha(REC_BADGE_TEXT, 0.32)))
+        .aria_label(label)
+        .child(kit::icon(icon, 14.).text_color(rgb(REC_BADGE_TEXT)))
+}
+
+impl Render for Border {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let [gx, gy, _, gh] = self.place.geometry;
+        let [x, y, w, h] = self.place.rect;
+        let (x, y, w, h) = ((x - gx) as f32, (y - gy) as f32, w as f32, h as f32);
+        let status = session::status(cx);
+        let paused = status.is_some_and(|s| s.phase == Phase::Paused);
+        let secs = status.map_or(0, |s| s.elapsed.as_secs());
+
+        // Contrast, accent, contrast: 4 px in all, the innermost row touching the region.
+        let frame = div()
+            .absolute()
+            .left(px(x - 4.))
+            .top(px(y - 4.))
+            .w(px(w + 8.))
+            .h(px(h + 8.))
+            .border_1()
+            .border_color(RECORD_FRAME_CONTRAST)
+            .child(
+                div()
+                    .size_full()
+                    .border_2()
+                    .border_color(rgb(ACCENT))
+                    .child(div().size_full().border_1().border_color(RECORD_FRAME_CONTRAST)),
+            );
+
+        let dot = div().size(px(8.)).rounded_full().bg(rgb(REC_DOT));
+        let dot = if paused {
+            dot.into_any_element()
+        } else {
+            // 1 to 0.25 and back in 1.4 s.
+            dot.with_animation("rec-dot", Animation::new(Duration::from_millis(1400)).repeat(), |d, t| {
+                d.opacity(0.625 + 0.375 * (t * std::f32::consts::TAU).cos())
+            })
+            .into_any_element()
+        };
+        let input = self.input.clone();
+        let badge = div()
+            .flex_none()
+            .relative()
+            .h(px(28.))
+            .px(px(7.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded_full()
+            .bg(REC_BADGE_BG)
+            .child(dot)
+            .child(
+                kit::txt(12.)
+                    .font_weight(FontWeight::BOLD)
+                    .whitespace_nowrap()
+                    .text_color(rgb(REC_BADGE_TEXT))
+                    .child(format!("{}  {}", if paused { "PAUSED" } else { "REC" }, clock(secs))),
+            )
+            .child(div().w(px(1.)).h(px(16.)).bg(alpha(REC_BADGE_TEXT, 0.22)))
+            .child(
+                badge_button("rec-pause", if paused { "play" } else { "pause" }, if paused { "Resume recording" } else { "Pause recording" })
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
+            )
+            .child(badge_button("rec-stop", "stop", "Stop recording").on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))))
+            // Laid out over the badge, so its bounds are the badge's: the only place that takes clicks.
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        if input.get() != Some(bounds) {
+                            window.set_input_region(Some(&[bounds]));
+                            input.set(Some(bounds));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
+        // Above the region, else below; with room in neither the badge stays away, as in the original.
+        let badge_y = if y - 34. >= 0. {
+            Some(y - 34.)
+        } else if y + h + 34. <= gh as f32 {
+            Some(y + h + 6.)
+        } else {
+            None
+        };
+        let badge_row = badge_y.map(|top| {
+            // x = clamp(region x): the spacer gives way at the right edge.
+            div().absolute().top(px(top)).left_0().right_0().flex().child(div().min_w_0().w(px(x.max(0.)))).child(badge)
+        });
+        div().size_full().child(frame).children(badge_row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clock() {
+        assert_eq!(super::clock(0), "00:00");
+        assert_eq!(super::clock(75), "01:15");
+        assert_eq!(super::clock(3723), "1:02:03");
+    }
+}

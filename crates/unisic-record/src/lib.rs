@@ -4,7 +4,15 @@
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
 pub mod ffmpeg;
+#[cfg(target_os = "linux")]
+pub mod kwin_cast;
+#[cfg(target_os = "linux")]
+pub mod kwin_window;
 mod mkv;
+#[cfg(target_os = "linux")]
+pub mod portal;
+#[cfg(target_os = "linux")]
+pub mod pw;
 pub mod source;
 
 use source::{Frame, FrameSource};
@@ -105,6 +113,10 @@ pub struct Finished {
     pub duration: Duration,
     /// Frames sampled from the source.
     pub frames: u64,
+    /// How many of them the source had a new picture for; the rest repeat the one before.
+    pub fresh: u64,
+    /// Ticks of the frame rate the source or the encoder was too slow for.
+    pub dropped: u64,
     /// Why it ended by itself, when it did (the source went away, its size changed).
     pub note: Option<String>,
 }
@@ -225,7 +237,8 @@ impl Drop for Recorder {
 
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
 
-fn signalled() -> bool {
+/// Whether a signal asked the recordings to stop, see `stop_on_signals`.
+pub fn signalled() -> bool {
     SIGNALLED.load(Relaxed)
 }
 
@@ -264,7 +277,7 @@ pub fn default_path(output: Output) -> Result<PathBuf, String> {
 }
 
 /// Where the intermediates go: gigabytes, so the cache folder on disk, never /tmp (often RAM).
-fn cache_root() -> Result<PathBuf, String> {
+pub(crate) fn cache_root() -> Result<PathBuf, String> {
     std::env::var_os("UNISIC_GPUI_DATA")
         .map(|data| PathBuf::from(data).join("cache"))
         .or_else(|| dirs::cache_dir().map(|d| d.join("app.unisic.UnisicGpui")))
@@ -345,8 +358,6 @@ fn run(
 ) -> Result<Option<Finished>, String> {
     // Before the source: a share dialog answered for nothing is worse than an early no.
     ffmpeg::find()?;
-    let scratch = Scratch::new()?;
-    let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
 
     let mut source = open()?;
@@ -367,6 +378,9 @@ fn run(
         return Err(format!("{} sent a bad first frame ({width}x{height}, {} bytes)", source.name(), frame.data.len()));
     }
 
+    // Only now: a recording given up while its source opens must leave nothing to clean.
+    let scratch = Scratch::new()?;
+    let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let fps = options.fps(output);
     let limit = options.max_duration(output);
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
@@ -386,8 +400,9 @@ fn run(
 
     shared.set(Phase::Recording);
     let period = Duration::from_secs(1) / fps;
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut next = started;
+    let (mut dropped, mut fresh) = (0u64, 1u64);
     let (mut paused_total, mut pause_began) = (Duration::ZERO, None::<Instant>);
     let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
     loop {
@@ -415,9 +430,12 @@ fn run(
         }
         // The first frame is the one the wait above already took.
         if frames > 0 {
-            if let Err(e) = source.latest(&mut frame) {
-                note = Some(format!("{} ended: {e}", source.name()));
-                break;
+            match source.latest(&mut frame) {
+                Ok(new) => fresh += u64::from(new),
+                Err(e) => {
+                    note = Some(format!("{} ended: {e}", source.name()));
+                    break;
+                }
             }
             if (frame.width, frame.height, frame.format) != (width, height, format) || frame.data.len() != frame_bytes {
                 // shortcut: the intermediate has one fixed size, so a resized window ends the recording; scale to the first size to go on.
@@ -433,13 +451,20 @@ fn run(
         }
         (frames, last_pts) = (frames + 1, Some(pts));
         shared.elapsed_ms.store(pts, Relaxed);
-        // A tick missed under backpressure is dropped, not made up: the timestamps carry the time.
+        if frames == 1 {
+            // The first write waits for ffmpeg to come up; the clock starts when it has.
+            started = Instant::now();
+            next = started;
+        }
         next += period;
         let now = Instant::now();
         if next > now {
             thread::sleep(next - now);
         } else {
-            next = now;
+            // Whole ticks missed under backpressure are dropped, not made up: the timestamps carry the time.
+            let behind = ((now - next).as_nanos() / period.as_nanos()) as u32;
+            dropped += u64::from(behind);
+            next += period * behind;
         }
     }
 
@@ -477,6 +502,8 @@ fn run(
         bytes,
         duration: Duration::from_millis(last_pts.unwrap_or(0)) + period,
         frames,
+        fresh,
+        dropped,
         note,
     }))
 }

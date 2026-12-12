@@ -150,7 +150,13 @@ pub fn toolbar(
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
     let (x, y) = place(sel, bar, screen);
     let shadow = Rgba { a: SHADOW.a * 0.6, ..SHADOW };
-    div()
+    // The colour popup hangs under the pill, or sits over it where the screen ends.
+    let popup = (!state.scroll).then(|| props::color_popup(state.drawing, &draw)).flatten().map(|p| {
+        let (w, h) = props::POPUP;
+        let top = if y + bar.1 + 6. + h <= screen.1 - EDGE { y + bar.1 + 6. } else { (y - h - 6.).max(EDGE) };
+        div().absolute().left(px((x + (bar.0 - w) / 2.).clamp(EDGE, (screen.0 - w - EDGE).max(EDGE)))).top(px(top)).cursor(CursorStyle::Arrow).child(p)
+    });
+    let pill = div()
         .id("capture-toolbar")
         .absolute()
         .left(px(x))
@@ -208,8 +214,8 @@ pub fn toolbar(
         )
         .when(!sub.is_empty(), |d| {
             d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))
-        })
-        .into_any_element()
+        });
+    div().absolute().inset_0().child(pill).children(popup).into_any_element()
 }
 
 #[cfg(test)]

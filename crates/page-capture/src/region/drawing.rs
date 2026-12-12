@@ -39,7 +39,7 @@ impl Session {
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(i) = self.drawn().filter(|_| !self.scroll) else { return false };
         let screen = &mut self.screens[i];
-        let taken = self.drawing.key(key, true, &mut screen.marks, bounds(screen.selection.rect));
+        let taken = self.drawing.key(key, unisic_tools::Tool::for_key, &mut screen.marks, bounds(screen.selection.rect));
         if taken {
             cx.notify();
         }
@@ -62,20 +62,20 @@ impl Session {
         self.drawn().is_some_and(|i| self.drawing.delete_selected(&mut self.screens[i].marks))
     }
 
-    /// The selected mark's box and handles on screen `index`, for the overlay to outline.
-    pub(super) fn chrome(&self, index: usize) -> Option<([f32; 4], Vec<Point>)> {
+    /// The selected marks' boxes, handles and grip on screen `index`, for the overlay to outline.
+    pub(super) fn chrome(&self, index: usize) -> Option<unisic_tools::Chrome> {
         self.drawing.chrome(&self.screens.get(index).filter(|_| self.drawn() == Some(index))?.marks)
     }
 
     /// With a drawing tool, a press on the screen holding the selection starts a mark and a
     /// press on any other screen does nothing. Whether the press was taken.
-    pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64)) -> bool {
+    pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64), mods: Mods) -> bool {
         if !self.screens[index].selection.exists() {
             return self.edit_commit() || self.drawing_tool();
         }
         let screen = &mut self.screens[index];
         let (image, width) = (screen.image.clone(), screen.size.0 as usize);
-        self.drawing.press(&mut screen.marks, bounds(screen.selection.rect), at(p), |p| {
+        self.drawing.press(&mut screen.marks, bounds(screen.selection.rect), at(p), mods, |p| {
             let (x, y) = (p[0].floor() as usize, p[1].floor() as usize);
             let i = (y * width + x) * 4;
             let &[b, g, r, _] = image.as_bytes(0).filter(|_| x < width)?.get(i..i + 4)?.as_array()?;

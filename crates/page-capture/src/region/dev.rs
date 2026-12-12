@@ -147,11 +147,11 @@ impl Session {
             // A step marker per point; any other tool drags from the first point through the rest.
             if stroke.tool == Tool::Step && !stroke.drag {
                 for &p in &points {
-                    self.draw_press(index, p);
+                    self.draw_press(index, p, stroke.mods);
                     self.draw_release(p, stroke.mods);
                 }
             } else if let [first, rest @ ..] = &points[..] {
-                self.draw_press(index, *first);
+                self.draw_press(index, *first, stroke.mods);
                 rest.iter().for_each(|&p| _ = self.draw_move(p, true, stroke.mods));
                 self.draw_release(*rest.last().unwrap_or(first), stroke.mods);
             }

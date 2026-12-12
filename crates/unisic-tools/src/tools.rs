@@ -21,6 +21,8 @@ pub enum Tool {
     Spotlight,
     Eyedropper,
     Step,
+    /// The editor's only: drags out what Crop keeps.
+    Crop,
 }
 
 pub struct Spec {
@@ -60,28 +62,42 @@ pub const TOOLS: [Spec; 18] = [
     spec(Tool::Step, "step", "Step marker", Some('n'), "line-step", false),
 ];
 
+/// ToolCatalog's `editor: true` tools that the overlay lacks.
+pub const CROP: Spec = spec(Tool::Crop, "crop", "Crop", Some('c'), "line-crop", false);
+
+/// The editor's tools in ToolCatalog's order: the overlay's without Select (there is no
+/// region to pick), then Crop.
+pub fn editor_tools() -> impl Iterator<Item = &'static Spec> {
+    TOOLS.iter().filter(|s| s.tool != Tool::Select).chain([&CROP])
+}
+
 impl Tool {
     pub fn spec(self) -> &'static Spec {
-        TOOLS.iter().find(|s| s.tool == self).expect("every tool is in TOOLS")
+        TOOLS.iter().chain([&CROP]).find(|s| s.tool == self).expect("every tool is in TOOLS or CROP")
     }
 
     /// Whether ToolPropsBar shows it a stroke colour, and a width (ToolCatalog's props).
     pub fn has_stroke(self) -> bool {
-        !matches!(self, Tool::Select | Tool::Edit | Tool::Blur | Tool::Pixelate | Tool::Spotlight | Tool::SmartErase)
+        !matches!(self, Tool::Select | Tool::Edit | Tool::Blur | Tool::Pixelate | Tool::Spotlight | Tool::SmartErase | Tool::Crop)
     }
 
     pub fn has_width(self) -> bool {
-        !matches!(self, Tool::Select | Tool::Edit | Tool::Step | Tool::Blur | Tool::Spotlight | Tool::Text | Tool::Eyedropper | Tool::SmartErase)
+        !matches!(self, Tool::Select | Tool::Edit | Tool::Step | Tool::Blur | Tool::Spotlight | Tool::Text | Tool::Eyedropper | Tool::SmartErase | Tool::Crop)
     }
 
     pub fn has_fill(self) -> bool {
         matches!(self, Tool::Rect | Tool::Ellipse | Tool::Callout)
     }
 
+    /// The overlay's letters; `editor_key` knows Crop's too.
     pub fn for_key(key: &str) -> Option<Tool> {
         let mut chars = key.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };
         TOOLS.iter().find(|s| s.key == Some(c.to_ascii_lowercase())).map(|s| s.tool)
+    }
+
+    pub fn editor_key(key: &str) -> Option<Tool> {
+        if key.eq_ignore_ascii_case("c") { Some(Tool::Crop) } else { Tool::for_key(key) }
     }
 }
 

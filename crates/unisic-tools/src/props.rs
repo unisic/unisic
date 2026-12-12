@@ -2,7 +2,10 @@
 //! in the editor.
 
 use crate::{Drawing, Tool};
-use gpui::{AnyElement, App, Div, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, linear_color_stop, linear_gradient,
+    prelude::*, px, rgb,
+};
 use std::rc::Rc;
 use unisic_annotate::Head;
 use unisic_kit::{combo::combo_box, kit::*, theme::*};
@@ -15,6 +18,10 @@ pub enum Action {
     Undo,
     Redo,
     Color(u32),
+    /// Opens the custom colour popup.
+    MoreColors,
+    /// The popup's pick: hue in degrees, saturation, value.
+    Hsv(f32, f32, f32),
     Width(f32),
     SpotRound(bool),
     MeasureBox(bool),
@@ -56,9 +63,9 @@ pub fn tool_chip_for(t: Tool, active: bool, act: &Act) -> AnyElement {
 }
 
 /// ToolPropsBar's overlay variant as far as this port goes, cell by cell with a divider
-/// between: the spotlight's shape, the swatches and the colour picker (inert until there is
-/// a colour dialog), and for a tool with a width its combo under the "Stroke" caption.
-/// With its size, for the pill's.
+/// between: the spotlight's shape, the swatches, the recent colours and the colour picker,
+/// and for a tool with a width its combo under the "Stroke" caption. With its size, for
+/// the pill's.
 pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
     let tool = state.tools.active;
     let [r, g, b, _] = state.color();
@@ -83,13 +90,21 @@ pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
             let act = act.clone();
             color_dot(("swatch", i), c, c == color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
         });
-        let strip = div()
-            .flex()
-            .items_center()
-            .gap(px(PROPS_GAP))
-            .children(dots)
-            .child(icon_button_inert("more-colors", "color-picker", 16.).size(px(30.)).aria_label("More colors"));
-        cells.push((strip.into_any_element(), (SWATCHES.len() as f32 * (26. + PROPS_GAP) + 30., 30.)));
+        // A recent colour that is also a swatch is already on offer a few dots to the left.
+        let recent: Vec<u32> = crate::color::recent().into_iter().filter(|c| !SWATCHES.contains(c)).collect();
+        let count = (SWATCHES.len() + recent.len()) as f32;
+        let recent = recent.into_iter().enumerate().map(|(i, c)| {
+            let act = act.clone();
+            color_dot(("recent", i), c, c == color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
+        });
+        let more = act.clone();
+        let strip = div().flex().items_center().gap(px(PROPS_GAP)).children(dots).children(recent).child(
+            icon_button("more-colors", "color-picker", 16., state.picker().is_some())
+                .size(px(30.))
+                .aria_label("More colors")
+                .on_click(move |_, w, cx| more(Action::MoreColors, w, cx)),
+        );
+        cells.push((strip.into_any_element(), (count * (26. + PROPS_GAP) + 30., 30.)));
     }
     // A value combo under its caption (UValueCombo, 86 wide).
     let value_combo = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| {
@@ -135,4 +150,131 @@ pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
         size = (size.0 + w + 2. * PROPS_GAP + 1., size.1.max(h));
     }
     Some((strip.into_any_element(), size))
+}
+
+/// The popup's parts, in its own pixels: the padding, the saturation and value square, the
+/// hue strip under it.
+const POPUP_PAD: f32 = 12.;
+const SV: (f32, f32) = (208., 130.);
+const HUE_TOP: f32 = POPUP_PAD + SV.1 + 10.;
+const HUE_H: f32 = 16.;
+pub const POPUP: (f32, f32) = (SV.0 + 2. * POPUP_PAD, HUE_TOP + HUE_H + 10. + 26. + POPUP_PAD);
+
+/// What a press or a drag at `p` (from the popup's corner) picks, given the hue it shows.
+fn popup_pick(p: (f32, f32), hsv: [f32; 3]) -> Option<Action> {
+    let x = ((p.0 - POPUP_PAD) / SV.0).clamp(0., 1.);
+    if (POPUP_PAD..=POPUP_PAD + SV.1).contains(&p.1) {
+        return Some(Action::Hsv(hsv[0], x, 1. - (p.1 - POPUP_PAD) / SV.1));
+    }
+    // Just short of 360, which is red again and would jump the knob back to the left.
+    (HUE_TOP..=HUE_TOP + HUE_H).contains(&p.1).then(|| Action::Hsv(x * 359.9, hsv[1], hsv[2]))
+}
+
+/// The custom colour popup while it is open (UColorPopup, in the scene and not a dialog
+/// window: the overlay must keep the keyboard): a saturation and value square, a hue
+/// strip, and the colour as hex, which the keyboard types. `POPUP` is its size.
+pub fn color_popup(state: &Drawing, act: &Act) -> Option<AnyElement> {
+    let picker = state.picker()?;
+    let hsv = picker.hsv;
+    let [r, g, b, _] = state.color();
+    let color = u32::from_be_bytes([0, r, g, b]);
+    let [hr, hg, hb, _] = crate::color::from_hsv([hsv[0], 1., 1.]);
+    let hue = u32::from_be_bytes([0, hr, hg, hb]);
+    let hex = if picker.typed.is_empty() { format!("#{color:06X}") } else { format!("#{}", picker.typed) };
+    let knob = |x: f32, y: f32| {
+        div().absolute().left(px(x - 6.)).top(px(y - 6.)).size(px(12.)).rounded_full().border_2().border_color(rgb(THUMB_TOP)).shadow(drop_shadow(SHADOW, 1., 3.))
+    };
+    // The rainbow as six runs between the pure hues.
+    let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| {
+        let [r, g, b, _] = crate::color::from_hsv([h, 1., 1.]);
+        rgb(u32::from_be_bytes([0, r, g, b]))
+    });
+    let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
+    let act = act.clone();
+    let panel = div()
+        .id("color-popup")
+        .relative()
+        .w(px(POPUP.0))
+        .h(px(POPUP.1))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .shadow(drop_shadow(SHADOW, 5., 28.))
+        .cursor_pointer()
+        .child(
+            div()
+                .absolute()
+                .left(px(POPUP_PAD))
+                .top(px(POPUP_PAD))
+                .w(px(SV.0))
+                .h(px(SV.1))
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(linear_gradient(90., linear_color_stop(rgb(0xFFFFFF), 0.), linear_color_stop(rgb(hue), 1.)))
+                .child(div().size_full().bg(linear_gradient(180., linear_color_stop(gpui::transparent_black(), 0.), linear_color_stop(rgb(0x000000), 1.)))),
+        )
+        .child(knob(POPUP_PAD + hsv[1] * SV.0, POPUP_PAD + (1. - hsv[2]) * SV.1))
+        .child(div().absolute().left(px(POPUP_PAD)).top(px(HUE_TOP)).w(px(SV.0)).h(px(HUE_H)).rounded(px(6.)).overflow_hidden().flex().children(runs))
+        .child(knob(POPUP_PAD + hsv[0] / 360. * SV.0, HUE_TOP + HUE_H / 2.))
+        .child(
+            div()
+                .absolute()
+                .left(px(POPUP_PAD))
+                .top(px(HUE_TOP + HUE_H + 10.))
+                .w(px(SV.0))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().size(px(22.)).flex_none().rounded_full().bg(rgb(color)).border_1().border_color(TEXT_25))
+                .child(txt(FONT_S + 1.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(hex))
+                .child(div().flex_1())
+                .child(txt(FONT_S - 1.).text_color(TEXT_TERTIARY).child("Type a hex")),
+        )
+        // Over everything: presses and drags by position, and none of them reach the canvas
+        // under the popup.
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let local = move |p: Point<Pixels>| (f32::from(p.x - bounds.origin.x), f32::from(p.y - bounds.origin.y));
+                    let down = act.clone();
+                    window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
+                            cx.stop_propagation();
+                            if let Some(a) = popup_pick(local(e.position), hsv).filter(|_| e.button == MouseButton::Left) {
+                                down(a, window, cx);
+                            }
+                        }
+                    });
+                    let drag = act.clone();
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) && e.pressed_button == Some(MouseButton::Left) {
+                            cx.stop_propagation();
+                            if let Some(a) = popup_pick(local(e.position), hsv) {
+                                drag(a, window, cx);
+                            }
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0(),
+        );
+    Some(panel.into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_popup_picks_by_position() {
+        let hsv = [200., 0.5, 0.5];
+        assert_eq!(popup_pick((POPUP_PAD, POPUP_PAD), hsv), Some(Action::Hsv(200., 0., 1.)));
+        assert_eq!(popup_pick((POPUP_PAD + SV.0 + 50., POPUP_PAD + SV.1), hsv), Some(Action::Hsv(200., 1., 0.)), "past the edge is the edge");
+        assert_eq!(popup_pick((POPUP_PAD + SV.0 / 2., HUE_TOP + 4.), hsv), Some(Action::Hsv(359.9 / 2., 0.5, 0.5)));
+        assert_eq!(popup_pick((50., POPUP.1 - 4.), hsv), None, "the hex row picks nothing");
+    }
 }

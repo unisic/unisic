@@ -27,7 +27,7 @@
     # HAVE_X11_HOTKEYS, HAVE_KWIN_SCREENCAST) are hard build requirements now,
     # so a stale kit is a configure error rather than a quiet feature loss.
     unisic-kit = {
-      url = "github:unisic/unisic-kit/892f0a58b24a899028052304d0b4dcc7917af857";
+      url = "github:unisic/unisic-kit/374b0b89bc6e8a1b5495916ee7bbd358fcc4f6c3";
       flake = false;
     };
   };

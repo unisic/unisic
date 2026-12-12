@@ -27,13 +27,17 @@ fontconfig) the Linux build needs PipeWire's headers and libclang (`pipewire-dev
 `clang`; the `pipewire` crate generates its bindings), for recording. No Qt and no
 Tesseract. Recording runs the `ffmpeg` program from `PATH` (6.0 or newer, with
 libx264 or another H.264 encoder for MP4 and libvpx-vp9 for WebM); it is not linked,
-and without it only recording is unavailable.
+and without it only recording is unavailable. Two more programs are used when present: `zip` for the
+History page's ZIP export and `wl-copy` as the clipboard fallback; `ffmpeg` also writes a
+still as GIF.
 
 ```sh
 unisic-gpui --fullscreen --output shot.png
 unisic-gpui --window     --output shot.png
 unisic-gpui --region     --output shot.png
 unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
+unisic-gpui --monitor    --output shot.png   # the screen under the pointer
+unisic-gpui --screen DP-1 --output shot      --format webp
 ```
 
 Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
@@ -88,8 +92,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
-| After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
-| History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
+| After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossless only) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, delay, pointer in the shot, repeat last region, one-monitor scope. Editor and upload are hooks with nothing behind them; the card's link, QR, OCR, trim and upload progress wait for those |
+| History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | the same page: search, kind and Starred/Uploaded filters, selection (click, Shift, Ctrl, keyboard), stars, copy, copy as path/Markdown/HTML, open, floating preview, convert, ZIP export (the `zip` program), drag-out, trash with confirmations, follows captures made by another process. Upload, QR, OCR, print, edit and trim are drawn disabled until their ports exist; nothing records GIFs or video yet, so those entries only come from the store's API |
 | Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); every hotkey starts unassigned, since the original's default chords are its own; export/import (also `--export-settings`, `--import-settings`); the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
@@ -147,10 +151,10 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   assume this side wins until a release build has been compared.
 - **Known defects:** Backspace deletes by `char`
   rather than by grapheme, the Window tile
-  captures the app's own window, a single monitor cannot be captured through the portal
-  or GNOME, emoji in overlay text draw blank, scrolling capture loses track above roughly
+  captures the app's own window outside KWin (on KWin it takes the window that was
+  active before ours), emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame, a control
-  disabled from outside still shrinks when pressed, a CLI capture shows in a running app only after a restart.
+  disabled from outside still shrinks when pressed.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
 
@@ -172,6 +176,12 @@ in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, 
 grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
 (quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
 files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+`UNISIC_GPUI_OPTIONS="key=value;..."` (the
+after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region`, ...),
+`UNISIC_GPUI_SHOOT=fullscreen|window|region|last|monitor` (take that shot at start),
+`UNISIC_GPUI_CARD=window|<action>` (the capture card in an ordinary window, or one of
+its actions run by itself), `UNISIC_GPUI_HISTORY="select=0,2;star;menu=1;..."` (what a
+pointer or the keyboard would do on the History page, one step every half second),
 `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under
 `UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`

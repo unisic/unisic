@@ -38,11 +38,14 @@ pub struct Monitor {
 pub enum Target {
     /// Every monitor at once.
     FullScreen,
-    /// The focused window, frame included.
+    /// The focused window, frame included; when that is ours, the topmost other one.
     ActiveWindow,
     /// One monitor by its connector name, e.g. "DP-1"; on Windows its GDI device
     /// name, e.g. "\\.\DISPLAY1".
     Screen(String),
+    /// The monitor under the pointer. Only KWin and Windows know where the pointer is;
+    /// the other backends take the first monitor, as the original takes the primary one.
+    ActiveScreen,
 }
 
 /// Each backend that was tried, in order, with why it failed.
@@ -64,7 +67,31 @@ impl fmt::Display for CaptureError {
 impl std::error::Error for CaptureError {}
 
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
-    platform::capture(&target)
+    capture_with(target, false)
+}
+
+/// `cursor` draws the pointer into the shot where the backend can: KWin, GNOME Shell
+/// and wlr-screencopy. The portal and Windows' GDI leave it out either way.
+pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError> {
+    platform::capture(&target, cursor)
+}
+
+/// Keeps our windows titled `caption` over the others, or lets them go again. Blocks
+/// for a moment. Err where nothing can be asked (anything but KWin so far).
+pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux::keep_above(caption, on);
+    #[cfg(not(target_os = "linux"))]
+    Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
+}
+
+/// Name and logical size of each connected screen, for a menu of them. Empty where
+/// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
+pub fn screens() -> Vec<(String, u32, u32)> {
+    #[cfg(target_os = "linux")]
+    return linux::screens();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
 }
 
 /// Every monitor at once, each in its own image at its native resolution where the

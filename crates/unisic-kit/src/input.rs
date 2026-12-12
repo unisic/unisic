@@ -255,6 +255,7 @@ pub struct TextInput {
     border: Tween,
     hovered: bool,
     header: bool,
+    escape_clears: bool,
     on_change: Option<OnChange>,
     dev_focus: bool,
 }
@@ -275,6 +276,7 @@ impl TextInput {
             border: Tween::new(0., Instant::now()),
             hovered: false,
             header: false,
+            escape_clears: false,
             on_change: None,
             // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
             dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
@@ -283,6 +285,14 @@ impl TextInput {
 
     pub fn text(&self) -> &str {
         &self.edit.text
+    }
+
+    /// Empties the field as if the user had, so `on_change` hears of it.
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.edit.text.is_empty() {
+            self.edit = Edit::default();
+            self.edited(window, cx);
+        }
     }
 
     /// HeaderSearch's focusField: focus with the whole text selected.
@@ -614,6 +624,7 @@ pub struct TextField {
     pills: Option<Pills>,
     input: Option<Entity<TextInput>>,
     header: bool,
+    escape_clears: bool,
     autofocus: bool,
     on_change: Option<OnChange>,
 }
@@ -636,6 +647,7 @@ pub fn text_field(
         pills: None,
         input: None,
         header: false,
+        escape_clears: false,
         autofocus: false,
         on_change: None,
     }
@@ -662,6 +674,18 @@ pub fn header_search(input: &Entity<TextInput>) -> TextField {
 }
 
 impl TextField {
+    /// Edits `input`, which the caller keeps, so it can read and clear the text.
+    pub fn input(mut self, input: &Entity<TextInput>) -> Self {
+        self.input = Some(input.clone());
+        self
+    }
+
+    /// Escape empties the field as well as leaving it.
+    pub fn clear_on_escape(mut self) -> Self {
+        self.escape_clears = true;
+        self
+    }
+
     /// QML's forceFocus on open: the field takes the keyboard when it is first drawn.
     pub fn autofocus(mut self) -> Self {
         self.autofocus = true;
@@ -699,7 +723,7 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, autofocus, on_change } = self;
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, on_change } = self;
         let input = input.unwrap_or_else(|| {
             window.use_keyed_state(id.clone(), cx, |_, cx| {
                 let mut input = TextInput::new(&id, &value, cx);
@@ -716,6 +740,7 @@ impl RenderOnce for TextField {
         let (empty, border, caret) = input.update(cx, |i, cx| {
             i.on_change = on_change;
             i.header = header;
+            i.escape_clears = header || escape_clears;
             if std::mem::take(&mut i.dev_focus) {
                 let input = cx.entity();
                 window.defer(cx, move |window, cx| {
@@ -799,7 +824,7 @@ impl RenderOnce for TextField {
             }))
             // Escape hands focus back (UTextField); HeaderSearch's dismiss also clears it.
             .on_action(act::<Leave>(&input, window, |i, w, cx| {
-                if i.header && !i.edit.text.is_empty() {
+                if i.escape_clears && !i.edit.text.is_empty() {
                     i.edit = Edit::default();
                     i.edited(w, cx);
                 }

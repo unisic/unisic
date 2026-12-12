@@ -183,7 +183,9 @@ fn import_reads_the_originals_file_and_its_old_keys() {
     )
     .unwrap();
     let mut s = Settings::open(dir.join("settings.json"));
-    let done = s.import(&dir.join("old.json")).unwrap();
+    let mut done = s.import(&dir.join("old.json")).unwrap();
+    // The order is the file's or the alphabet's, by a serde_json feature the workspace may switch on.
+    done.skipped.sort();
     assert_eq!(done.skipped, ["gifFps", "madeUp"]);
     assert!(done.action_disarmed && !s.external_action_enabled());
     assert_eq!(s.external_action_command(), "rm -rf $input");

@@ -281,6 +281,10 @@ impl Render for Unisic {
                 if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
                     page_edit::open::paste(cx);
                 }
+                // A dev build's smoke test, from any page.
+                if e.keystroke.key == "f8" && page_settings::dev::BUILD {
+                    page_settings::dev::run_smoke_test(cx);
+                }
             })
             .relative()
             .size_full()

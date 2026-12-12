@@ -6,6 +6,7 @@
 // unisic_kit::settings, so a change is saved and survives a restart.
 mod audio;
 mod color;
+pub mod dev;
 mod help;
 mod notif;
 mod previews;
@@ -31,7 +32,8 @@ use unisic_kit::{
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
-const TABS: [(&str, &str); 9] = [
+// The last one, Developer, only exists in a dev build: see `tabs`.
+const TABS: [(&str, &str); 10] = [
     ("General", "line-sliders"),
     ("Capture", "line-camera"),
     ("Recording", "line-record"),
@@ -41,9 +43,15 @@ const TABS: [(&str, &str); 9] = [
     ("Notifications", "line-bell"),
     ("Appearance", "line-palette"),
     ("Hotkeys", "line-keyboard"),
+    ("Developer", "line-terminal"),
 ];
 
-const PANES: [&[Group]; 9] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, HOTKEYS];
+const PANES: [&[Group]; 10] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, HOTKEYS, DEVELOPER];
+
+// How many of TABS and PANES this build shows.
+const fn tabs() -> usize {
+    if dev::BUILD { TABS.len() } else { TABS.len() - 1 }
+}
 
 #[derive(Clone, Copy)]
 enum Ctl {
@@ -51,6 +59,11 @@ enum Ctl {
     Switch(bool),
     // Lista, wybrana pozycja, szerokosc (UComboBox: 220 domyslnie).
     Combo(&'static [&'static str], usize, f32),
+    // The Developer pane: a mark for what dev::capable says, the smoke test's buttons
+    // and log, and the buttons of "Run a single action".
+    Cap(&'static str),
+    Smoke,
+    DevActions,
     // Wartosc tylko do odczytu, klikalna (wersja programu).
     Value(&'static str),
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
@@ -367,7 +380,7 @@ impl Row {
 pub struct SettingsPage {
     tab: usize,
     // Kazdy panel trzyma swoje przewiniecie, jak Loader trzymany przy zyciu w QML.
-    scroll: [ScrollHandle; 9],
+    scroll: [ScrollHandle; 10],
     // Grupa kliknieta w liscie, dopoki panel stoi tam, gdzie ja przewinal.
     pick: Option<(usize, f32)>,
     // Przelaczniki odwrocone wzgledem domyslnych (te bez ustawienia).
@@ -514,7 +527,7 @@ fn theme_list() -> (Vec<String>, &'static [&'static str]) {
 fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
     let q = query.to_lowercase();
     let mut out = vec![];
-    for (t, pane) in PANES.iter().enumerate() {
+    for (t, pane) in PANES.iter().enumerate().take(tabs()) {
         for (g, grp) in pane.iter().enumerate() {
             for (i, r) in grp.rows.iter().enumerate() {
                 let card = !matches!(
@@ -547,13 +560,13 @@ impl SettingsPage {
         // for a screenshot of what is down there.
         let pane = std::env::var("UNISIC_GPUI_PANE").unwrap_or_default();
         let (name, end) = pane.strip_suffix(":end").map_or((pane.as_str(), false), |name| (name, true));
-        let tab = TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0);
-        let scroll: [ScrollHandle; 9] = Default::default();
+        let tab = TABS[..tabs()].iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0);
+        let scroll: [ScrollHandle; 10] = Default::default();
         if end {
             scroll[tab].scroll_to_bottom();
         }
         let (name, card) = name.split_once(':').map_or((name, None), |(name, card)| (name, card.parse().ok()));
-        let tab = if card.is_some() { TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0) } else { tab };
+        let tab = if card.is_some() { TABS[..tabs()].iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0) } else { tab };
         if let Some(card) = card {
             scroll[tab].scroll_to_top_of_item(card);
         }
@@ -1068,7 +1081,7 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .gap(px(2.));
-        for tab in 0..TABS.len() {
+        for tab in 0..tabs() {
             col = col.child(self.nav_item(tab, cx));
             if tab == self.tab {
                 for &(c, t) in &sections {
@@ -1142,6 +1155,19 @@ impl SettingsPage {
                 return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
+            Ctl::Smoke => return smoke_test(key).into_any_element(),
+            Ctl::DevActions => {
+                return div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(SPACING_S))
+                    .children(dev::ACTIONS.iter().enumerate().map(|(i, &(label, run))| {
+                        let variant = if label == "Stop recording" { Variant::Danger } else { Variant::Tonal };
+                        let b = button(("dev-action", i), label, "", variant, true);
+                        if dev::enabled(run, cx) { b.on_click(move |_, _, cx| dev::run(run, cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
+                    }))
+                    .into_any_element();
+            }
             Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
@@ -1967,7 +1993,10 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).w(px(w)).into_any_element(),
-            // Not a link as in the original: there are no patch notes to open yet.
+            Ctl::Cap(what) => {
+                let has = dev::capable(what);
+                div().text_size(px(FONT_L)).text_color(if has { rgb(ACCENT) } else { TEXT_TERTIARY.rgba() }).child(if has { "✓" } else { "-" }).into_any_element()
+            }
             // The version: a click shows its release notes and marks them seen.
             Ctl::Value(text) => div()
                 .id(("value", key))
@@ -3388,6 +3417,74 @@ const APPEARANCE: &[Group] = &[
     },
 ];
 
+const DEVELOPER: &[Group] = &[
+    Group {
+        title: "Developer",
+        rows: &[
+            note("Dev build. Compositor capabilities detected on this system. F8 (or the button) runs the full smoke test."),
+            row("", "Native notifications", "Whether a desktop notification server is available.", Ctl::Cap("notifications")),
+            row("", "Custom card (layer-shell)", "Whether the compositor supports wlr-layer-shell surfaces.", Ctl::Cap("layer-shell")),
+            row("", "Recording border", "Whether a border can be drawn around the recorded region.", Ctl::Cap("record-border")),
+            row("", "KWin native recording", "Whether recordings can start without the portal share dialog.", Ctl::Cap("kwin-record")),
+            row("", "ScreenCast portal", "Whether this desktop has a ScreenCast portal backend.", Ctl::Cap("screencast-portal")),
+            row(
+                "",
+                "Direct screen capture",
+                "Whether recording can grab frames straight from the screen, without the ScreenCast portal.",
+                Ctl::Cap("x11-capture"),
+            ),
+            row("", "Video preview", "Whether the trim editor can show a live video preview.", Ctl::Cap("video-preview")),
+            row("", "", "", Ctl::Smoke),
+        ],
+    },
+    Group {
+        title: "Run a single action",
+        rows: &[
+            note("Trigger each path on its own to verify it by hand. Every new feature must add its trigger here and to the smoke test."),
+            row("", "", "", Ctl::DevActions),
+        ],
+    },
+];
+
+// The smoke test's button, "Copy log" once there is one, and the log itself.
+fn smoke_test(key: usize) -> Div {
+    let log = dev::smoke_log();
+    let copy = log.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_S))
+        .child(
+            div()
+                .flex()
+                .gap(px(SPACING_S))
+                .child(button(("smoke-run", key), "Run full smoke test (F8)", "", Variant::Tonal, true).on_click(|_, _, cx| dev::run_smoke_test(cx)))
+                .when(!log.is_empty(), |d| {
+                    d.child(button(("smoke-copy", key), "Copy log", "", Variant::Tonal, true).on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                        unisic_shell::toast("Smoke test log copied", cx);
+                    }))
+                }),
+        )
+        .when(!log.is_empty(), |d| {
+            d.child(
+                div()
+                    .id(("smoke-log", key))
+                    .h(px(200.))
+                    .p(px(8.))
+                    .rounded(px(RADIUS_M))
+                    .bg(rgb(PRIMARY))
+                    .border_1()
+                    .border_color(DIVIDER)
+                    .overflow_y_scroll()
+                    .font_family(FONT_MONO)
+                    .text_size(px(FONT_S))
+                    .text_color(TEXT_SECONDARY)
+                    .children(log.lines().map(|l| div().w_full().child(SharedString::from(l.to_owned())))),
+            )
+        })
+}
+
 const HOTKEYS: &[Group] = &[
     Group {
         title: "Global hotkeys",
@@ -3859,9 +3956,9 @@ mod tests {
         for l in &labels {
             assert!(!help::detail(l).is_empty(), "no explanation for {l}");
         }
-        // The seven rows of the Developer pane, which only a dev build has, and the statistics row.
+        // The statistics row, whose group is not in this build.
         let unused: Vec<&str> = help::DETAILS.iter().map(|d| d.0).filter(|l| !rows().iter().any(|r| !help::detail(r.label).is_empty() && r.label.starts_with(l))).collect();
-        assert_eq!(unused.len(), 8, "{unused:?}");
+        assert_eq!(unused, ["Screenshots taken"]);
         assert!(help::DETAILS.iter().all(|d| !d.1.contains('\u{2014}') && !d.2.contains('\u{2014}')));
     }
 

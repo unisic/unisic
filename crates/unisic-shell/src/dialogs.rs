@@ -178,6 +178,21 @@ pub fn recording_available() -> bool {
     true
 }
 
+/// Whether somebody owns `name` on the session bus (QDBusConnectionInterface::isServiceRegistered).
+#[cfg(target_os = "linux")]
+pub fn on_session_bus(name: &str) -> bool {
+    let owned = zbus::blocking::Connection::session().and_then(|bus| {
+        let dbus = ("org.freedesktop.DBus", "/org/freedesktop/DBus");
+        bus.call_method(Some(dbus.0), dbus.1, Some(dbus.0), "NameHasOwner", &name)?.body().deserialize::<bool>()
+    });
+    owned.unwrap_or(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn on_session_bus(_: &str) -> bool {
+    false
+}
+
 /// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log or notes opens it at startup,
 /// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {

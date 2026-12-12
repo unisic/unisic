@@ -4,7 +4,7 @@
 <context>
     <name>AppContext</name>
     <message>
-        <location filename="../src/AppContext.cpp" line="+337"/>
+        <location filename="../src/AppContext.cpp" line="+345"/>
         <source>Encoding…</source>
         <translation>正在编码…</translation>
     </message>
@@ -19,25 +19,25 @@
         <translation>无法将 %1 移到回收站，文件仍在磁盘上</translation>
     </message>
     <message>
-        <location line="+3801"/>
-        <location line="+2060"/>
+        <location line="+3818"/>
+        <location line="+2063"/>
         <location line="+20"/>
         <source>Copied to clipboard</source>
         <translation>已复制到剪贴板</translation>
     </message>
     <message>
-        <location line="-5325"/>
+        <location line="-5345"/>
         <location line="+25"/>
         <source>Nothing to recognize</source>
         <translation>没有可识别的内容</translation>
     </message>
     <message>
-        <location line="-761"/>
+        <location line="-767"/>
         <source>Unisic %1 installed - it will start on the next launch</source>
         <translation>Unisic %1 已安装，下次启动时将使用新版本</translation>
     </message>
     <message>
-        <location line="+739"/>
+        <location line="+745"/>
         <source>Recognizing text…</source>
         <translation>正在识别文本…</translation>
     </message>
@@ -52,7 +52,7 @@
         <translation>文本已复制</translation>
     </message>
     <message>
-        <location line="+235"/>
+        <location line="+237"/>
         <source>Capture failed: %1</source>
         <translation>截图失败：%1</translation>
     </message>
@@ -82,7 +82,7 @@
         <translation>Dev: 形状编辑：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+5976"/>
+        <location filename="../src/AppContext.cpp" line="+5994"/>
         <location filename="../src/diag/SmokeTests.cpp" line="+834"/>
         <location line="+3736"/>
         <source>Quit</source>
@@ -114,7 +114,7 @@
         <translation>Dev: 释放时截图：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="-6989"/>
+        <location filename="../src/AppContext.cpp" line="-7015"/>
         <source>Opened a terminal to install the update.</source>
         <translation>已打开终端以安装更新。</translation>
     </message>
@@ -124,12 +124,12 @@
         <translation>无法启动更新：%1</translation>
     </message>
     <message>
-        <location line="+1079"/>
+        <location line="+1087"/>
         <source>Reading key presses needs access to input devices. Run “%1”, then log out and back in.</source>
         <translation>读取按键需要访问输入设备。运行 “%1”，然后注销并重新登录。</translation>
     </message>
     <message>
-        <location line="+347"/>
+        <location line="+353"/>
         <location line="+2"/>
         <location line="+94"/>
         <location line="+2"/>
@@ -345,24 +345,24 @@
         <translation>快捷键：%1 项（共 %2 项）未绑定，已重新注册（详情见日志）</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+1205"/>
+        <location filename="../src/AppContext.cpp" line="+1214"/>
         <location line="+229"/>
-        <location line="+1694"/>
+        <location line="+1697"/>
         <source>Saved %1</source>
         <translation>已保存 %1</translation>
     </message>
     <message>
-        <location line="-1889"/>
+        <location line="-1892"/>
         <location line="+179"/>
         <location line="+1297"/>
         <location line="+21"/>
-        <location line="+190"/>
+        <location line="+193"/>
         <location filename="../src/upload/UploadSources.cpp" line="+172"/>
         <source>Upload failed: %1</source>
         <translation>上传失败：%1</translation>
     </message>
     <message>
-        <location line="-1564"/>
+        <location line="-1567"/>
         <source>Could not save to %1. Check the save folder in Settings</source>
         <translation>无法保存到 %1。请检查设置中的保存文件夹</translation>
     </message>
@@ -398,7 +398,7 @@
         <translation>打开录像进行剪辑</translation>
     </message>
     <message>
-        <location line="+2001"/>
+        <location line="+2004"/>
         <location line="+34"/>
         <source>None of the selected captures are saved on disk.</source>
         <translation>所选截图中没有任何一项已保存到磁盘。</translation>
@@ -457,23 +457,23 @@
         <translation>复制上次截图</translation>
     </message>
     <message>
-        <location line="-2946"/>
+        <location line="-2949"/>
         <source>Uploaded, link copied</source>
         <translation>已上传，链接已复制</translation>
     </message>
     <message>
-        <location line="-4044"/>
+        <location line="-4067"/>
         <source>Unisic %1 is available - updating automatically</source>
         <translation>Unisic %1 已发布，正在自动更新</translation>
     </message>
     <message>
-        <location line="-14"/>
-        <location line="+15"/>
+        <location line="-15"/>
+        <location line="+16"/>
         <source>Unisic %1 is available</source>
         <translation>Unisic %1 已发布</translation>
     </message>
     <message>
-        <location line="-11"/>
+        <location line="-12"/>
         <source>Click to open Unisic and install it.</source>
         <translation>点击打开 Unisic 并安装更新。</translation>
     </message>
@@ -483,7 +483,7 @@
         <translation>请按安装 Unisic 时的方式更新。点击打开。</translation>
     </message>
     <message>
-        <location line="+172"/>
+        <location line="+179"/>
         <location line="+28"/>
         <source>Instant replay failed: %1</source>
         <translation>即时回放失败：%1</translation>
@@ -494,7 +494,7 @@
         <translation>设置文件已损坏。已将其保留为 %1，并载入了默认设置。</translation>
     </message>
     <message>
-        <location line="+690"/>
+        <location line="+692"/>
         <source>A Unisic window failed to open. Please report this - Settings › General › Activity log has the details.</source>
         <translation>无法打开 Unisic 窗口。请报告此问题 - 详情见设置 › 通用 › 活动日志。</translation>
     </message>
@@ -518,7 +518,7 @@
         <location line="+166"/>
         <location line="+40"/>
         <location line="+94"/>
-        <location line="+51"/>
+        <location line="+57"/>
         <location line="+89"/>
         <location line="+77"/>
         <location filename="../src/main.cpp" line="+358"/>
@@ -527,15 +527,16 @@
         <translation>已有一个截图正在进行</translation>
     </message>
     <message>
-        <location line="-290"/>
+        <location line="-296"/>
         <location line="+31"/>
-        <location line="+62"/>
-        <location line="+2412"/>
+        <location line="+52"/>
+        <location line="+16"/>
+        <location line="+2421"/>
         <source>Capture canceled</source>
         <translation>截图已取消</translation>
     </message>
     <message>
-        <location line="-2007"/>
+        <location line="-2016"/>
         <source>Start instant replay first</source>
         <translation>请先启动即时回放</translation>
     </message>
@@ -997,7 +998,7 @@
         <translation>保存截图（开发测试）</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+1217"/>
+        <location filename="../src/AppContext.cpp" line="+1226"/>
         <location filename="../src/diag/SmokeTests.cpp" line="+2"/>
         <source>Images (*.png *.jpg *.jpeg *.webp)</source>
         <translation>图片 (*.png *.jpg *.jpeg *.webp)</translation>
@@ -1202,12 +1203,12 @@
     </message>
     <message>
         <location line="+7"/>
-        <location line="+963"/>
+        <location line="+966"/>
         <source>Save the capture first to copy its file path</source>
         <translation>请先保存截图，才能复制其文件路径</translation>
     </message>
     <message>
-        <location line="-872"/>
+        <location line="-875"/>
         <source>Uploading %1…</source>
         <translation>正在上传 %1…</translation>
     </message>
@@ -1217,7 +1218,7 @@
         <translation>已上传</translation>
     </message>
     <message>
-        <location line="+1353"/>
+        <location line="+1356"/>
         <source>Couldn&apos;t open preview</source>
         <translation>无法打开预览</translation>
     </message>
@@ -1243,18 +1244,18 @@
         <translation>请先保存或上传截图，才能将其复制为链接</translation>
     </message>
     <message>
-        <location line="-2124"/>
+        <location line="-2127"/>
         <source>Could not encode the capture</source>
         <translation>无法编码截图</translation>
     </message>
     <message>
-        <location line="-3978"/>
+        <location line="-4002"/>
         <source>It installs itself in the background. Click to open Unisic.</source>
         <translation>更新会在后台自动安装。点击打开 Unisic。</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="+240"/>
-        <location filename="../src/AppContext.cpp" line="+96"/>
+        <location filename="../src/AppContext.cpp" line="+103"/>
         <source>%1 s</source>
         <translation>%1 秒</translation>
     </message>
@@ -1293,13 +1294,13 @@
         <translation>剪辑未保存</translation>
     </message>
     <message>
-        <location line="+1148"/>
+        <location line="+1150"/>
         <location line="+1"/>
         <source>Selection is too small for scrolling capture</source>
         <translation>选区太小，无法进行滚动截图</translation>
     </message>
     <message>
-        <location line="+419"/>
+        <location line="+425"/>
         <source>No window to record. Click the window first, then start the recording.</source>
         <translation>没有可录制的窗口。请先点击该窗口，再开始录制。</translation>
     </message>
@@ -1323,7 +1324,7 @@
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="+10"/>
-        <location filename="../src/AppContext.cpp" line="+1220"/>
+        <location filename="../src/AppContext.cpp" line="+1229"/>
         <source>Clip saved</source>
         <translation>剪辑已保存</translation>
     </message>
@@ -1561,13 +1562,13 @@
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="-589"/>
-        <location line="+1387"/>
+        <location line="+1390"/>
         <location filename="../src/upload/UploadSources.cpp" line="+10"/>
         <source>Can&apos;t find %1</source>
         <translation>找不到 %1</translation>
     </message>
     <message>
-        <location line="-1380"/>
+        <location line="-1383"/>
         <location line="+53"/>
         <source>Unisic opens files, not folders</source>
         <translation>Unisic 只能打开文件，不能打开文件夹</translation>
@@ -1646,7 +1647,7 @@
         <translation>无法为上传编码 %1</translation>
     </message>
     <message>
-        <location line="+222"/>
+        <location line="+225"/>
         <source>Upload to %1 failed: %2</source>
         <translation>上传到 %1 失败：%2</translation>
     </message>
@@ -1907,7 +1908,7 @@
         <translation type="vanished">开始/保存即时回放</translation>
     </message>
     <message>
-        <location line="-5246"/>
+        <location line="-5258"/>
         <source>No monitor named %1. Connected: %2</source>
         <translation>没有名为 %1 的显示器。已连接的显示器：%2</translation>
     </message>
@@ -1917,7 +1918,7 @@
         <translation>当前安装缺少该组件。OCR 书写系统检测需要 Tesseract 的 “osd” 语言包。</translation>
     </message>
     <message>
-        <location line="+1266"/>
+        <location line="+1275"/>
         <source>Better Blur blurs the screen under Unisic&apos;s capture frame, so this capture came out blurred. Exclude Unisic in Better Blur&apos;s window list (System Settings › Desktop Effects) or turn the effect off.</source>
         <translation>Better Blur 会模糊 Unisic 截图框下方的屏幕，因此这次截图是模糊的。请在 Better Blur 的窗口列表中排除 Unisic（系统设置 › 桌面效果），或关闭该效果。</translation>
     </message>
@@ -1932,7 +1933,7 @@
         <translation>已上传，但 %1 无法缩短链接（%2）。已使用完整链接。</translation>
     </message>
     <message>
-        <location line="+2459"/>
+        <location line="+2462"/>
         <source>Couldn&apos;t restore the Unisic shortcuts in %1: %2</source>
         <translation>无法在 %1 中恢复 Unisic 快捷键：%2</translation>
     </message>
@@ -2069,7 +2070,7 @@
         <translation>打开 Unisic</translation>
     </message>
     <message>
-        <location line="+375"/>
+        <location line="+382"/>
         <source>Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</source>
         <translation>图像 (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)</translation>
     </message>
@@ -2217,7 +2218,7 @@
 <context>
     <name>BackgroundRemover</name>
     <message>
-        <location filename="../src/editor/BackgroundRemover.cpp" line="+534"/>
+        <location filename="../src/editor/BackgroundRemover.cpp" line="+537"/>
         <location line="+25"/>
         <source>ONNX Runtime %1 is too old, %2 or newer is needed</source>
         <translation>ONNX Runtime %1 版本过旧，需要 %2 或更高版本</translation>
@@ -3654,7 +3655,7 @@
         <translation>放弃</translation>
     </message>
     <message>
-        <location line="+569"/>
+        <location line="+570"/>
         <source>Opens these tools in the options bar: %1. The group itself has no shortcut.</source>
         <translation>在选项栏中打开这些工具：%1。此分组本身没有快捷键。</translation>
     </message>
@@ -3679,7 +3680,7 @@
         <translation>有未保存的更改</translation>
     </message>
     <message>
-        <location line="+231"/>
+        <location line="+250"/>
         <location line="+1020"/>
         <source>Duplicate</source>
         <translation>复制一份</translation>
@@ -3801,7 +3802,7 @@
         <translation>关闭</translation>
     </message>
     <message>
-        <location line="-694"/>
+        <location line="-713"/>
         <source>Annotation tools</source>
         <translation>标注工具</translation>
     </message>
@@ -3811,7 +3812,7 @@
         <translation>%1 工具组</translation>
     </message>
     <message>
-        <location line="+462"/>
+        <location line="+481"/>
         <source>Undo</source>
         <translation>撤销</translation>
     </message>
@@ -3893,7 +3894,7 @@
         <translation>编辑器操作</translation>
     </message>
     <message>
-        <location line="-1000"/>
+        <location line="-1019"/>
         <location line="+4"/>
         <source>Resize image</source>
         <translation>调整图像大小</translation>
@@ -3929,7 +3930,7 @@
         <translation>调整大小</translation>
     </message>
     <message>
-        <location line="+935"/>
+        <location line="+954"/>
         <location line="+12"/>
         <source>Copy</source>
         <translation>复制</translation>
@@ -3962,7 +3963,7 @@
         <translation>更多保存选项</translation>
     </message>
     <message>
-        <location line="-1505"/>
+        <location line="-1525"/>
         <source>Save as PNG</source>
         <translation>保存为 PNG</translation>
     </message>
@@ -3985,7 +3986,7 @@
         <translation>保存为 WebP</translation>
     </message>
     <message>
-        <location line="+1514"/>
+        <location line="+1534"/>
         <source>Uploading…</source>
         <translation>正在上传…</translation>
     </message>
@@ -4009,12 +4010,12 @@
         <translation>选择文本…</translation>
     </message>
     <message>
-        <location line="-1548"/>
+        <location line="-1568"/>
         <source>Save as…</source>
         <translation>保存为…</translation>
     </message>
     <message>
-        <location line="+2596"/>
+        <location line="+2616"/>
         <source>Zoom out (Ctrl+-)</source>
         <translation>缩小（Ctrl+-）</translation>
     </message>
@@ -4043,7 +4044,7 @@
         <translation>放大（Ctrl++）</translation>
     </message>
     <message>
-        <location line="-2627"/>
+        <location line="-2647"/>
         <source>Save as GIF</source>
         <translation>保存为 GIF</translation>
     </message>
@@ -4054,7 +4055,7 @@
     </message>
     <message>
         <location line="-44"/>
-        <location line="+1325"/>
+        <location line="+1345"/>
         <source>Recognizing…</source>
         <translation>正在识别…</translation>
     </message>
@@ -4210,7 +4211,7 @@
 <context>
     <name>GifRecorder</name>
     <message>
-        <location filename="../src/record/GifRecorder.cpp" line="+659"/>
+        <location filename="../src/record/GifRecorder.cpp" line="+669"/>
         <location line="+53"/>
         <source>Screen sharing was stopped</source>
         <translation>屏幕共享已停止</translation>
@@ -5330,7 +5331,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>OverlayController</name>
     <message>
-        <location filename="../src/overlay/OverlayController.cpp" line="+118"/>
+        <location filename="../src/overlay/OverlayController.cpp" line="+119"/>
         <source>Screen capture failed for screen %1</source>
         <translation>屏幕 %1 截图失败</translation>
     </message>
@@ -5366,11 +5367,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <location line="+1"/>
         <location line="+23"/>
+        <location line="+752"/>
         <source>Read text</source>
         <translation>读取文本</translation>
     </message>
     <message>
-        <location line="-22"/>
+        <location line="-774"/>
         <location line="+23"/>
         <source>Record GIF</source>
         <translation>录制 GIF</translation>
@@ -5493,7 +5495,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>截图</translation>
     </message>
     <message>
-        <location line="+750"/>
+        <location line="+748"/>
+        <source>Open the selection in the editor to select and copy its text</source>
+        <translation>在编辑器中打开选区，以选择并复制其中的文字</translation>
+    </message>
+    <message>
+        <location line="+17"/>
         <source>Space or Enter also confirms</source>
         <translation>Space 或 Enter 也可确认</translation>
     </message>
@@ -5604,19 +5611,19 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/ocr/OcrEngine.cpp" line="+56"/>
+        <location filename="../src/ocr/OcrEngine.cpp" line="+57"/>
         <source>Text recognition failed (%1: %2). Please report this - Settings › General › Activity log has the details.</source>
         <translation>文字识别失败（%1：%2）。请报告此问题 - 详情见设置 › 通用 › 活动日志。</translation>
     </message>
     <message>
         <location line="+220"/>
-        <location line="+109"/>
+        <location line="+115"/>
         <source>No image to recognize</source>
         <translation>没有可识别的图像</translation>
     </message>
     <message>
         <location line="-73"/>
-        <location line="+130"/>
+        <location line="+138"/>
         <source>OCR language data for &quot;%1&quot; not found. Install the Tesseract language packs</source>
         <translation>未找到“%1”的 OCR 语言数据。请安装 Tesseract 语言包</translation>
     </message>
@@ -5624,7 +5631,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>RecordBorder</name>
     <message>
-        <location filename="../qml/RecordBorder.qml" line="+247"/>
+        <location filename="../qml/RecordBorder.qml" line="+253"/>
         <source>PAUSED</source>
         <translation>已暂停</translation>
     </message>
@@ -5973,7 +5980,7 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>RedactReview</name>
     <message>
-        <location filename="../qml/components/RedactReview.qml" line="+76"/>
+        <location filename="../qml/components/RedactReview.qml" line="+77"/>
         <source>Passwords and keys</source>
         <translation>密码与密钥</translation>
     </message>
@@ -10818,7 +10825,7 @@ Applies to the next capture.</source>
 <context>
     <name>StickerPopup</name>
     <message>
-        <location filename="../qml/components/StickerPopup.qml" line="+81"/>
+        <location filename="../qml/components/StickerPopup.qml" line="+82"/>
         <source>Smileys</source>
         <translation>笑脸与情感</translation>
     </message>
@@ -11045,13 +11052,13 @@ Applies to the next capture.</source>
 <context>
     <name>ToolPropsBar</name>
     <message>
-        <location filename="../qml/components/ToolPropsBar.qml" line="+729"/>
+        <location filename="../qml/components/ToolPropsBar.qml" line="+777"/>
         <source>Freehand</source>
         <translation>手绘</translation>
     </message>
     <message>
-        <location line="-102"/>
-        <location line="+109"/>
+        <location line="-136"/>
+        <location line="+143"/>
         <source>Rectangle</source>
         <translation>矩形</translation>
     </message>
@@ -11061,7 +11068,7 @@ Applies to the next capture.</source>
         <translation>文本</translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="+132"/>
         <location line="+13"/>
         <location line="+11"/>
         <source>More colors</source>
@@ -11088,23 +11095,23 @@ Applies to the next capture.</source>
         <translation>双向箭头</translation>
     </message>
     <message>
-        <location line="-410"/>
-        <location line="+432"/>
+        <location line="-465"/>
+        <location line="+487"/>
         <source>Size</source>
         <translation>大小</translation>
     </message>
     <message>
-        <location line="-439"/>
+        <location line="-494"/>
         <source>Distance</source>
         <translation>距离</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+47"/>
         <source>Ellipse</source>
         <translation>椭圆</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+58"/>
         <source>Sticker</source>
         <translation>贴纸</translation>
     </message>
@@ -11129,7 +11136,7 @@ Applies to the next capture.</source>
         <translation>从文件选择图片…</translation>
     </message>
     <message>
-        <location line="+50"/>
+        <location line="+57"/>
         <source>Color</source>
         <translation>颜色</translation>
     </message>
@@ -11253,12 +11260,35 @@ Applies to the next capture.</source>
         <translation>斜体</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="-390"/>
+        <location line="+398"/>
         <source>Underline</source>
         <translation>下划线</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="-572"/>
+        <location line="+7"/>
+        <source>Shape</source>
+        <translation>形状</translation>
+    </message>
+    <message>
+        <location line="+28"/>
+        <location line="+7"/>
+        <source>Outside</source>
+        <translation>外部</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Darken outside</source>
+        <translation>调暗外部</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Darken and blur outside</source>
+        <translation>调暗并模糊外部</translation>
+    </message>
+    <message>
+        <location line="+529"/>
         <source>Text outline</source>
         <translation>文本轮廓</translation>
     </message>
@@ -11860,7 +11890,7 @@ Applies to the next capture.</source>
 <context>
     <name>UColorPopup</name>
     <message>
-        <location filename="../external/unisic-kit/qml/components/UColorPopup.qml" line="+95"/>
+        <location filename="../external/unisic-kit/qml/components/UColorPopup.qml" line="+96"/>
         <source>Color picker</source>
         <translation>颜色选择器</translation>
     </message>
@@ -11906,7 +11936,7 @@ Applies to the next capture.</source>
 <context>
     <name>UConfirmDialog</name>
     <message>
-        <location filename="../external/unisic-kit/qml/components/UConfirmDialog.qml" line="+13"/>
+        <location filename="../external/unisic-kit/qml/components/UConfirmDialog.qml" line="+14"/>
         <source>OK</source>
         <translation>确定</translation>
     </message>

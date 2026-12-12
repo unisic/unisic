@@ -34,6 +34,8 @@ pub struct Options {
     pub cursor: bool,
     /// capture/hideWindowOnCapture
     pub hide_window: bool,
+    /// capture/fullscreenScope: workspace (every monitor) or screen (the one under the pointer).
+    pub fullscreen_scope: String,
     /// showCapturePopup
     pub popup: bool,
     /// capturePopupPosition: top-left, top-right, bottom-left or bottom-right.
@@ -79,6 +81,7 @@ impl Options {
             "delay" => self.delay_secs = value.parse().map_err(|_| bad())?,
             "cursor" => self.cursor = flag()?,
             "hide" => self.hide_window = flag()?,
+            "fullscreen_scope" => self.fullscreen_scope = one_of(&["workspace", "screen"])?,
             "popup" => self.popup = flag()?,
             "popup_position" => self.popup_position = one_of(&["top-left", "top-right", "bottom-left", "bottom-right"])?,
             "popup_secs" => self.popup_secs = value.parse().map_err(|_| bad())?,
@@ -127,6 +130,7 @@ impl Default for Options {
             delay_secs: 0,
             cursor: false,
             hide_window: true,
+            fullscreen_scope: "workspace".into(),
             popup: true,
             popup_position: "bottom-right".into(),
             popup_secs: 8,

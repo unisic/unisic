@@ -38,7 +38,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, String> {
     let only = match target {
         Target::ActiveWindow => return Err("wlr-screencopy captures outputs, not windows".into()),
         Target::Screen(name) => Some(name.as_str()),
-        Target::FullScreen => None,
+        Target::FullScreen | Target::ActiveScreen => None,
     };
     Ok(compose(capture_outputs(only, cursor)?.into_iter().map(|(_, image, rect)| (image, rect)).collect()))
 }

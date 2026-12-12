@@ -127,6 +127,7 @@ impl CapturePage {
         let dev_shot = match std::env::var("UNISIC_GPUI_SHOOT").as_deref() {
             Ok("fullscreen") => Some(Shot::Now(Target::FullScreen)),
             Ok("window") => Some(Shot::Now(Target::ActiveWindow)),
+            Ok("monitor") => Some(Shot::Now(Target::ActiveScreen)),
             Ok("last") => Some(Shot::Last),
             Ok("region") => Some(Shot::Region),
             Ok(other) => {
@@ -386,8 +387,9 @@ impl Render for CapturePage {
                     .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
+        let one_screen = options.fullscreen_scope == "screen";
         let shots: [(&str, Art, &str, &str, &[&str]); 4] = [
-            ("fullScreen", Art::FullScreen, "Full screen", "Every monitor at once", &["Meta", "Shift", "1"]),
+            ("fullScreen", Art::FullScreen, "Full screen", if one_screen { "The monitor under the cursor" } else { "Every monitor at once" }, &["Meta", "Shift", "1"]),
             ("region", Art::Region, "Region", "Select, then annotate live", &["Meta", "Shift", "2"]),
             ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
             ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
@@ -399,7 +401,7 @@ impl Render for CapturePage {
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
             let shot = match id {
-                "fullScreen" => Shot::Now(Target::FullScreen),
+                "fullScreen" => Shot::Now(if one_screen { Target::ActiveScreen } else { Target::FullScreen }),
                 "window" => Shot::Now(Target::ActiveWindow),
                 "region" => Shot::Region,
                 "scroll" if enabled => {

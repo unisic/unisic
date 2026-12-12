@@ -43,6 +43,9 @@ pub enum Target {
     /// One monitor by its connector name, e.g. "DP-1"; on Windows its GDI device
     /// name, e.g. "\\.\DISPLAY1".
     Screen(String),
+    /// The monitor under the pointer. Only KWin and Windows know where the pointer is;
+    /// the other backends take the first monitor, as the original takes the primary one.
+    ActiveScreen,
 }
 
 /// Each backend that was tried, in order, with why it failed.

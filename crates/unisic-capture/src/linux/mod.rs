@@ -95,6 +95,12 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
 }
 
 pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
+    // Only KWin can ask where the pointer is; the rest get a monitor by name.
+    let first = match target {
+        Target::ActiveScreen => screencopy::outputs().ok().and_then(|o| o.into_iter().next()).map_or(Target::FullScreen, |(name, _)| Target::Screen(name)),
+        _ => target.clone(),
+    };
+    let (asked, target) = (target, &first);
     // The portal and GNOME Shell only know the whole desktop: one screen is cut from it.
     let (whole, screen) = match target {
         Target::Screen(name) => (&Target::FullScreen, Some(name.as_str())),
@@ -107,7 +113,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
     run(target, |bus, backend| match (bus, backend) {
         (_, Backend::Screencopy) => screencopy::capture(target, cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, target, cursor),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
         (Ok(bus), Backend::Portal) => portal::capture(bus, whole, true).and_then(cut),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
     })

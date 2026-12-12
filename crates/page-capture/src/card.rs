@@ -140,7 +140,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         options_for(kind, point(px(0.), px(0.)))
     };
     #[cfg(not(target_os = "linux"))]
-    let layered = fallback.clone();
+    let layered = options_for(WindowKind::PopUp, point(x, y));
     cx.spawn(async move |cx| {
         let mut opened = Err(None);
         if layer {

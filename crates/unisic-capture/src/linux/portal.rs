@@ -24,7 +24,7 @@ const PATH: &str = "/org/freedesktop/portal/desktop";
 /// plain screen, not the dialog's pick (allowInteractive false in the original).
 pub fn capture(bus: &Connection, target: &Target, dialog: bool) -> Result<Image, String> {
     let interactive = match target {
-        Target::FullScreen => false,
+        Target::FullScreen | Target::ActiveScreen => false,
         // The portal has no "active window"; its dialog lets the user pick one.
         Target::ActiveWindow => true,
         Target::Screen(name) => return Err(format!("cannot capture one screen ({name}), only all of them")),

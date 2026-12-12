@@ -12,13 +12,13 @@ use std::{
 };
 use windows_sys::{
     Win32::{
-        Foundation::{GetLastError, HWND, LPARAM, RECT},
+        Foundation::{GetLastError, HWND, LPARAM, POINT, RECT},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
                 BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC,
                 DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, HDC,
-                HMONITOR, IntersectRect, IsRectEmpty, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW,
+                HMONITOR, IntersectRect, IsRectEmpty, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint, MONITORINFOEXW,
                 MonitorFromRect, ReleaseDC, SRCCOPY, SelectObject,
             },
         },
@@ -26,7 +26,7 @@ use windows_sys::{
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
-                EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
+                EnumWindows, GW_OWNER, GetCursorPos, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
                 GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
                 IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
                 WS_EX_TOOLWINDOW,
@@ -58,6 +58,7 @@ pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {
     let area = match target {
         Target::FullScreen => Ok(virtual_screen()),
         Target::Screen(name) => monitor_rect(name),
+        Target::ActiveScreen => Ok(pointer_monitor()),
         Target::ActiveWindow => active_window_rect(),
     };
     area.and_then(grab).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
@@ -113,6 +114,18 @@ fn monitor_rect(name: &str) -> Result<RECT, String> {
     }
     let names: Vec<_> = monitors.iter().map(|(device, _)| device.as_str()).collect();
     Err(format!("no monitor named {name}; there are {}", names.join(", ")))
+}
+
+/// The monitor under the pointer; the whole desktop if Windows will not say.
+fn pointer_monitor() -> RECT {
+    let mut at = POINT::default();
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        if GetCursorPos(&raw mut at) != 0 && GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &raw mut info) != 0 {
+            return info.rcMonitor;
+        }
+    }
+    virtual_screen()
 }
 
 /// Every monitor's GDI device name and rect.

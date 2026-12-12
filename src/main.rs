@@ -319,7 +319,8 @@ impl Render for Unisic {
     }
 }
 
-const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region | --scroll] --output <path> [--format png|jpg|webp]
+const USAGE: &str = "usage: unisic-gpui [--fullscreen | --monitor | --screen <name> | --window | --region | --scroll] --output <path> [--format png|jpg|webp]
+  --monitor takes the screen under the pointer, --screen the monitor of that name
   the file is written in the format its suffix names; --format is for a path without one
   exits 0 when saved, 1 when the capture or the save failed, 2 on bad arguments,
   3 when the region selection or the scrolling capture was cancelled";
@@ -345,6 +346,8 @@ fn parse_cli(args: &[String]) -> Result<Option<(Shot, PathBuf, String)>, String>
         let t = match arg.as_str() {
             "--fullscreen" => Shot::Now(Target::FullScreen),
             "--window" => Shot::Now(Target::ActiveWindow),
+            "--monitor" => Shot::Now(Target::ActiveScreen),
+            "--screen" => Shot::Now(Target::Screen(args.next().ok_or("--screen needs a monitor's name")?.clone())),
             "--region" => Shot::Region,
             "--scroll" => Shot::Scroll,
             "--output" => {
@@ -358,13 +361,13 @@ fn parse_cli(args: &[String]) -> Result<Option<(Shot, PathBuf, String)>, String>
             other => return Err(format!("unknown argument {other:?}")),
         };
         if target.replace(t).is_some() {
-            return Err("pick one of --fullscreen, --window, --region and --scroll".into());
+            return Err("pick one of --fullscreen, --monitor, --screen, --window, --region and --scroll".into());
         }
     }
     match (target, output) {
         (Some(target), Some(output)) => Ok(Some((target, output, format))),
         (Some(_), None) => Err("--output <path> is required".into()),
-        (None, _) => Err("--output needs --fullscreen, --window, --region or --scroll".into()),
+        (None, _) => Err("--output needs --fullscreen, --monitor, --screen, --window, --region or --scroll".into()),
     }
 }
 
@@ -541,6 +544,8 @@ mod tests {
     fn cli() {
         assert_eq!(parse(&[]), Ok(None));
         assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), Ok(Some((Shot::Now(Target::FullScreen), "/tmp/a.png".into(), "png".into()))));
+        assert_eq!(parse(&["--screen", "DP-1", "--output", "c.png"]), Ok(Some((Shot::Now(Target::Screen("DP-1".into())), "c.png".into(), "png".into()))));
+        assert_eq!(parse(&["--monitor", "--output", "c.png"]), Ok(Some((Shot::Now(Target::ActiveScreen), "c.png".into(), "png".into()))));
         assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Shot::Now(Target::ActiveWindow), "b.png".into(), "png".into()))));
         assert_eq!(parse(&["--region", "--output", "c.png"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));
         assert_eq!(parse(&["--output", "c.png", "--region"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));

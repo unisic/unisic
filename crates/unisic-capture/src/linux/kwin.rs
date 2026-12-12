@@ -30,6 +30,7 @@ pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image,
         (Target::FullScreen, _) => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
         (Target::ActiveWindow, Some(id)) => bus.call_method(DEST, PATH, IFACE, "CaptureWindow", &(id, options, fd)),
         (Target::ActiveWindow, None) => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
+        (Target::ActiveScreen, _) => bus.call_method(DEST, PATH, IFACE, "CaptureActiveScreen", &(options, fd)),
         (Target::Screen(name), _) => bus.call_method(DEST, PATH, IFACE, "CaptureScreen", &(name, options, fd)),
     })
 }

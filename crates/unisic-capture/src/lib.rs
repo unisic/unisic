@@ -72,8 +72,12 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
     platform::capture_monitors()
 }
 
-/// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic.
+/// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic; UNISIC_GPUI_PICTURES
+/// when set, for dev runs.
 pub fn default_folder() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("UNISIC_GPUI_PICTURES") {
+        return Some(dir.into());
+    }
     dirs::picture_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Pictures")))
         .map(|pictures| pictures.join("Unisic-gpui"))

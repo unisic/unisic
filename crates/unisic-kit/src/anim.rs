@@ -4,7 +4,7 @@
 use crate::theme::*;
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
-    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseMoveEvent, ParentElement,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
     Pixels, Rgba, StatefulInteractiveElement, StyleRefinement, Styled, Window,
 };
 use std::{
@@ -100,7 +100,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
             dur,
             ease,
             hover: false,
-            apply: Some(Box::new(move |e, v, _| apply(e, v))),
+            apply: Some(Box::new(move |e, v, _, _| apply(e, v))),
         }
     }
 
@@ -113,13 +113,25 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         dur: Duration,
         apply: impl FnOnce(Self, f32, f32) -> Self + 'static,
     ) -> Animated<Self> {
+        self.press(id, target, dur, move |e, v, h, _| apply(e, v, h))
+    }
+
+    /// `fade` plus a third value that is 1 while the left button is held on the element
+    /// and eases there and back with OutBack in animFast: a button's pressed scale.
+    fn press(
+        self,
+        id: impl Into<ElementId>,
+        target: f32,
+        dur: Duration,
+        apply: impl FnOnce(Self, f32, f32, f32) -> Self + 'static,
+    ) -> Animated<Self> {
         Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, apply: Some(Box::new(apply)) }
     }
 }
 
 impl<E: IntoElement + 'static> AnimateExt for E {}
 
-type Apply<E> = Box<dyn FnOnce(E, f32, f32) -> E>;
+type Apply<E> = Box<dyn FnOnce(E, f32, f32, f32) -> E>;
 
 /// The element `ease_to` and `fade` return. Styling and listeners pass through to the
 /// wrapped element, so a call site chains on it as before.
@@ -136,11 +148,13 @@ pub struct Animated<E> {
 struct AnimState {
     value: Tween,
     hover: Tween,
-    hovered: Rc<Cell<bool>>,
+    press: Tween,
+    /// Pointer over the element, left button held on it.
+    pointer: Rc<(Cell<bool>, Cell<bool>)>,
 }
 
 impl<E: IntoElement + 'static> Element for Animated<E> {
-    type RequestLayoutState = (AnyElement, Rc<Cell<bool>>);
+    type RequestLayoutState = (AnyElement, Rc<(Cell<bool>, Cell<bool>)>);
     type PrepaintState = Option<Hitbox>;
 
     fn id(&self) -> Option<ElementId> {
@@ -161,28 +175,36 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         let now = Instant::now();
         let (target, dur, ease) = (self.target, self.dur, self.ease);
         let calm = cx.reduce_motion();
-        let (v, h, hovered) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
+        let (v, h, p, pointer) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
             let mut s = state.unwrap_or_else(|| AnimState {
                 value: Tween::new(target, now),
                 hover: Tween::new(0., now),
-                hovered: Rc::default(),
+                press: Tween::new(0., now),
+                pointer: Rc::default(),
             });
-            let hover_to = if s.hovered.get() { 1. } else { 0. };
+            let hover_to = f32::from(u8::from(s.pointer.0.get()));
+            let press_to = f32::from(u8::from(s.pointer.1.get()));
             s.value.set(target, now, dur, ease);
             s.hover.set(hover_to, now, ANIM_FAST, LINEAR);
+            s.press.set(press_to, now, ANIM_FAST, OUT_BACK);
             let out = if calm {
-                (target, hover_to, s.hovered.clone())
+                (target, hover_to, press_to, s.pointer.clone())
             } else {
-                if s.value.running(now, dur) || s.hover.running(now, ANIM_FAST) {
+                if s.value.running(now, dur) || s.hover.running(now, ANIM_FAST) || s.press.running(now, ANIM_FAST) {
                     window.request_animation_frame();
                 }
-                (s.value.value(now, dur, ease), s.hover.value(now, ANIM_FAST, LINEAR), s.hovered.clone())
+                (
+                    s.value.value(now, dur, ease),
+                    s.hover.value(now, ANIM_FAST, LINEAR),
+                    s.press.value(now, ANIM_FAST, OUT_BACK),
+                    s.pointer.clone(),
+                )
             };
             (out, s)
         });
         let apply = self.apply.take().expect("laid out once");
-        let mut el = apply(self.child.take().expect("laid out once"), v, h).into_any_element();
-        (el.request_layout(window, cx), (el, hovered))
+        let mut el = apply(self.child.take().expect("laid out once"), v, h, p).into_any_element();
+        (el.request_layout(window, cx), (el, pointer))
     }
 
     fn prepaint(
@@ -205,7 +227,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         _: Bounds<Pixels>,
-        (el, hovered): &mut Self::RequestLayoutState,
+        (el, pointer): &mut Self::RequestLayoutState,
         hitbox: &mut Option<Hitbox>,
         window: &mut Window,
         cx: &mut App,
@@ -213,15 +235,29 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         el.paint(window, cx);
         if let Some(hitbox) = hitbox.take() {
             // Content scrolled under a still pointer moves no mouse, so check here too.
-            if hitbox.is_hovered(window) != hovered.get() {
-                hovered.set(!hovered.get());
+            if hitbox.is_hovered(window) != pointer.0.get() {
+                pointer.0.set(!pointer.0.get());
                 window.request_animation_frame();
             }
-            let hovered = hovered.clone();
             let view = window.current_view();
+            let (at, over) = (pointer.clone(), hitbox.clone());
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && hitbox.is_hovered(window) != hovered.get() {
-                    hovered.set(!hovered.get());
+                if phase == DispatchPhase::Capture && over.is_hovered(window) != at.0.get() {
+                    at.0.set(!at.0.get());
+                    cx.notify(view);
+                }
+            });
+            let at = pointer.clone();
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left && hitbox.is_hovered(window) {
+                    at.1.set(true);
+                    cx.notify(view);
+                }
+            });
+            let at = pointer.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left && at.1.get() {
+                    at.1.set(false);
                     cx.notify(view);
                 }
             });

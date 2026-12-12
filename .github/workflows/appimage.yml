@@ -302,6 +302,10 @@ jobs:
           chmod +x "tools/linuxdeploy-${ARCH}.AppImage" "tools/linuxdeploy-plugin-qt-${ARCH}.AppImage"
           export PATH="$PWD/tools:$PATH"
           export QMAKE="$(command -v qmake)"
+          # The aarch64 Qt also ships a GStreamer media backend, which the qt
+          # plugin would bundle and fail on (no libgstplay on the runner). The
+          # app uses the ffmpeg backend, the only one the x86_64 Qt has.
+          rm -f "$(qmake -query QT_INSTALL_PLUGINS)/multimedia/libgstreamermediaplugin.so"
           # The KDE libs were installed into a local prefix - linuxdeploy walks
           # the binary's deps via the loader, so they must be resolvable here to
           # get bundled. Cover every libdir ECM/GNUInstallDirs might have chosen

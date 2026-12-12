@@ -13,8 +13,9 @@ use unisic_kit::theme::*;
 
 pub const HEIGHT: u32 = 3000;
 const LINE: u32 = 22;
-/// Time to pick the region (the dev hook confirms after 0.4 s) before the page moves.
-const START: Duration = Duration::from_millis(1500);
+/// Time to start a capture and pick the region (the dev hook confirms after 0.4 s) before
+/// the page moves; 1.5 s was too short for a debug build.
+const START: Duration = Duration::from_millis(3000);
 const HOLD: Duration = Duration::from_millis(1500);
 
 /// The rectangles of line `line` of a page `width` wide: the words of a text, now and

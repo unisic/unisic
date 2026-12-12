@@ -43,27 +43,57 @@ pub struct Item {
     pub width: f32,
 }
 
+/// The keys held during a drag: Shift constrains, Alt draws from the centre.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Mods {
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// shiftConstrainedPoint: the pointer snapped to an 8 px grid, then a line kept at its
+/// length on the nearest 45 degrees, or a box made square (`square`).
+pub fn constrain(square: bool, origin: Point, p: Point) -> Point {
+    let p = p.map(|v| (v / 8.).round() * 8.);
+    let (dx, dy) = (p[0] - origin[0], p[1] - origin[1]);
+    if square {
+        let side = dx.abs().max(dy.abs());
+        return [origin[0] + side.copysign(dx), origin[1] + side.copysign(dy)];
+    }
+    let len = dx.hypot(dy);
+    if len < 0.001 {
+        return origin;
+    }
+    let quarter = std::f32::consts::FRAC_PI_4;
+    let (sin, cos) = ((dy.atan2(dx) / quarter).round() * quarter).sin_cos();
+    [origin[0] + cos * len, origin[1] + sin * len]
+}
+
 impl Item {
-    /// Moves the end of a drag to `p`. A stroke keeps samples at least a third of its
-    /// width apart, so a fast mouse does not pile up points.
-    pub fn drag_to(&mut self, p: Point) {
+    /// Moves the end of a drag that began at `start` to `p`. A stroke keeps samples at
+    /// least a third of its width apart, so a fast mouse does not pile up points.
+    pub fn drag_to(&mut self, start: Point, p: Point, mods: Mods) {
         let min = (self.width / 3.).max(0.75);
+        let square = !matches!(self.shape, Shape::Line(..) | Shape::Arrow(..));
         match &mut self.shape {
             Shape::Pen(points) | Shape::Highlight(points) => {
                 if points.last().is_none_or(|&last| dist(last, p) >= min) {
                     points.push(p);
                 }
             }
-            Shape::Line(_, b) | Shape::Arrow(_, b) | Shape::Rect(_, b) | Shape::Ellipse(_, b) => *b = p,
+            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => {
+                *b = if mods.shift { constrain(square, start, p) } else { p };
+                // Alt (as in Figma): the press point is the middle, its corner mirrors the pointer.
+                *a = if mods.alt { [2. * start[0] - b[0], 2. * start[1] - b[1]] } else { start };
+            }
             Shape::Step { at, .. } => *at = p,
         }
     }
 
     /// The release point always lands, even inside the sampling distance.
-    pub fn release_at(&mut self, p: Point) {
+    pub fn release_at(&mut self, start: Point, p: Point, mods: Mods) {
         match &mut self.shape {
             Shape::Pen(points) | Shape::Highlight(points) if points.last() != Some(&p) => points.push(p),
-            _ => self.drag_to(p),
+            _ => self.drag_to(start, p, mods),
         }
         // A click that slipped is still a click: the marker sits on its point, no leader.
         if let Shape::Step { at, source, .. } = &mut self.shape
@@ -229,8 +259,8 @@ mod tests {
 
     fn step(press: Point, release: Point) -> Item {
         let mut s = Item { shape: Shape::Step { at: press, n: 0, source: Some(press) }, color: DEFAULT_COLOR, width: 2. };
-        s.drag_to([press[0] + 50., press[1]]);
-        s.release_at(release);
+        s.drag_to(press, [press[0] + 50., press[1]], Mods::default());
+        s.release_at(press, release, Mods::default());
         s
     }
 
@@ -268,10 +298,36 @@ mod tests {
     #[test]
     fn strokes_sample_and_keep_the_release_point() {
         let mut pen = Item { shape: Shape::Pen(vec![[0., 0.]]), color: DEFAULT_COLOR, width: 6. };
-        pen.drag_to([1., 0.]);
-        pen.drag_to([2., 0.]);
-        pen.release_at([2.5, 0.]);
+        let m = Mods::default();
+        pen.drag_to([0., 0.], [1., 0.], m);
+        pen.drag_to([0., 0.], [2., 0.], m);
+        pen.release_at([0., 0.], [2.5, 0.], m);
         assert_eq!(pen.shape, Shape::Pen(vec![[0., 0.], [2., 0.], [2.5, 0.]]));
+    }
+
+    #[test]
+    fn shift_constrains_and_alt_draws_from_the_centre() {
+        let near = |a: Point, b: Point| dist(a, b) < 1e-3;
+        // (131, 52) snaps to (128, 56): 21 degrees goes to 0 at the same length, 42 to 45.
+        let len = 118f32.hypot(46.);
+        assert!(near(constrain(false, [10., 10.], [131., 52.]), [10. + len, 10.]));
+        assert!(near(constrain(false, [0., 0.], [80., 72.]), [80f32.hypot(72.) / 2f32.sqrt(); 2]));
+        assert!(near(constrain(false, [0., 0.], [-3., -81.]), [0., -80.]));
+        assert_eq!(constrain(true, [10., 10.], [131., 52.]), [128., 128.]);
+        assert_eq!(constrain(true, [100., 100.], [60., 131.]), [64., 136.]);
+        assert_eq!(constrain(false, [8., 8.], [9., 9.]), [8., 8.]);
+
+        let mut r = Item { shape: Shape::Rect([50., 50.], [50., 50.]), color: DEFAULT_COLOR, width: 2. };
+        r.drag_to([50., 50.], [70., 60.], Mods { shift: false, alt: true });
+        assert_eq!(r.shape, Shape::Rect([30., 40.], [70., 60.]));
+        r.drag_to([50., 50.], [70., 60.], Mods { shift: true, alt: true });
+        assert_eq!(r.shape, Shape::Rect([28., 28.], [72., 72.]));
+        // Letting go of Alt mid-drag goes back to the press corner.
+        r.release_at([50., 50.], [70., 60.], Mods::default());
+        assert_eq!(r.shape, Shape::Rect([50., 50.], [70., 60.]));
+        let mut l = Item { shape: Shape::Arrow([0., 0.], [0., 0.]), color: DEFAULT_COLOR, width: 2. };
+        l.drag_to([0., 0.], [3., 81.], Mods { shift: true, alt: false });
+        assert!(matches!(l.shape, Shape::Arrow(a, b) if a == [0., 0.] && near(b, [0., 80.])));
     }
 
     #[test]

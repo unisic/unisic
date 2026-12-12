@@ -12,3 +12,5 @@ Run helper: /tmp/tools3-run.sh NAME "DRAW" [REGION] -> /tmp/tools3/NAME.png
 ## Done
 1. Long step markers: Shape::Step{at,n,source}; tapered wedge leader; click (<4 px) = no leader.
    DRAW grammar: `step drag x,y x,y`.
+2. Shift/Alt: annotate::constrain + Item::drag_to(start, p, Mods). DRAW words `shift`, `alt`.
+   Not ported: Pen+Shift straight segments.

@@ -363,7 +363,7 @@ impl Overlay {
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         let held = e.pressed_button == Some(MouseButton::Left);
         let hover = self.session.update(cx, |s, cx| {
-            if s.draw_move(p, held) {
+            if s.draw_move(p, held, drawing::mods(&e.modifiers)) {
                 cx.notify();
                 return None;
             }
@@ -390,7 +390,7 @@ impl Overlay {
         }
         let (p, index) = (self.at(e.position), self.index);
         self.session.update(cx, |s, cx| {
-            if s.draw_release(p) {
+            if s.draw_release(p, drawing::mods(&e.modifiers)) {
                 cx.notify();
             } else if s.screens[index].selection.dragging() {
                 s.screens[index].selection.release();

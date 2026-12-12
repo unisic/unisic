@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Item, Point, Shape};
+use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Item, Mods, Point, Shape};
 use unisic_capture::image::Frame;
 
 pub(super) struct Drawing {
@@ -19,8 +19,8 @@ pub(super) struct Drawing {
     /// None until the user picks one, so the highlighter can bring its own yellow.
     pub color: Option<Color>,
     pub width: f32,
-    /// The mark being dragged out, and its screen.
-    current: Option<(usize, Item)>,
+    /// The mark being dragged out, its screen and where it was pressed.
+    current: Option<(usize, Point, Item)>,
     /// Bumped on every change to the marks, so an overlay knows its layer is stale.
     rev: u64,
 }
@@ -105,26 +105,26 @@ impl Session {
             _ => return true,
         };
         let width = if tool == Tool::Step { 2. } else { self.drawing.width };
-        self.drawing.current = Some((index, Item { shape, color, width }));
+        self.drawing.current = Some((index, p, Item { shape, color, width }));
         self.drawing.rev += 1;
         true
     }
 
     /// Drags the mark being drawn to `p`; with the button up, the release was missed
     /// (outside every overlay) and this is it. Whether a mark was being drawn.
-    pub(super) fn draw_move(&mut self, p: (f64, f64), held: bool) -> bool {
+    pub(super) fn draw_move(&mut self, p: (f64, f64), held: bool, mods: Mods) -> bool {
         match &mut self.drawing.current {
             None => return false,
-            Some((_, item)) if held => item.drag_to(at(p)),
-            Some(_) => return self.draw_release(p),
+            Some((_, start, item)) if held => item.drag_to(*start, at(p), mods),
+            Some(_) => return self.draw_release(p, mods),
         }
         self.drawing.rev += 1;
         true
     }
 
-    pub(super) fn draw_release(&mut self, p: (f64, f64)) -> bool {
-        let Some((index, mut item)) = self.drawing.current.take() else { return false };
-        item.release_at(at(p));
+    pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
+        let Some((index, start, mut item)) = self.drawing.current.take() else { return false };
+        item.release_at(start, at(p), mods);
         self.screens[index].marks.add(item);
         self.drawing.rev += 1;
         true
@@ -133,6 +133,10 @@ impl Session {
     pub(super) fn drawing_tool(&self) -> bool {
         self.drawing.tools.active != Tool::Select
     }
+}
+
+pub(super) fn mods(m: &gpui::Modifiers) -> Mods {
+    Mods { shift: m.shift, alt: m.alt }
 }
 
 fn at(p: (f64, f64)) -> Point {
@@ -166,7 +170,7 @@ impl Overlay {
     pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<Arc<RenderImage>> {
         let s = self.session.read(cx);
         let screen = &s.screens[self.index];
-        let current = s.drawing.current.as_ref().filter(|(i, _)| *i == self.index).map(|(_, item)| item);
+        let current = s.drawing.current.as_ref().filter(|(i, ..)| *i == self.index).map(|(.., item)| item);
         let r = screen.selection.rect;
         if !screen.selection.exists() || (screen.marks.is_empty() && current.is_none()) {
             if let Some((_, _, old)) = self.layer.take() {

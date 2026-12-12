@@ -2,6 +2,9 @@
 
 pub mod dev;
 pub mod ops;
+pub mod review;
+pub mod session;
+pub mod stickers;
 pub mod view;
 pub mod window;
 

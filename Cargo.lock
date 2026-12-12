@@ -3772,13 +3772,18 @@ dependencies = [
 name = "page-edit"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "gpui",
  "image",
+ "resvg",
+ "serde_json",
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-ocr",
  "unisic-tools",
+ "unisic-upload",
 ]
 
 [[package]]

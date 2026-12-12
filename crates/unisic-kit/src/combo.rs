@@ -116,6 +116,12 @@ impl ComboState {
     }
 }
 
+/// The hover and highlight fill over SURFACE_HI: TERTIARY as in QML, unless a theme gives
+/// both the same colour (Dracula, Nord, Gruvbox, Catppuccin Mocha), where it would not show.
+fn lit() -> gpui::Rgba {
+    if rgb(TERTIARY) == rgb(SURFACE_HI) { rgb(SURFACE_HI_TOP) } else { rgb(TERTIARY) }
+}
+
 fn set_open(state: &Entity<ComboState>, open: bool, selected: usize, cx: &mut App) {
     if open {
         let other = cx.try_global::<OpenCombo>().and_then(|o| o.0.upgrade()).filter(|o| o != state);
@@ -315,7 +321,7 @@ impl RenderOnce for ComboBox {
         let spinner = on_custom.is_some();
         let base = base
             .track_focus(&focus)
-            .bg(mix(rgb(SURFACE_HI), rgb(TERTIARY), hover))
+            .bg(mix(rgb(SURFACE_HI), lit(), hover))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
                 None => if open { rgb(ACCENT) } else { DIVIDER.rgba() },
@@ -459,10 +465,10 @@ impl RenderOnce for ComboBox {
                 .rounded(px(RADIUS_S))
                 .role(Role::ListItem)
                 .aria_label(label)
-                .when(highlight == Some(ix), |d| d.bg(rgb(TERTIARY)))
+                .when(highlight == Some(ix), |d| d.bg(lit()))
                 .when(open, |d| d.cursor_pointer().on_click(move |_, window, cx| pick(&row_state, &row_select, ix, window, cx)))
                 // The original's rows have no colour animation: the highlight snaps.
-                .when(open, |d| d.hover(|s| s.bg(rgb(TERTIARY))))
+                .when(open, |d| d.hover(|s| s.bg(lit())))
                 .child(
                     div()
                         .flex_1()

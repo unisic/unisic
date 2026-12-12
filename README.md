@@ -94,9 +94,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
-| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run); no X11 or Windows grabs. No default bindings: the C++ app owns those chords. Only the bindings are persisted (`hotkeys.json`) |
-| Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu; autostart file `app.unisic.UnisicGpui.desktop`. Linux only; close-to-tray, autostart and the hidden tray entries are not persisted |
-| Welcome, System check | yes | both, opened from Settings. Welcome: all seven steps; only the tray, autostart and shortcut controls act, the rest waits for stored settings; no live card preview, no step fade, no first-run latch. System check finds OCR packs by looking in the tessdata folders |
+| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run). No X11 or Windows grabs and no desktop shortcut stores. The original's default chords are in the code but never registered by themselves: the C++ app owns them on a shared desktop. Bindings live in `hotkeys.json` |
+| Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu and the same rules for what shows (recording, replay, last region, a submenu of screens once something reports them); no menu icons, icon choice or recording badge. Autostart file `app.unisic.UnisicGpui.desktop`. Linux only. Stored in `shell.json` |
+| Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is stored in `shell.json` for the settings to pick up; no live card preview. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
 | Themes | nine palettes, system bridge, community themes | the default palette only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
@@ -188,7 +188,8 @@ that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
 `UNISIC_GPUI_HOTKEYS=portal` forces the portal backend,
 `UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
 (an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]`
-opens that dialog.
+opens that dialog and `UNISIC_GPUI_DIALOG=first-run` runs the first-run check, which a dev
+run otherwise skips.
 
 ## License
 

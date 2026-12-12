@@ -9,7 +9,7 @@ use gpui::{
     Point, RenderImage, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
     WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
-use std::{rc::Rc, sync::Arc, time::{Duration, Instant}};
+use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};
 use unisic_kit::theme::*;
 use uuid::Uuid;
@@ -39,11 +39,23 @@ struct Session {
     _closed: Subscription,
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
+    /// Picking for a scrolling capture: confirm leaves where the selection is here.
+    spot: Option<Rc<Cell<Option<crate::scroll::Spot>>>>,
 }
 
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
 /// Closing `owner` (the window that asked) or any overlay cancels.
 pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
+    open_for(None, monitors, owner, cx, done)
+}
+
+pub(crate) fn open_for(
+    spot: Option<Rc<Cell<Option<crate::scroll::Spot>>>>,
+    monitors: Vec<Monitor>,
+    owner: Option<WindowId>,
+    cx: &mut App,
+    done: impl FnOnce(Picked, &mut App) + 'static,
+) {
     let screens: Vec<Screen> = monitors
         .into_iter()
         .map(|Monitor { name, geometry, mut image }| {
@@ -66,7 +78,7 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, spot }
     });
 
     // gpui opens windows in a task, so the session goes on from one too.
@@ -105,7 +117,7 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
 /// the name is matched that way, and the logical bounds only when no name matches
 /// (X11, a compositor without output names). gpui's Wayland bounds divide by the integer
 /// scale, so they are wrong at fractional scales and are not tried first.
-fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
+pub(crate) fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
     let ids = name_ids(name);
     let by_name = displays.iter().find(|d| !name.is_empty() && d.uuid().is_ok_and(|id| ids.contains(&id)));
     let by_bounds = || {
@@ -203,6 +215,9 @@ impl Session {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let crop = crop(&screen.image, screen.size.0, screen.selection.rect);
+        if let Some(spot) = &self.spot {
+            spot.set(Some(crate::scroll::Spot { name: screen.name.clone(), geometry: screen.geometry, size: screen.size, rect: screen.selection.rect }));
+        }
         self.finish(Ok(Some(crop)), cx);
     }
 
@@ -383,6 +398,7 @@ impl Render for Overlay {
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let label = format!("{} × {}", r.width(), r.height());
         let hover = if selection.exists() { self.hover } else { Hit::Outside };
+        let scroll = self.session.read(cx).spot.is_some();
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
@@ -444,12 +460,12 @@ impl Render for Overlay {
                         .bg(REC_BADGE_BG)
                         .border_1()
                         .border_color(rgb(MODE_SHOT))
-                        .child(unisic_kit::kit::icon("region", 13.).text_color(rgb(MODE_SHOT)))
+                        .child(unisic_kit::kit::icon(if scroll { "chevron-down" } else { "region" }, 13.).text_color(rgb(MODE_SHOT)))
                         .child(
                             unisic_kit::kit::txt(12.)
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(REC_BADGE_TEXT))
-                                .child("Screenshot"),
+                                .child(if scroll { "Scrolling screenshot" } else { "Screenshot" }),
                         ),
                 ),
             )

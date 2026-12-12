@@ -1,0 +1,818 @@
+//! Scrolling screenshots, after the original's ScrollCaptureController and
+//! ScrollCaptureOverlay.qml. The region is picked on the frozen overlays; then stills of it
+//! are taken one after another while the user scrolls, and stitched. The frame and the
+//! controls sit outside the region, so no still holds them. Where the badge has no room
+//! outside, the rows it covers are left out until Finish hides it.
+
+pub mod page;
+
+use crate::{region, selection::Rect};
+use gpui::{
+    App, AppContext, AsyncApp, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ObjectFit,
+    Pixels, Render, RenderImage, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowId,
+    WindowOptions, canvas, div, img, point, prelude::*, px, rgb, size,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use unisic_capture::{
+    AreaGrabber, Image, Monitor,
+    image::{Frame, imageops},
+    stitch::{self, Outcome, ScrollStitcher},
+};
+use unisic_kit::{kit, theme::*};
+
+pub use region::Picked;
+
+/// ScrollCaptureController::kBadgeRoom: logical px the badge needs above or below the region.
+const BADGE_ROOM: i32 = 58;
+/// The original samples its stream every 33 ms.
+const TICK: Duration = Duration::from_millis(33);
+const BORDER: f32 = 3.;
+const UNSUPPORTED: &str = "scrolling capture needs KWin on Wayland, it is not supported here yet";
+
+/// Where the selection was confirmed: its monitor, and the rectangle in that monitor's
+/// image pixels.
+pub(crate) struct Spot {
+    pub name: String,
+    pub geometry: [i32; 4],
+    pub size: (u32, u32),
+    pub rect: Rect,
+}
+
+/// Picks a region on the frozen `monitors`, captures it while the user scrolls, and calls
+/// `done` once: the stitched image, `None` when cancelled or nothing was captured.
+pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
+    let spot = Rc::new(Cell::new(None));
+    region::open_for(Some(spot.clone()), monitors, owner, cx, move |picked, cx| match (picked, spot.take()) {
+        (Ok(Some(_)), Some(spot)) => start(spot, cx, done),
+        (picked, _) => done(picked, cx),
+    });
+}
+
+/// Whether this desktop can take the stills, for the Scrolling tile.
+pub fn supported(cx: &App) -> Task<bool> {
+    let wayland = cx.compositor_name() == "Wayland";
+    cx.background_spawn(async move { wayland && AreaGrabber::open().is_ok() })
+}
+
+fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
+    // The stitcher refuses frames below this, so the capture would end with nothing.
+    if spot.rect.width() < ScrollStitcher::MIN_WIDTH as i32 || spot.rect.height() < ScrollStitcher::MIN_HEIGHT as i32 {
+        return done(Err("Selection is too small for scrolling capture".into()), cx);
+    }
+    // The overlay leans on a layer surface and an input region.
+    if cx.compositor_name() != "Wayland" {
+        return done(Err(UNSUPPORTED.into()), cx);
+    }
+    cx.spawn(async move |cx| {
+        let result = run(spot, cx).await;
+        cx.update(|cx| done(result, cx));
+    })
+    .detach();
+}
+
+/// The region in logical pixels of its monitor, rounded outwards as
+/// ScrollCaptureController::start does, and the bottom rows the badge covers when it has
+/// no room above or below.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Region {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    covered: i32,
+}
+
+impl Region {
+    fn new(spot: &Spot) -> Self {
+        let [_, _, gw, gh] = spot.geometry;
+        let (sx, sy) = (spot.size.0 as f64 / gw.max(1) as f64, spot.size.1 as f64 / gh.max(1) as f64);
+        let r = spot.rect;
+        let (left, top) = ((r.left as f64 / sx).floor() as i32, (r.top as f64 / sy).floor() as i32);
+        let right = (r.right as f64 / sx).ceil() as i32;
+        let bottom = ((r.bottom as f64 / sy).ceil() as i32).min(gh);
+        let covered = if top < BADGE_ROOM && gh - bottom < BADGE_ROOM { bottom - (gh - BADGE_ROOM) } else { 0 };
+        Region { x: left, y: top, w: right - left, h: bottom - top, covered }
+    }
+}
+
+/// What a step of the capture came to: going on (with the stitcher's verdict on a new
+/// still, if one was taken), or done with this image.
+enum Step {
+    Go(Option<Outcome>),
+    Done(Option<Image>),
+}
+
+/// ScrollCaptureController's sampling without the stream and the window: what each tick
+/// does with the newest still.
+struct Controller {
+    stitcher: ScrollStitcher,
+    /// Rows of the region under the badge, and the region's height, in logical px.
+    covered: i32,
+    height: i32,
+    controls: bool,
+    finishing: bool,
+    lost: bool,
+    full: bool,
+    unmatched: i32,
+    wait: i32,
+    /// `wait` at the latest start frame.
+    start_tick: i32,
+    /// The covered rows of the frame the image started from, for a capture scrolled up.
+    start_rows: Option<Image>,
+    /// The covered rows of the last finishing sample.
+    finish_rows: Option<Image>,
+}
+
+/// What the overlay shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Status {
+    controls: bool,
+    finishing: bool,
+    lost: bool,
+    full: bool,
+    frames: i32,
+    width: u32,
+    height: u32,
+}
+
+impl Controller {
+    fn new(region: Region) -> Self {
+        Controller {
+            stitcher: ScrollStitcher::new(),
+            covered: region.covered,
+            height: region.h.max(1),
+            controls: false,
+            finishing: false,
+            lost: false,
+            full: false,
+            unmatched: 0,
+            wait: 0,
+            start_tick: 0,
+            start_rows: None,
+            finish_rows: None,
+        }
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            controls: self.controls,
+            finishing: self.finishing,
+            lost: self.lost,
+            full: self.full,
+            frames: self.stitcher.frame_count(),
+            width: self.stitcher.width(),
+            height: self.stitcher.height(),
+        }
+    }
+
+    fn set(&mut self, lost: bool, full: bool) {
+        (self.lost, self.full) = (lost, full);
+    }
+
+    /// The start of sampleTick. A badge over the region waits until the start frame has
+    /// stood for ~0.15 s (before the first scroll a restart replaces it), or a second
+    /// without one; only the rows under it are lost then.
+    fn tick(&mut self) -> Step {
+        if !self.controls && !self.finishing {
+            self.wait += 1;
+            if self.wait >= 30 || (self.start_rows.is_some() && self.wait - self.start_tick >= 5) {
+                self.controls = true;
+            }
+        }
+        if self.finishing {
+            self.wait += 1;
+            if self.wait >= 45 {
+                eprintln!("unisic-gpui: scroll capture: no frame after hiding the badge");
+                return Step::Done(self.complete(false));
+            }
+        }
+        Step::Go(None)
+    }
+
+    /// The rest of sampleTick, with the still just taken.
+    fn frame(&mut self, frame: Image) -> Step {
+        // Nothing of ours is over the region: the frame and the badge show from the first still.
+        if self.covered == 0 {
+            self.controls = true;
+        }
+        let (w, h) = frame.dimensions();
+        // Rows of the still under the badge, rounded up so none of it is stitched.
+        let cut = ((h as i32 * self.covered + self.height - 1) / self.height).clamp(0, h as i32) as u32;
+        if self.finishing {
+            return self.finish_tick(&frame, cut);
+        }
+        let rows = (cut > 0).then(|| imageops::crop_imm(&frame, 0, h - cut, w, cut).to_image());
+        let body = if cut > 0 { imageops::crop_imm(&frame, 0, 0, w, h - cut).to_image() } else { frame };
+        let outcome = self.stitcher.add_frame(body);
+        if outcome == Outcome::Started && rows.is_some() {
+            // Clean only while the badge is not drawn yet: a restart later may have it in them.
+            self.start_rows = if self.controls { None } else { rows };
+            self.start_tick = self.wait;
+        }
+        match outcome {
+            Outcome::Started | Outcome::Stitched => {
+                self.unmatched = 0;
+                self.set(false, false);
+            }
+            Outcome::Unchanged => {
+                self.unmatched = 0;
+                let full = self.stitcher.is_full();
+                self.set(false, full);
+            }
+            // ~0.3 s of stills that moved but fit nowhere: scrolled further than the
+            // region between two of them.
+            Outcome::Unmatched => {
+                self.unmatched += 1;
+                if self.unmatched >= 10 {
+                    self.set(true, false);
+                }
+            }
+            Outcome::Full => self.set(false, true),
+        }
+        Step::Go(Some(outcome))
+    }
+
+    /// Ends now, or first hides the badge so a still can give the rows under it.
+    fn finish(&mut self) -> Step {
+        if self.finishing {
+            return Step::Go(None);
+        }
+        if self.covered > 0 && !self.stitcher.is_empty() {
+            self.finishing = true;
+            self.wait = 0;
+            return Step::Go(None);
+        }
+        Step::Done(self.complete(false))
+    }
+
+    /// Finishing with the badge hidden: a settled still without it gives the rows it covered.
+    fn finish_tick(&mut self, frame: &Image, cut: u32) -> Step {
+        let (w, h) = frame.dimensions();
+        let rows = imageops::crop_imm(frame, 0, h - cut, w, cut).to_image();
+        let settled = self.finish_rows.as_ref() == Some(&rows);
+        // The compositor drops the badge a frame or two after the hide, or fades it out
+        // over a few: ~0.3 s, then two stills that agree, or whatever is there after a second.
+        if self.wait < 10 || (!settled && self.wait < 30) {
+            self.finish_rows = Some(rows);
+            return Step::Go(None);
+        }
+        // Below the newest stitched frame, if the page has not moved since.
+        let body = imageops::crop_imm(frame, 0, 0, w, h - cut).to_image();
+        let added = !stitch::find_shift(self.stitcher.last_frame(), &body).changed
+            && self.stitcher.append_below(self.stitcher.frame_pos(), &rows);
+        Step::Done(self.complete(added))
+    }
+
+    /// completeFinish: scrolled up, the image ends with the frame it started from.
+    fn complete(&mut self, added: bool) -> Option<Image> {
+        if self.covered > 0 && !added && !self.start_rows.as_ref().is_some_and(|rows| self.stitcher.append_below(0, rows)) {
+            eprintln!("unisic-gpui: scroll capture: the rows under the badge are missing (finished away from the bottom of the image)");
+        }
+        self.finishing = false;
+        // The canvas can be hundreds of MB.
+        std::mem::replace(&mut self.stitcher, ScrollStitcher::new()).image()
+    }
+}
+
+/// Timings and outcomes, printed after a dev run.
+#[derive(Default)]
+struct Stats {
+    grab_ms: Vec<f32>,
+    stitch_ms: Vec<f32>,
+    outcomes: [u32; 5],
+}
+
+impl Stats {
+    fn report(&self, ticks: u32, elapsed: Duration) -> String {
+        let pick = |v: &[f32], at: f32| {
+            let mut v = v.to_vec();
+            v.sort_by(f32::total_cmp);
+            v.get(((v.len() as f32 - 1.) * at).round().max(0.) as usize).copied().unwrap_or(0.)
+        };
+        let [started, stitched, unchanged, unmatched, full] = self.outcomes;
+        format!(
+            "{ticks} ticks in {} ms ({:.1} ms each); still median {:.1} ms, max {:.1}; stitch median {:.1} ms, max {:.1}; \
+             started {started}, stitched {stitched}, unchanged {unchanged}, unmatched {unmatched}, full {full}",
+            elapsed.as_millis(),
+            elapsed.as_secs_f32() * 1000. / ticks.max(1) as f32,
+            pick(&self.grab_ms, 0.5),
+            pick(&self.grab_ms, 1.),
+            pick(&self.stitch_ms, 0.5),
+            pick(&self.stitch_ms, 1.),
+        )
+    }
+}
+
+/// The controller with its source of stills; it goes to a background thread for each tick.
+struct Worker {
+    grabber: AreaGrabber,
+    /// The region in the desktop's logical layout.
+    area: [i32; 4],
+    ctl: Controller,
+    stats: Stats,
+}
+
+struct Tick {
+    done: Option<Picked>,
+    status: Status,
+    preview: Option<Arc<RenderImage>>,
+}
+
+impl Worker {
+    fn tick(&mut self, finish: bool) -> Tick {
+        let mut step = if finish { self.ctl.finish() } else { Step::Go(None) };
+        if let Step::Go(_) = step {
+            step = self.ctl.tick();
+        }
+        if let Step::Go(_) = step {
+            let t = Instant::now();
+            match self.grabber.grab(self.area) {
+                Ok(frame) => {
+                    let grabbed = t.elapsed();
+                    step = self.ctl.frame(frame);
+                    if let Step::Go(Some(outcome)) = step {
+                        self.stats.grab_ms.push(grabbed.as_secs_f32() * 1000.);
+                        self.stats.stitch_ms.push((t.elapsed() - grabbed).as_secs_f32() * 1000.);
+                        self.stats.outcomes[outcome as usize] += 1;
+                    }
+                }
+                // Refused from the start (KWin did not authorize us): nothing to finish.
+                Err(e) if self.ctl.stitcher.is_empty() => return Tick { done: Some(Err(e)), status: Status::default(), preview: None },
+                Err(e) => eprintln!("unisic-gpui: scroll capture: {e}"),
+            }
+        }
+        match step {
+            Step::Done(image) => Tick { done: Some(Ok(image)), status: Status::default(), preview: None },
+            Step::Go(outcome) => {
+                let grew = matches!(outcome, Some(Outcome::Started | Outcome::Stitched));
+                let preview = (grew && self.ctl.stitcher.frame_count() > 1).then(|| self.preview()).flatten();
+                Tick { done: None, status: self.ctl.status(), preview }
+            }
+        }
+    }
+
+    /// ScrollPreviewProvider's default size, BGRA for gpui.
+    fn preview(&self) -> Option<Arc<RenderImage>> {
+        let mut image = self.ctl.stitcher.preview(140, 300)?;
+        for p in image.pixels_mut() {
+            p.0.swap(0, 2);
+        }
+        Some(Arc::new(RenderImage::new([Frame::new(image)])))
+    }
+}
+
+async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
+    let region = Region::new(&spot);
+    let grabber = cx.background_spawn(async { AreaGrabber::open() }).await?;
+    let window = open_window(&spot, region, cx).await?;
+    let [gx, gy, ..] = spot.geometry;
+    let area = [gx + region.x, gy + region.y, region.w, region.h];
+    let mut worker = Worker { grabber, area, ctl: Controller::new(region), stats: Stats::default() };
+    let dev = dev_end();
+    let began = Instant::now();
+    let mut ticks = 0u32;
+    let result = loop {
+        let at = Instant::now();
+        // A closed overlay cancels, like its Cancel button.
+        let ask = window.update(cx, |o, _, _| o.ask.take()).unwrap_or(Some(Ask::Cancel));
+        if ask == Some(Ask::Cancel) {
+            break Ok(None);
+        }
+        let finish = ask == Some(Ask::Finish) || dev.is_some_and(|end| end.reached(ticks, began.elapsed()));
+        let (w, tick) = cx
+            .background_spawn(async move {
+                let mut w = worker;
+                let tick = w.tick(finish);
+                (w, tick)
+            })
+            .await;
+        worker = w;
+        ticks += 1;
+        if let Some(done) = tick.done {
+            if dev.is_some() {
+                eprintln!("unisic-gpui: scroll capture: {}", worker.stats.report(ticks, began.elapsed()));
+            }
+            break done;
+        }
+        let _ = window.update(cx, |o, window, cx| {
+            if o.status != tick.status {
+                o.status = tick.status;
+                cx.notify();
+            }
+            if let Some(preview) = tick.preview {
+                if let Some(old) = o.preview.replace(preview) {
+                    let _ = window.drop_image(old);
+                }
+                cx.notify();
+            }
+        });
+        cx.background_executor().timer(TICK.saturating_sub(at.elapsed())).await;
+    };
+    let _ = window.update(cx, |o, window, _| {
+        if let Some(old) = o.preview.take() {
+            let _ = window.drop_image(old);
+        }
+        window.remove_window();
+    });
+    result
+}
+
+/// A transparent layer surface over the whole monitor, on top of everything, that takes
+/// input only on the badge and the preview card. The keyboard only after a click on them,
+/// so the scrolled window keeps it otherwise.
+async fn open_window(spot: &Spot, region: Region, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
+    let [x, y, w, h] = spot.geometry.map(|v| v as f32);
+    let display = cx.update(|cx| region::display_for(&spot.name, spot.geometry, &cx.displays()));
+    #[cfg(target_os = "linux")]
+    let kind = {
+        use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        gpui::WindowKind::LayerShell(LayerShellOptions {
+            // KWin types a layer surface by its namespace, and the Better Blur forks skip a
+            // dock; any other type they blur, and with it the region under this frame.
+            namespace: "dock".into(),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            exclusive_zone: Some(px(-1.)),
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            ..Default::default()
+        })
+    };
+    #[cfg(not(target_os = "linux"))]
+    let kind = gpui::WindowKind::PopUp;
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        kind,
+        display_id: display.map(|d| d.id()),
+        focus: false,
+        show: true,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        app_id: Some("app.unisic.UnisicGpui".into()),
+        titlebar: None,
+        ..Default::default()
+    };
+    let opened = cx.update(|cx| {
+        cx.open_window(options, move |window, cx| {
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                Overlay {
+                    region,
+                    status: Status::default(),
+                    preview: None,
+                    ask: None,
+                    focus,
+                    parts: Rc::new(Cell::new([None; 2])),
+                    input: Rc::new(RefCell::new(None)),
+                }
+            })
+        })
+    });
+    opened.await.map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ask {
+    Finish,
+    Cancel,
+}
+
+struct Overlay {
+    region: Region,
+    status: Status,
+    preview: Option<Arc<RenderImage>>,
+    ask: Option<Ask>,
+    focus: FocusHandle,
+    /// The badge and the preview card as last laid out, the only parts that take input.
+    parts: Rc<Cell<[Option<Bounds<Pixels>>; 2]>>,
+    /// The input region last given to the compositor.
+    input: Rc<RefCell<Option<Vec<Bounds<Pixels>>>>>,
+}
+
+/// Notes where its parent is laid out, as part `i` of the input region.
+fn measure(parts: &Rc<Cell<[Option<Bounds<Pixels>>; 2]>>, i: usize) -> impl IntoElement {
+    let parts = parts.clone();
+    canvas(
+        move |bounds, _, _| {
+            let mut p = parts.get();
+            p[i] = Some(bounds);
+            parts.set(p);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// One side of the frame: the accent between two contrast hairlines along its length.
+fn bar([x, y, w, h]: [f32; 4], across: bool) -> Div {
+    let line = || div().absolute().bg(RECORD_FRAME_CONTRAST);
+    let (a, b) = if across {
+        (line().top_0().left_0().w_full().h(px(1.)), line().bottom_0().left_0().w_full().h(px(1.)))
+    } else {
+        (line().left_0().top_0().h_full().w(px(1.)), line().right_0().top_0().h_full().w(px(1.)))
+    };
+    div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(rgb(ACCENT)).child(a).child(b)
+}
+
+impl Render for Overlay {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = window.viewport_size();
+        let (vw, vh) = (f32::from(view.width), f32::from(view.height));
+        let Region { x, y, w, h, covered } = self.region;
+        let (x, y, w, h, covered) = (x as f32, y as f32, w as f32, h as f32, covered as f32);
+        let s = self.status;
+        self.parts.set([None; 2]);
+        // Finishing hides the whole window, as the original does.
+        let controls = s.controls && !s.finishing;
+
+        // Strictly outside the captured region.
+        let frame = [
+            ([x - BORDER, y - BORDER, w + 2. * BORDER, BORDER], true),
+            ([x - BORDER, y + h, w + 2. * BORDER, BORDER], true),
+            ([x - BORDER, y, BORDER, h], false),
+            ([x + w, y, BORDER, h], false),
+        ]
+        .map(|(r, across)| bar(r, across));
+
+        let text = if s.lost {
+            "Scrolled too far at once - scroll back a little".to_string()
+        } else if s.full {
+            "Size limit reached - press Finish".to_string()
+        } else if s.frames <= 1 {
+            "Scroll down to capture...".to_string()
+        } else {
+            format!("{} × {} px ({})", s.width, s.height, s.frames)
+        };
+        let badge = div()
+            .id("scroll-badge")
+            .flex_none()
+            .h(px(38.))
+            // QML draws the border inside the width; gpui adds it.
+            .px(px(11.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded_full()
+            .bg(rgb(PRIMARY))
+            .border_1()
+            .border_color(DIVIDER)
+            .child(kit::icon("chevron-down", 16.).text_color(rgb(if s.lost { DANGER } else { ACCENT })))
+            .child(
+                kit::txt(FONT_M)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .text_color(rgb(if s.lost { DANGER } else { TEXT_PRIMARY }))
+                    .child(text),
+            )
+            .child(div().w(px(1.)).h(px(18.)).bg(DIVIDER))
+            .child(
+                kit::button("scroll-finish", "Finish", "checkmark", kit::Variant::Filled, true)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ask = Some(Ask::Finish))),
+            )
+            .child(
+                kit::icon_button("scroll-cancel", "close", 18., false)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ask = Some(Ask::Cancel))),
+            )
+            .child(measure(&self.parts, 0));
+        // A full-height region has no room outside: the badge sits over its bottom rows,
+        // which the stills leave out.
+        let above = covered == 0. && y - 38. - 10. >= 0.;
+        // x = max(10, min(width - badge - 10, region x)): the spacer gives way at the edge.
+        let badge_row = div()
+            .absolute()
+            .top(px(if above { y - 48. } else { y + h - covered + 10. }))
+            .left(px(10.))
+            .right(px(10.))
+            .flex()
+            .child(div().min_w_0().w(px((x - 10.).max(0.))))
+            .child(badge);
+
+        // Only beside the region: anywhere over it, the card would be stitched in.
+        let card_h = if s.height > 0 { s.height as f32 * 100. / s.width.max(1) as f32 } else { 100. }.clamp(90., 300.);
+        let right = x + w + 120. + 16. <= vw;
+        let left = x - 120. - 16. >= 0.;
+        let card = (!s.finishing && s.frames > 1 && (right || left)).then(|| {
+            div()
+                .id("scroll-preview")
+                .absolute()
+                .left(px(if right { x + w + 12. } else { x - 120. - 12. }))
+                .top(px(y.min(vh - card_h - 10.).max(10.)))
+                .w(px(120.))
+                .h(px(card_h))
+                .rounded(px(RADIUS_S))
+                .bg(rgb(PRIMARY))
+                .border_1()
+                .border_color(rgb(ACCENT))
+                .p(px(5.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(card_h - 32.))
+                        .overflow_hidden()
+                        .children(self.preview.clone().map(|p| img(p).size_full().object_fit(ObjectFit::Contain))),
+                )
+                .child(
+                    kit::txt(FONT_S)
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(TEXT_SECONDARY)
+                        .text_center()
+                        .child(format!("{} px", s.height)),
+                )
+                .child(measure(&self.parts, 1))
+        });
+
+        let (parts, input) = (self.parts.clone(), self.input.clone());
+        div()
+            .id("scroll-overlay")
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                this.ask = match e.keystroke.key.as_str() {
+                    "enter" | "space" => Some(Ask::Finish),
+                    "escape" => Some(Ask::Cancel),
+                    _ => return,
+                };
+                cx.stop_propagation();
+            }))
+            .when(controls, |d| d.children(frame).child(badge_row))
+            .children(card)
+            // Last, so the parts above are laid out by now.
+            .child(
+                canvas(
+                    move |_, window, _| {
+                        let now: Vec<_> = parts.get().into_iter().flatten().collect();
+                        if input.borrow().as_ref() != Some(&now) {
+                            window.set_input_region(Some(&now));
+                            *input.borrow_mut() = Some(now);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute(),
+            )
+    }
+}
+
+const DEV_SCROLL: &str = "UNISIC_GPUI_SCROLL";
+
+/// Whether the dev hook is set; the Capture page then starts a scrolling capture on its own.
+pub fn dev_mode() -> bool {
+    std::env::var_os(DEV_SCROLL).is_some()
+}
+
+/// UNISIC_GPUI_SCROLL="<n>f" finishes a capture after n stills, "<n>ms" after that long;
+/// UNISIC_GPUI_REGION picks its rectangle. The run's timings go to stderr.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DevEnd {
+    Stills(u32),
+    After(Duration),
+}
+
+impl DevEnd {
+    fn reached(self, ticks: u32, elapsed: Duration) -> bool {
+        match self {
+            DevEnd::Stills(n) => ticks >= n,
+            DevEnd::After(t) => elapsed >= t,
+        }
+    }
+}
+
+fn dev_end() -> Option<DevEnd> {
+    let spec = std::env::var(DEV_SCROLL).ok()?;
+    let end = parse_end(&spec);
+    if end.is_none() {
+        eprintln!("{DEV_SCROLL}: want <n>f or <n>ms, got {spec:?}");
+    }
+    end
+}
+
+fn parse_end(spec: &str) -> Option<DevEnd> {
+    if let Some(ms) = spec.strip_suffix("ms") {
+        return ms.trim().parse().ok().map(|ms| DevEnd::After(Duration::from_millis(ms)));
+    }
+    spec.strip_suffix('f')?.trim().parse().ok().map(DevEnd::Stills)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot(geometry: [i32; 4], size: (u32, u32), [left, top, right, bottom]: [i32; 4]) -> Spot {
+        Spot { name: String::new(), geometry, size, rect: Rect { left, top, right, bottom } }
+    }
+
+    /// The part of `page` a region `h` rows tall shows scrolled to `off`.
+    fn view(page: &Image, off: u32, h: u32) -> Image {
+        imageops::crop_imm(page, 0, off, page.width(), h).to_image()
+    }
+
+    fn done(step: Step) -> Option<Image> {
+        match step {
+            Step::Done(image) => image,
+            Step::Go(_) => panic!("still going"),
+        }
+    }
+
+    #[test]
+    fn region_rounds_outwards_and_covers_the_full_height() {
+        let r = Region::new(&spot([0, 0, 1000, 800], (1250, 1000), [10, 20, 1011, 501]));
+        assert_eq!(r, Region { x: 8, y: 16, w: 801, h: 385, covered: 0 });
+        let r = Region::new(&spot([2560, 0, 1000, 800], (1000, 800), [100, 0, 600, 800]));
+        assert_eq!(r, Region { x: 100, y: 0, w: 500, h: 800, covered: BADGE_ROOM });
+        // Room below is enough.
+        assert_eq!(Region::new(&spot([0, 0, 1000, 800], (1000, 800), [0, 0, 500, 700])).covered, 0);
+    }
+
+    #[test]
+    fn dev_end_spec() {
+        assert_eq!(parse_end("40f"), Some(DevEnd::Stills(40)));
+        assert_eq!(parse_end("2500ms"), Some(DevEnd::After(Duration::from_millis(2500))));
+        assert_eq!(parse_end("40"), None);
+        assert_eq!(parse_end("fast"), None);
+    }
+
+    #[test]
+    fn scrolled_stills_give_the_page() {
+        let page = page::render(400);
+        let mut ctl = Controller::new(Region { x: 0, y: 100, w: 400, h: 300, covered: 0 });
+        for off in (0..=900).step_by(45) {
+            assert!(matches!(ctl.tick(), Step::Go(None)));
+            assert!(matches!(ctl.frame(view(&page, off, 300)), Step::Go(Some(_))));
+            assert!(ctl.controls);
+        }
+        assert_eq!(ctl.status().frames, 21);
+        let image = done(ctl.finish()).expect("an image");
+        assert!(image == view(&page, 0, 1200), "{:?}", image.dimensions());
+    }
+
+    #[test]
+    fn rows_under_the_badge_come_from_a_still_without_it() {
+        let page = page::render(400);
+        let (h, covered) = (300, 58);
+        let mut ctl = Controller::new(Region { x: 0, y: 0, w: 400, h, covered });
+        let badged = |off: u32| {
+            let mut v = view(&page, off, h as u32);
+            for y in (h - covered) as u32..h as u32 {
+                for x in 50..350 {
+                    v.put_pixel(x, y, unisic_capture::image::Rgba([23, 21, 59, 255]));
+                }
+            }
+            v
+        };
+        // The badge waits for the start frame to stand ~0.15 s.
+        for i in 1..=6 {
+            let _ = ctl.tick();
+            let _ = ctl.frame(view(&page, 0, h as u32));
+            assert_eq!(ctl.controls, i >= 6, "tick {i}");
+        }
+        for off in (40..=600).step_by(40) {
+            let _ = ctl.tick();
+            let _ = ctl.frame(badged(off));
+        }
+        assert_eq!(ctl.status().height, 600 + 300 - 58);
+        assert!(matches!(ctl.finish(), Step::Go(None)));
+        assert!(ctl.status().finishing);
+        let mut ticks = 0;
+        let image = loop {
+            ticks += 1;
+            assert!(matches!(ctl.tick(), Step::Go(None)));
+            if let Step::Done(image) = ctl.frame(view(&page, 600, h as u32)) {
+                break image.expect("an image");
+            }
+        };
+        assert_eq!(ticks, 10);
+        assert!(image == view(&page, 0, 900), "{:?}", image.dimensions());
+    }
+
+    #[test]
+    fn too_fast_is_lost_track_and_coming_back_resumes() {
+        let page = page::render(400);
+        let mut ctl = Controller::new(Region { x: 0, y: 100, w: 400, h: 300, covered: 0 });
+        for off in [0, 40] {
+            let _ = ctl.frame(view(&page, off, 300));
+        }
+        for i in 1..=10 {
+            assert!(matches!(ctl.frame(view(&page, 1500, 300)), Step::Go(Some(Outcome::Unmatched))));
+            assert_eq!(ctl.status().lost, i >= 10);
+        }
+        assert!(matches!(ctl.frame(view(&page, 80, 300)), Step::Go(Some(Outcome::Stitched))));
+        assert!(!ctl.status().lost);
+    }
+
+    #[test]
+    fn nothing_stitched_is_cancelled() {
+        let mut ctl = Controller::new(Region { x: 0, y: 0, w: 400, h: 800, covered: BADGE_ROOM });
+        assert!(done(ctl.finish()).is_none());
+    }
+}

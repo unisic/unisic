@@ -5,6 +5,7 @@ const COMPACT: bool = true;
 const SHOW_EMPTY: bool = false;
 
 pub mod region;
+pub mod scroll;
 mod selection;
 
 use unisic_capture::{Image, Target};
@@ -36,6 +37,8 @@ pub struct CapturePage {
     history: Entity<Vec<Entry>>,
     // A dev region hook is set (see region::dev_hooks): start one as if the Region tile was clicked.
     dev_region: bool,
+    // This desktop can take a scrolling capture; the tile is disabled until that is known.
+    scroll_ok: bool,
 }
 
 // The servers ServersPage lists, and what the face says under each name.
@@ -45,6 +48,15 @@ const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl comman
 impl CapturePage {
     pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
+        let supported = scroll::supported(cx);
+        cx.spawn(async move |this, cx| {
+            let ok = supported.await;
+            let _ = this.update(cx, |this, cx| {
+                this.scroll_ok = ok;
+                cx.notify();
+            });
+        })
+        .detach();
         // Domyslne wartosci z unisic/src/Settings.h.
         Self {
             steps: [true, true, false, true, true],
@@ -55,8 +67,50 @@ impl CapturePage {
             busy: false,
             error: None,
             history,
-            dev_region: region::dev_mode(),
+            dev_region: region::dev_mode() || scroll::dev_mode(),
+            scroll_ok: false,
         }
+    }
+
+    /// A region picked as for a shot, then captured while the user scrolls it. Our window
+    /// stays down and lets clicks through until the capture ends, as the original's
+    /// scroll isolation keeps it.
+    fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let hide = window.is_window_active();
+        let owner = window.window_handle();
+        let history = self.history.clone();
+        if hide {
+            cx.set_global(HiddenForCapture(true));
+            window.set_input_region(Some(&[]));
+            window.refresh();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            if hide {
+                cx.background_executor().timer(Duration::from_millis(180)).await;
+            }
+            let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+            let _ = cx.update(|_, cx| {
+                let done = move |picked, cx: &mut App| {
+                    if hide {
+                        let _ = owner.update(cx, |_, window, cx| {
+                            cx.set_global(HiddenForCapture(false));
+                            window.set_input_region(None);
+                            window.refresh();
+                        });
+                    }
+                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                };
+                match frozen {
+                    Ok(monitors) => scroll::open(monitors, Some(owner.window_id()), cx, done),
+                    Err(e) => done(Err(e.to_string()), cx),
+                }
+            });
+        })
+        .detach();
     }
 
     /// `None` is a region: every monitor frozen, then picked from on the overlays.
@@ -193,7 +247,7 @@ fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
 impl Render for CapturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.dev_region) {
-            cx.defer_in(window, |this, window, cx| this.shoot(None, window, cx));
+            cx.defer_in(window, |this, window, cx| if scroll::dev_mode() { this.scroll(window, cx) } else { this.shoot(None, window, cx) });
         }
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
@@ -234,14 +288,19 @@ impl Render for CapturePage {
             ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
             ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
         ];
+        let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
-            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled: true };
+            let enabled = id != "scroll" || scroll_ok;
+            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled };
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
             let target = match id {
                 "fullScreen" => Some(Target::FullScreen),
                 "window" => Some(Target::ActiveWindow),
                 "region" => None,
+                "scroll" if enabled => {
+                    return tile.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.scroll(window, cx)));
+                }
                 _ => return tile,
             };
             tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(target.clone(), window, cx)))

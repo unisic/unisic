@@ -92,7 +92,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
-| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; servers are reordered with a star button, not by dragging; no Imgur Client-ID is shipped |
+| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
 | Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run); no X11 or Windows grabs. No default bindings: the C++ app owns those chords. Only the bindings are persisted (`hotkeys.json`) |
 | Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu; autostart file `app.unisic.UnisicGpui.desktop`. Linux only; close-to-tray, autostart and the hidden tray entries are not persisted |
@@ -166,8 +166,9 @@ test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scr
 capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under
 `UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
-(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|default:<name>|import:<path>`
-(what the Servers buttons do), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
+(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>`
+(what the Servers buttons do), `UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold]` (drag a
+server to a slot and drop it, or keep it in hand), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
 does not go to this machine's loopback),
 `UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
 (the Record page starts that recording when it opens; with `region`, set

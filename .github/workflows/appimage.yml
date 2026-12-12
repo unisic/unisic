@@ -29,7 +29,27 @@ env:
 
 jobs:
   appimage:
-    name: AppImage
+    name: AppImage (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same steps on both, only the toolchain downloads differ. aarch64
+        # runs natively on GitHub's arm64 runner (no emulation).
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            qt-host: linux
+            qt-arch: linux_gcc_64
+            ort-url: https://github.com/unisic/unisic-models/releases/download/onnxruntime-1.31.1/onnxruntime-linux-x64-1.31.1.tgz
+            ort-dir: onnxruntime-linux-x64-1.31.1
+            ort-sha256: 8b5b171ec86280789101de7ad7c762b65054aa24790a057d7950b41c1d01a490
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            qt-host: linux_arm64
+            qt-arch: linux_gcc_arm64
+            ort-url: https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-aarch64-1.31.1.tgz
+            ort-dir: onnxruntime-linux-aarch64-1.31.1
+            ort-sha256: 5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78
     # An AppImage bundles Qt and libraries but NOT glibc, so it only runs where
     # glibc is >= the BUILD host's. That is the one reason this job pinned the
     # oldest image GitHub offered. It is now ubuntu-24.04 (glibc 2.39): the
@@ -39,7 +59,7 @@ jobs:
     # ended up as the two channels most likely to ship a feature missing.
     # The honest cost: 2.39 is above Debian bookworm (2.36) and Ubuntu 22.04
     # (2.35), so those hosts need the Flatpak or a native package instead.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,7 +106,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: "6.8.3"
-          arch: linux_gcc_64
+          host: ${{ matrix.qt-host }}
+          arch: ${{ matrix.qt-arch }}
           # qtwayland CLIENT libs/plugins ship in the base archive; the addon
           # provides libQt6WaylandCompositor, which linuxdeploy-plugin-qt's
           # "waylandcompositor" deployer links against (its name is misleading -
@@ -221,14 +242,16 @@ jobs:
           # src/editor/BackgroundRemover.cpp downloads (kPins, kRuntimeFile).
           # dlopen()ed, so linuxdeploy cannot find it; probe() looks for this
           # exact file in <bin>/../lib before any system copy.
+          # The aarch64 build comes from upstream: the mirror carries x64 only.
           ort=1.31.1
-          curl -fsSL -o ort.tgz "https://github.com/unisic/unisic-models/releases/download/onnxruntime-${ort}/onnxruntime-linux-x64-${ort}.tgz"
-          echo "8b5b171ec86280789101de7ad7c762b65054aa24790a057d7950b41c1d01a490  ort.tgz" | sha256sum -c -
+          ortdir="${{ matrix.ort-dir }}"
+          curl -fsSL -o ort.tgz "${{ matrix.ort-url }}"
+          echo "${{ matrix.ort-sha256 }}  ort.tgz" | sha256sum -c -
           tar -xzf ort.tgz
-          install -Dm755 "onnxruntime-linux-x64-${ort}/lib/libonnxruntime.so.${ort}" "AppDir/usr/lib/libonnxruntime.so.${ort}"
-          install -Dm644 "onnxruntime-linux-x64-${ort}/LICENSE" AppDir/usr/share/licenses/onnxruntime/LICENSE
-          install -Dm644 "onnxruntime-linux-x64-${ort}/ThirdPartyNotices.txt" AppDir/usr/share/licenses/onnxruntime/ThirdPartyNotices.txt
-          rm -rf ort.tgz "onnxruntime-linux-x64-${ort}"
+          install -Dm755 "${ortdir}/lib/libonnxruntime.so.${ort}" "AppDir/usr/lib/libonnxruntime.so.${ort}"
+          install -Dm644 "${ortdir}/LICENSE" AppDir/usr/share/licenses/onnxruntime/LICENSE
+          install -Dm644 "${ortdir}/ThirdPartyNotices.txt" AppDir/usr/share/licenses/onnxruntime/ThirdPartyNotices.txt
+          rm -rf ort.tgz "${ortdir}"
 
       - name: Build AppImage
         env:
@@ -252,9 +275,11 @@ jobs:
           # Embedded update information (AppImageUpdate / libappimageupdate):
           # differential updates via the .zsync file published with each
           # release. "latest" tracks the newest non-prerelease GitHub release.
-          LDAI_UPDATE_INFORMATION: "gh-releases-zsync|unisic|unisic|latest|Unisic-*x86_64.AppImage.zsync"
+          # Per architecture, so each AppImage only ever updates to its own.
+          LDAI_UPDATE_INFORMATION: "gh-releases-zsync|unisic|unisic|latest|Unisic-*${{ matrix.arch }}.AppImage.zsync"
           # Older linuxdeploy-plugin-appimage builds read the unprefixed name.
-          UPDATE_INFORMATION: "gh-releases-zsync|unisic|unisic|latest|Unisic-*x86_64.AppImage.zsync"
+          UPDATE_INFORMATION: "gh-releases-zsync|unisic|unisic|latest|Unisic-*${{ matrix.arch }}.AppImage.zsync"
+          ARCH: ${{ matrix.arch }}
         run: |
           # Display version (allows pre-release suffixes like "0.3b"); falls
           # back to the numeric project() version if the string is absent.
@@ -270,11 +295,11 @@ jobs:
           export LINUXDEPLOY_OUTPUT_VERSION="$version"
 
           mkdir -p tools dist
-          curl -L -o tools/linuxdeploy-x86_64.AppImage \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          curl -L -o tools/linuxdeploy-plugin-qt-x86_64.AppImage \
-            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
-          chmod +x tools/linuxdeploy-x86_64.AppImage tools/linuxdeploy-plugin-qt-x86_64.AppImage
+          curl -L -o "tools/linuxdeploy-${ARCH}.AppImage" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${ARCH}.AppImage"
+          curl -L -o "tools/linuxdeploy-plugin-qt-${ARCH}.AppImage" \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${ARCH}.AppImage"
+          chmod +x "tools/linuxdeploy-${ARCH}.AppImage" "tools/linuxdeploy-plugin-qt-${ARCH}.AppImage"
           export PATH="$PWD/tools:$PATH"
           export QMAKE="$(command -v qmake)"
           # The KDE libs were installed into a local prefix - linuxdeploy walks
@@ -283,7 +308,8 @@ jobs:
           # on the runner (plain lib, Debian multiarch lib/x86_64-linux-gnu,
           # lib64) - the KDE_INSTALL_LIBDIR=lib above forces `lib`, this is the
           # belt.
-          export LD_LIBRARY_PATH="$PWD/lsq-prefix/lib:$PWD/lsq-prefix/lib/x86_64-linux-gnu:$PWD/lsq-prefix/lib64:${LD_LIBRARY_PATH:-}"
+          multiarch="$(gcc -print-multiarch)"   # x86_64-linux-gnu / aarch64-linux-gnu
+          export LD_LIBRARY_PATH="$PWD/lsq-prefix/lib:$PWD/lsq-prefix/lib/${multiarch}:$PWD/lsq-prefix/lib64:${LD_LIBRARY_PATH:-}"
           # Pass the versioned .so of each non-system library explicitly as
           # well. linuxdeploy already resolves them as NEEDED entries, but for
           # these three that resolution goes through the LD_LIBRARY_PATH line
@@ -292,7 +318,7 @@ jobs:
           # that dies at load time. A missing one fails the job here instead.
           EXTRA_LIB_ARGS=()
           for pattern in 'libLayerShellQtInterface.so.6*' 'libZXing.so.*' 'libKF6GuiAddons.so.6*'; do
-            lib="$(find "$PWD/lsq-prefix" /usr/lib/x86_64-linux-gnu -name "$pattern" -print -quit 2>/dev/null || true)"
+            lib="$(find "$PWD/lsq-prefix" "/usr/lib/${multiarch}" -name "$pattern" -print -quit 2>/dev/null || true)"
             if [ -z "$lib" ]; then
               echo "::error::no $pattern found to bundle - the AppImage would not start"
               exit 1
@@ -323,7 +349,7 @@ jobs:
           # libwayland - mixing an old libwayland-client with a modern
           # compositor breaks at symbol lookup (MuseScore#13781); every 2020+
           # distro ships its own.
-          ./tools/linuxdeploy-x86_64.AppImage \
+          "./tools/linuxdeploy-${ARCH}.AppImage" \
             --appdir AppDir \
             --plugin qt \
             "${EXTRA_LIB_ARGS[@]}" \
@@ -349,7 +375,7 @@ jobs:
                    -exec sh -c 'readelf -d "$1" 2>/dev/null | grep -q "\[libOpenGL\.so\.0\]" && echo "$1"' _ {} \;)
           # A second run only packs: linuxdeploy never overwrites a file the
           # AppDir already has.
-          ./tools/linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
+          "./tools/linuxdeploy-${ARCH}.AppImage" --appdir AppDir --output appimage
 
           # The wayland platform plugin must actually be in the AppDir - fail
           # loudly instead of shipping another XWayland-only build.
@@ -397,7 +423,7 @@ jobs:
         # every app dependency and helper too; ./AppRun is the launcher
         # (exactly what APPIMAGE_EXTRACT_AND_RUN runs).
         run: |
-          tardir="unisic-${VERSION}-x86_64"
+          tardir="unisic-${VERSION}-${{ matrix.arch }}"
           mv AppDir "$tardir"
           cat > "$tardir/README.txt" <<'EOF'
           Unisic portable bundle
@@ -424,7 +450,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: unisic-appimage
+          name: unisic-appimage-${{ matrix.arch }}
           path: |
             dist/*.AppImage
             dist/*.zsync

@@ -29,6 +29,9 @@ jobs:
   upload:
     name: Attach to release
     needs: build
+    # An old tag may not build on the aarch64 leg (it predates it): the x86_64
+    # tarball is what this backfills, so a failed aarch64 leg must not block it.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,7 +39,7 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          name: unisic-appimage
+          name: unisic-appimage-x86_64
           path: dist
 
       - name: Upload tarball to the release

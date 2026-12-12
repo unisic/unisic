@@ -51,9 +51,9 @@ Built for **Linux Wayland** on the system's own APIs (xdg-desktop-portal, KWin S
 curl -fsSL https://unisic.app/install.sh | bash
 ```
 
-A menu opens. The recommended entry installs the self-updating AppImage in `~/.local`, with no password. The other entry installs your distribution's package (`.deb`, Fedora `.rpm`, Arch, openSUSE). The same menu updates, uninstalls and turns automatic updates on or off. Every download is checked against the SHA-256 published with the release.
+A menu opens. The recommended entry installs the self-updating AppImage in `~/.local`, with no password, for x86_64 or aarch64 (ARM), whichever your computer is. The other entry installs your distribution's package from Unisic's repository (Debian/Ubuntu, Fedora, Arch, openSUSE; x86_64 only). The same menu updates, uninstalls and turns automatic updates on or off. Every download is checked against the SHA-256 published with the release.
 
-Prefer to do it by hand? Take the AppImage or a package from the **[latest release](https://github.com/unisic/unisic/releases/latest)**, or follow the [installation docs](https://unisic.app/docs/installation) for COPR, Debian/Ubuntu, openSUSE, Arch and Nix repositories.
+Prefer to do it by hand? Take the AppImage or the portable tarball (x86_64 or aarch64) from the **[latest release](https://github.com/unisic/unisic/releases/latest)**, or follow the [installation docs](https://unisic.app/docs/installation) for COPR, Debian/Ubuntu, openSUSE, Arch and Nix repositories.
 
 ## Hotkeys
 

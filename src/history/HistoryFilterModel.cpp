@@ -24,7 +24,8 @@ void HistoryFilterModel::beginFilterEdit()
 
 void HistoryFilterModel::endFilterEdit()
 {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+// endFilterChange() came in 6.10; on 6.9 beginFilterChange() pairs with invalidateFilter().
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     endFilterChange();
 #else
     invalidateFilter();

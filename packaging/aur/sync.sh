@@ -74,12 +74,22 @@ say "Locating the released pacman package"
 asset="$(curl -fsSL "https://api.github.com/repos/${repo}/releases/tags/v${version}" \
          | sed -n 's/.*"browser_download_url" *: *"\([^"]*\.pkg\.tar\.zst\)".*/\1/p' \
          | grep -v -- '-debug-' | head -n1)"
-[ -n "$asset" ] || die "Release v${version} has no .pkg.tar.zst asset."
-asset_name="$(basename "$asset")"
-upstream_pkgrel="$(printf '%s' "$asset_name" | sed -n "s/^unisic-${version}-\([0-9]\{1,\}\)-x86_64\.pkg\.tar\.zst$/\1/p")"
-[ -n "$upstream_pkgrel" ] || die "Could not parse a pkgrel out of ${asset_name}."
-say "Hashing ${asset_name}"
-bin_sha="$(fetch_sha "$asset")"
+# From 0.8.12 GitHub releases carry no pacman package (OBS builds the Arch
+# repo from the tag), so unisic-bin has nothing to repack: it is left as it
+# is, and only the source recipe is retargeted, checked and pushed.
+recipes='unisic'
+asset_name=''
+upstream_pkgrel=1
+if [ -n "$asset" ]; then
+    recipes='unisic unisic-bin'
+    asset_name="$(basename "$asset")"
+    upstream_pkgrel="$(printf '%s' "$asset_name" | sed -n "s/^unisic-${version}-\([0-9]\{1,\}\)-x86_64\.pkg\.tar\.zst$/\1/p")"
+    [ -n "$upstream_pkgrel" ] || die "Could not parse a pkgrel out of ${asset_name}."
+    say "Hashing ${asset_name}"
+    bin_sha="$(fetch_sha "$asset")"
+else
+    printf '\033[1;33m==> Release v%s has no .pkg.tar.zst: unisic-bin is not updated.\033[0m\n' "$version"
+fi
 
 # ------------------------------------------------------------- dependency ---
 # The released package records the dependency set it was actually built with.
@@ -102,10 +112,12 @@ bin_sha="$(fetch_sha "$asset")"
 # imported from QML, so no linker ever records them in .PKGINFO. Failing on
 # those would just train the maintainer to skip the check.
 say "Comparing dependencies against the released package"
-pkginfo="$(tar --zstd -xOf "${tmp}/${asset_name}" .PKGINFO 2>/dev/null || true)"
+# Without a released package there is nothing to compare against.
+pkginfo=''
+[ -z "$asset_name" ] || pkginfo="$(tar --zstd -xOf "${tmp}/${asset_name}" .PKGINFO 2>/dev/null || true)"
 released_deps="$(printf '%s' "$pkginfo" | sed -n 's/^depend = //p' | sort -u)"
 dep_gap=0
-for recipe in unisic unisic-bin; do
+for recipe in $recipes; do
     recipe_deps="$(sed -n '/^depends=(/,/)/p' "${here}/${recipe}/PKGBUILD" \
                    | tr -d "()'" | sed 's/^depends=//' | tr ' ' '\n' | sed '/^$/d' | sort -u)"
     missing="$(comm -13 <(printf '%s\n' "$recipe_deps") <(printf '%s\n' "$released_deps"))"
@@ -135,7 +147,7 @@ bump() {
         "$file"
 }
 bump "${here}/unisic/PKGBUILD" "$src_sha"
-bump "${here}/unisic-bin/PKGBUILD" "$bin_sha"
+case "$recipes" in *unisic-bin*) bump "${here}/unisic-bin/PKGBUILD" "$bin_sha" ;; esac
 say "Recipes retargeted at ${version} (upstream pkgrel ${upstream_pkgrel})"
 
 # ---------------------------------------------------------------- .SRCINFO ---
@@ -166,15 +178,16 @@ srcinfo() {
 }
 say "Generating .SRCINFO"
 srcinfo "${here}/unisic"
-srcinfo "${here}/unisic-bin"
+case "$recipes" in *unisic-bin*) srcinfo "${here}/unisic-bin" ;; esac
 
 # ------------------------------------------------------------------- check ---
 if [ "$do_check" -eq 1 ]; then
     # `bin` exists for CI: the release pipeline's own arch job already compiled
     # and installed this exact tree, so rebuilding it a second time through the
     # source recipe buys ~10 minutes of nothing. The repack has no such twin.
-    targets='unisic-bin unisic'
+    targets="$recipes"
     [ "$check_scope" = bin ] && targets='unisic-bin'
+    case "$recipes" in *unisic-bin*) ;; *) [ "$check_scope" = bin ] && targets='' ;; esac
     for pkg in $targets; do
         say "Build-testing ${pkg}"
         stage="${tmp}/check-${pkg}"
@@ -241,7 +254,7 @@ clone_aur() {
 }
 
 if [ "$do_push" -eq 1 ]; then
-    for pkg in unisic unisic-bin; do
+    for pkg in $recipes; do
         say "Pushing ${pkg} to the AUR"
         work="${tmp}/aur-${pkg}"
         # git's own stderr is kept: a rejected key, a changed host key and the

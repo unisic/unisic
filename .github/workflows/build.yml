@@ -1,28 +1,24 @@
 name: Build
 
-# PR smoke check: does EVERY package Unisic ships still build?
+# PR smoke check: does every build release.yml ships still build?
 #
 # Each job here calls the same reusable workflow release.yml calls, so a green
 # PR means a buildable release - there is one build definition per format, not
-# a PR copy that can drift from the release copy. The formats are not
-# interchangeable smoke tests: the .deb and .rpm catch distro dependency
-# breakage, the Arch job also produces (and therefore validates) the source
-# tarball that carries external/unisic-kit, the AppImage is the fragile one
-# (bundled Qt wayland stack, source-built layer-shell-qt + zxing via
-# linuxdeploy), the Flatpak guards the Flathub manifest and its linter, and the
-# Nix flake compiles and runs the QtTest suite in its checkPhase.
+# a PR copy that can drift from the release copy. The AppImage is the fragile
+# one (bundled Qt wayland stack, source-built layer-shell-qt + zxing via
+# linuxdeploy, on x86_64 and aarch64), the Flatpak guards the Flathub manifest
+# and its linter, the Nix flake compiles and runs the QtTest suite in its
+# checkPhase, and Windows keeps the port honest. The native packages are built
+# by OBS and COPR from the tag, outside this repo's CI, so a recipe change in
+# packaging/obs, packaging/arch or unisic.spec is only checked there.
 #
-# It replaces the old Fedora compile+ctest job (that ran on every push); the
-# Fedora compile now happens here in the rpm job. Only runs on pull requests
-# (and on demand) - these builds are heavy, so they must not fire on every
-# commit push.
+# Only runs on pull requests (and on demand) - these builds are heavy, so they
+# must not fire on every commit push.
 #
 # This workflow configures nothing itself, so it runs no gate check of its own.
 # Each delegated workflow calls .github/actions/assert-gates right after its
 # configure step instead, which is what makes "green PR = buildable release"
-# also mean "green PR = every shipped package has every feature". Before that
-# existed, exactly one build in the repo checked its gates, and it was not one
-# of these six.
+# also mean "green PR = every shipped package has every feature".
 on:
   pull_request:
     branches: [dev, main]
@@ -35,18 +31,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deb:
-    name: Debian build check
-    uses: ./.github/workflows/deb.yml
-
-  rpm:
-    name: RPM build check
-    uses: ./.github/workflows/rpm.yml
-
-  arch:
-    name: Arch build check
-    uses: ./.github/workflows/arch.yml
-
   appimage:
     name: AppImage build check
     uses: ./.github/workflows/appimage.yml

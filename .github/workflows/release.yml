@@ -55,34 +55,13 @@ jobs:
             echo "::notice::Releasing v${version}."
           fi
 
-  # deb, rpm and arch are extracted to reusable workflows so build.yml's PR
-  # smoke check runs the identical build (no drift). Each uploads the same
-  # artifact name the release job downloads below.
-  deb:
-    name: Debian package
-    needs: check
-    if: ${{ needs.check.outputs.should_release == 'true' }}
-    uses: ./.github/workflows/deb.yml
-
-  rpm:
-    name: RPM (Fedora)
-    needs: check
-    if: ${{ needs.check.outputs.should_release == 'true' }}
-    uses: ./.github/workflows/rpm.yml
-
-  arch:
-    name: Arch package
-    needs: check
-    if: ${{ needs.check.outputs.should_release == 'true' }}
-    uses: ./.github/workflows/arch.yml
-
   appimage:
     name: AppImage
     needs: check
     if: ${{ needs.check.outputs.should_release == 'true' }}
     # Extracted to a reusable workflow so build.yml's PR smoke check runs the
-    # identical build (no drift). Uploads the unisic-appimage artifact the
-    # release job downloads below.
+    # identical build (no drift). Uploads one unisic-appimage-<arch> artifact
+    # per architecture (x86_64, aarch64), which the release job downloads below.
     uses: ./.github/workflows/appimage.yml
 
   flatpak:
@@ -121,9 +100,6 @@ jobs:
     name: GitHub Release
     needs:
       - check
-      - deb
-      - rpm
-      - arch
       - appimage
     if: ${{ needs.check.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
@@ -137,15 +113,15 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      # Every package is attached to the GitHub release. The repos stay the
-      # UPDATE channel - each direct-download package self-registers its native
-      # repo on first install, so a one-off download keeps updating natively:
-      #   .deb      → OBS apt repo   (packaging/deb/postinst)
-      #   .rpm      → Fedora-only asset (.fedora - see the rpm job comment);
-      #               %post registers the COPR dnf repo. openSUSE has no
-      #               release rpm: it installs from the OBS repos (README)
-      #   .pkg.tar.zst → OBS pacman repo (packaging/arch/unisic.install)
-      #   AppImage  → self-updates via the embedded zsync info
+      # Only portable builds are attached here. Native packages are built by
+      # OBS (Debian/Ubuntu/Arch/openSUSE, the obs job below) and COPR (Fedora,
+      # .packit.yaml) from the tag, and update through those repos.
+      #   AppImage  → x86_64 and aarch64; self-updates via the embedded zsync
+      #               info, each only to its own architecture
+      #   tarball   → unisic-<ver>-<arch>.tar.gz, the same AppDir unpacked
+      #   source    → unisic-<ver>.tar.gz, created below: the only published
+      #               tarball carrying external/unisic-kit, which the AUR
+      #               `unisic` recipe and anyone building from source fetch
       #   .flatpak  → attached by the flatpak-asset job, which runs after this
       #               one; install.sh installs from it until the Flathub
       #               listing is live, then moves the install to that remote
@@ -160,6 +136,17 @@ jobs:
           pattern: unisic-*
           path: dist
           merge-multiple: true
+
+      # git archive skips submodules: archive the superproject and the kit
+      # separately, concatenate the (uncompressed) tars, then gzip.
+      - name: Source tarball
+        run: |
+          git archive --format=tar --prefix="unisic-${VERSION}/" -o /tmp/unisic-src.tar HEAD
+          git -C external/unisic-kit archive --format=tar \
+            --prefix="unisic-${VERSION}/external/unisic-kit/" -o /tmp/unisic-kit-src.tar HEAD
+          tar --concatenate --file=/tmp/unisic-src.tar /tmp/unisic-kit-src.tar
+          gzip -c /tmp/unisic-src.tar > "dist/unisic-${VERSION}.tar.gz"
+          tar -tzf "dist/unisic-${VERSION}.tar.gz" "unisic-${VERSION}/external/unisic-kit/CMakeLists.txt" >/dev/null
 
       - name: Generate changelog
         run: bash scripts/gen-changelog.sh "$VERSION" > NOTES.md

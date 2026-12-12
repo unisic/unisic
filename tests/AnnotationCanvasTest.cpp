@@ -4,6 +4,7 @@
 
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QFontMetrics>
 #include <QImageReader>
 #include <QMap>
 #include <QMouseEvent>
@@ -86,6 +87,14 @@ private slots:
 };
 
 // Convenience: full press→(move)→release cycle at item coordinates.
+// Package builds (OBS, the AUR) run the suite in containers with no font at all,
+// where text draws nothing; a check that needs glyphs on screen skips there.
+static bool haveFonts()
+{
+    // families() still lists fontconfig's aliases there; only a real glyph tells.
+    return QFontMetrics(QFont()).inFont(QLatin1Char('A'));
+}
+
 static void click(TestAnnotationCanvas &c, const QPointF &at,
                   Qt::KeyboardModifiers mods = Qt::NoModifier)
 {
@@ -1343,6 +1352,8 @@ void AnnotationCanvasTest::calloutGrowsWhileTyping()
 
 void AnnotationCanvasTest::calloutTypingUndoRestoresOldText()
 {
+    if (!haveFonts())
+        QSKIP("no font installed: callout text draws nothing");
     TestAnnotationCanvas canvas;
     canvas.setWidth(220);
     canvas.setHeight(160);
@@ -1696,7 +1707,8 @@ void AnnotationCanvasTest::stickersStampDragAndInsertFile()
     canvas.setSticker(QStringLiteral("A"));
     drag(canvas, QPointF(150, 150), QPointF(250, 200));
     QCOMPARE(canvas.annotCount(), 3);
-    QVERIFY2(darkIn(QRect(150, 150, 101, 51)) > 100, "the letter fills the dragged box");
+    if (haveFonts())
+        QVERIFY2(darkIn(QRect(150, 150, 101, 51)) > 100, "the letter fills the dragged box");
     QCOMPARE(darkIn(QRect(150, 202, 101, 60)), 0);
     click(canvas, QPointF(200, 175));
     QCOMPARE(canvas.selectedAnnotTool(), int(AnnotationCanvas::PastedImage));

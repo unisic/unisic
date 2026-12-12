@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSysInfo>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -75,9 +76,13 @@ void execStagedUpdate(int argc, char *argv[])
 
 bool UpdateChecker::isInstallAsset(const QString &name)
 {
-    // The release's AppImage. ".zsync" must not match - it satisfies the same
-    // prefix.
-    static const QRegularExpression assetRe(QStringLiteral("^Unisic-.*x86_64\\.AppImage$"));
+    // The release's AppImage for this CPU (x86_64 or aarch64, since 0.8.12).
+    // ".zsync" must not match - it satisfies the same prefix.
+    static const QRegularExpression assetRe(
+        QStringLiteral("^Unisic-.*%1\\.AppImage$")
+            .arg(QSysInfo::currentCpuArchitecture() == QLatin1String("arm64")
+                     ? QStringLiteral("aarch64")
+                     : QStringLiteral("x86_64")));
     return assetRe.match(name).hasMatch();
 }
 

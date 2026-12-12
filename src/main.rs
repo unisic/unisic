@@ -301,8 +301,7 @@ impl Render for Unisic {
             .size_full()
             .flex()
             .flex_col()
-            // Main.qml's window colour: the pages lie flat on it, the rail is one step lighter.
-            .bg(rgb(BACKGROUND_DEEP))
+            .bg(rgb(PRIMARY))
             .font_family(FONT_FAMILY)
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))

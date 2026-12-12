@@ -349,9 +349,10 @@ fn cli_upload(file: &Path) -> i32 {
                 eprintln!("unisic-gpui: uploaded to {}, which gives no link", links.server);
             } else {
                 println!("{}", links.link());
-                // A file that is in the history gets its link there.
+                // A file that is in the history gets its link there: the server's own,
+                // as the original keeps it, not the short one.
                 let stored = unisic_history::Store::default_location()
-                    .and_then(|store| store.set_links(file, links.link(), &links.delete_url));
+                    .and_then(|store| store.set_links(file, &links.url, &links.delete_url));
                 if let Err(e) = stored {
                     eprintln!("unisic-gpui: capture history: {e}");
                 }
@@ -564,6 +565,9 @@ fn run_action(action: Action, cx: &mut App) {
                 page_capture::headless(action, history, cx);
             }
         }
+        Action::UploadFile => page_servers::sources::upload_any_file(cx),
+        Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
+        Action::QrClipboard => page_servers::sources::qr_clipboard(cx),
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
     }
 }
@@ -703,6 +707,18 @@ fn main() {
         })
         .detach();
         cx.set_global(Main { history, window: None, opening: false });
+        // The watched folder; an uploaded file's History tile gets its link at once.
+        page_servers::sources::init(
+            |file, url, delete_url, cx| {
+                cx.global::<Main>().history.clone().update(cx, |entries, cx| {
+                    if let Some(entry) = entries.iter_mut().find(|e| e.file == file) {
+                        (entry.url, entry.delete_url) = (url.into(), delete_url.into());
+                        cx.notify();
+                    }
+                });
+            },
+            cx,
+        );
         unisic_shell::run(cx, page_capture::ACTIONS, run_action);
         unisic_shell::set_toast(|text, cx| page_edit::open::show_toast(text, cx), cx);
         match command {

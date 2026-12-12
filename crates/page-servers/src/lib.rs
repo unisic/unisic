@@ -1,6 +1,7 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet, over unisic-upload's store.
 mod draft;
+pub mod sources;
 
 use draft::Draft;
 use gpui::{
@@ -13,6 +14,7 @@ use unisic_kit::{
     anim::*,
     input::{Leave, Pills},
     kit::*,
+    settings,
     theme::*,
     toast::show_toast,
 };
@@ -171,9 +173,8 @@ impl ServersPage {
     }
 
     fn toggle_chain(&mut self, cx: &mut Context<Self>) {
-        let options = Options { failure_chain: !self.uploads.options.failure_chain, ..self.uploads.options.clone() };
-        let result = self.uploads.set_options(options);
-        self.stored(result, cx);
+        settings::toggle(cx, "uploadFailureChain");
+        cx.notify();
     }
 
     fn remove(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -796,6 +797,8 @@ fn typed(
 
 impl Render for ServersPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The Settings page changes these too.
+        self.uploads.options = Options::of(settings::get(cx));
         // UNISIC_GPUI_SERVERS_KEYS=tab,shift-tab,escape,down,... presses these keys in
         // this window, one every 150 ms, once the page is up: what a keyboard would do.
         if let Some(keys) = self.dev_keys.take() {

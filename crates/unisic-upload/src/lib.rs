@@ -203,11 +203,9 @@ pub fn upload_chain(primary: &str, order: &[String], ready: &[String], chain: bo
     names
 }
 
-/// The upload options the C++ app keeps in its settings (`upload/...`). Stored in
-/// `upload.json` beside the destinations until the settings crate takes them over:
-/// `Uploads::set_options` is the one place to wire.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+/// The upload settings (`upload/...` in the C++ app). `Options::of` is the one place
+/// they are read from the settings.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     /// When the default server fails, the next one down the list gets the upload.
     pub failure_chain: bool,
@@ -226,6 +224,19 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self { failure_chain: true, copy_link: true, shorten_url: false, shortener: "isgd".into(), open_in_browser: false, watch_folder: String::new() }
+    }
+}
+
+impl Options {
+    pub fn of(settings: &unisic_settings::Settings) -> Self {
+        Self {
+            failure_chain: settings.upload_failure_chain(),
+            copy_link: settings.after_upload_copy_link(),
+            shorten_url: settings.after_upload_shorten_url(),
+            shortener: settings.link_shortener(),
+            open_in_browser: settings.after_upload_open_in_browser(),
+            watch_folder: settings.watch_folder().trim().into(),
+        }
     }
 }
 
@@ -340,17 +351,12 @@ fn builtins() -> Vec<Destination> {
 }
 
 impl Uploads {
-    /// Loads `dir/destinations.json` and `dir/upload.json`, adds the built-in servers
+    /// Loads `dir/destinations.json` with the default options, adds the built-in servers
     /// that are missing and writes the file when that changed it. Never fails: what
     /// went wrong is in `problem`.
     pub fn open(dir: impl Into<PathBuf>) -> Self {
         let mut this = Self { dir: dir.into(), destinations: Vec::new(), options: Options::default(), problem: None };
         this.load();
-        if let Ok(raw) = fs::read(this.options_file())
-            && let Ok(options) = serde_json::from_slice(&raw)
-        {
-            this.options = options;
-        }
         if this.ensure_builtins()
             && let Err(e) = this.persist()
         {
@@ -359,16 +365,16 @@ impl Uploads {
         this
     }
 
+    /// The store of this app, with the options of the settings file. Inside the app
+    /// set `options` from the settings in memory: they are ahead of the file.
     pub fn open_default() -> io::Result<Self> {
-        Ok(Self::open(data_dir()?))
+        let mut this = Self::open(data_dir()?);
+        this.options = Options::of(&unisic_settings::Settings::load());
+        Ok(this)
     }
 
     pub fn file(&self) -> PathBuf {
         self.dir.join("destinations.json")
-    }
-
-    fn options_file(&self) -> PathBuf {
-        self.dir.join("upload.json")
     }
 
     fn load(&mut self) {
@@ -482,12 +488,6 @@ impl Uploads {
         let name = dest.name.clone();
         let saved = self.save_destination(dest, "").and_then(|()| self.set_active(&name));
         saved.map(|()| name).map_err(|e| format!("Couldn't save the upload servers: {e}"))
-    }
-
-    pub fn set_options(&mut self, options: Options) -> io::Result<()> {
-        self.options = options;
-        fs::create_dir_all(&self.dir)?;
-        write_private(&self.options_file(), &serde_json::to_vec_pretty(&self.options).map_err(io::Error::other)?)
     }
 
     /// What an upload tries: `primary` (a server picked for this upload; "" for the

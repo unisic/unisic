@@ -186,11 +186,9 @@ fn chain_and_store() {
     let mut odd = scratch_dest("odd", "http://127.0.0.1:1/");
     odd.extra.insert("responseType".into(), "json".into());
     up.save_destination(odd.clone(), "").unwrap();
-    up.set_options(Options { shorten_url: true, ..Default::default() }).unwrap();
     let again = Uploads::open(&dir);
     assert_eq!(again.destinations, up.destinations);
     assert_eq!(again.find("odd").unwrap().extra["responseType"], "json");
-    assert!(again.options.shorten_url && again.options.copy_link);
     up.remove_destination("odd").unwrap();
     assert!(Uploads::open(&dir).find("odd").is_none());
 
@@ -489,7 +487,7 @@ fn failure_chain_and_links() {
     assert!(!Links { url: "file:///etc/passwd".into(), ..Default::default() }.opens_in_browser());
 
     // Chain off: the active server's own error, and the other one is not asked.
-    up.set_options(Options { failure_chain: false, ..Default::default() }).unwrap();
+    up.options = Options { failure_chain: false, ..Default::default() };
     let asked = server.seen.lock().unwrap().len();
     let err = upload_file_with(&up, &file, &Job::default()).unwrap_err();
     assert!(!err.starts_with("dead: ") && err.to_lowercase().contains("connect"), "{err}");
@@ -498,7 +496,7 @@ fn failure_chain_and_links() {
     // A shortener that cannot be reached (refused here: it is not local) costs only
     // the short form. No copy when the user turned that off.
     up.set_active("live").unwrap();
-    up.set_options(Options { shorten_url: true, copy_link: false, ..Default::default() }).unwrap();
+    up.options = Options { shorten_url: true, copy_link: false, ..Default::default() };
     let links = upload_file_with(&up, &file, &Job::default()).unwrap();
     assert_eq!(links.link(), "https://cdn.test/ok.png");
     assert!(!links.copy && links.note.starts_with("is.gd could not shorten the link"), "{}", links.note);

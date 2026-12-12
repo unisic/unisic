@@ -1,0 +1,360 @@
+//! The uploads that are not captures, after unisic/src/upload/UploadSources.cpp: a file
+//! from disk, whatever is on the clipboard, each new file of the watched folder, and a
+//! QR code of the copied text. `upload_path` is also the upload of a capture's file:
+//! what the after-capture step and a History tile call.
+
+use gpui::{
+    App, AppContext, Bounds, ClipboardEntry, ClipboardItem, Global, PathPromptOptions, RenderImage, TitlebarOptions, WindowBounds,
+    WindowOptions, div, img, prelude::*, px, rgb, size,
+};
+use image::{Frame, Rgba, RgbaImage};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use unisic_kit::{settings, theme::*, toast::show_toast};
+use unisic_upload::{
+    Job, Links, Options, Payload, Uploads, upload_payload_with,
+    watch::{self, FolderWatch},
+};
+
+/// Told the link of an uploaded file, so a History tile that is on screen shows it.
+/// The history file itself is written here.
+type Linked = fn(&Path, &str, &str, &mut App);
+
+struct Hook(Linked);
+
+impl Global for Hook {}
+
+/// Starts the watched folder. `linked` runs after each upload of a file.
+pub fn init(linked: Linked, cx: &mut App) {
+    cx.set_global(Hook(linked));
+    cx.spawn(async move |cx| {
+        let mut watch = FolderWatch::default();
+        // The setting as last applied: a path that is no folder is tried once, not
+        // every second.
+        let mut asked = String::new();
+        // Uploads of the watched folder that may still be running.
+        let mut jobs: Vec<Arc<Job>> = Vec::new();
+        loop {
+            cx.background_executor().timer(watch::SETTLE).await;
+            let folder = cx.update(|cx| Options::of(settings::get(cx)).watch_folder);
+            if folder == asked && watch.path().as_os_str().is_empty() {
+                continue;
+            }
+            let apply = (folder != asked).then(|| folder.clone());
+            asked = folder;
+            let scanned = cx.background_spawn(async move {
+                let before = watch.canonical_path().to_owned();
+                if let Some(folder) = apply {
+                    watch.set_path(&folder);
+                }
+                let moved = watch.canonical_path() != before;
+                let mut ready = watch.scan();
+                // A capture saved into the watched folder is in History already, and
+                // "Upload to the server" decides its upload: not twice.
+                if !ready.is_empty()
+                    && let Ok(known) = unisic_history::Store::default_location().and_then(|store| store.load())
+                {
+                    ready.retain(|path| !known.iter().any(|entry| entry.file == *path));
+                }
+                (watch, ready, moved)
+            });
+            let (back, ready, moved) = scanned.await;
+            watch = back;
+            // Turned off or pointed elsewhere: what the old folder handed over is not
+            // sent, and a transfer under way ends.
+            if moved {
+                jobs.drain(..).for_each(|job| job.cancel());
+            }
+            // An upload holds its job until it is over.
+            jobs.retain(|job| Arc::strong_count(job) > 1);
+            let dir = watch.canonical_path().to_owned();
+            for path in ready {
+                eprintln!("unisic-gpui: watched folder: uploading {}", path.display());
+                jobs.push(cx.update(|cx| start_file(path, Some(dir.clone()), cx)));
+            }
+        }
+    })
+    .detach();
+}
+
+/// Uploads the file at `path` to the default server, down the failure chain, then
+/// copies, opens and announces the link as the settings say, and puts it on the file's
+/// History entry when it has one.
+pub fn upload_path(path: &Path, cx: &mut App) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if path.is_dir() {
+        show_toast("Unisic uploads files, not folders", cx);
+    } else if !path.is_file() {
+        show_toast(format!("Can't find {name}"), cx);
+    } else {
+        start_file(std::path::absolute(path).unwrap_or_else(|_| path.into()), None, cx);
+    }
+}
+
+fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
+    show_toast(format!("Uploading {}…", path.file_name().unwrap_or_default().to_string_lossy()), cx);
+    start(Payload::File(path.clone()), Some(path), watched, cx)
+}
+
+// shortcut: the bytes go as they are. The original re-encodes a still image to the
+// "upload format" setting first; this port has no encoder for those formats yet.
+fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
+    let options = Options::of(settings::get(cx));
+    let job = Arc::new(Job::default());
+    let quiet_cancel = watched.is_some();
+    let work = cx.background_spawn({
+        let (job, file) = (job.clone(), file.clone());
+        async move {
+            // Checked again at upload time: an entry swapped for a link after the scan
+            // would send a file from outside the chosen folder. Quiet, as in the original.
+            if let (Some(file), Some(dir)) = (&file, &watched)
+                && !watch::still_inside(file, dir)
+            {
+                return Err(String::new());
+            }
+            let mut uploads = Uploads::open_default().map_err(|e| e.to_string())?;
+            // The settings in memory are ahead of the file.
+            uploads.options = options;
+            let links = upload_payload_with(&uploads, &payload, &job)?;
+            if let Some(file) = &file {
+                let stored = unisic_history::Store::default_location().and_then(|store| store.set_links(file, &links.url, &links.delete_url));
+                if let Err(e) = stored {
+                    eprintln!("unisic-gpui: capture history: {e}");
+                }
+            }
+            Ok(links)
+        }
+    });
+    cx.spawn({
+        let job = job.clone();
+        async move |cx| {
+            let result = work.await;
+            // A watched upload whose watch was cleared or moved since stays quiet.
+            let quiet = quiet_cancel && job.canceled();
+            cx.update(|cx| finish(result, file.as_deref(), quiet, cx));
+        }
+    })
+    .detach();
+    job
+}
+
+/// AppContext::afterUploadActions.
+fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &mut App) {
+    let links = match result {
+        Ok(links) => links,
+        Err(e) => {
+            if !quiet && !e.is_empty() {
+                show_toast(format!("Upload failed: {e}"), cx);
+            }
+            return;
+        }
+    };
+    if let (Some(file), Some(hook)) = (file, cx.try_global::<Hook>()) {
+        (hook.0)(file, &links.url, &links.delete_url, cx);
+    }
+    let link = links.link().to_string();
+    // No link (a file server with no public address): copying "" would wipe the clipboard.
+    let copied = links.copy && !link.is_empty();
+    if copied {
+        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+    }
+    show_toast(links.toast(copied), cx);
+    if settings::get(cx).after_upload_open_in_browser() && links.opens_in_browser() {
+        cx.open_url(&link);
+    }
+}
+
+/// "Upload a file…".
+// shortcut: gpui's portal call passes no title and no filter; the original's dialog is
+// titled "Upload a file", lists "All files (*)" and starts in the save folder.
+pub fn upload_any_file(cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Upload".into()) });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = chosen.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            cx.update(|cx| upload_path(&path, cx));
+        }
+    })
+    .detach();
+}
+
+/// What a clipboard holds, as far as an upload cares.
+#[derive(Debug, PartialEq)]
+pub enum Copied {
+    Files(Vec<PathBuf>),
+    /// Encoded bytes, with their file extension and MIME type.
+    Image(Vec<u8>, String, String),
+    Text(String),
+    Nothing,
+}
+
+/// AppContext::clipboardUploadKind. A copied file also offers its path as text, and
+/// some file managers add a thumbnail as an image: the file itself is what was copied.
+fn classify(item: Option<ClipboardItem>) -> Copied {
+    let entries = item.map(|item| item.entries().to_vec()).unwrap_or_default();
+    let files: Vec<PathBuf> = entries
+        .iter()
+        .filter_map(|e| match e {
+            ClipboardEntry::ExternalPaths(paths) => Some(paths.paths().to_vec()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    if !files.is_empty() {
+        return Copied::Files(files);
+    }
+    let image = entries.iter().find_map(|e| match e {
+        ClipboardEntry::Image(image) if !image.bytes.is_empty() => Some(image),
+        _ => None,
+    });
+    if let Some(image) = image {
+        let mime = image.format.mime_type();
+        let ext = match mime.rsplit('/').next().unwrap_or("png") {
+            "jpeg" => "jpg",
+            "svg+xml" => "svg",
+            other => other,
+        };
+        return Copied::Image(image.bytes.clone(), ext.into(), mime.into());
+    }
+    let text = entries.iter().find_map(|e| match e {
+        ClipboardEntry::String(s) if !s.text().trim().is_empty() => Some(s.text().clone()),
+        _ => None,
+    });
+    text.map_or(Copied::Nothing, Copied::Text)
+}
+
+/// The clipboard. UNISIC_GPUI_CLIPBOARD=text:<text>, file:<path> or image:<png path>
+/// stands in for it, so a run can be driven without touching the real one.
+fn copied(cx: &App) -> Copied {
+    let Ok(fake) = std::env::var("UNISIC_GPUI_CLIPBOARD") else { return classify(cx.read_from_clipboard()) };
+    match fake.split_once(':') {
+        Some(("text", text)) if !text.trim().is_empty() => Copied::Text(text.into()),
+        Some(("file", path)) => Copied::Files(vec![path.into()]),
+        Some(("image", path)) => std::fs::read(path).map_or(Copied::Nothing, |bytes| Copied::Image(bytes, "png".into(), "image/png".into())),
+        _ => Copied::Nothing,
+    }
+}
+
+/// "Upload clipboard": the copied file, else the copied image, else the copied text.
+// shortcut: a copied image gets no History entry; the original adds one without a file.
+pub fn upload_clipboard(cx: &mut App) {
+    // The name a capture would get now, with the payload's own extension.
+    let name = |ext: &str, cx: &App| Path::new(&settings::get(cx).next_file_name()).with_extension(ext).to_string_lossy().into_owned();
+    match copied(cx) {
+        // One file per upload: every link is copied as it arrives, so a batch would
+        // leave only the last one on the clipboard.
+        Copied::Files(files) => upload_path(&files[0], cx),
+        Copied::Image(bytes, ext, mime) => {
+            show_toast("Uploading the copied image…", cx);
+            start(Payload::Data { bytes, name: name(&ext, cx), mime }, None, None, cx);
+        }
+        Copied::Text(text) => {
+            show_toast("Uploading the copied text…", cx);
+            start(Payload::Data { bytes: text.into_bytes(), name: name("txt", cx), mime: "text/plain".into() }, None, None, cx);
+        }
+        Copied::Nothing => show_toast("The clipboard is empty", cx),
+    }
+}
+
+/// "QR code of copied text".
+pub fn qr_clipboard(cx: &mut App) {
+    match copied(cx) {
+        Copied::Text(text) => show_qr(text.trim(), cx),
+        _ => show_toast("Copy some text first, then make its QR code", cx),
+    }
+}
+
+/// Version 40 at level M holds 2331 bytes; the original stops a little short of it.
+const QR_MAX_BYTES: usize = 2048;
+const QR_SIDE: u32 = 360;
+
+/// AppContext::showQr's checks and qrPreviewImage: black on white, 360 px, level M,
+/// whole pixels per module, at least 2 px of margin.
+pub fn qr_image(text: &str) -> Result<RgbaImage, String> {
+    if text.trim().is_empty() {
+        return Err("Nothing to turn into a QR code".into());
+    }
+    if text.len() > QR_MAX_BYTES {
+        return Err(format!("Too long for a QR code: {} bytes, at most {QR_MAX_BYTES}", text.len()));
+    }
+    let failed = || "Could not create QR code".to_string();
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_err(|_| failed())?;
+    let (modules, dark) = (code.width() as u32, code.to_colors());
+    let scale = (QR_SIDE - 4) / modules;
+    if scale == 0 {
+        return Err(failed());
+    }
+    let edge = (QR_SIDE - modules * scale) / 2;
+    Ok(RgbaImage::from_fn(QR_SIDE, QR_SIDE, |x, y| {
+        let inside = x >= edge && y >= edge && (x - edge) / scale < modules && (y - edge) / scale < modules;
+        let black = inside && dark[((y - edge) / scale * modules + (x - edge) / scale) as usize] == qrcode::Color::Dark;
+        Rgba(if black { [0, 0, 0, 255] } else { [255; 4] })
+    }))
+}
+
+struct QrWindow(Arc<RenderImage>);
+
+impl Render for QrWindow {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().flex().items_center().justify_center().bg(rgb(SURFACE)).child(img(self.0.clone()).size(px(QR_SIDE as f32)))
+    }
+}
+
+/// Shows `text` as a QR code in a window of its own, or says why not.
+// shortcut: a plain window with the code in it. The original opens its preview tool
+// window (zoom, copy, save); use that once the preview window is ported.
+pub fn show_qr(text: &str, cx: &mut App) {
+    let image = match qr_image(text) {
+        Ok(image) => Arc::new(RenderImage::new([Frame::new(image)])),
+        Err(why) => return show_toast(why, cx),
+    };
+    let side = px(QR_SIDE as f32 + 2. * SPACING_L);
+    let opened = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(side, side), cx))),
+            titlebar: Some(TitlebarOptions { title: Some("QR code preview".into()), ..Default::default() }),
+            app_id: Some("app.unisic.UnisicGpui".into()),
+            ..Default::default()
+        },
+        |_, cx| cx.new(|_| QrWindow(image)),
+    );
+    cx.spawn(async move |cx| {
+        if opened.await.is_ok() {
+            cx.update(|cx| show_toast("QR code preview", cx));
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr_code_or_the_reason() {
+        assert_eq!(qr_image("  ").unwrap_err(), "Nothing to turn into a QR code");
+        assert_eq!(qr_image(&"x".repeat(2049)).unwrap_err(), "Too long for a QR code: 2049 bytes, at most 2048");
+        // The longest text still fits the canvas at one pixel a module or more.
+        assert!(qr_image(&"x".repeat(2048)).is_ok());
+        let qr = qr_image("plain text, no link").unwrap();
+        assert_eq!(qr.dimensions(), (360, 360));
+        // A white margin, and the finder pattern's black corner just inside it.
+        let modules = 25; // version 2 holds 19 bytes at level M
+        let scale = 356 / modules;
+        let edge = (360 - modules * scale) / 2;
+        assert_eq!(qr.get_pixel(0, 0).0, [255; 4]);
+        assert_eq!(qr.get_pixel(edge - 1, edge - 1).0, [255; 4]);
+        assert_eq!(qr.get_pixel(edge, edge).0, [0, 0, 0, 255]);
+        assert_eq!(qr.get_pixel(edge + scale, edge + scale).0, [255; 4]);
+    }
+
+    #[test]
+    fn clipboard_kinds() {
+        assert_eq!(classify(None), Copied::Nothing);
+        assert_eq!(classify(Some(ClipboardItem::new_string("  \n".into()))), Copied::Nothing);
+        assert_eq!(classify(Some(ClipboardItem::new_string("hello".into()))), Copied::Text("hello".into()));
+    }
+}

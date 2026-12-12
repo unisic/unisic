@@ -67,6 +67,9 @@ crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), 
 crates/unisic-history   history list + thumbnails, no gpui dependency
 crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
                         one `dispatch` that tiles, tray, hotkeys and a second launch share
+crates/unisic-tools     the tool catalogue and the options bar the overlay and the editor share
+crates/unisic-ocr       text recognition (ort, loading ONNX Runtime at run time), what to
+                        redact (fancy-regex), QR codes (rxing); no gpui dependency
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
 ```
@@ -91,7 +94,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Settings | persisted, export/import | controls drawn, nothing persisted |
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
-| Editor, OCR, QR, background removal | yes | page only |
+| Editor | yes | the editor window: four layouts, every tool with its options, style presets, crop, turn, resize, insert, shape list, zoom and pan, save in PNG/JPEG/WebP/GIF, copy, upload to the default server, print through `lp`. Text recognition: Copy text, the text selection mode (copy, highlight, redact), Auto-redact with its review list, the highlighter's Text mode. Stickers: Twemoji library with search and skin tones, quick row. Differences: layout, skin tone and nothing else of the editor is persisted; Save as GIF is greyed out without ffmpeg as in the original although this build would not need it; the window opens on the primary display, not the one under the pointer; no print dialog |
+| OCR | Tesseract or PaddleOCR | PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time from the system (`libonnxruntime.so.1`); without it the editor says so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
+| QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
 | Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run); no X11 or Windows grabs. No default bindings: the C++ app owns those chords. Only the bindings are persisted (`hotkeys.json`) |
@@ -166,10 +171,16 @@ test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scr
 capture by itself), `UNISIC_GPUI_EDITOR=<file>|WxH` (only an editor window, on a file or
 on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay's strokes
 in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
-`layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
+`layout`, `save`, `saveas`, `copy`, `paste`, `pastetext`, `colors`, `hsv`, `alpha`, `key`,
+`menu`, `quick`, `library`, `ocr`, `copytext`, `redact`, `review`, `upload`, `settle`, `wait`,
+`close`, `back` and `state <file>`; the full
 grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
 (quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
-files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+files on the main window), `UNISIC_GPUI_DRAG="<path>:<path>"` (holds them over it without
+dropping) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+`UNISIC_GPUI_MODELS=<folder>` (where the OCR models are, for a run from the build folder:
+`crates/unisic-ocr/models`) and `ORT_DYLIB_PATH=<file>` (the ONNX Runtime library to load; a
+missing file shows what the editor does without one),
 `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under
 `UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
@@ -193,3 +204,9 @@ opens that dialog.
 ## License
 
 GPLv3, as Unisic.
+
+The sticker art in `crates/page-edit/assets/stickers` is Twemoji, CC BY 4.0 (its licence
+and the Unicode data's are beside it); `resvg` draws it, `flate2` unpacks it and
+`serde_json` reads its catalogue, all three already in the build. The OCR models in
+`crates/unisic-ocr/models` are PaddleOCR's PP-OCRv6 tiny, Apache-2.0, converted to ONNX by
+RapidOCR (see `NOTICE` there).

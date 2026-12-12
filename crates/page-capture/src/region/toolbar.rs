@@ -116,7 +116,7 @@ pub fn toolbar(
             Some(k) => format!("{} ({})", s.label, k.to_ascii_uppercase()),
             None => s.label.to_string(),
         };
-        chip(s.icon, label, tools.active == t, t.works(), Action::Pick(t))
+        chip(s.icon, label, tools.active == t, true, Action::Pick(t))
     };
 
     // The main row's Flow: the tools, undo, redo and a divider in a chip-tall slot.

@@ -27,13 +27,18 @@ pub(super) struct Drawing {
     current: Option<(usize, Point, Item)>,
     /// The text or callout being typed into, and its screen. Not a mark until committed.
     editing: Option<(usize, Item)>,
+    /// The mark the Edit tool selected: its screen and its place among the marks.
+    selected: Option<(usize, usize)>,
+    /// The selected mark while it is dragged: the handle (None moves the mark), the press,
+    /// the mark as it was, and whether it changed yet.
+    grab: Option<(Option<usize>, Point, Item, bool)>,
     /// Bumped on every change to the marks, so an overlay knows its layer is stale.
     rev: u64,
 }
 
 impl Default for Drawing {
     fn default() -> Self {
-        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, measure_box: false, current: None, editing: None, rev: 0 }
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, measure_box: false, current: None, editing: None, selected: None, grab: None, rev: 0 }
     }
 }
 
@@ -72,6 +77,10 @@ impl Session {
     /// unable to select), and undo/redo. Whether the key was taken.
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
         let m = &key.modifiers;
+        if matches!(key.key.as_str(), "delete" | "backspace") && self.delete_selected() {
+            cx.notify();
+            return true;
+        }
         let action = match key.key.as_str() {
             "z" if m.control => Some(if m.shift { Action::Redo } else { Action::Undo }),
             "y" if m.control => Some(Action::Redo),
@@ -124,7 +133,29 @@ impl Session {
         true
     }
 
+    /// The Edit tool's selection; another tool keeps none.
+    fn selected(&self) -> Option<(usize, usize)> {
+        self.drawing.selected.filter(|_| self.drawing.tools.active == Tool::Edit)
+    }
+
+    pub(super) fn delete_selected(&mut self) -> bool {
+        let Some((index, i)) = self.selected() else { return false };
+        self.screens[index].marks.remove(i);
+        self.drawing.selected = None;
+        self.drawing.rev += 1;
+        true
+    }
+
+    /// The selected mark's box and handles on screen `index`, for the overlay to outline.
+    pub(super) fn chrome(&self, index: usize) -> Option<([f32; 4], Vec<Point>)> {
+        let (_, i) = self.selected().filter(|s| s.0 == index)?;
+        let item = self.screens[index].marks.items().get(i)?;
+        Some((item.bounds(), item.handles()))
+    }
+
     fn history(&mut self, step: fn(&mut Annotations) -> bool) {
+        // The marks an undo brings back are not the ones the selection counted.
+        self.drawing.selected = None;
         if let Some(screen) = self.screens.iter_mut().find(|s| s.selection.exists())
             && step(&mut screen.marks)
         {
@@ -149,6 +180,17 @@ impl Session {
             return true;
         }
         let p = at(p);
+        if tool == Tool::Edit {
+            // A handle of the selected mark first, then whichever mark is under the pointer;
+            // a press on nothing deselects.
+            let marks = screen.marks.items();
+            let selected = self.drawing.selected.filter(|s| s.0 == index).map(|s| s.1);
+            let handle = selected.and_then(|i| marks.get(i)?.handle_at(p, unisic_annotate::HANDLE_REACH));
+            let hit = if handle.is_some() { selected } else { screen.marks.hit(p) };
+            self.drawing.selected = hit.map(|i| (index, i));
+            self.drawing.grab = hit.map(|i| (handle, p, marks[i].clone(), false));
+            return true;
+        }
         let color = self.drawing.color();
         let shape = match tool {
             Tool::Pen => Shape::Pen(vec![p]),
@@ -192,6 +234,23 @@ impl Session {
     /// Drags the mark being drawn to `p`; with the button up, the release was missed
     /// (outside every overlay) and this is it. Whether a mark was being drawn.
     pub(super) fn draw_move(&mut self, p: (f64, f64), held: bool, mods: Mods) -> bool {
+        if !held && self.drawing.grab.take().is_some() {
+            return true;
+        }
+        if let (Some((handle, start, original, changed)), Some((index, i))) = (&mut self.drawing.grab, self.drawing.selected) {
+            // From the mark as it was, so a box dragged through itself flips and comes back.
+            let (p, mut item) = (at(p), original.clone());
+            match handle {
+                Some(h) => item.resize(*h, p),
+                None => item.move_by([p[0] - start[0], p[1] - start[1]]),
+            }
+            if let Some(mark) = self.screens[index].marks.edit(i, !*changed) {
+                *mark = item;
+            }
+            *changed = true;
+            self.drawing.rev += 1;
+            return true;
+        }
         match &mut self.drawing.current {
             None => return false,
             Some((_, start, item)) if held => item.drag_to(*start, at(p), mods),
@@ -202,6 +261,9 @@ impl Session {
     }
 
     pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
+        if self.drawing.grab.take().is_some() {
+            return true;
+        }
         let Some((index, start, mut item)) = self.drawing.current.take() else { return false };
         item.release_at(start, at(p), mods);
         let bounds = bounds(self.screens[index].selection.rect);
@@ -285,7 +347,7 @@ impl Overlay {
             if *k == key {
                 return Some(image.clone());
             }
-            if current.is_some() && k.1 == r && made.elapsed() < DRAG_FRAME {
+            if (current.is_some() || s.drawing.grab.is_some()) && k.1 == r && made.elapsed() < DRAG_FRAME {
                 // The next frame catches up, so a drag that stops still ends up exact.
                 window.request_animation_frame();
                 return Some(image.clone());

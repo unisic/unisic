@@ -7,6 +7,9 @@ mod text;
 pub use raster::composite;
 pub use text::{callout_at, callout_tail_height, fit_callout, measure, text_bounds};
 
+/// How near a press takes a handle of the selected mark (hitAnnotHandle).
+pub const HANDLE_REACH: f32 = 12.;
+
 pub type Point = [f32; 2];
 /// Straight (not premultiplied) RGBA.
 pub type Color = [u8; 4];
@@ -187,6 +190,109 @@ impl Item {
         }
     }
 
+    /// The box around the mark (left, top, right, bottom).
+    pub fn bounds(&self) -> [f32; 4] {
+        let span = |points: &[Point]| {
+            points.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])])
+        };
+        match &self.shape {
+            Shape::Pen(points) | Shape::Highlight(points) => span(points),
+            Shape::Step { at, .. } => {
+                let r = step_radius(self.size);
+                [at[0] - r, at[1] - r, at[0] + r, at[1] + r]
+            }
+            Shape::Text { at, text } => text_bounds(*at, text, self.size),
+            shape => shape.clone().corners_mut().map(|(a, b)| span(&[*a, *b])).unwrap_or_default(),
+        }
+    }
+
+    fn is_line(&self) -> bool {
+        matches!(self.shape, Shape::Line(..) | Shape::Arrow(..) | Shape::Measure { boxed: false, .. })
+    }
+
+    /// annotAt for one mark: a stroke or an outline is hit near its ink, anything solid
+    /// anywhere inside.
+    pub fn hit(&self, p: Point) -> bool {
+        let tol = (self.width / 2. + 3.).max(6.);
+        let near = |a: Point, b: Point| {
+            let (d, len2) = ([b[0] - a[0], b[1] - a[1]], dist(a, b).powi(2));
+            let t = if len2 < 1. { 0. } else { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0., 1.) };
+            dist(p, [a[0] + t * d[0], a[1] + t * d[1]]) <= tol
+        };
+        let [l, t, r, b] = self.bounds();
+        let inside = |grow: f32| p[0] >= l - grow && p[0] <= r + grow && p[1] >= t - grow && p[1] <= b + grow;
+        match &self.shape {
+            Shape::Pen(points) => (0..points.len()).any(|i| near(points[i], points[(i + 1).min(points.len() - 1)])),
+            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Measure { a, b, boxed: false } => near(*a, *b),
+            Shape::Step { at, .. } => dist(*at, p) <= step_radius(self.size),
+            Shape::Ellipse(..) => {
+                let (rx, ry) = ((r - l) / 2., (b - t) / 2.);
+                if rx < 0.5 || ry < 0.5 {
+                    return false;
+                }
+                let d = (((p[0] - l - rx) / rx).powi(2) + ((p[1] - t - ry) / ry).powi(2)).sqrt();
+                if self.fill { d <= 1. } else { (d - 1.).abs() <= tol / rx.max(ry) }
+            }
+            Shape::Rect(..) | Shape::Measure { .. } | Shape::Callout { .. } if !self.fill => inside(tol) && !inside(-tol),
+            _ => inside(0.),
+        }
+    }
+
+    /// The points the selected mark is resized by: a line's two ends, a box's corners and
+    /// sides row by row, none for the marks that only move (pen, highlight, text, step).
+    pub fn handles(&self) -> Vec<Point> {
+        let [l, t, r, b] = self.bounds();
+        let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
+        match self.shape.clone().corners_mut() {
+            Some((a, b)) if self.is_line() => vec![*a, *b],
+            Some(_) => vec![[l, t], [cx, t], [r, t], [l, cy], [r, cy], [l, b], [cx, b], [r, b]],
+            None => Vec::new(),
+        }
+    }
+
+    /// The handle nearest to `p` within `reach`: on a small mark a corner and the side
+    /// next to it are both in range.
+    pub fn handle_at(&self, p: Point, reach: f32) -> Option<usize> {
+        let near = self.handles().into_iter().map(|h| dist(h, p)).enumerate().filter(|(_, d)| *d <= reach);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+    }
+
+    /// Moves handle `handle` of `handles` to `p`.
+    pub fn resize(&mut self, handle: usize, p: Point) {
+        let (line, [mut l, mut t, mut r, mut b]) = (self.is_line(), self.bounds());
+        let Some((a, c)) = self.shape.corners_mut() else { return };
+        if line {
+            *(if handle == 0 { a } else { c }) = p;
+            return;
+        }
+        match handle {
+            0 | 3 | 5 => l = p[0],
+            2 | 4 | 7 => r = p[0],
+            _ => {}
+        }
+        match handle {
+            0..=2 => t = p[1],
+            5..=7 => b = p[1],
+            _ => {}
+        }
+        (*a, *c) = ([l, t], [r, b]);
+    }
+
+    /// A step's leader keeps pointing at its source and a loupe keeps showing its own.
+    pub fn move_by(&mut self, d: Point) {
+        let shift = |p: &mut Point| *p = [p[0] + d[0], p[1] + d[1]];
+        if let Some((a, b)) = self.shape.corners_mut() {
+            shift(a);
+            shift(b);
+            return;
+        }
+        match &mut self.shape {
+            Shape::Pen(points) | Shape::Highlight(points) => points.iter_mut().for_each(shift),
+            Shape::Step { at, .. } | Shape::Text { at, .. } => shift(at),
+            _ => {}
+        }
+    }
+
     /// Ends a drag inside `bounds` (left, top, right, bottom). The magnifier's drag picked
     /// its source: the mark becomes the loupe, twice as large, centred on the source and
     /// kept inside the bounds. A source under 4 px stays unplaced, so `add` drops it.
@@ -245,6 +351,28 @@ impl Annotations {
     /// Places the next numbered step marker, without a leader.
     pub fn add_step(&mut self, at: Point, color: Color) {
         self.add(Item::new(Shape::Step { at, n: 0, source: None }, color, 2.));
+    }
+
+    /// The topmost mark under `p`.
+    pub fn hit(&self, p: Point) -> Option<usize> {
+        self.items.iter().rposition(|item| item.hit(p))
+    }
+
+    /// Mark `index` to change in place. `undoable` makes what it is now an undo step: set
+    /// it for the first change of a drag only.
+    pub fn edit(&mut self, index: usize, undoable: bool) -> Option<&mut Item> {
+        if undoable && index < self.items.len() {
+            self.push_undo();
+        }
+        self.items.get_mut(index)
+    }
+
+    /// Deletes a mark. The step markers left keep their numbers.
+    pub fn remove(&mut self, index: usize) {
+        if index < self.items.len() {
+            self.push_undo();
+            self.items.remove(index);
+        }
     }
 
     pub fn undo(&mut self) -> bool {
@@ -326,6 +454,78 @@ fn dist(a: Point, b: Point) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hits_ink_and_the_topmost_mark() {
+        let mut rect = Item::new(Shape::Rect([10., 10.], [110., 90.]), DEFAULT_COLOR, 4.);
+        assert!(rect.hit([10., 50.]) && rect.hit([114., 50.]) && !rect.hit([60., 50.]) && !rect.hit([120., 50.]));
+        rect.fill = true;
+        assert!(rect.hit([60., 50.]));
+        let ring = Item::new(Shape::Ellipse([0., 0.], [100., 60.]), DEFAULT_COLOR, 4.);
+        assert!(ring.hit([100., 30.]) && ring.hit([50., 3.]) && !ring.hit([50., 30.]) && !ring.hit([2., 2.]));
+        let arrow = Item::new(Shape::Arrow([0., 0.], [100., 100.]), DEFAULT_COLOR, 4.);
+        assert!(arrow.hit([52., 48.]) && arrow.hit([103., 103.]) && !arrow.hit([60., 40.]) && !arrow.hit([110., 110.]));
+        let pen = Item::new(Shape::Pen(vec![[0., 0.], [50., 0.], [50., 50.]]), DEFAULT_COLOR, 2.);
+        assert!(pen.hit([25., 5.]) && pen.hit([46., 30.]) && !pen.hit([25., 25.]));
+        assert!(Item::new(Shape::Pen(vec![[5., 5.]]), DEFAULT_COLOR, 2.).hit([8., 8.]), "a dot");
+        let step = Item::new(Shape::Step { at: [50., 50.], n: 1, source: Some([200., 50.]) }, DEFAULT_COLOR, 2.);
+        assert!(step.hit([60., 60.]) && !step.hit([68., 68.]) && !step.hit([150., 50.]));
+        assert!(Item::new(Shape::Blur([0., 0.], [40., 40.]), DEFAULT_COLOR, 2.).hit([20., 20.]));
+
+        let mut marks = Annotations::default();
+        marks.add(Item::new(Shape::Blur([0., 0.], [100., 100.]), DEFAULT_COLOR, 2.));
+        marks.add(line([0., 50.], [100., 50.]));
+        assert_eq!((marks.hit([50., 52.]), marks.hit([50., 80.]), marks.hit([150., 80.])), (Some(1), Some(0), None));
+    }
+
+    #[test]
+    fn handles_resize_and_marks_move() {
+        let mut rect = Item::new(Shape::Rect([110., 90.], [10., 10.]), DEFAULT_COLOR, 4.);
+        assert_eq!(rect.handles(), [[10., 10.], [60., 10.], [110., 10.], [10., 50.], [110., 50.], [10., 90.], [60., 90.], [110., 90.]]);
+        assert_eq!((rect.handle_at([108., 88.], HANDLE_REACH), rect.handle_at([60., 50.], HANDLE_REACH)), (Some(7), None));
+        // 20 px tall: the corner wins over the side handle 10 px away from it.
+        assert_eq!(Item::new(Shape::Rect([0., 0.], [100., 20.]), DEFAULT_COLOR, 4.).handle_at([1., 3.], HANDLE_REACH), Some(0));
+        rect.resize(7, [150., 120.]);
+        assert_eq!(rect.bounds(), [10., 10., 150., 120.]);
+        rect.resize(3, [30., 999.]);
+        assert_eq!(rect.bounds(), [30., 10., 150., 120.], "a side handle moves one edge");
+        rect.resize(1, [999., 200.]);
+        assert_eq!(rect.bounds(), [30., 120., 150., 200.], "dragged past the far edge it flips");
+        rect.move_by([-30., 5.]);
+        assert_eq!(rect.bounds(), [0., 125., 120., 205.]);
+
+        let mut arrow = Item::new(Shape::Arrow([100., 100.], [20., 30.]), DEFAULT_COLOR, 4.);
+        assert_eq!(arrow.handles(), [[100., 100.], [20., 30.]]);
+        arrow.resize(1, [50., 60.]);
+        assert_eq!(arrow.shape, Shape::Arrow([100., 100.], [50., 60.]), "the tip moves, the arrow keeps its direction");
+
+        let mut step = Item::new(Shape::Step { at: [50., 50.], n: 3, source: Some([90., 50.]) }, DEFAULT_COLOR, 2.);
+        step.move_by([10., 10.]);
+        assert_eq!(step.shape, Shape::Step { at: [60., 60.], n: 3, source: Some([90., 50.]) });
+        let mut pen = Item::new(Shape::Pen(vec![[0., 0.], [5., 9.]]), DEFAULT_COLOR, 2.);
+        pen.move_by([1., 2.]);
+        assert_eq!((pen.shape.clone(), pen.handles().len(), step.handles().len()), (Shape::Pen(vec![[1., 2.], [6., 11.]]), 0, 0));
+    }
+
+    #[test]
+    fn a_drag_and_a_delete_are_one_undo_step_each() {
+        let mut marks = Annotations::default();
+        marks.add(line([0., 0.], [10., 10.]));
+        marks.add(line([20., 0.], [30., 10.]));
+        for (i, dx) in [5., 9.].into_iter().enumerate() {
+            let mut moved = line([0., 0.], [10., 10.]);
+            moved.move_by([dx, 0.]);
+            *marks.edit(0, i == 0).unwrap() = moved;
+        }
+        assert_eq!(marks.items()[0].shape, Shape::Line([9., 0.], [19., 10.]));
+        marks.remove(0);
+        assert_eq!(marks.items().len(), 1);
+        assert!(marks.edit(5, true).is_none());
+        marks.remove(5);
+        assert!(marks.undo() && marks.items().len() == 2 && marks.items()[0].shape == Shape::Line([9., 0.], [19., 10.]));
+        assert!(marks.undo() && marks.items()[0].shape == Shape::Line([0., 0.], [10., 10.]));
+        assert!(marks.undo() && marks.undo() && !marks.undo(), "out of range changed nothing");
+    }
 
     fn line(a: Point, b: Point) -> Item {
         Item::new(Shape::Line(a, b), DEFAULT_COLOR, DEFAULT_WIDTH)

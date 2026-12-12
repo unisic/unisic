@@ -37,3 +37,8 @@ Run helper: /tmp/tools3-run.sh NAME "DRAW" [REGION] -> /tmp/tools3/NAME.png
    erase_patch: ring medians 3x5, MAD outlier bridging, Coons patch <= 192 px, stretched smooth).
    Eraser: the Coons formula is the textbook one (the original's lines 3745+ were not read), and
    there is no fast 1-row variant during the drag.
+6a. Edit tool: Item::{bounds,hit,handles,handle_at,resize,move_by}, Annotations::{hit,edit,remove};
+   Drawing.selected/grab; chrome painted by region.rs (dashed ACCENT box + dots), not in the layer.
+   Delete/Backspace removes. DRAW: `edit x,y x,y [delete]`. works() removed: every tool works.
+   Not ported: rotation grip, marquee/multi-select, Shift/Alt on resize, props applied to the selection,
+   double-click to retype a text, cursors over handles.

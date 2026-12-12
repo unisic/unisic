@@ -57,6 +57,8 @@ pub(super) struct Stroke {
     pub mods: Mods,
     pub round: bool,
     pub boxed: bool,
+    /// `delete`: the Delete key after the drag.
+    pub delete: bool,
     pub text: Option<String>,
 }
 
@@ -76,7 +78,7 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
         .find(|s| s.id == id)
         .map(|s| s.tool)
         .ok_or_else(|| format!("no tool {id:?}"))?;
-    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false, boxed: false, text };
+    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, text };
     for w in words {
         if w == "drag" {
             stroke.drag = true;
@@ -84,6 +86,8 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
             stroke.round = true;
         } else if w == "box" {
             stroke.boxed = true;
+        } else if w == "delete" {
+            stroke.delete = true;
         } else if w == "shift" {
             stroke.mods.shift = true;
         } else if w == "alt" {
@@ -131,6 +135,9 @@ impl Session {
                 rest.iter().for_each(|&p| _ = self.draw_move(p, true, stroke.mods));
                 self.draw_release(*rest.last().unwrap_or(first), stroke.mods);
             }
+            if stroke.delete {
+                self.delete_selected();
+            }
             if let Some(text) = &stroke.text {
                 self.edit_type(text);
                 self.edit_commit();
@@ -157,7 +164,7 @@ mod tests {
     fn draw_spec() {
         let s = parse_draw("rect #ff0000 4 10,10 200,120; step 60.5,60 ; arrow").unwrap();
         assert_eq!(s.len(), 3);
-        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false, boxed: false, text: None });
+        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, text: None });
         assert_eq!(s[1].points, [(60.5, 60.)]);
         assert_eq!(s[2].tool, Tool::Arrow);
         assert!(parse_draw("step drag 5,5 60,40").unwrap()[0].drag);

@@ -443,6 +443,9 @@ impl Render for Overlay {
             Hit::Inside => CursorStyle::OpenHand,
             Hit::Outside => CursorStyle::Crosshair,
         };
+        let chrome = session.chrome(self.index).map(|(b, handles)| {
+            ([b[0] / sx - 2., b[1] / sy - 2., b[2] / sx + 2., b[3] / sy + 2.], handles.into_iter().map(|h| (h[0] / sx, h[1] / sy)).collect::<Vec<_>>())
+        });
         let bar = shown.map(|sel| self.toolbar(sel, window, cx));
         let this = cx.entity();
         div()
@@ -461,6 +464,15 @@ impl Render for Overlay {
                             let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
                         }
                         paint_selection(bounds, shown, hover, &label, window, cx);
+                        // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
+                        if let Some(([l, t, r, b], handles)) = &chrome {
+                            let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+                            window.paint_quad(quad(rect(*l, *t, r - l, b - t), px(0.), gpui::transparent_black(), px(1.), rgb(ACCENT), BorderStyle::Dashed));
+                            for &(x, y) in handles {
+                                let d = 2. * HANDLE + 1.;
+                                window.paint_quad(quad(rect(x - d / 2., y - d / 2., d, d), px(d / 2.), rgb(ACCENT), px(1.), rgb(PRIMARY), BorderStyle::Solid));
+                            }
+                        }
                         // On the window, not a hitbox: a drag goes on past the overlay's edge.
                         let t = this.clone();
                         window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {

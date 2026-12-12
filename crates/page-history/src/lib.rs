@@ -699,8 +699,7 @@ impl HistoryPage {
             .children(menu_open.map(|(_, at)| div().absolute().top_0().left_0().child(self.menu(e, at, window, cx))));
 
         let (entry, drag_file, drag_thumb) = (e.clone(), e.file.clone(), e.thumb.clone());
-        let thumb = div()
-            .id(("thumb", id))
+        let thumb = mark(div().id(("thumb", id)), "thumb", row)
             .relative()
             .w_full()
             .h(px(thumb_h))
@@ -767,8 +766,7 @@ impl HistoryPage {
                 )
             })
             .child(
-                div()
-                    .id(("select", id))
+                mark(div().id(("select", id)), "select", row)
                     .role(gpui::Role::CheckBox)
                     .aria_label("Select this capture")
                     .absolute()
@@ -792,8 +790,7 @@ impl HistoryPage {
             )
             .child({
                 let favorite = e.favorite;
-                div()
-                    .id(("star", id))
+                mark(div().id(("star", id)), "star", row)
                     .role(gpui::Role::CheckBox)
                     .aria_label("Star this capture")
                     .aria_description("Starred captures survive Clear all")
@@ -984,6 +981,17 @@ impl HistoryPage {
         .with_priority(2)
         .into_any_element()
     }
+}
+
+// Names a tile's control for the tests, which find it by "<part>-<row>" to press it.
+#[cfg(test)]
+fn mark(d: Stateful<Div>, part: &str, row: usize) -> Stateful<Div> {
+    let name = format!("{part}-{row}");
+    d.debug_selector(move || name)
+}
+#[cfg(not(test))]
+fn mark(d: Stateful<Div>, _: &str, _: usize) -> Stateful<Div> {
+    d
 }
 
 fn saved(e: &Capture) -> bool {
@@ -1369,4 +1377,136 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.18))))
         .when(!enabled, |d| d.opacity(0.4))
         .child(icon("view-more", 18.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+
+    // The page in gpui's headless window over six captures with no files, and a data
+    // folder of the tests' own, so a star or a delete never reaches the user's history.
+    fn page(cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Every test sets the same value, so the race between them is harmless.
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        cx.update(unisic_kit::input::bind_text_keys);
+        let image = image::RgbaImage::new(4, 4);
+        let list: Vec<Capture> = (0..6u64)
+            .map(|i| {
+                let mut e = Capture::new(&dir.join(format!("shot-{i}.png")), &image);
+                e.time = e.time - std::time::Duration::from_secs(i);
+                e
+            })
+            .collect();
+        let history = cx.new(|_| list);
+        let (view, cx) = cx.add_window_view(|_, cx| HistoryPage::new(history, cx));
+        cx.simulate_resize(gpui::size(px(1060.), px(700.)));
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    fn press(name: &'static str, modifiers: Modifiers, cx: &mut VisualTestContext) {
+        let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not on the page")).center();
+        cx.simulate_click(at, modifiers);
+        cx.run_until_parked();
+    }
+
+    // The selected rows of the list as shown, in order.
+    fn picked(view: &Entity<HistoryPage>, cx: &mut VisualTestContext) -> Vec<usize> {
+        view.update(cx, |v, cx| v.shown(cx).iter().enumerate().filter(|(_, e)| v.selection.contains(&e.id())).map(|(i, _)| i).collect())
+    }
+
+    #[gpui::test]
+    fn clicks_select_with_ctrl_extend_with_shift_and_toggle_once_a_batch_is_staged(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let none = Modifiers::default();
+        press("thumb-1", Modifiers::control(), cx);
+        assert_eq!(picked(&view, cx), [1]);
+        press("thumb-4", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [1, 2, 3, 4]);
+        // A plain click on a staged batch toggles, it does not open the capture.
+        press("thumb-2", none, cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4]);
+        press("thumb-5", none, cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
+        // Shift goes from the last tile clicked, backwards too.
+        press("thumb-3", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
+        press("thumb-0", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn the_check_box_and_the_star_act_without_opening_the_capture(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let none = Modifiers::default();
+        press("select-2", none, cx);
+        assert_eq!(picked(&view, cx), [2]);
+        press("select-2", none, cx);
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        press("star-3", none, cx);
+        assert!(view.update(cx, |v, cx| v.shown(cx)[3].favorite));
+        // The star selects nothing.
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        press("star-3", none, cx);
+        assert!(!view.update(cx, |v, cx| v.shown(cx)[3].favorite));
+    }
+
+    #[gpui::test]
+    fn the_grid_keys_move_select_and_ask_before_deleting_a_batch(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        // The click gives the grid the keyboard and puts the cursor on its tile.
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        cx.simulate_keystrokes("right right space");
+        assert_eq!(view.update(cx, |v, _| v.cursor), 2);
+        assert_eq!(picked(&view, cx), [2]);
+        cx.simulate_keystrokes("left space");
+        assert_eq!(picked(&view, cx), [1, 2]);
+        // Past the ends the cursor stays.
+        cx.simulate_keystrokes("left left left");
+        assert_eq!(view.update(cx, |v, _| v.cursor), 0);
+        let cols = view.update(cx, |v, _| v.layout.0);
+        cx.simulate_keystrokes("down");
+        assert_eq!(view.update(cx, |v, _| v.cursor), if cols < 6 { cols } else { 0 });
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+        // Delete on a batch asks; Return does not confirm, Escape backs out and keeps the batch.
+        cx.simulate_keystrokes("delete");
+        assert!(view.update(cx, |v, _| matches!(v.confirm, Some(Confirm::DeleteSelected))));
+        cx.simulate_keystrokes("enter");
+        assert!(view.update(cx, |v, _| v.confirm.is_some()));
+        cx.simulate_keystrokes("escape");
+        assert!(view.update(cx, |v, _| v.confirm.is_none()));
+        assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
+        assert_eq!(picked(&view, cx).len(), 6);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+    }
+
+    #[gpui::test]
+    fn the_more_menu_walks_only_its_live_rows(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_keystrokes("escape");
+        let (id, live) = view.update(cx, |v, cx| {
+            let e = v.shown(cx)[0].clone();
+            v.menu = Some((e.id(), None));
+            cx.notify();
+            let items = menu_items(&e);
+            (e.id(), (0..items.len()).filter(|&i| items[i].enabled).collect::<Vec<_>>())
+        });
+        assert!(!live.is_empty());
+        cx.simulate_keystrokes("down");
+        assert_eq!(view.update(cx, |v, _| v.menu), Some((id, Some(live[0]))));
+        cx.simulate_keystrokes("up");
+        assert_eq!(view.update(cx, |v, _| v.menu), Some((id, live.last().copied())));
+        // The arrows are the menu's while it is open, not the grid's.
+        assert_eq!(view.update(cx, |v, _| v.cursor), 0);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(view.update(cx, |v, _| v.menu), None);
+    }
 }

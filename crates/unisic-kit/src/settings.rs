@@ -3,6 +3,7 @@
 //   settings::init(cx)                         once, before the first window
 //   settings::get(cx).auto_save()              read
 //   settings::update(cx, |s| s.set_auto_save(false));
+//   settings::flag(cx, "autoSave"), settings::toggle(cx, "autoSave")    by name, for a control
 //
 // A change repaints every window, so a view shows the new value with no observer of
 // its own, and is written to disk half a second after the last one and on quit.
@@ -115,4 +116,91 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings) -> bool) -> bool {
     cx.global_mut::<Store>().save = Some(save);
     retheme(cx, false, false);
     true
+}
+
+// By the original's property name, for a control that shows one setting.
+
+pub fn flag(cx: &App, name: &str) -> bool {
+    get(cx).get(name).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub fn int(cx: &App, name: &str) -> i32 {
+    get(cx).get(name).and_then(|v| v.as_i64()).unwrap_or(0) as i32
+}
+
+pub fn text(cx: &App, name: &str) -> String {
+    get(cx).get(name).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+pub fn set(cx: &mut App, name: &str, v: impl Into<unisic_settings::Value>) {
+    let v = v.into();
+    update(cx, |s| s.set(name, v));
+}
+
+pub fn toggle(cx: &mut App, name: &str) {
+    let on = flag(cx, name);
+    set(cx, name, !on);
+}
+
+/// The number an option starts with: 200 for "200 ms", 0 for "As recorded".
+pub fn number(option: &str) -> i32 {
+    option.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// The option whose number is nearest to `v` (nearestFps in QML): a combo of
+/// "15 FPS", "30 FPS" shows a stored 24 as the closest one it offers.
+pub fn nearest(options: &[&str], v: i32) -> usize {
+    (0..options.len()).min_by_key(|&i| (number(options[i]) - v).abs()).unwrap_or(0)
+}
+
+/// Where `word` is in `ids`, the first when it is not there.
+pub fn word_at(ids: &[&str], word: &str) -> usize {
+    ids.iter().position(|id| *id == word).unwrap_or(0)
+}
+
+/// The keys of a hotkey setting as a tile shows them (Hotkeys.js keysOf): the first
+/// binding of a list only, and a trailing "+" is the plus key, not a separator.
+pub fn keys(cx: &App, name: &str) -> Vec<String> {
+    keys_of(&text(cx, name))
+}
+
+pub fn keys_of(hotkey: &str) -> Vec<String> {
+    let first = hotkey.split(", ").next().unwrap_or("");
+    let (body, plus) = match first.strip_suffix('+') {
+        Some(body) if !first.is_empty() => (body, true),
+        _ => (first, false),
+    };
+    body.split('+').filter(|k| !k.is_empty()).map(str::to_owned).chain(plus.then(|| "+".to_owned())).collect()
+}
+
+/// A UValueCombo over the whole-number setting `name`: the presets (as "30 s", the
+/// first one names the suffix), the value itself in the field, and Custom for the rest.
+pub fn value_combo(id: impl Into<gpui::ElementId>, cx: &App, name: &'static str, presets: &'static [&'static str]) -> crate::combo::ComboBox {
+    let v = int(cx, name);
+    let suffix = presets.first().map_or("", |p| p.trim_start_matches(|c: char| c.is_ascii_digit()));
+    crate::combo::combo_box(id, presets, nearest(presets, v))
+        .value(format!("{v}{suffix}"), move |v, _, cx| set(cx, name, v))
+        .on_select(move |&ix: &usize, _, cx| set(cx, name, number(presets[ix])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_shows_the_first_binding_key_by_key() {
+        assert_eq!(keys_of("Meta+Shift+Print"), ["Meta", "Shift", "Print"]);
+        assert_eq!(keys_of("Print, Ctrl+Print"), ["Print"]);
+        assert_eq!(keys_of("Ctrl++"), ["Ctrl", "+"]);
+        assert_eq!(keys_of("+"), ["+"]);
+        assert!(keys_of("").is_empty());
+    }
+
+    #[test]
+    fn options_are_read_by_their_number_and_their_word() {
+        let fps = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
+        assert_eq!((number("200 ms"), number("As recorded")), (200, 0));
+        assert_eq!((nearest(&fps, 24), nearest(&fps, 60), nearest(&fps, 500)), (1, 3, 3));
+        assert_eq!((word_at(&["mp4", "webm"], "webm"), word_at(&["mp4", "webm"], "avi")), (1, 0));
+    }
 }

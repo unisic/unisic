@@ -1091,7 +1091,7 @@ pub fn interactive(mut d: Stateful<Div>, enabled: bool) -> Animated<Stateful<Div
     }
 }
 
-fn tile_name(title: &str, sub: &str, hotkey: &[&str]) -> String {
+fn tile_name(title: &str, sub: &str, hotkey: &[String]) -> String {
     if hotkey.is_empty() {
         format!("{title}, {sub}")
     } else {
@@ -1099,13 +1099,13 @@ fn tile_name(title: &str, sub: &str, hotkey: &[&str]) -> String {
     }
 }
 
-/// What an ActionTile shows. `hotkey` holds the keys of one shortcut, [] for none.
+/// What an ActionTile shows. `hotkey` holds the keys of one shortcut (settings::keys), none for no shortcut.
 pub struct Tile {
     pub icon: &'static str,
     pub icon_color: Rgba,
     pub title: &'static str,
     pub sub: SharedString,
-    pub hotkey: &'static [&'static str],
+    pub hotkey: Vec<String>,
     pub enabled: bool,
 }
 
@@ -1141,7 +1141,7 @@ pub fn action_tile(
         .border_1()
         .border_color(ACCENT_10)
         .role(Role::Button)
-        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled))
         .child(
             div()
@@ -1179,7 +1179,7 @@ pub fn action_tile(
 pub struct SourceTile {
     pub title: &'static str,
     pub sub: SharedString,
-    pub hotkey: &'static [&'static str],
+    pub hotkey: Vec<String>,
     pub bindable: bool,
     pub sub_lines: usize,
     pub enabled: bool,
@@ -1199,7 +1199,7 @@ pub fn source_tile(
     let k = (art_w / 220.).min(art_h / 132.).min(1.);
     let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
     let hotkey_row = if !t.hotkey.is_empty() {
-        hotkey_row.children(t.hotkey.iter().map(|&k| kbd(k)))
+        hotkey_row.children(t.hotkey.iter().map(|k| kbd(k.clone())))
     } else if t.bindable {
         hotkey_row
             .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
@@ -1230,7 +1230,7 @@ pub fn source_tile(
         .border_1()
         .border_color(ACCENT_10)
         .role(Role::Button)
-        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled))
         .child(
             div()

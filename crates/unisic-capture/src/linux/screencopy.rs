@@ -34,13 +34,13 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
-pub fn capture(target: &Target) -> Result<Image, String> {
+pub fn capture(target: &Target, cursor: bool) -> Result<Image, String> {
     let only = match target {
         Target::ActiveWindow => return Err("wlr-screencopy captures outputs, not windows".into()),
         Target::Screen(name) => Some(name.as_str()),
         Target::FullScreen => None,
     };
-    Ok(compose(capture_outputs(only)?.into_iter().map(|(_, image, rect)| (image, rect)).collect()))
+    Ok(compose(capture_outputs(only, cursor)?.into_iter().map(|(_, image, rect)| (image, rect)).collect()))
 }
 
 /// Each output's name and logical [x, y, width, height], from any Wayland compositor.
@@ -50,7 +50,7 @@ pub fn outputs() -> Result<Vec<(String, [i32; 4])>, String> {
 }
 
 /// One picture per output, or of the one named, with its name and logical rect.
-pub fn capture_outputs(only: Option<&str>) -> Result<Vec<(String, Image, [i32; 4])>, String> {
+pub fn capture_outputs(only: Option<&str>, cursor: bool) -> Result<Vec<(String, Image, [i32; 4])>, String> {
     let (_conn, globals, mut queue, mut state, wl_outputs) = connect()?;
     let qh = queue.handle();
     let manager: ZwlrScreencopyManagerV1 =
@@ -67,7 +67,7 @@ pub fn capture_outputs(only: Option<&str>) -> Result<Vec<(String, Image, [i32; 4
         return Err("the compositor lists no outputs".into());
     }
     for (n, &output) in picked.iter().enumerate() {
-        manager.capture_output(0, &wl_outputs[output], &qh, n);
+        manager.capture_output(cursor as i32, &wl_outputs[output], &qh, n);
         state.shots.push(Shot { output, ..Default::default() });
     }
     dispatch_until(&mut queue, &mut state, |s| s.shots.iter().all(|shot| shot.done.is_some()))?;

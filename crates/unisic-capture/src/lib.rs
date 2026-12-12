@@ -38,7 +38,7 @@ pub struct Monitor {
 pub enum Target {
     /// Every monitor at once.
     FullScreen,
-    /// The focused window, frame included.
+    /// The focused window, frame included; when that is ours, the topmost other one.
     ActiveWindow,
     /// One monitor by its connector name, e.g. "DP-1"; on Windows its GDI device
     /// name, e.g. "\\.\DISPLAY1".
@@ -64,7 +64,13 @@ impl fmt::Display for CaptureError {
 impl std::error::Error for CaptureError {}
 
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
-    platform::capture(&target)
+    capture_with(target, false)
+}
+
+/// `cursor` draws the pointer into the shot where the backend can: KWin, GNOME Shell
+/// and wlr-screencopy. The portal and Windows' GDI leave it out either way.
+pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError> {
+    platform::capture(&target, cursor)
 }
 
 /// Every monitor at once, each in its own image at its native resolution where the

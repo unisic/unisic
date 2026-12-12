@@ -11,7 +11,7 @@ use std::{
 };
 use zbus::blocking::Connection;
 
-pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
+pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image, String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let path = shot_path(std::env::var_os("XDG_RUNTIME_DIR"), NEXT.fetch_add(1, Ordering::Relaxed));
     let file = path.to_str().ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
@@ -19,8 +19,8 @@ pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
         (Some("org.gnome.Shell.Screenshot"), "/org/gnome/Shell/Screenshot", Some("org.gnome.Shell.Screenshot"));
     // (include_cursor, flash, filename) and (include_frame, include_cursor, flash, filename).
     let reply = match target {
-        Target::FullScreen => bus.call_method(dest, obj, iface, "Screenshot", &(false, false, file)),
-        Target::ActiveWindow => bus.call_method(dest, obj, iface, "ScreenshotWindow", &(true, false, false, file)),
+        Target::FullScreen => bus.call_method(dest, obj, iface, "Screenshot", &(cursor, false, file)),
+        Target::ActiveWindow => bus.call_method(dest, obj, iface, "ScreenshotWindow", &(true, cursor, false, file)),
         Target::Screen(name) => return Err(format!("cannot capture one screen ({name}), only all of them")),
     };
     let reply = reply.and_then(|r| r.body().deserialize::<(bool, String)>()).map_err(|e| e.to_string());

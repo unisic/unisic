@@ -53,7 +53,7 @@ impl Area {
     }
 }
 
-pub fn capture(target: &Target) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {
         Target::FullScreen => Ok(virtual_screen()),

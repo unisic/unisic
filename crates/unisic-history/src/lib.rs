@@ -3,6 +3,8 @@
 // Ported so far: adding a saved screenshot, loading, and the startup reconciliation.
 // Everything here blocks; call it off the UI thread.
 
+pub mod label;
+
 use image::{
     RgbaImage,
     imageops::{self, FilterType},
@@ -34,6 +36,21 @@ pub struct Entry {
     pub size: u64,
 }
 
+impl Entry {
+    /// A screenshot just saved at `file`, without a thumbnail.
+    pub fn new(file: &Path, image: &RgbaImage) -> Self {
+        Self {
+            file: std::path::absolute(file).unwrap_or_else(|_| file.into()),
+            thumb: None,
+            kind: "image".into(),
+            time: jiff::Timestamp::now(),
+            width: image.width(),
+            height: image.height(),
+            size: fs::metadata(file).map_or(0, |m| m.len()),
+        }
+    }
+}
+
 /// One history.json and its thumbs/ folder.
 pub struct Store {
     dir: PathBuf,
@@ -49,11 +66,12 @@ impl Store {
 
     /// UNISIC_GPUI_DATA when set, for dev runs; else ~/.local/share/app.unisic.UnisicGpui
     /// (the platform's data folder elsewhere), apart from the C++ Unisic's history.
-    pub fn default_location() -> Option<Self> {
+    pub fn default_location() -> io::Result<Self> {
         let dir = std::env::var_os("UNISIC_GPUI_DATA")
             .map(PathBuf::from)
-            .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))?;
-        Some(Self::new(std::path::absolute(&dir).unwrap_or(dir)))
+            .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))
+            .ok_or_else(|| io::Error::other("no data folder"))?;
+        Ok(Self::new(std::path::absolute(dir)?))
     }
 
     fn json(&self) -> PathBuf {
@@ -77,23 +95,13 @@ impl Store {
     /// Records the capture just saved at `file`, its thumbnail made from `image`, the
     /// picture still in memory, so the file is never read back.
     pub fn add(&self, file: &Path, image: &RgbaImage) -> io::Result<Entry> {
-        let file = std::path::absolute(file)?;
-        let size = fs::metadata(&file)?.len();
-        let time = jiff::Timestamp::now();
+        let mut entry = Entry::new(file, image);
         let mut png = Vec::new();
         make_thumb(image).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
         fs::create_dir_all(self.thumbs())?;
-        let thumb = self.thumbs().join(format!("{}.png", time.as_nanosecond()));
+        let thumb = self.thumbs().join(format!("{}.png", entry.time.as_nanosecond()));
         fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
-        let entry = Entry {
-            file,
-            thumb: Some(thumb),
-            kind: "image".into(),
-            time,
-            width: image.width(),
-            height: image.height(),
-            size,
-        };
+        entry.thumb = Some(thumb);
 
         let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.read()?;
@@ -138,14 +146,14 @@ impl Store {
     }
 }
 
-/// Adds a capture just saved at `file` to the default store. A failure is printed once on
-/// stderr and never fails the capture, which is on disk already.
-pub fn record(file: &Path, image: &RgbaImage) -> Option<Entry> {
-    Store::default_location()
-        .ok_or_else(|| io::Error::other("no data directory"))
-        .and_then(|store| store.add(file, image))
-        .inspect_err(|e| eprintln!("unisic-gpui: capture history: {e}"))
-        .ok()
+/// Adds a capture just saved at `file` to the default store. A failure is printed on
+/// stderr and never fails the capture, which is on disk already; the entry then comes
+/// back without a thumbnail, for this session only.
+pub fn record(file: &Path, image: &RgbaImage) -> Entry {
+    Store::default_location().and_then(|store| store.add(file, image)).unwrap_or_else(|e| {
+        eprintln!("unisic-gpui: capture history: {e}");
+        Entry::new(file, image)
+    })
 }
 
 /// HistoryStore's pruneMissing and sweepThumbs: drops an entry whose file is gone from a

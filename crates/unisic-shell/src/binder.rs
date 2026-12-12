@@ -797,7 +797,7 @@ fn install_now(cx: &mut App) {
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = true;
-    shell.save();
+    crate::save(cx);
     crate::toast(install_message(b.desktop_name(), &r), cx);
 }
 
@@ -809,7 +809,7 @@ fn remove_now(cx: &mut App) {
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = false;
-    shell.save();
+    crate::save(cx);
     crate::toast(format!("Removed Unisic shortcuts from {}", b.desktop_name()), cx);
 }
 

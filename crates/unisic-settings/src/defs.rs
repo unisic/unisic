@@ -29,11 +29,13 @@ settings! {
     int gif_quality set_gif_quality "gifQuality" "gif/quality" = 2, 0..=2;
     str active_destination set_active_destination "activeDestination" "upload/activeDestination" = "catbox.moe";
     bool upload_failure_chain set_upload_failure_chain "uploadFailureChain" "upload/failureChain" = true;
-    str hotkey_full_screen set_hotkey_full_screen "hotkeyFullScreen" "hotkeys/fullScreen" = HOTKEY_FULLSCREEN;
-    str hotkey_region set_hotkey_region "hotkeyRegion" "hotkeys/region" = HOTKEY_REGION;
+    // Every hotkey starts unassigned, as in the original's dev build: its shipped chords
+    // (HotkeyDefaults.h) belong to the real Unisic, which may run on the same desktop.
+    str hotkey_full_screen set_hotkey_full_screen "hotkeyFullScreen" "hotkeys/fullScreen" = "";
+    str hotkey_region set_hotkey_region "hotkeyRegion" "hotkeys/region" = "";
     str hotkey_scroll set_hotkey_scroll "hotkeyScroll" "hotkeys/scroll" = "";
-    str hotkey_window set_hotkey_window "hotkeyWindow" "hotkeys/window" = HOTKEY_WINDOW;
-    str hotkey_gif set_hotkey_gif "hotkeyGif" "hotkeys/gif" = "Meta+Shift+G";
+    str hotkey_window set_hotkey_window "hotkeyWindow" "hotkeys/window" = "";
+    str hotkey_gif set_hotkey_gif "hotkeyGif" "hotkeys/gif" = "";
     str last_capture_region set_last_capture_region "lastCaptureRegion" "capture/lastRegion" = "";
     bool remember_region set_remember_region "rememberRegion" "capture/rememberRegion" = false;
     str fullscreen_scope set_fullscreen_scope "fullscreenScope" "capture/fullscreenScope" = "workspace";
@@ -107,7 +109,7 @@ settings! {
     bool overlay_mode_badge set_overlay_mode_badge "overlayModeBadge" "capture/overlayModeBadge" = true;
     str overlay_mode_style set_overlay_mode_style "overlayModeStyle" "capture/overlayModeStyle" = "badge";
     int overlay_icon_size set_overlay_icon_size "overlayIconSize" "capture/overlayIconSize" = 24, 16..=26;
-    str hotkey_copy_last set_hotkey_copy_last "hotkeyCopyLast" "hotkeys/copyLast" = HOTKEY_COPY_LAST;
+    str hotkey_copy_last set_hotkey_copy_last "hotkeyCopyLast" "hotkeys/copyLast" = "";
     int video_fps set_video_fps "videoFps" "video/fps" = 30, 1..=60;
     str video_format set_video_format "videoFormat" "video/format" = "mp4";
     int video_quality_percent set_video_quality_percent "videoQualityPercent" "video/qualityPercent" = 50, 0..=100;
@@ -148,9 +150,9 @@ settings! {
     str steam_grid_db_key set_steam_grid_db_key "steamGridDbKey" "clips/steamGridDbKey" = "";
     bool game_art_wikipedia set_game_art_wikipedia "gameArtWikipedia" "clips/gameArtWikipedia" = false;
     str hotkey_replay_toggle set_hotkey_replay_toggle "hotkeyReplayToggle" "hotkeys/replayToggle" = "";
-    str hotkey_instant_replay set_hotkey_instant_replay "hotkeyInstantReplay" "hotkeys/instantReplay" = "Meta+Shift+I";
-    str hotkey_record set_hotkey_record "hotkeyRecord" "hotkeys/record" = HOTKEY_RECORD;
-    str hotkey_ocr set_hotkey_ocr "hotkeyOcr" "hotkeys/ocrRegion" = HOTKEY_OCR;
+    str hotkey_instant_replay set_hotkey_instant_replay "hotkeyInstantReplay" "hotkeys/instantReplay" = "";
+    str hotkey_record set_hotkey_record "hotkeyRecord" "hotkeys/record" = "";
+    str hotkey_ocr set_hotkey_ocr "hotkeyOcr" "hotkeys/ocrRegion" = "";
     str hotkey_record_screen set_hotkey_record_screen "hotkeyRecordScreen" "hotkeys/recordScreen" = "";
     str hotkey_gif_screen set_hotkey_gif_screen "hotkeyGifScreen" "hotkeys/gifScreen" = "";
     str hotkey_record_window set_hotkey_record_window "hotkeyRecordWindow" "hotkeys/recordWindow" = "";

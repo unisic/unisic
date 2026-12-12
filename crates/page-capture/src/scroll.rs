@@ -356,14 +356,18 @@ impl Worker {
         }
     }
 
-    /// ScrollPreviewProvider's default size, BGRA for gpui.
+    /// ScrollPreviewProvider's default size.
     fn preview(&self) -> Option<Arc<RenderImage>> {
-        let mut image = self.ctl.stitcher.preview(140, 300)?;
-        for p in image.pixels_mut() {
-            p.0.swap(0, 2);
-        }
-        Some(Arc::new(RenderImage::new([Frame::new(image)])))
+        self.ctl.stitcher.preview(140, 300).map(render_image)
     }
+}
+
+/// BGRA for gpui.
+fn render_image(mut image: Image) -> Arc<RenderImage> {
+    for p in image.pixels_mut() {
+        p.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new([Frame::new(image)]))
 }
 
 async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
@@ -661,6 +665,76 @@ impl Render for Overlay {
                 )
                 .absolute(),
             )
+    }
+}
+
+/// UNISIC_GPUI_SCROLL_LOOK=going|lost|full|covered: the overlay in a plain window of ours
+/// over a still of the dev page, so a window screenshot can show it.
+pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
+    let region = match state {
+        "covered" => Region { x: 200, y: 0, w: 500, h: 700, covered: BADGE_ROOM },
+        _ => Region { x: 200, y: 120, w: 500, h: 450, covered: 0 },
+    };
+    let (w, h) = (region.w as u32, region.h as u32);
+    let page = page::render(w);
+    let mut ctl = Controller::new(region);
+    for off in (0..=720).step_by(60) {
+        let _ = ctl.frame(imageops::crop_imm(&page, 0, off, w, h).to_image());
+    }
+    let mut status = Status { controls: true, ..ctl.status() };
+    match state {
+        "going" | "covered" => {}
+        "lost" => status.lost = true,
+        "full" => status.full = true,
+        _ => return Err(format!("want going, lost, full or covered, got {state:?}")),
+    }
+    let preview = ctl.stitcher.preview(140, 300).map(render_image);
+    let still = render_image(imageops::crop_imm(&page, 0, 720, w, h).to_image());
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))),
+        window_decorations: Some(gpui::WindowDecorations::Client),
+        app_id: Some("app.unisic.UnisicGpui".into()),
+        ..Default::default()
+    };
+    let opened = cx.open_window(options, move |_, cx| {
+        let overlay = cx.new(|cx| Overlay {
+            region,
+            status,
+            preview,
+            ask: None,
+            focus: cx.focus_handle(),
+            parts: Default::default(),
+            input: Default::default(),
+        });
+        cx.new(|_| Look { overlay, still, region })
+    });
+    cx.spawn(async move |cx| {
+        if let Err(e) = opened.await {
+            eprintln!("{DEV_LOOK}: {e}");
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
+    Ok(())
+}
+
+pub const DEV_LOOK: &str = "UNISIC_GPUI_SCROLL_LOOK";
+
+struct Look {
+    overlay: gpui::Entity<Overlay>,
+    still: Arc<RenderImage>,
+    region: Region,
+}
+
+impl Render for Look {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Region { x, y, w, h, .. } = self.region;
+        div()
+            .size_full()
+            .relative()
+            .bg(rgb(BACKGROUND))
+            .child(img(self.still.clone()).absolute().left(px(x as f32)).top(px(y as f32)).w(px(w as f32)).h(px(h as f32)))
+            .child(div().absolute().inset_0().child(self.overlay.clone()))
     }
 }
 

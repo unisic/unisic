@@ -456,6 +456,15 @@ fn main() {
         });
         return;
     }
+    if let Ok(state) = std::env::var(page_capture::scroll::DEV_LOOK) {
+        application().with_assets(Assets).run(move |cx: &mut App| {
+            if let Err(e) = page_capture::scroll::look(&state, cx) {
+                eprintln!("{}: {e}", page_capture::scroll::DEV_LOOK);
+                cx.quit();
+            }
+        });
+        return;
+    }
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).run(|cx: &mut App| {

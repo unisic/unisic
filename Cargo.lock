@@ -5049,6 +5049,9 @@ dependencies = [
  "jiff",
  "percent-encoding",
  "rustix",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "zbus 5.19.0",
 ]
 

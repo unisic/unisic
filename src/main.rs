@@ -3,14 +3,14 @@
 mod pages;
 
 use gpui::{
-    AnyView, App, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
-    FontWeight, KeyBinding, MouseButton, Pixels, Point, ResizeEdge, SharedString, Stateful,
+    AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
+    FontWeight, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, actions, div, img,
     prelude::*, px, relative, rgb, size,
 };
 use gpui_platform::application;
 use pages::Page;
-use std::{borrow::Cow, path::{Path, PathBuf}};
+use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc};
 use unisic_capture::Target;
 use unisic_kit::{kit, theme::*};
 
@@ -317,10 +317,16 @@ impl Render for Unisic {
     }
 }
 
-const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window] --output <path>";
+const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region] --output <path>
+  exits 0 when saved, 1 when the capture or the save failed, 2 on bad arguments,
+  3 when the region selection was cancelled";
+
+/// Exit code of `--region` when the selection is cancelled (Escape).
+const CANCELLED: i32 = 3;
 
 /// No arguments opens the window; a capture flag takes one shot to --output and exits.
-fn parse_cli(args: &[String]) -> Result<Option<(Target, PathBuf)>, String> {
+/// The target is `None` for --region, as on the Capture page.
+fn parse_cli(args: &[String]) -> Result<Option<(Option<Target>, PathBuf)>, String> {
     if args.is_empty() {
         return Ok(None);
     }
@@ -328,8 +334,9 @@ fn parse_cli(args: &[String]) -> Result<Option<(Target, PathBuf)>, String> {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let t = match arg.as_str() {
-            "--fullscreen" => Target::FullScreen,
-            "--window" => Target::ActiveWindow,
+            "--fullscreen" => Some(Target::FullScreen),
+            "--window" => Some(Target::ActiveWindow),
+            "--region" => None,
             "--output" => {
                 output = Some(args.next().ok_or("--output needs a path")?.into());
                 continue;
@@ -337,14 +344,46 @@ fn parse_cli(args: &[String]) -> Result<Option<(Target, PathBuf)>, String> {
             other => return Err(format!("unknown argument {other:?}")),
         };
         if target.replace(t).is_some() {
-            return Err("pick one of --fullscreen and --window".into());
+            return Err("pick one of --fullscreen, --window and --region".into());
         }
     }
     match (target, output) {
         (Some(target), Some(output)) => Ok(Some((target, output))),
         (Some(_), None) => Err("--output <path> is required".into()),
-        (None, _) => Err("--output needs --fullscreen or --window".into()),
+        (None, _) => Err("--output needs --fullscreen, --window or --region".into()),
     }
+}
+
+/// Overlays only, no main window: freeze, select, save the crop to `output`.
+fn cli_region(output: PathBuf) -> i32 {
+    let code = Rc::new(Cell::new(1));
+    let result = code.clone();
+    application().with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        cx.spawn(async move |cx| {
+            let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+            cx.update(|cx| match frozen {
+                Err(e) => {
+                    eprintln!("unisic-gpui: {e}");
+                    cx.quit();
+                }
+                Ok(monitors) => page_capture::region::open(monitors, None, cx, move |picked, cx| {
+                    let saved = picked.and_then(|image| match image {
+                        Some(image) => unisic_capture::save_png(&image, &output)
+                            .map(|()| 0)
+                            .map_err(|e| format!("{}: {e}", output.display())),
+                        None => Ok(CANCELLED),
+                    });
+                    code.set(saved.unwrap_or_else(|e| {
+                        eprintln!("unisic-gpui: {e}");
+                        1
+                    }));
+                    cx.quit();
+                }),
+            });
+        })
+        .detach();
+    });
+    result.get()
 }
 
 fn cli_capture(target: Target, output: &Path) -> i32 {
@@ -376,7 +415,10 @@ fn main() {
     });
     if let Some((target, output)) = cli {
         install_desktop_file();
-        std::process::exit(cli_capture(target, &output));
+        std::process::exit(match target {
+            Some(target) => cli_capture(target, &output),
+            None => cli_region(output),
+        });
     }
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
@@ -446,19 +488,24 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Option<(Target, PathBuf)>, String> {
+    fn parse(args: &[&str]) -> Result<Option<(Option<Target>, PathBuf)>, String> {
         parse_cli(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
     }
 
     #[test]
     fn cli() {
         assert_eq!(parse(&[]), Ok(None));
-        assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), Ok(Some((Target::FullScreen, "/tmp/a.png".into()))));
-        assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Target::ActiveWindow, "b.png".into()))));
+        assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), Ok(Some((Some(Target::FullScreen), "/tmp/a.png".into()))));
+        assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Some(Target::ActiveWindow), "b.png".into()))));
+        assert_eq!(parse(&["--region", "--output", "c.png"]), Ok(Some((None, "c.png".into()))));
+        assert_eq!(parse(&["--output", "c.png", "--region"]), Ok(Some((None, "c.png".into()))));
         assert!(parse(&["--fullscreen"]).is_err());
+        assert!(parse(&["--region"]).is_err());
         assert!(parse(&["--output", "a.png"]).is_err());
         assert!(parse(&["--fullscreen", "--output"]).is_err());
         assert!(parse(&["--fullscreen", "--window", "--output", "a.png"]).is_err());
-        assert!(parse(&["--region", "--output", "a.png"]).is_err());
+        assert!(parse(&["--region", "--fullscreen", "--output", "a.png"]).is_err());
+        assert!(parse(&["--region", "--region", "--output", "a.png"]).is_err());
+        assert!(parse(&["--area", "--output", "a.png"]).is_err());
     }
 }

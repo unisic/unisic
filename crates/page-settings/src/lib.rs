@@ -16,8 +16,8 @@ use gpui::{
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::Path,
-    sync::Arc,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 use unisic_kit::{
@@ -93,6 +93,8 @@ enum Ctl {
     // A hotkey's task preset (the row's Bind::Ids) and, beside it, the destination it
     // uploads to (this setting), which waits for a preset that uploads.
     Task(&'static str),
+    // Like Note, in the danger colour.
+    Warn,
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -208,10 +210,75 @@ fn holds(cond: &str, s: &Settings) -> bool {
             return text(s, name) == word;
         }
         let name = c.trim_start_matches('!');
-        let on = flag(s, name) || !text(s, name).trim().is_empty();
+        let on = match name.strip_prefix('?') {
+            Some(what) => probe(what, s),
+            None => flag(s, name) || !text(s, name).trim().is_empty(),
+        };
         on != c.starts_with('!')
     })
 }
+
+// What the computer can do, for a condition word that starts with "?". Asked once:
+// the answers do not change while the app runs, and two of them open devices or the bus.
+fn probe(what: &str, s: &Settings) -> bool {
+    static INPUT: OnceLock<bool> = OnceLock::new();
+    static PACKS: OnceLock<bool> = OnceLock::new();
+    static WINDOWS: OnceLock<bool> = OnceLock::new();
+    match what {
+        // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
+        "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
+        // A test sees the page as on a computer that can do everything.
+        _ if cfg!(test) => true,
+        "input" => *INPUT.get_or_init(input_readable),
+        "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
+        "mic-monitor" => audio::on_path("ffmpeg"),
+        "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        _ => false,
+    }
+}
+
+// InputPermission::probe. shortcut: any readable event device counts, the original asks
+// libinput for one with a pointer; the same answer unless only some devices are readable.
+fn input_readable() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
+        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
+    })
+}
+
+// OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
+// folders, where osd and equ are not languages.
+fn has_tesseract_packs() -> bool {
+    let dirs: Vec<PathBuf> = match std::env::var_os("TESSDATA_PREFIX").filter(|p| !p.is_empty()) {
+        Some(prefix) => vec![PathBuf::from(&prefix), Path::new(&prefix).join("tessdata")],
+        None => ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata"]
+            .into_iter()
+            .map(PathBuf::from)
+            .chain(std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share/tessdata"))))
+            .collect(),
+    };
+    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).any(|e| {
+        let path = e.path();
+        path.extension().is_some_and(|x| x == "traineddata") && path.file_stem().is_some_and(|stem| stem != "osd" && stem != "equ")
+    })
+}
+
+// AudioCapture::monitorArgs: the microphone to the default output, with small buffers
+// on both sides to keep the echo short.
+fn monitor_args(device: &str, volume: i32) -> Vec<String> {
+    let device = if device.trim().is_empty() { "default" } else { device.trim() };
+    let gain = format!("volume={:.2}", f64::from(volume) / 100.);
+    ["-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "nobuffer", "-f", "pulse", "-fragment_size", "1920", "-name", "Unisic", "-i", device, "-af", &gain, "-f", "pulse", "-buffer_duration", "40", "-name", "Unisic", "Microphone monitor"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
+const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
+// InputPermission::fixHint.
+const INPUT_FIX: &str = "sudo usermod -aG input $USER";
 
 #[derive(Clone, Copy)]
 enum ShellOpt {
@@ -252,6 +319,11 @@ const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: C
 
 const fn note(text: &'static str) -> Row {
     row("", text, "", Ctl::Note(TEXT_TERTIARY))
+}
+
+// A line in the danger colour, there only while something is wrong.
+const fn warning(text: &'static str, shown: &'static str) -> Row {
+    row("", text, "", Ctl::Warn).shown(shown)
 }
 
 const fn caption(text: &'static str) -> Row {
@@ -315,6 +387,11 @@ pub struct SettingsPage {
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
     dests: (Vec<String>, &'static [&'static str]),
+    // MicMonitor: ffmpeg playing the microphone back, with the tab, the device and the
+    // volume it was started for.
+    monitor: Option<(std::process::Child, usize, String, i32)>,
+    // Why the last playback ended, when it did on its own.
+    monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
     apps: Vec<audio::App>,
 }
@@ -485,6 +562,8 @@ impl SettingsPage {
             mics: mic_list(vec![]),
             dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
             apps: vec![],
+            monitor: None,
+            monitor_error: String::new(),
         };
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
@@ -506,6 +585,66 @@ impl SettingsPage {
             .ok();
         })
         .detach();
+    }
+
+    // MicMonitor::start, and the watch over it: the playback stops when the pane is left
+    // or a search starts, starts again for another microphone or volume, and says why
+    // when ffmpeg ends on its own.
+    fn monitor_start(&mut self, cx: &mut Context<Self>) {
+        let s = settings::get(cx);
+        let (device, volume) = (s.microphone_source(), s.clip_microphone_volume());
+        let child = std::process::Command::new("ffmpeg")
+            .args(monitor_args(&device, volume))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        self.monitor_error.clear();
+        match child {
+            Ok(child) => self.monitor = Some((child, self.tab, device, volume)),
+            Err(_) => self.monitor_error = "ffmpeg could not be started".into(),
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            loop {
+                // MicMonitor's restart timer: a dragged volume slider starts ffmpeg once.
+                cx.background_executor().timer(Duration::from_millis(300)).await;
+                let go_on = this.update(cx, |this, cx| {
+                    let s = settings::get(cx);
+                    let now = (s.microphone_source(), s.clip_microphone_volume());
+                    let Some((child, tab, device, volume)) = &mut this.monitor else { return false };
+                    if *tab != this.tab || !this.query.is_empty() {
+                        this.monitor_stop(cx);
+                    } else if (&now.0, now.1) != (&*device, *volume) {
+                        this.monitor_stop(cx);
+                        this.monitor_start(cx);
+                    } else if child.try_wait().ok().flatten().is_some() {
+                        let mut said = String::new();
+                        if let Some(mut err) = child.stderr.take() {
+                            std::io::Read::read_to_string(&mut err, &mut said).ok();
+                        }
+                        this.monitor_error = monitor_failure(&said);
+                        this.monitor = None;
+                        cx.notify();
+                    } else {
+                        return true;
+                    }
+                    false
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn monitor_stop(&mut self, cx: &mut Context<Self>) {
+        if let Some((mut child, ..)) = self.monitor.take() {
+            child.kill().ok();
+            child.wait().ok();
+            cx.notify();
+        }
     }
 
     // UAppAudioPicker's timer: every three seconds while the Recording pane is the open
@@ -972,6 +1111,7 @@ impl SettingsPage {
                 return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
+            Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
             Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
@@ -1093,6 +1233,7 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
         let label = div()
@@ -1184,6 +1325,13 @@ impl SettingsPage {
             .border_1()
             .border_color(ACCENT_10)
             .child(head)
+            // InputFixFooter: the command that lets the account read input devices.
+            .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED), |d| {
+                d.child(div().flex().child(button(("fix", key), "Copy the command", "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(INPUT_FIX.into()));
+                    unisic_shell::toast(format!("Copied “{INPUT_FIX}”. Run it in a terminal, then log out and back in."), cx);
+                })))
+            })
             .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
             .when_some(
                 match r.ctl {
@@ -1548,6 +1696,13 @@ impl SettingsPage {
                 .into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
+            Ctl::Button("Listen", ..) => {
+                let running = self.monitor.is_some();
+                let (text, icon_name, variant) = if running { ("Stop", "stop", Variant::Filled) } else { ("Listen", "play", Variant::Tonal) };
+                button(("button", key), text, icon_name, variant, true)
+                    .on_click(cx.listener(move |this, _, _, cx| if running { this.monitor_stop(cx) } else { this.monitor_start(cx) }))
+                    .into_any_element()
+            }
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
@@ -1717,8 +1872,9 @@ impl SettingsPage {
                 true,
             ));
         }
+        // Under the banner, which says what to do: what exactly went wrong.
         if let Some(why) = s.problem() {
-            out.push((format!("Changes will not be kept: {why}"), true));
+            out.push((why.to_owned(), true));
         }
         out.extend(self.notice.clone());
         out
@@ -1740,6 +1896,22 @@ impl Render for SettingsPage {
             .pb(px(SPACING_L))
             .line_height(relative(1.3))
             .child(self.header(cx))
+            // persistWarn: nothing sticks across launches, and where to fix it.
+            .when(settings::get(cx).problem().is_some(), |d| {
+                let dir = unisic_settings::config_dir();
+                d.child(
+                    div()
+                        .mt(px(if compact { 18. } else { 24. }))
+                        .p(px(SPACING_M))
+                        .rounded(px(RADIUS_M))
+                        .bg(gpui::Rgba { a: 0.15, ..rgb(DANGER) })
+                        .border_1()
+                        .border_color(rgb(DANGER))
+                        .text_size(px(FONT_S + 1.))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(format!("⚠ Settings can't be saved. Your config file is not writable, so changes reset every launch. Fix its permissions:\n    sudo chown -R $USER {}", dir.display())),
+                )
+            })
             .children(self.notices(cx).into_iter().map(|(text, bad)| {
                 div()
                     .mt(px(SPACING_S))
@@ -1757,6 +1929,25 @@ impl Render for SettingsPage {
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
             .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
+    }
+}
+
+// What ffmpeg said last: its first line without the "[pulse @ 0x..]" head, 200 characters at most.
+fn monitor_failure(stderr: &str) -> String {
+    let first = stderr.trim().lines().next().unwrap_or("");
+    let first = match first.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+        Some((_, said)) => said.trim_start(),
+        None => first,
+    };
+    if first.is_empty() { "The microphone stopped".into() } else { first.chars().take(200).collect() }
+}
+
+impl Drop for SettingsPage {
+    fn drop(&mut self) {
+        if let Some((mut child, ..)) = self.monitor.take() {
+            child.kill().ok();
+            child.wait().ok();
+        }
     }
 }
 
@@ -2010,6 +2201,7 @@ const CAPTURE: &[Group] = &[
                 Ctl::Field("eng", "eng", 150.),
             )
             .more().set(Bind::Text("ocrLanguages")).needs("ocrEngine=tesseract,!ocrAutoLanguage"),
+            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "ocrEngine=tesseract,!?tesseract-packs"),
         ],
     },
 ];
@@ -2227,14 +2419,14 @@ const RECORDING: &[Group] = &[
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
                 .set(Bind::Color("cursorHighlightColor")).needs("cursorHighlight,cursorHighlightHalo"),
             row("line-click", "Show a ripple on click", "Draws an expanding ring wherever you click.", Ctl::Switch(true))
-                .set(Bind::Flag("cursorClickRipple")).needs("cursorHighlight"),
+                .set(Bind::Flag("cursorClickRipple")).shown("cursorHighlight").needs("?input").hint(CLICKS_BLOCKED),
             row(
                 "line-keyboard",
                 "Show pressed keys",
                 "Draws a badge with each key press (“Ctrl+Shift+T”) into recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("recordKeystrokes")),
+            .more().set(Bind::Flag("recordKeystrokes")).needs("?input").hint(KEYS_BLOCKED),
         ],
     },
     Group {
@@ -2311,7 +2503,7 @@ const CLIPS: &[Group] = &[
                 "System audio volume: 100 %",
                 "How loud the game's sound is in a clip. Applies when instant replay next starts.",
                 Ctl::Slider(0.5, 200.),
-            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio"),
+            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio").hint("Turn on Record system audio first."),
             row(
                 "line-mic",
                 "Microphone volume: 100 %",
@@ -2325,13 +2517,13 @@ const CLIPS: &[Group] = &[
                 "Plays your microphone back at the volume above, so you hear what a clip will record. Use headphones.",
                 Ctl::Button("Listen", "play", Variant::Tonal, 0.),
             )
-            .more(),
+            .more().needs("?mic-monitor").hint("Not available on this system."),
             row(
                 "line-keyboard",
                 "Show pressed keys",
                 "The key badge, as in recordings. Off by default: a game clip rarely needs it.",
                 Ctl::Switch(false),
-            ).set(Bind::Flag("clipKeystrokes")),
+            ).set(Bind::Flag("clipKeystrokes")).needs("?input").hint(KEYS_BLOCKED),
         ],
     },
     Group {
@@ -2691,7 +2883,7 @@ const AFTER_CAPTURE: &[Group] = &[
             "Uploads every new file that lands in this folder. Empty is off.",
             Ctl::Field("", "No folder", 420.),
         )
-        .more().set(Bind::Text("watchFolder"))],
+        .more().set(Bind::Text("watchFolder")), warning("This is not a folder, so nothing is watched.", "watchFolder,!?watch-folder")],
     },
     Group {
         title: "Image conversion",
@@ -2944,7 +3136,8 @@ const HOTKEYS: &[Group] = &[
                 "Video of a window",
                 "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
                 Ctl::Keys(Action::RecordWindow),
-            ),
+            )
+            .needs("?window-source").hint("Recording one window needs the desktop's window picker, which this session does not have."),
             row(
                 "line-pause",
                 "Pause or resume recording",
@@ -3123,7 +3316,7 @@ mod tests {
         }
         assert!(bound > 130, "{bound}");
         for r in rows() {
-            for c in r.needs.split(',').chain(r.live.split(',')).filter(|c| !c.is_empty()) {
+            for c in r.needs.split(',').chain(r.live.split(',')).filter(|c| !c.is_empty() && !c.contains('?')) {
                 let name = c.trim_start_matches('!').split('=').next().unwrap();
                 assert!(DEFS.iter().any(|d| d.name == name), "{}: {c}", r.label);
             }
@@ -3366,6 +3559,21 @@ mod tests {
         assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
         click("help.close", cx);
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    #[test]
+    fn the_probes_and_the_monitor_follow_the_original() {
+        let mut s = Settings::defaults();
+        assert!(holds("?watch-folder", &s) && !holds("watchFolder,!?watch-folder", &s));
+        s.set_watch_folder("/no/such/folder");
+        assert!(holds("watchFolder,!?watch-folder", &s));
+        s.set_watch_folder(&std::env::temp_dir().to_string_lossy());
+        assert!(holds("?watch-folder", &s));
+        let args = monitor_args(" ", 150).join(" ");
+        assert!(args.contains("-i default -af volume=1.50 -f pulse -buffer_duration 40") && args.ends_with("Microphone monitor"), "{args}");
+        assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
+        assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
+        assert_eq!(monitor_failure("  \n"), "The microphone stopped");
     }
 
     #[gpui::test]

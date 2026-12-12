@@ -400,7 +400,7 @@ pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
     cx.global_mut::<Shell>().toast = Some(Rc::new(show));
 }
 
-pub(crate) fn toast(text: impl Into<String>, cx: &mut App) {
+pub fn toast(text: impl Into<String>, cx: &mut App) {
     let text = text.into();
     match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
         Some(show) => show(text, cx),

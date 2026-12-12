@@ -21,7 +21,7 @@ pub struct App {
     pub streams: usize,
 }
 
-fn on_path(tool: &str) -> bool {
+pub(crate) fn on_path(tool: &str) -> bool {
     cfg!(target_os = "linux") && std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(tool).is_file()))
 }
 

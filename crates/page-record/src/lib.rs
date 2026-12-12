@@ -346,6 +346,7 @@ impl Render for RecordPage {
         let pause_sub = match phase {
             None | Some(Phase::Done) => "Not recording".to_string(),
             Some(Phase::Starting) => "Starting".into(),
+            Some(Phase::Armed) => format!("Starting in {}", session::countdown(cx).max(1)),
             Some(Phase::Recording) => format!("Recording {clock}"),
             Some(Phase::Paused) => format!("Paused at {clock}"),
             Some(Phase::Encoding) => "Saving the file".into(),

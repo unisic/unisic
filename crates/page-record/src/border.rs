@@ -14,11 +14,14 @@ use unisic_record::Phase;
 
 pub struct Border {
     place: Place,
+    /// Only the countdown number, in the middle of the screen: for a screen or window
+    /// recording, which has no frame. Closed before the first frame, since it covers what is recorded.
+    only: bool,
     /// The badge's bounds, as last given to the compositor as the input region.
     input: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
-pub async fn open(place: Place, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
+pub async fn open(place: Place, only: bool, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
     let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
@@ -56,7 +59,7 @@ pub async fn open(place: Place, session: Entity<Session>, cx: &mut AsyncApp) -> 
             window.set_input_region(Some(&[]));
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Border { place, input: Default::default() }
+                Border { place, only, input: Default::default() }
             })
         })
     });
@@ -87,6 +90,7 @@ fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> gp
 impl Render for Border {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let [gx, gy, _, gh] = self.place.geometry;
+        let counting = session::countdown(cx);
         let [x, y, w, h] = self.place.rect;
         let (x, y, w, h) = ((x - gx) as f32, (y - gy) as f32, w as f32, h as f32);
         let status = session::status(cx);
@@ -171,7 +175,28 @@ impl Render for Border {
             // x = clamp(region x): the spacer gives way at the right edge.
             div().absolute().top(px(top)).left_0().right_0().flex().child(div().min_w_0().w(px(x.max(0.)))).child(badge)
         });
-        div().size_full().child(frame).children(badge_row)
+        // 0.42 of the target's short side: capped for a whole screen, floored so a small region still reads.
+        let side = 0.42 * w.min(h);
+        let disc = if self.only { side.min(220.) } else { side.max(40.) };
+        let size = (disc * 0.62).max(24.);
+        let number = (counting > 0).then(|| {
+            div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).flex().items_center().justify_center().child(
+                div().size(px(disc)).rounded_full().bg(COUNTDOWN_BG).border_2().border_color(rgb(ACCENT)).flex().items_center().justify_center().child(
+                    kit::txt(size).font_weight(FontWeight::BOLD).text_color(rgb(COUNTDOWN_NUMBER)).child(counting.to_string()).with_animation(
+                        // A new id for every number restarts the pulse: 1.4 times the size, settling in 320 ms.
+                        ("rec-count", counting as usize),
+                        Animation::new(Duration::from_millis(320)),
+                        move |d, t| d.text_size(px(size * (1. + 0.4 * (1. - t).powi(3)))),
+                    ),
+                ),
+            )
+        });
+        div()
+            .size_full()
+            .children((!self.only).then_some(frame))
+            // The badge only once the recording runs: during the countdown nothing here takes a click.
+            .children(badge_row.filter(|_| counting == 0 && !self.only))
+            .children(number)
     }
 }
 

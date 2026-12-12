@@ -152,6 +152,7 @@ pub fn run(request: Request, app: Application) -> i32 {
             cx.quit();
         });
         // A signal while the region is still being picked: there is no recorder to stop yet.
+        // (One in the countdown is the recorder's own business: it gives up without a file.)
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(100)).await;

@@ -170,6 +170,9 @@ pub enum Phase {
     /// Stopped; ffmpeg is writing the final file.
     Encoding,
     Done,
+    /// The source is open and its first frame is here; nothing is recorded until `commit`.
+    /// Only with a countdown, which runs now: after a share dialog, not before it.
+    Armed,
 }
 
 struct Shared {
@@ -177,6 +180,7 @@ struct Shared {
     stop: AtomicBool,
     abort: AtomicBool,
     paused: AtomicBool,
+    commit: AtomicBool,
     elapsed_ms: AtomicU64,
 }
 
@@ -214,6 +218,7 @@ impl Recorder {
             stop: AtomicBool::new(false),
             abort: AtomicBool::new(false),
             paused: AtomicBool::new(false),
+            commit: AtomicBool::new(false),
             elapsed_ms: AtomicU64::new(0),
         });
         let theirs = shared.clone();
@@ -226,7 +231,7 @@ impl Recorder {
     }
 
     pub fn phase(&self) -> Phase {
-        [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done][self.shared.phase.load(Relaxed) as usize]
+        [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done, Phase::Armed][self.shared.phase.load(Relaxed) as usize]
     }
 
     /// Recorded time so far, pauses left out.
@@ -242,6 +247,11 @@ impl Recorder {
     /// Ends the recording and throws it away.
     pub fn abort(&self) {
         self.shared.abort.store(true, Relaxed);
+    }
+
+    /// Ends the wait of `Phase::Armed`: recording begins with the next frame.
+    pub fn commit(&self) {
+        self.shared.commit.store(true, Relaxed);
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -278,6 +288,7 @@ fn input_capture() -> Option<InputCapture> {
 
 // shortcut: no click or key capture on Windows, a low-level mouse and keyboard hook is the one to add.
 #[cfg(not(target_os = "linux"))]
+#[allow(dead_code)] // nothing makes an event here, the recorder's handling of them is shared
 enum InputEvent {
     Button { pressed: bool, t_ns: i64 },
     Key { code: u32, pressed: bool, t_ns: i64 },
@@ -506,6 +517,17 @@ fn run(
             return Err(format!("{} sent no frame in 15 s", source.name()));
         }
         thread::sleep(Duration::from_millis(5));
+    }
+    if options.countdown_secs > 0 {
+        shared.set(Phase::Armed);
+        while !shared.commit.load(Relaxed) {
+            if shared.aborted() || shared.stopping() {
+                return Ok(None);
+            }
+            // Keeps the newest picture: the first one recorded must not show the countdown.
+            source.latest(&mut frame)?;
+            thread::sleep(Duration::from_millis(5));
+        }
     }
     let (width, height, format) = (frame.width, frame.height, frame.format);
     let frame_bytes = width as usize * height as usize * 4;
@@ -815,7 +837,7 @@ mod tests {
             let args = strings(&["-f", "matroska", "-i", "-", "-f", "null", "-"]);
             ffmpeg::Child::spawn(&args, Stdio::piped(), &dir.join("w.log")).unwrap()
         };
-        let shared = Shared { phase: AtomicU8::new(0), stop: AtomicBool::new(false), abort: AtomicBool::new(false), paused: AtomicBool::new(false), elapsed_ms: AtomicU64::new(0) };
+        let shared = Shared { phase: AtomicU8::new(0), stop: AtomicBool::new(false), abort: AtomicBool::new(false), paused: AtomicBool::new(false), commit: AtomicBool::new(false), elapsed_ms: AtomicU64::new(0) };
         fs::write(dir.join("some.mkv"), b"x").unwrap();
         assert_eq!(drain(wedged(), &dir.join("some.mkv"), Duration::from_millis(200), &shared), Ok(Some(())));
         assert!(drain(wedged(), &dir.join("none.mkv"), Duration::from_millis(200), &shared).is_err());

@@ -77,6 +77,10 @@ pub const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
 pub const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);
 pub const REC_BADGE_BG: Rgba = alpha(0x000000, 0.78);
 pub const RECORD_FRAME_CONTRAST: Rgba = alpha(0x000000, 0.55);
+pub const COUNTDOWN_BG: Rgba = alpha(0x000000, 0.55);
+pub const COUNTDOWN_NUMBER: u32 = ACCENT;
+pub const KEYSTROKE_BG: Rgba = alpha(0x000000, 0.69);
+pub const KEYSTROKE_TEXT: u32 = 0xFFFFFF;
 
 // Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
 pub const ACCENT_LIGHTER: u32 = 0xE0C1F0;

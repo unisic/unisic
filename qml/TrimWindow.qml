@@ -1565,6 +1565,11 @@ Window {
                             accessibleName: qsTr("Clip name")
                             accessibleDescription: qsTr("Becomes the file name, next to the recording.")
                             onEdited: (t) => trimWindow.clipName = t
+                            // Escape drops the field's focus onto the window; give the shortcuts their scope back.
+                            onInputActiveFocusChanged: if (!inputActiveFocus) Qt.callLater(() => {
+                                if (trimWindow.activeFocusItem === trimWindow.contentItem)
+                                    keys.forceActiveFocus()
+                            })
                         }
                     }
 

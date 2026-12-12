@@ -1267,6 +1267,14 @@ void UploadManager::httpUpload(const QJsonObject &dest, const QByteArray &data,
 {
     QNetworkRequest req{QUrl(requestUrlWithFileName(
         dest.value(QStringLiteral("requestUrl")).toString(), fileName))};
+    // An imported destination must not reach file:// and friends: QNetworkAccessManager
+    // would PUT the body into a local file (curlUpload pins --proto for the same reason).
+    const QString scheme = req.url().scheme();
+    if (scheme.compare(QLatin1String("http"), Qt::CaseInsensitive) != 0
+        && scheme.compare(QLatin1String("https"), Qt::CaseInsensitive) != 0) {
+        cb({}, {}, tr("Only http and https addresses can be used here"));
+        return;
+    }
     // Stall protection, the http twin of curlUpload's --speed-time 60: a server
     // that accepts the connection and then goes quiet would otherwise hold the
     // QNetworkReply, the busy state and (for the server editor's Test upload)
@@ -1307,6 +1315,11 @@ void UploadManager::httpUpload(const QJsonObject &dest, const QByteArray &data,
         // bytes in memory even for a file source.
         QByteArray bytes = data;
         if (src) {
+            // readAll + base64 on the GUI thread holds ~3.7x the file in RAM.
+            if (src->size() > 64 * 1024 * 1024) {
+                cb({}, {}, tr("%1 is too large for a JSON-body server").arg(fileName));
+                return;
+            }
             if (!src->seek(0)) {
                 cb({}, {}, tr("Cannot read %1").arg(fileName));
                 return;

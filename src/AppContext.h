@@ -373,6 +373,7 @@ public:
     // Lays an editor out as panels and as floating pills and checks neither
     // covers the fitted image or spills the text tool's options.
     Q_INVOKABLE void devTestEditorLayouts();
+    Q_INVOKABLE void devTestEditorFullScreen();
     Q_INVOKABLE void devTestEditorChrome();
     Q_INVOKABLE void devTestShapeGroups();
     // Right click on a shape in a real editor opens its menu (see shapeMenuCheck).
@@ -390,6 +391,7 @@ public:
     Q_INVOKABLE void devTestEditFromHistory();
     Q_INVOKABLE void devTestHistoryDrag();
     Q_INVOKABLE void devTestNotificationDrag();
+    Q_INVOKABLE void devTestEditorDrag();
     Q_INVOKABLE void devTestHistoryFilter();
     Q_INVOKABLE void devTestCaptureStats();
     Q_INVOKABLE void devTestImgurSetup();
@@ -445,6 +447,9 @@ public:
     Q_INVOKABLE void devTestShapeEdit();
     Q_INVOKABLE void devTestMagnify();
     Q_INVOKABLE void devTestSpotlight();
+    Q_INVOKABLE void devTestStepPointer();
+    Q_INVOKABLE void devTestUnderline();
+    Q_INVOKABLE void devTestReadText();
     Q_INVOKABLE void devTestImageTransform();
     Q_INVOKABLE void devTestCutOut();
     Q_INVOKABLE void devTestStickers();
@@ -847,7 +852,8 @@ public:
     // historyId: the entry this capture already owns, so the upload URL updates
     // it instead of adding a second tile (0 = no entry yet).
     void uploadImage(const QImage &img, UploadDone done, quint64 historyId = 0);
-    void openEditor(const QImage &img, const QString &overwritePath = {}, quint64 historyId = 0);
+    void openEditor(const QImage &img, const QString &overwritePath = {}, quint64 historyId = 0,
+                    bool pickText = false);
     // Floating, pinnable, translucent preview of a capture. Returns false when
     // the window could not be created. `sourcePath` is the file the image came
     // from (history); the preview then offers edit/copy/upload/OCR on it.
@@ -1040,6 +1046,12 @@ private:
     // stands in for: one entry per OverlayController purpose, and a toolbar that
     // stays on the mock screen in every configured position.
     QString overlayPreviewCheck();
+    // Read text (#159): the overlay's button arms the text pick only with a
+    // selection, and the shot opens the editor in it with no after-capture action.
+    QString readTextCheck();
+    // Underline highlight through the editor's own glyph request (OCR on a
+    // worker), not injected boxes. Async: done gets the PASS/FAIL line.
+    void underlineCheck(std::function<void(const QString &)> done);
     // History search/filter model: seeds three entries covering every filter
     // dimension, asserts each filter, then removes them again.
     QString historyFilterCheck();
@@ -1138,6 +1150,7 @@ private:
     QString desktopShortcutsCheck();
     QString scrollStitchCheck() const;
     QString scrollHandoffCheck();
+    void editorDragCheck(std::function<void(const QString &)> done);
     // Idle gate for the automatic post-update restart: empty = safe to
     // restart, else a comma-joined list of what blocks it (recording, open
     // editors, visible window…).
@@ -1149,6 +1162,9 @@ private:
     // forceCopy: the overlay was confirmed with Ctrl+C (Spectacle semantics) -
     // copy to the clipboard even when auto-copy is off.
     void finishCapture(const QImage &img, bool inhibited, bool forceCopy = false);
+    // What the region overlay's confirm hands on: the editor's text pick for
+    // Read text (#159), else the after-capture actions; a null image cancels.
+    void deliverOverlayShot(const QImage &img, bool inhibited);
     // Shared player behind playCaptureSound/playRecordingSound: resolves a
     // bundled or user sound id and spawns pw-play/paplay/aplay.
     void playSoundId(const QString &id);
@@ -1237,7 +1253,7 @@ private:
     // frame only; the GNOME helper keeps its capped disc.
     void showRecordBorder(QRect physRegion, QScreen *screen, int countdown = 0,
                           bool countdownOnly = false,
-                          const QSize &countdownRef = QSize());
+                          const QSize &countdownRef = QSize(), bool badgeOnly = false);
     // Update the live frame's countdown number (in-process window via property,
     // XWayland helper via its stdin). 0 clears it as recording begins.
     void setRecordBorderCountdown(int n);
@@ -1436,8 +1452,12 @@ private:
     // session starts, and the window must stay out of the region (and out of
     // every slice) until endScrollIsolation().
     bool m_scrollHoldsWindow = false;
+    // Same for a running recording: a screenshot ending mid-recording must not
+    // show the window the recording started without. Cleared by converting/failed.
+    bool m_recordHoldsWindow = false;
     QString m_forceBlurWarning;     // noteForceBlur() -> warnForceBlur()
     bool m_forceBlurWarned = false; // once per session is enough
+    bool m_forceBlurChecked = false; // noteForceBlur() asks KWin once per session
     // The card currently shown as a settings preview. QPointer: the notifier (or
     // the helper's process exit) owns and destroys it whenever it closes itself.
     QPointer<CaptureNotification> m_previewNotif;

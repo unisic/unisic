@@ -32,7 +32,8 @@ namespace {
 struct OcrResult { QString text; QString error; };
 struct OcrBoxResult { QVector<OcrWord> words; QString error; };
 
-// PaddleOCR, when it is the engine. false means Tesseract reads instead: no
+// PaddleOCR, when it is the engine or Windows OCR's second reader. false means
+// Tesseract reads instead: no
 // runtime, a model file missing, or a run failed.
 bool runPaddle(const PaddleOcr::Setup &s, const QImage &img, const std::atomic_bool &cancelled,
                QVector<OcrWord> *words, QString *text, QString *whyOut)
@@ -280,22 +281,31 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
         return r;
     if (engine == QLatin1String("windows")) {
         QString why;
-        if (WindowsOcr::recognize(img, *cancelled, &r.words, nullptr, &why))
-            return r;
+        if (WindowsOcr::recognize(img, *cancelled, &r.words, nullptr, &why)) {
+            if (!r.words.isEmpty())
+                return r;
+        } else if (!cancelled->load()) {
+            qWarning("OCR: Windows OCR cannot run (%s), trying PaddleOCR", qUtf8Printable(why));
+            failed = engineFailed("Windows OCR", why);
+        }
         r.words.clear();
         if (cancelled->load())
             return r;
-        qWarning("OCR: Windows OCR cannot run (%s), using Tesseract", qUtf8Printable(why));
-        failed = engineFailed("Windows OCR", why);
     }
-    if (engine == QLatin1String("paddle")) {
+    // On Windows PaddleOCR is the second reader: after a Windows OCR failure,
+    // or when it found nothing (see runOcr).
+    if (engine == QLatin1String("paddle") || engine == QLatin1String("windows")) {
         QString why;
-        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr, &why))
+        // After Windows OCR an empty read goes on to Tesseract, like Windows
+        // OCR's own empty read; as the chosen engine an empty read is the answer.
+        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr, &why)
+            && (engine == QLatin1String("paddle") || !r.words.isEmpty()))
             return r;
         r.words.clear();
         if (cancelled->load())
             return r;
-        failed = engineFailed("PaddleOCR", why);
+        if (failed.isEmpty() && engine == QLatin1String("paddle"))
+            failed = engineFailed("PaddleOCR", why);
     }
     // Auto-language: detect the script (OSD) and narrow to its langpacks - far
     // more accurate than loading every installed pack at once. Empty result
@@ -410,20 +420,31 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
     // (it picks Tesseract langpacks), so the Windows engine skips it.
     if (engine == QLatin1String("windows")) {
         QString why;
-        if (WindowsOcr::recognize(img, *cancelled, nullptr, &r.text, &why))
-            return r;
+        if (WindowsOcr::recognize(img, *cancelled, nullptr, &r.text, &why)) {
+            if (!r.text.isEmpty())
+                return r;
+        } else if (!cancelled->load()) {
+            qWarning("OCR: Windows OCR cannot run (%s), trying PaddleOCR", qUtf8Printable(why));
+            failed = engineFailed("Windows OCR", why);
+        }
+        r.text.clear();
         if (cancelled->load())
             return r;
-        qWarning("OCR: Windows OCR cannot run (%s), using Tesseract", qUtf8Printable(why));
-        failed = engineFailed("Windows OCR", why);
     }
-    if (engine == QLatin1String("paddle")) {
+    // Windows OCR that failed or read nothing (screen fonts it does not know,
+    // text it does not see as text) gets a second reader before Tesseract.
+    if (engine == QLatin1String("paddle") || engine == QLatin1String("windows")) {
         QString why;
-        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text, &why))
+        // After Windows OCR an empty read goes on to Tesseract, like Windows
+        // OCR's own empty read; as the chosen engine an empty read is the answer.
+        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text, &why)
+            && (engine == QLatin1String("paddle") || !r.text.isEmpty()))
             return r;
+        r.text.clear();
         if (cancelled->load())
             return r;
-        failed = engineFailed("PaddleOCR", why);
+        if (failed.isEmpty() && engine == QLatin1String("paddle"))
+            failed = engineFailed("PaddleOCR", why);
     }
     // Auto-language: narrow to the detected script's langpacks (see runOcrBoxes).
     if (autoScript) {

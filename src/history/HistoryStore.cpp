@@ -450,7 +450,8 @@ void HistoryStore::refreshEntry(const QString &filePath, const QImage &img)
             if (!oldThumb.isEmpty())
                 QFile::remove(oldThumb);
         }
-        emit dataChanged(index(i), index(i), {ThumbnailRole});
+        m_dimCache.remove(filePath);
+        emit dataChanged(index(i), index(i), {ThumbnailRole, DimensionsRole, SizeTextRole});
         persist();
         return;
     }

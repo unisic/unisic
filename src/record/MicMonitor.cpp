@@ -101,8 +101,17 @@ void MicMonitor::stop()
         return;
     m_proc = nullptr;
     proc->disconnect(this);
-    proc->kill();
-    proc->waitForFinished(1000);
-    proc->deleteLater();
+    // No wait on the GUI thread: the process is reaped when it reports its
+    // exit. Still parented to this, so a quit before that kills it in ~QProcess.
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    } else {
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart)
+                proc->deleteLater();
+        });
+        proc->kill();
+    }
     emit runningChanged();
 }

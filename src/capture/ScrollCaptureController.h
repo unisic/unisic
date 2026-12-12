@@ -86,6 +86,7 @@ private:
     void openPortalSession();
     void openX11Session();
     void wireGrabber(IScreenGrabber *grabber);
+    void failStart();
     void createOverlayWindow();
     void startHelper();
     void pushHelperState();

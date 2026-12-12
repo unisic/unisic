@@ -250,7 +250,8 @@ void ScrollCaptureController::openGrabber()
                 auto *pw = new PipeWireGrabber(this);
                 m_grabber = pw;
                 wireGrabber(pw);
-                pw->start(-1, nodeId, 30, false);
+                if (!pw->start(-1, nodeId, 30, false))
+                    failStart();
             });
             connect(stream, &KWinScreencastStream::failed, this, [this](const QString &) {
                 m_isRegionStream = false;
@@ -275,7 +276,8 @@ void ScrollCaptureController::openPortalSession()
         auto *pw = new PipeWireGrabber(this);
         m_grabber = pw;
         wireGrabber(pw);
-        pw->start(fd, nodeId, 30, false);
+        if (!pw->start(fd, nodeId, 30, false))
+            failStart();
     });
     connect(m_session, &ScreenCastSession::failed, this, [this](const QString &err) {
         qWarning() << "Scroll capture portal session failed:" << err;
@@ -295,7 +297,8 @@ void ScrollCaptureController::openX11Session()
     auto *x = new X11ShmGrabber(this);
     m_grabber = x;
     wireGrabber(x);
-    x->start(X11ShmGrabber::screenRect(m_screen), 30, false);
+    if (!x->start(X11ShmGrabber::screenRect(m_screen), 30, false))
+        failStart();
 }
 
 void ScrollCaptureController::wireGrabber(IScreenGrabber *grabber)
@@ -316,7 +319,26 @@ void ScrollCaptureController::wireGrabber(IScreenGrabber *grabber)
     connect(grabber, &IScreenGrabber::streamError, this, [this](const QString &e) {
         qWarning() << "Scroll capture grabber error:" << e;
         m_app->showToast(tr("Scrolling capture failed: %1").arg(e), true);
+        // Queued: the grabber may still be inside its own start() or callback.
+        // A dead stream keeps repeating its last frame, so no clean rows can
+        // come from under the badge: keep what was stitched, collect nothing.
+        QTimer::singleShot(0, this, [this] {
+            if (!m_active)
+                return;
+            if (m_stitcher.stitchedImage().isNull())
+                cancel();
+            else
+                completeFinish(false);
+        });
     });
+}
+
+void ScrollCaptureController::failStart()
+{
+    if (!m_active)
+        return;
+    m_app->showToast(tr("Scrolling capture failed: %1").arg(tr("could not start the screen stream")), true);
+    QTimer::singleShot(0, this, &ScrollCaptureController::cancel);
 }
 
 void ScrollCaptureController::sampleTick()

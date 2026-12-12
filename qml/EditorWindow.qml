@@ -256,6 +256,62 @@ Window {
         }
     }
 
+    // Pulling the Copy button away drags the picture into another app (#151):
+    // the same picture Copy would put on the clipboard, handed over as a file.
+    // The payload is asked for here, once the gesture is a drag; an edited
+    // picture is encoded on a worker first, so the drag starts when
+    // dragUriReady lands, if the button is still held. Drag.active is set
+    // imperatively, so it is cleared first: a finished drag can leave it true,
+    // and true -> true starts nothing.
+    property bool _dragOutPending: false
+    function dragOut() {
+        commitPendingText()
+        _dragOutPending = true
+        const uri = editorSession.dragUri()
+        if (uri !== "")
+            startDragOut(uri)
+    }
+    function startDragOut(uri) {
+        if (!_dragOutPending || uri === "")
+            return
+        _dragOutPending = false
+        dragOutProxy.Drag.mimeData = { "text/uri-list": uri }
+        dragOutProxy.Drag.active = false
+        dragOutProxy.Drag.active = true
+    }
+    Connections {
+        target: editorSession
+        function onDragUriReady(uri) { editorWindow.startDragOut(uri) }
+    }
+    Item {
+        id: dragOutProxy
+        width: 1; height: 1
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+    }
+    // Steals the press from the button's MouseArea once it moves past the drag
+    // threshold, so a plain click still copies and a drag never does.
+    component DragOutHandler: DragHandler {
+        target: null
+        acceptedButtons: Qt.LeftButton
+        onActiveChanged: if (active) editorWindow.dragOut(); else editorWindow._dragOutPending = false
+    }
+
+    // F11 toggles full screen (#154), back to maximized when it came from there.
+    // Straight from full screen to maximized, KWin ends the window normal
+    // (measured: Maximized, then Windowed); leaving full screen first does not.
+    property bool _wasMaximized: false
+    function toggleFullScreen() {
+        if (visibility === Window.FullScreen) {
+            showNormal()
+            if (_wasMaximized) showMaximized()
+        } else {
+            _wasMaximized = visibility === Window.Maximized
+            showFullScreen()
+        }
+    }
+    Shortcut { sequences: ["F11"]; onActivated: editorWindow.toggleFullScreen() }
+
     // Same, for the box being replaced by a NEW one. A bubble already holds every
     // keystroke (previewCalloutText), so its box needs no commit - and committing
     // it here would write those words into whatever the canvas selected on the
@@ -506,6 +562,7 @@ Window {
     // lock is on; scaleImage() owns the caps, and a refusal keeps the dialog
     // open with the limits spelled out.
     Popup {
+        enter: UPopupEnter {}
         id: resizeDialog
         property bool keepAspect: true
         property bool refused: false
@@ -1227,9 +1284,28 @@ Window {
                             text: editorSession.statusText !== "" ? editorSession.statusText
                                   : editorWindow.dirty ? qsTr("Unsaved changes")
                                   : editorWindow.statusLine
-                            color: Theme.textSecondary
+                            color: Qt.tint(Theme.textSecondary,
+                                           Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, flash))
                             font.pixelSize: Theme.fontS
                             font.weight: Font.DemiBold
+                            // A finished save, copy or upload lights the line in the
+                            // accent and lets it settle back, so a copy or save is
+                            // noticed without reading the line. ~0.9 s per export, then idles.
+                            property real flash: 0
+                            NumberAnimation on flash {
+                                id: exportFlash
+                                running: false
+                                from: 1; to: 0
+                                duration: 900
+                                easing.type: Easing.InQuad
+                            }
+                            Connections {
+                                target: editorSession
+                                function onStatusTextChanged() {
+                                    if (editorSession.statusText !== "" && editorSession.statusExported)
+                                        exportFlash.restart()
+                                }
+                            }
                         }
                     }
                 }
@@ -1567,6 +1643,7 @@ Window {
                         variant: "outline"
                         iconName: "line-copy"; text: qsTr("Copy")
                         onClicked: { editorWindow.commitPendingText(); editorSession.copyToClipboard() }
+                        DragOutHandler {}
                     }
                     ToolChip {
                         visible: rightCluster.floating
@@ -1579,6 +1656,7 @@ Window {
                         label: qsTr("Copy")
                         shortcut: "Ctrl+C"
                         onClicked: { editorWindow.commitPendingText(); editorSession.copyToClipboard() }
+                        DragOutHandler {}
                     }
                     USplitMenuButton {
                         visible: !rightCluster.floating

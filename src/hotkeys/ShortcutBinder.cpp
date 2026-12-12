@@ -136,7 +136,18 @@ QString cosmicStripOurs(QString text)
 {
     static const QRegularExpression re(
         QStringLiteral(R"(\([^()]*\)\s*:\s*Spawn\(\s*"[^"]*--hotkey[^"]*"\s*\)\s*,?)"));
-    text.remove(re);
+    QString out;
+    int pos = 0;
+    auto it = re.globalMatch(text);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        if (!isOurCommand(m.captured()))
+            continue;
+        out += text.mid(pos, m.capturedStart() - pos);
+        pos = m.capturedEnd();
+    }
+    out += text.mid(pos);
+    text = out;
     // Collapse the blank lines the removals leave behind.
     static const QRegularExpression blanks(QStringLiteral(R"(\n[ \t]*\n([ \t]*\n)+)"));
     text.replace(blanks, QStringLiteral("\n\n"));
@@ -148,8 +159,13 @@ Result cosmicInstall(const QList<Binding> &bindings)
     Result r;
     QString text;
     QFile in(cosmicCustomPath());
-    if (in.exists() && in.open(QIODevice::ReadOnly))
+    if (in.exists()) {
+        if (!in.open(QIODevice::ReadOnly)) {
+            r.error = QStringLiteral("Could not read %1").arg(cosmicCustomPath());
+            return r;
+        }
         text = QString::fromUtf8(in.readAll());
+    }
     // Closed before the QSaveFile below renames over it: Windows refuses to
     // replace a file that still has an open handle.
     in.close();
@@ -614,8 +630,13 @@ Result singularityInstall(const QList<Binding> &bindings)
     Result r;
     QString text;
     QFile in(labwcRcPath());
-    if (in.exists() && in.open(QIODevice::ReadOnly))
+    if (in.exists()) {
+        if (!in.open(QIODevice::ReadOnly)) {
+            r.error = QStringLiteral("Could not read %1").arg(labwcRcPath());
+            return r;
+        }
         text = QString::fromUtf8(in.readAll());
+    }
     // Closed before the QSaveFile below renames over it: Windows refuses to
     // replace a file that still has an open handle.
     in.close();

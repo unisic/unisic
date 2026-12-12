@@ -60,14 +60,18 @@ public:
     // profile languages, and when none of them has OCR installed that run falls
     // back to Tesseract with them.
     void setEngine(const QString &id) { m_engine = id; }
-    // Where a "paddle" run gets the loaded runtime and the model files from
-    // (BackgroundRemover::ocrSetup()). Asked on the GUI thread, once per run.
+    // Where a "paddle" run, or a "windows" one that may fall back to PaddleOCR,
+    // gets the loaded runtime and the model files from
+    // (BackgroundRemover::ocrSetup()). Asked on the GUI thread, once per run;
+    // the first ask loads ONNX Runtime, once per session.
     void setPaddleSetup(std::function<PaddleOcr::Setup()> f) { m_paddleSetup = std::move(f); }
 
 private:
     PaddleOcr::Setup paddleSetup(const QString &engine) const
     {
-        return engine == QLatin1String("paddle") && m_paddleSetup ? m_paddleSetup() : PaddleOcr::Setup{};
+        return (engine == QLatin1String("paddle") || engine == QLatin1String("windows")) && m_paddleSetup
+                   ? m_paddleSetup()
+                   : PaddleOcr::Setup{};
     }
 
     QString m_engine = QStringLiteral("tesseract");

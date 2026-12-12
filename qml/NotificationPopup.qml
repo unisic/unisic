@@ -55,7 +55,7 @@ Window {
                                          "upload", "ocr", "trim", "delete"]
     property var orderedActions: allActionIds
     readonly property bool autoHidePaused: autoHideSec > 0
-                                           && (hover.hovered || hoverGraceActive || dragging || menuOpen)
+                                           && (hover.hovered || hoverGraceActive || dragging || menuOpen || notif.uploading)
 
     // Filter unknown/duplicate ids from imported or hand-edited settings, then
     // append actions introduced by a newer build. An old config can therefore
@@ -85,7 +85,7 @@ Window {
 
     function syncAutoHide() {
         const shouldRun = autoHideSec > 0 && !hover.hovered
-                          && !hoverGraceActive && !dragging && !menuOpen
+                          && !hoverGraceActive && !dragging && !menuOpen && !notif.uploading
         if (shouldRun === dismissTimer.running)
             return
 
@@ -110,6 +110,7 @@ Window {
     Connections {
         target: notif
         function onMenuClosed() { popup.menuOpen = false }
+        function onStateChanged() { popup.syncAutoHide() }
     }
     Component.onCompleted: {
         if (["casual", "compact", "small", "minimal", "thumbnail"].indexOf(popupStyle) >= 0)

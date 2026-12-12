@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest for the Microsoft Store build, filled in by pack-msix.ps1.
+  @IDENTITY_NAME@, @PUBLISHER@ and @PUBLISHER_DISPLAY_NAME@ must be the values
+  Partner Center shows under Product identity once the name is reserved: the
+  Store refuses a package whose identity differs. @VERSION@ is the project()
+  version plus ".0"; the Store reserves the fourth part and needs it 0.
+  Full trust (Desktop Bridge): the same exe and folder as the portable zip,
+  read-only under WindowsApps, with HKCU and new AppData files virtualized,
+  which is why autostart is the startup task below and not the Run value.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 uap10 desktop rescap">
+
+  <Identity Name="@IDENTITY_NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Unisic</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY_NAME@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <!-- 19041 (Windows 10 2004): the first with process loopback, which
+       recording one application's sound needs (AudioCapture_win.cpp). -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <!-- English only: every language listed here needs its own Store listing.
+       The app still follows the Windows language at runtime. -->
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Unisic" Executable="bin\unisic.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Unisic" Description="Screenshots, annotation and screen recording"
+                          BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- "unisic" from a terminal or a script with the usual capture
+             flags, as the portable build is used. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="bin\unisic.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="unisic.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+        <!-- "Start at login" (src/platform/StoreStartup_win.cpp, same TaskId).
+             Off until the user turns it on, as in every other build, and
+             starting in the tray like the Run value does. -->
+        <uap5:Extension Category="windows.startupTask" Executable="bin\unisic.exe"
+                        EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--tray-only">
+          <uap5:StartupTask TaskId="UnisicStartup" Enabled="false" DisplayName="Unisic" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Recording with the microphone on. -->
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

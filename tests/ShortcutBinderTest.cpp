@@ -158,6 +158,15 @@ private slots:
         QVERIFY(text.contains(QStringLiteral("System(Terminal)")));
         QVERIFY(!text.contains(QStringLiteral("--hotkey")));
     }
+    void cosmicKeepsForeignHotkeyEntries()
+    {
+        seedCosmic(QStringLiteral(
+            "{\n    (modifiers: [Super], key: \"y\"): Spawn(\"other-app --hotkey x\"),\n}\n"));
+        QVERIFY(install(Backend::Cosmic, sample()).ok);
+        QVERIFY(readCosmic().contains(QStringLiteral("other-app --hotkey x")));
+        QVERIFY(remove(Backend::Cosmic).ok);
+        QVERIFY(readCosmic().contains(QStringLiteral("other-app --hotkey x")));
+    }
     void cosmicSkipsUnmappableButWritesRest()
     {
         QList<Binding> b = {

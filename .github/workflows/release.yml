@@ -241,6 +241,90 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh release upload "v${VERSION}" dist/*.zip dist/*-setup.exe --clobber
 
+  store-submit:
+    name: Submit the MSIX to the Microsoft Store
+    # After `release`, so the Store never gets a version the release job
+    # refused. A red run here leaves the release as it is: upload the
+    # windows-msix artifact in Partner Center by hand.
+    #
+    # Needs the repository secrets MSSTORE_TENANT_ID, MSSTORE_SELLER_ID,
+    # MSSTORE_CLIENT_ID and MSSTORE_CLIENT_SECRET (a Microsoft Entra app with
+    # the Manager role in Partner Center) and the variables MSSTORE_PRODUCT_ID,
+    # MSSTORE_IDENTITY_NAME, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY_NAME
+    # (docs/dev/packaging.md). Without all of them the job says so and passes,
+    # so a fork's release is not red. Microsoft's certification still decides
+    # when the update goes live.
+    needs:
+      - check
+      - release
+      - windows
+    if: ${{ needs.check.outputs.should_release == 'true' }}
+    runs-on: windows-latest
+    # Read-only token: this job writes nothing to the repository, and the
+    # Partner Center Manager credential below must not sit next to a
+    # contents-write token. The secrets themselves reach only the Submit step;
+    # the gate sees whether they are set, not their values.
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+      IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+      PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+      PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
+      TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID != '' && 'set' || '' }}
+      SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID != '' && 'set' || '' }}
+      CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID != '' && 'set' || '' }}
+      CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET != '' && 'set' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Store has one channel, so it gets stable versions only: the same
+      # test the release job uses to mark a pre-release. The three identity
+      # variables are checked because without any of them windows.yml packed
+      # its test identity, which the Store refuses.
+      - name: Decide whether to submit
+        id: gate
+        shell: pwsh
+        run: |
+          $dev = Select-String -Path resources/app.unisic.Unisic.metainfo.xml -Quiet `
+              -Pattern "<release version=`"$([regex]::Escape($env:VERSION))`"[^>]*type=`"development`""
+          $missing = 'PRODUCT_ID', 'IDENTITY_NAME', 'PUBLISHER', 'PUBLISHER_DISPLAY_NAME',
+                     'TENANT_ID', 'SELLER_ID', 'CLIENT_ID', 'CLIENT_SECRET' |
+              Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+          if ($env:VERSION -match '[a-zA-Z]' -or $dev) {
+            Write-Host "::notice::$($env:VERSION) is a pre-release, not submitted to the Store"
+          } elseif ($missing) {
+            Write-Host "::warning::Not submitted to the Store, not configured: $($missing -join ', ')"
+          } else {
+            "submit=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: actions/download-artifact@v4
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+        with:
+          name: windows-msix
+          path: msix
+
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+
+      - name: Submit
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+        run: |
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
+              --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw "msstore reconfigure exited with $LASTEXITCODE" }
+          $msix = (Get-ChildItem msix\*.msix).FullName
+          msstore publish $msix -id $env:PRODUCT_ID
+          if ($LASTEXITCODE -ne 0) { throw "msstore publish exited with $LASTEXITCODE" }
+
   obs:
     name: Trigger OBS rebuild
     # needs `release` so the v<version> tag exists when OBS's obs_scm service

@@ -500,6 +500,9 @@ void BackgroundRemover::probe()
     if (m_rt)
         return;
     QList<std::pair<QString, int>> candidates{
+        // Windows: the copy deploy.sh bundles, by full path, so a system-wide
+        // onnxruntime.dll (newer Windows 11 builds carry one) is never picked up.
+        {QCoreApplication::applicationDirPath() + QLatin1String("/onnxruntime.dll"), -1},
         {runtimeDir() + QLatin1Char('/') + QLatin1String(kRuntimeFile), -1},
         {QCoreApplication::applicationDirPath() + QLatin1String("/../lib/") + QLatin1String(kRuntimeFile), -1},
         {QStringLiteral("onnxruntime"), 1}};
@@ -782,14 +785,14 @@ void BackgroundRemover::deleteDownloads()
 
 bool BackgroundRemover::ocrUsable() const
 {
-    return available() && !PaddleOcr::detPath().isEmpty() && !PaddleOcr::recPath().isEmpty()
+    return ocrAvailable() && !PaddleOcr::detPath().isEmpty() && !PaddleOcr::recPath().isEmpty()
            && (!m_probed || m_rt);
 }
 
 PaddleOcr::Setup BackgroundRemover::ocrSetup()
 {
     PaddleOcr::Setup s;
-    if (!available())
+    if (!ocrAvailable())
         return s;
     if (!m_probed) {
         probe();

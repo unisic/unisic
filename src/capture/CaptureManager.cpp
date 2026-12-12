@@ -11,6 +11,7 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDebug>
+#include <QTimer>
 #include <memory>
 
 // Host apps have no sandbox identity: xdg-desktop-portal resolves the app id
@@ -125,6 +126,12 @@ static QString screenLabel(const CaptureManager::ScreenGeom &s)
     return QStringLiteral("%1 geometry=%2 dpr=%3")
         .arg(s.name, QStringLiteral("%1,%2 %3x%4").arg(g.x()).arg(g.y()).arg(g.width()).arg(g.height()))
         .arg(s.dpr);
+}
+
+void CaptureManager::noteKWinDenied()
+{
+    m_kwinDenied = true;
+    QTimer::singleShot(15000, this, [this] { m_kwinDenied = false; });
 }
 
 CaptureManager::CaptureManager(Settings *settings, QObject *parent)
@@ -304,7 +311,7 @@ void CaptureManager::captureWorkspace(Callback cb)
                 if (!err.isEmpty()) {
                     qWarning() << "KWin capture failed, falling back to portal:" << err;
                     if (isKWinAuthError(err))
-                        m_kwinDenied = true;
+                        noteKWinDenied();
                     const QString kerr = QStringLiteral("KWin: %1").arg(err);
                     portalFallback([cb, kerr](const QImage &img, const QString &portalErr) {
                         // Bare "cancelled" must survive uncombined for the toast suppression.
@@ -334,7 +341,7 @@ void CaptureManager::captureScreen(QScreen *screen, Callback cb)
                 if (!err.isEmpty()) {
                     qWarning() << "KWin screen capture failed, falling back to portal:" << err;
                     if (isKWinAuthError(err))
-                        m_kwinDenied = true;
+                        noteKWinDenied();
                     const QString kerr = QStringLiteral("KWin: %1").arg(err);
                     portalFallback([cb, kerr, g](const QImage &img, const QString &portalErr) {
                         // Bare "cancelled" must survive uncombined for the toast suppression.
@@ -363,7 +370,7 @@ void CaptureManager::captureActiveScreen(QScreen *cursorScreenHint, Callback cb)
                 if (!err.isEmpty()) {
                     qWarning() << "KWin active-screen capture failed, falling back to portal:" << err;
                     if (isKWinAuthError(err))
-                        m_kwinDenied = true;
+                        noteKWinDenied();
                     const QString kerr = QStringLiteral("KWin: %1").arg(err);
                     portalFallback([cb, kerr, g](const QImage &img, const QString &portalErr) {
                         // Bare "cancelled" must survive uncombined for the toast suppression.
@@ -516,7 +523,7 @@ void CaptureManager::kwinScreensSerial(QVector<QPointer<QScreen>> screens, int i
             if (!err.isEmpty()) {
                 qWarning() << "KWin captureScreen failed, portal fallback:" << err;
                 if (isKWinAuthError(err))
-                    m_kwinDenied = true;
+                    noteKWinDenied();
                 portalAllScreens(screens, std::move(cb), QStringLiteral("KWin: %1").arg(err));
                 return;
             }
@@ -609,7 +616,7 @@ void CaptureManager::captureActiveWindow(Callback cb)
                 if (!err.isEmpty()) {
                     qWarning() << "KWin captureActiveWindow failed, portal interactive fallback:" << err;
                     if (isKWinAuthError(err))
-                        m_kwinDenied = true;
+                        noteKWinDenied();
                     portalInteractive(QStringLiteral("KWin: %1").arg(err));
                     return;
                 }

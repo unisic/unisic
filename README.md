@@ -6,7 +6,7 @@
 
 ### Most snipping tools stop at a screenshot.<br />Unisic is everything that should happen after.
 
-Draw on the selection before the shot is taken · polish it in the editor · record the same region as a GIF or video · read the text out of the pixels · paste the link. On Wayland, silently, with zero telemetry.
+Draw on the selection before the shot is taken · polish it in the editor · record the same region as a GIF or video · read the text out of the pixels · paste the link. On Wayland, X11 and Windows, with zero telemetry.
 
 **[unisic.app](https://unisic.app)** · **[Documentation](https://unisic.app/docs)** · **[Discord](https://discord.gg/U2Eyw6xQBz)**
 
@@ -14,6 +14,7 @@ Draw on the selection before the shot is taken · polish it in the editor · rec
 
 <p>
   <img alt="Linux Wayland and X11" src="https://img.shields.io/badge/Linux-Wayland_%2B_X11-000?style=for-the-badge&color=433D8B">
+  <a href="https://apps.microsoft.com/detail/9P0CQJRCG99P"><img alt="Windows 11, Microsoft Store" src="https://img.shields.io/badge/Windows_11-Microsoft_Store-000?style=for-the-badge&color=433D8B"></a>
   <a href="https://github.com/unisic/unisic/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/unisic/unisic?include_prereleases&style=for-the-badge&label=release&color=433D8B"></a>
   <a href="https://github.com/unisic/unisic/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/unisic/unisic/total?style=for-the-badge&color=433D8B"></a>
   <img alt="License" src="https://img.shields.io/badge/license-GPLv3-000?style=for-the-badge&color=433D8B">
@@ -69,20 +70,22 @@ Prefer to do it by hand? Take the AppImage or a package from the **[latest relea
 Change them in Settings → Hotkeys. The same actions run from a terminal or a compositor keybind: `unisic --region`, `--fullscreen`, `--window`, `--scroll`, `--gif` (all options in `unisic --help` and the [CLI docs](https://unisic.app/docs/configuration#command-line-interface)).
 
 <details>
-<summary><b>X11 (best effort)</b></summary>
+<summary><b>X11</b></summary>
 
 <br />
 
-Screenshots, the editor, OCR, history and uploads work as on Wayland. Recording grabs frames from the X server, so it works even without a portal, and hotkeys use `XGrabKey`. Recording a single **window** needs Wayland (the window picker comes from the portal); record the screen or a region instead. Daily use is on Wayland and X11 was checked once on one desktop, so please [report](https://github.com/unisic/unisic/issues) what breaks, with your desktop and window manager.
+Screenshots, the editor, OCR, history and uploads work as on Wayland. Recording grabs frames from the X server, so it works even without a portal, and hotkeys use `XGrabKey`. Recording a single **window** needs Wayland (the window picker comes from the portal); record the screen or a region instead.
 
 </details>
 
 <details>
-<summary><b>Windows (experimental)</b></summary>
+<summary><b>Windows</b></summary>
 
 <br />
 
 The Windows port is written entirely by AI. The author will not touch the code it takes to port Unisic to a system this poorly thought out, so everything Windows-specific, from the capture and recording paths to the installer and the CI that tests it, was written by an AI model and checked by running it, not written by hand.
+
+Install it from the [Microsoft Store](https://apps.microsoft.com/detail/9P0CQJRCG99P), which keeps it updated, or take the setup wizard or the ZIP from the [latest release](https://github.com/unisic/unisic/releases/latest).
 
 On Windows 11, screenshots, the editor, OCR, the tray, hotkeys and recording a GIF or video of the screen or a region (with sound) work, and so does the scrolling capture. Recording a window records the area of the active window (the one you clicked last), so keep the window in place while recording. OCR uses the recognizer built into Windows, with Tesseract as the fallback. "Remove background" is not available there. Each [release](https://github.com/unisic/unisic/releases) has a setup wizard (`unisic-<version>-windows-x64-experimental-setup.exe`) and a portable zip (`Unisic-<version>-windows-x86_64-experimental.zip`, run `bin\unisic.exe`). Neither needs administrator rights, and both update themselves.
 

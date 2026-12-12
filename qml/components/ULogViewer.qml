@@ -33,6 +33,18 @@ Popup {
     // full drops its oldest line for every new one, so refreshing under a
     // reader would slide the line they are reading away from them.
     property bool following: true
+    // A model reset moves contentY; that is not the reader scrolling.
+    property bool _reloading: false
+    function _holdFollow(change) {
+        const follow = root.following
+        root._reloading = true
+        change()
+        Qt.callLater(() => {
+            if (follow) logList.positionViewAtEnd()
+            root.following = follow
+            root._reloading = false
+        })
+    }
 
     // "HH:mm:ss.zzz L ..." - the level letter is column 13 (DiagLog::record).
     function isProblem(line) {
@@ -53,7 +65,7 @@ Popup {
             return
         root.revision = rev
         const text = App.recentLog()
-        root.lines = text === "" ? [] : text.split("\n")
+        root._holdFollow(() => root.lines = text === "" ? [] : text.split("\n"))
     }
 
     onAboutToShow: { root.revision = -1; root.following = true; reload() }
@@ -62,7 +74,7 @@ Popup {
     Timer {
         interval: 1000
         repeat: true
-        running: root.visible && root.following
+        running: root.visible && root.following && root.Window.window !== null && root.Window.window.visible
         onTriggered: root.reload()
     }
 
@@ -106,7 +118,7 @@ Popup {
                     width: parent.width - problemsChip.width - countText.width - 2 * Theme.spacingS
                     iconName: "magnify"
                     placeholder: qsTr("Filter lines")
-                    onEdited: (t) => root.query = t
+                    onEdited: (t) => root._holdFollow(() => root.query = t)
                 }
                 UFilterChip {
                     id: problemsChip
@@ -114,7 +126,7 @@ Popup {
                     text: qsTr("Warnings and errors")
                     checked: root.problemsOnly
                     accessibleDescription: qsTr("Show only warning, critical and fatal lines")
-                    onClicked: root.problemsOnly = !root.problemsOnly
+                    onClicked: root._holdFollow(() => root.problemsOnly = !root.problemsOnly)
                 }
                 Text {
                     id: countText
@@ -154,8 +166,8 @@ Popup {
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Log lines")
                 ScrollBar.vertical: ScrollBar {}
-                onMovementEnded: root.following = atYEnd
-                onAtYEndChanged: if (atYEnd && !moving) root.following = true
+                // Wheel, scrollbar and middle-drag write contentY without movementEnded.
+                onContentYChanged: if (!root._reloading) root.following = atYEnd
                 Keys.onPressed: (e) => {
                     if (e.key === Qt.Key_End) { logList.positionViewAtEnd(); root.following = true; e.accepted = true }
                     else if (e.key === Qt.Key_Home) { logList.positionViewAtBeginning(); root.following = false; e.accepted = true }

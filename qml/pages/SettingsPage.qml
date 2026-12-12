@@ -56,6 +56,8 @@ Item {
     readonly property string externalUpdateHint:
         App.updater.installKind === "aur"
         ? qsTr("This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own.")
+        : App.updater.installKind === "msstore"
+        ? qsTr("Microsoft Store installs are updated by the Store - Unisic does not check on its own.")
         : qsTr("Flatpak installs are updated by Flatpak - Unisic does not check on its own.")
 
     // Read by Main.qml (window.modalOpen): drag-and-drop and Ctrl+V are off
@@ -1569,6 +1571,8 @@ Item {
                                   ? qsTr("Self-update is disabled in dev builds.")
                                   : App.updater.installKind === "flatpak"
                                     ? qsTr("Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it.")
+                                    : App.updater.installKind === "msstore"
+                                    ? page.externalUpdateHint
                                     : App.updater.installKind === "aur"
                                     ? qsTr("Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use.")
                                     : App.updater.installKind === "appimage"
@@ -2759,6 +2763,13 @@ Item {
                         id: micMonitor
                         device: App.settings.microphoneSource
                         volume: App.settings.clipMicrophoneVolume
+                    }
+                    // Closing the window to the tray hides it without hiding this item.
+                    Connections {
+                        target: micMonitorRow.Window.window
+                        function onVisibleChanged() {
+                            if (!micMonitorRow.Window.window.visible) micMonitor.stop()
+                        }
                     }
                     SettingRow {
                         id: micMonitorRow
@@ -4022,6 +4033,7 @@ Item {
                                         App.settings.captureSound = id
                                         soundCombo.ids = App.captureSoundIds()
                                         recSoundCombo.ids = App.captureSoundIds()
+                                        recStartSoundCombo.ids = App.captureSoundIds()
                                     }
                                 }
                             }
@@ -4062,6 +4074,7 @@ Item {
                                         App.settings.recordingSound = id
                                         soundCombo.ids = App.captureSoundIds()
                                         recSoundCombo.ids = App.captureSoundIds()
+                                        recStartSoundCombo.ids = App.captureSoundIds()
                                     }
                                 }
                             }
@@ -5185,6 +5198,7 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Open editor"); onClicked: App.devTestEditor() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor zoom"); onClicked: App.devTestEditorZoom() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor layouts"); onClicked: App.devTestEditorLayouts() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Editor full screen"); onClicked: App.devTestEditorFullScreen() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor chrome"); onClicked: App.devTestEditorChrome() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape groups"); onClicked: App.devTestShapeGroups() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape menu"); onClicked: App.devTestShapeMenu() }
@@ -5232,6 +5246,7 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Still GIF"); onClicked: App.devTestStaticGif() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Image conversion"); onClicked: App.devTestImageConvert() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Notification drag payload"); onClicked: App.devTestNotificationDrag() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Editor drag payload"); onClicked: App.devTestEditorDrag() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("OCR region"); onClicked: App.captureRegionOcr() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Capture sound"); onClicked: App.devTestCaptureSound() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Recording sound"); onClicked: App.devTestRecordingSound() }
@@ -5287,6 +5302,9 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape edit"); onClicked: App.devTestShapeEdit() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Magnifier"); onClicked: App.devTestMagnify() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Spotlight"); onClicked: App.devTestSpotlight() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Step pointer"); onClicked: App.devTestStepPointer() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Underline highlight"); onClicked: App.devTestUnderline() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Read text from overlay"); onClicked: App.devTestReadText() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Rotate and resize"); onClicked: App.devTestImageTransform() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Cut out a strip"); onClicked: App.devTestCutOut() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Stickers"); onClicked: App.devTestStickers() }

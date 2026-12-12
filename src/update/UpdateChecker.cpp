@@ -90,8 +90,20 @@ static QString readInstallChannel()
     return {};
 }
 
+bool UpdateChecker::runsFromStorePackage()
+{
+    // A Microsoft Store (MSIX) install runs from a package volume, which
+    // Windows always names WindowsApps (C:/Program Files/WindowsApps by
+    // default); the app execution alias resolves to the same exe.
+    static const bool store = QCoreApplication::applicationFilePath().contains(
+        QLatin1String("/WindowsApps/"), Qt::CaseInsensitive);
+    return store;
+}
+
 QString UpdateChecker::installKind() const
 {
+    if (runsFromStorePackage())
+        return QStringLiteral("msstore");
     if (qEnvironmentVariableIsSet("FLATPAK_ID"))
         return QStringLiteral("flatpak");
     if (!qEnvironmentVariable("APPIMAGE").isEmpty())
@@ -118,8 +130,12 @@ bool UpdateChecker::updatesManagedExternally() const
     // which pacman -U's the GitHub .pkg.tar.zst OVER the AUR package and
     // appends the OBS repo to pacman.conf - silently taking the install out
     // from under the helper that owns it. Never do that to an AUR user.
+    //
+    // A Microsoft Store install is the flatpak case on Windows: the package is
+    // read-only and the Store updates it.
     const QString kind = installKind();
-    return kind == QLatin1String("flatpak") || kind == QLatin1String("aur");
+    return kind == QLatin1String("flatpak") || kind == QLatin1String("aur")
+           || kind == QLatin1String("msstore");
 }
 
 QString UpdateChecker::appImageTarget() const

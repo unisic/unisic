@@ -66,7 +66,7 @@ Flow {
         interval: 3000
         repeat: true
         triggeredOnStart: true
-        running: root.visible && App.perAppAudioAvailable
+        running: root.visible && root.Window.window !== null && root.Window.window.visible && App.perAppAudioAvailable
         onTriggered: App.requestAudioApplicationNodes()
     }
 

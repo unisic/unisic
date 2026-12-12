@@ -53,6 +53,7 @@ class AnnotationCanvas : public QQuickPaintedItem
     // mode it was drawn in.
     Q_PROPERTY(int measureMode READ measureMode WRITE setMeasureMode NOTIFY measureModeChanged)
     Q_PROPERTY(int spotlightShape READ spotlightShape WRITE setSpotlightShape NOTIFY spotlightShapeChanged)
+    Q_PROPERTY(bool spotlightBlur READ spotlightBlur WRITE setSpotlightBlur NOTIFY spotlightBlurChanged)
     // What the Sticker tool stamps: "pointer" (the mouse pointer) or an emoji,
     // drawn from its bundled art (stickerArt) or, without one, the emoji font.
     Q_PROPERTY(QString sticker READ sticker WRITE setSticker NOTIFY stickerChanged)
@@ -144,8 +145,10 @@ public:
 
     // Highlighter sub-mode (Highlight tool). Freehand = translucent marker
     // stroke (follows the pen), Rect = drawn rectangular band, Text = snaps to
-    // the OCR text lines the drag crosses. Persisted via Settings/highlightMode.
-    enum HighlightMode { HlFreehand = 0, HlRect = 1, HlText = 2 };
+    // the OCR text lines the drag crosses, Underline = the same snap, drawn as
+    // a solid line under each line (kept in Annot::filled). Persisted via
+    // Settings/highlightMode.
+    enum HighlightMode { HlFreehand = 0, HlRect = 1, HlText = 2, HlUnderline = 3 };
     Q_ENUM(HighlightMode)
 
     // arrangeSelected(): where the selected shapes go in the stacking order.
@@ -187,6 +190,9 @@ public:
     void setMeasureMode(int mode);
     // Hole the next Spotlight leaves undimmed: 0 rectangle, 1 ellipse.
     int spotlightShape() const { return m_spotlightShape; }
+    // The next Spotlight also blurs the picture outside its hole.
+    bool spotlightBlur() const { return m_spotlightBlur; }
+    void setSpotlightBlur(bool on);
     void setSpotlightShape(int shape);
     QString sticker() const { return m_sticker; }
     void setSticker(const QString &sticker);
@@ -346,6 +352,7 @@ public:
     // baseKey: m_base.cacheKey() of the image that was OCR'd; boxes of a base a
     // transform has since replaced are dropped (0 = the current base).
     void setGlyphBoxes(const QVector<OcrWord> &words, qint64 baseKey = 0);
+    bool glyphBoxesReady() const { return m_glyphBoxesReady; }
     Q_INVOKABLE void nudgeSelection(qreal dx, qreal dy);
     Q_INVOKABLE void selectAll();
     // Preset the selection (image px, clamped to the image) — the overlay's
@@ -415,6 +422,9 @@ signals:
     void selectionRectChanged();
     void hoverPointChanged();
     void historyChanged();
+    // A callout's text changed while typing: the picture changed with no
+    // history entry (only the first keystroke takes one).
+    void liveTextChanged();
     void imageChanged();
     void renderScaleChanged();
     void textRequested(qreal imgX, qreal imgY);
@@ -443,6 +453,7 @@ signals:
     void highlightModeChanged();
     void measureModeChanged();
     void spotlightShapeChanged();
+    void spotlightBlurChanged();
     void stickerChanged();
     void pixelLoupeChanged();
     void pixelLoupeZoomChanged();
@@ -491,7 +502,10 @@ private:
         bool textBg = false;        // rounded box behind the text
         QColor textBgColor = QColor(0, 0, 0, 179);
         int number = 0;             // step marker
+        bool spotBlur = false;      // Spotlight: blur the picture outside the hole too
         int stepSize = 22;          // step marker badge size (independent of fontSize)
+                                    // Step: rect.bottomRight() is the tip of its pointer;
+                                    // equal to topLeft() = a plain round badge.
         // Auto-redaction (autoRedact): the detector's kind and a group shared
         // by the bars of one match (a match broken over two lines toggles as
         // one); `text` holds the matched text. `redactOff` = uncovered: an
@@ -534,6 +548,7 @@ private:
     void beginHandleDrag(int h, const QPointF &at);
 
     void pushUndo();
+    void resetGlyphBoxes();
     void drawAnnot(QPainter &p, const Annot &a) const;
     void drawCalloutText(QPainter &p, const Annot &a) const;
     // The bubble grown (never shrunk) to hold its own text, anchored on its
@@ -629,6 +644,7 @@ private:
     // a shape is selected it coalesces an undo entry, copies the props onto the
     // selected annotation and repaints. propId groups repeats for coalescing.
     void routeToSelected(int propId);
+    void syncSpotlightBlur();
     // Undo coalescing for a repeated edit of the same (shape, property) within
     // a short window — a slider drag becomes one undo entry, not dozens.
     void pushUndoCoalesced(int propId);
@@ -641,6 +657,7 @@ private:
     QImage m_base;
     QVector<Annot> m_items;
     struct Snapshot { QImage base; QVector<Annot> items; int stepCounter = 0; };
+    static void stripFxCaches(QVector<Snapshot> &stack);
     QVector<Snapshot> m_undo, m_redo;
 
     int m_tool = None;
@@ -670,6 +687,12 @@ private:
     int m_highlightMode = HlText; // see HighlightMode; text-snap by default
     int m_measureMode = 0;        // 0 distance line, 1 size box
     int m_spotlightShape = 0;     // 0 rectangle, 1 ellipse
+    bool m_spotlightBlur = false;
+    // The whole base blurred once for blurring Spotlights, keyed on its
+    // cacheKey; one base-sized image (~33 MB at 4K), dropped while no
+    // Spotlight blurs.
+    mutable QImage m_spotBlurImg;
+    mutable qint64 m_spotBlurKey = -1;
     QString m_sticker = QStringLiteral("pointer");
     // The last sticker rendered, so stamping the same one again shares its
     // pixels instead of holding another copy per annotation.
@@ -680,6 +703,7 @@ private:
     // click-select seeds the props bar from the clicked shape, and deselecting
     // must hand the user their own defaults back — not the shape's style.
     Annot m_styleBackup;
+    int m_spotShapeBackup = 0;    // m_spotlightShape before the selection seeded it
     bool m_styleBackupValid = false;
     // The current selection came from selectDrawn(), not from a click: handles
     // live, body inert (see selectDrawn). Cleared by any other selection change.
@@ -724,6 +748,7 @@ private:
     // the cursor. -1 = not currently in a Shift straight-segment.
     int m_penShiftAnchor = -1;
     DragMode m_drag = NoDrag;
+    int m_stepTailIndex = -1;     // the Step whose pointer the held press is dragging
     int m_resizeHandle = -1;
     QPointF m_dragStart;      // image coords
     QRectF m_selStart;

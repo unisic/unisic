@@ -4,6 +4,7 @@
 #include <QRect>
 #include <QVector>
 #include <functional>
+#include <utility>
 
 class QQmlEngine;
 class QQuickWindow;
@@ -78,6 +79,10 @@ public:
         m_copyRequested = false;
         return r;
     }
+    // One-shot: confirmed with the toolbar's Read text button (#159). The
+    // capture callback opens the shot in the editor's text selection instead
+    // of running the after-capture actions.
+    bool takeReadTextRequested() { return std::exchange(m_readTextRequested, false); }
 
     // Last confirmed screenshot selection in LOGICAL pixels of the named
     // screen (re-capture feature). Logical (not physical) so the rect survives
@@ -102,6 +107,7 @@ signals:
 public slots:
     void confirmFromWindow(QQuickWindow *win);   // Enter / double-click
     void confirmAndCopy(QQuickWindow *win);      // Ctrl+C: confirm + force copy
+    void confirmAndReadText(QQuickWindow *win);  // Read text button: confirm into the editor's text pick
     void startScrollCapture(QQuickWindow *win);  // Starts scrolling capture for selected region
     void cancel();                               // Esc
     // W: selects the rectangle of the window that was active when the overlay
@@ -129,6 +135,7 @@ private:
     bool m_starting = false;
     bool m_textEditing = false;
     bool m_copyRequested = false;
+    bool m_readTextRequested = false;
     int m_initialTool = 0; // optional full-screen tool mode (e.g. CLI --measure)
     int m_generation = 0; // invalidates in-flight freeze callbacks
     QRect m_lastRegionLogical;

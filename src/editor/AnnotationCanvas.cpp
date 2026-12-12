@@ -197,7 +197,7 @@ void AnnotationCanvas::setColorPicking(bool on)
 namespace {
 enum PropId { PStroke, PFillColor, PFillEnabled, PWidth, PFontSize, PFontFamily,
               PBold, PItalic, PUnderline, POutline, POutlineColor, PTextBg,
-              PTextBgColor, PGeometry, PStepSize, PArrowHead };
+              PTextBgColor, PGeometry, PStepSize, PArrowHead, PSpotShape };
 }
 
 void AnnotationCanvas::setStrokeColor(const QColor &c)
@@ -247,13 +247,13 @@ void AnnotationCanvas::setArrowHeadStyle(int style)
 
 void AnnotationCanvas::setHighlightMode(int mode)
 {
-    mode = qBound(int(HlFreehand), mode, int(HlText));
+    mode = qBound(int(HlFreehand), mode, int(HlUnderline));
     if (m_highlightMode == mode) return;
     m_highlightMode = mode;
     emit highlightModeChanged();
     // Text-snap needs the glyph boxes; request them once if the switch happened
     // while already on the Highlight tool (setTool only asks on tool entry).
-    if (m_tool == Highlight && mode == HlText
+    if (m_tool == Highlight && mode >= HlText
         && !m_glyphBoxesReady && !m_glyphBoxesRequested) {
         m_glyphBoxesRequested = true;
         emit glyphBoxesRequested();
@@ -267,6 +267,41 @@ void AnnotationCanvas::setSpotlightShape(int shape)
     if (m_spotlightShape == shape) return;
     m_spotlightShape = shape;
     emit spotlightShapeChanged();
+    routeToSelected(PSpotShape);
+}
+
+// After undo/redo the drawn Spotlights decide the shared Outside look; with
+// none left the setting stays as the default for the next one.
+void AnnotationCanvas::syncSpotlightBlur()
+{
+    for (const Annot &a : std::as_const(m_items)) {
+        if (a.type != Spotlight)
+            continue;
+        if (m_spotlightBlur != a.spotBlur) {
+            m_spotlightBlur = a.spotBlur;
+            emit spotlightBlurChanged();
+        }
+        return;
+    }
+}
+
+void AnnotationCanvas::setSpotlightBlur(bool on)
+{
+    if (m_spotlightBlur == on) return;
+    m_spotlightBlur = on;
+    emit spotlightBlurChanged();
+    // The outside is one area shared by every Spotlight, so its look is one
+    // setting: it restyles the ones already drawn, as one undo step.
+    bool any = false;
+    for (const Annot &a : std::as_const(m_items))
+        any |= a.type == Spotlight;
+    if (!any)
+        return;
+    pushUndo();
+    for (Annot &a : m_items)
+        if (a.type == Spotlight)
+            a.spotBlur = on;
+    update();
 }
 
 void AnnotationCanvas::setSticker(const QString &sticker)
@@ -416,9 +451,32 @@ void AnnotationCanvas::geometryChange(const QRectF &n, const QRectF &o)
     emit renderScaleChanged();
 }
 
+void AnnotationCanvas::resetGlyphBoxes()
+{
+    m_glyphBoxes.clear();
+    m_glyphBoxesReady = false;
+    m_glyphBoxesBaseKey = -1;
+    m_glyphBoxesRequested = (m_tool == Highlight);
+    if (m_glyphBoxesRequested) emit glyphBoxesRequested();
+}
+
+// The newest snapshot only: its effect patches (Blur/Pixelate/SmartErase) would
+// pin full patch images outside the base-bytes budget; they rebuild on paint
+// because fxBaseKey -1 never matches a base cacheKey.
+void AnnotationCanvas::stripFxCaches(QVector<Snapshot> &stack)
+{
+    Snapshot &top = stack.last();
+    bool any = false;
+    for (const Annot &s : std::as_const(top.items))
+        if (!s.fxPatch.isNull()) { any = true; break; }
+    if (!any) return;
+    for (Annot &s : top.items) { s.fxPatch = QImage(); s.fxBaseKey = -1; }
+}
+
 void AnnotationCanvas::pushUndo()
 {
     m_undo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_undo);
     if (m_undo.size() > 100)
         m_undo.removeFirst();
     // Also bound the stack by memory. Annotation-only snapshots share the base
@@ -452,19 +510,25 @@ void AnnotationCanvas::undo()
 {
     if (m_undo.isEmpty()) return;
     m_redo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_redo);
     Snapshot s = m_undo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
     const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
     // Words, and a recognition still running, belong to the base just swapped out.
     if (newBase && m_ocrMode) setOcrMode(false);
+    if (newBase) resetGlyphBoxes();
     m_items = s.items;
+    // The edited bubble may be gone or reordered; a live edit cannot survive this.
+    m_textEditLive = false;
+    m_textEditIndex = -1;
     m_stepCounter = s.stepCounter; // keep step numbering in sync with the items
     // The item list changed wholesale — a stale selection index would point at
     // the wrong shape (or past the end). Drop it (restoring the user's own
     // pre-selection style, which the seeded selection had overwritten).
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     if (baseChanged) { emit imageChanged(); emit renderScaleChanged(); }
+    syncSpotlightBlur();
     emit historyChanged();
     update();
 }
@@ -473,15 +537,20 @@ void AnnotationCanvas::redo()
 {
     if (m_redo.isEmpty()) return;
     m_undo.append({m_base, m_items, m_stepCounter});
+    stripFxCaches(m_undo);
     Snapshot s = m_redo.takeLast();
     const bool baseChanged = s.base.size() != m_base.size();
     const bool newBase = s.base.cacheKey() != m_base.cacheKey();
     m_base = s.base;
     if (newBase && m_ocrMode) setOcrMode(false);
+    if (newBase) resetGlyphBoxes();
     m_items = s.items;
+    m_textEditLive = false;
+    m_textEditIndex = -1;
     m_stepCounter = s.stepCounter;
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     if (baseChanged) { emit imageChanged(); emit renderScaleChanged(); }
+    syncSpotlightBlur();
     emit historyChanged();
     update();
 }
@@ -762,6 +831,8 @@ void AnnotationCanvas::applyStyleToSelected()
     // a selected size box must not turn it back into a distance line.
     if ((a.type == Rect || a.type == Ellipse || a.type == Callout) && a.redactGroup == 0)
         a.filled = m_fillEnabled;
+    if (a.type == Spotlight)
+        a.filled = m_spotlightShape == 1;
     a.width = m_strokeWidth;
     a.arrowHeadStyle = m_arrowHeadStyle;
     a.fontSize = m_fontSize;
@@ -797,6 +868,7 @@ void AnnotationCanvas::applyPropTo(Annot &a, int propId) const
     case POutlineColor: a.outlineColor = m_textOutlineColor; break;
     case PTextBg: a.textBg = m_textBackground; break;
     case PTextBgColor: a.textBgColor = m_textBgColor; break;
+    case PSpotShape: if (a.type == Spotlight) a.filled = m_spotlightShape == 1; break;
     default: break;
     }
 }
@@ -916,6 +988,7 @@ void AnnotationCanvas::selectAnnot(int index)
             b.bold = m_fontBold; b.italic = m_fontItalic; b.underline = m_fontUnderline;
             b.outlined = m_textOutline; b.outlineColor = m_textOutlineColor;
             b.textBg = m_textBackground; b.textBgColor = m_textBgColor;
+            m_spotShapeBackup = m_spotlightShape;
             m_styleBackupValid = true;
         }
         // Seed the "current" props from the shape so the props bar shows its
@@ -942,6 +1015,8 @@ void AnnotationCanvas::selectAnnot(int index)
         setTextOutlineColor(a.outlineColor);
         setTextBackground(a.textBg);
         setTextBackgroundColor(a.textBgColor);
+        if (a.type == Spotlight)
+            setSpotlightShape(a.filled ? 1 : 0);
         m_suppressStyleToSelected = false;
     } else if (index < 0) {
         restoreStyleBackup();
@@ -995,6 +1070,7 @@ void AnnotationCanvas::restoreStyleBackup()
     setTextOutlineColor(b.outlineColor);
     setTextBackground(b.textBg);
     setTextBackgroundColor(b.textBgColor);
+    setSpotlightShape(m_spotShapeBackup);
 }
 
 void AnnotationCanvas::selectAnnotAt(qreal imgX, qreal imgY, bool keepGroup)
@@ -1024,7 +1100,7 @@ void AnnotationCanvas::setOcrMode(bool on)
         m_ocrDidDrag = false;
     } else {
         // Entering: any placed-shape selection chrome would clutter the overlay.
-        if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); emit selectedAnnotChanged(); }
+        if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
         if (m_ocrWordsBaseKey != m_base.cacheKey()) { m_ocrWords.clear(); m_ocrLines.clear(); }
     }
     emit ocrChanged();
@@ -1634,6 +1710,7 @@ bool AnnotationCanvas::applyTextAwareHighlight(const Annot &stroke)
         Annot a;
         a.type = Highlight;
         a.rect = b;                 // text-height band over the crossed glyphs
+        a.filled = m_highlightMode == HlUnderline;
         a.color = stroke.color;
         a.width = stroke.width;
         m_items.append(a);
@@ -1825,7 +1902,7 @@ void AnnotationCanvas::arrangeSelected(int where)
     m_selectedAnnot = at[m_selectedAnnot];
     for (int &e : m_extraSel)
         e = at[e];
-    if (m_textEditIndex >= 0)
+    if (m_textEditIndex >= 0 && m_textEditIndex < n)
         m_textEditIndex = at[m_textEditIndex];
     m_lastCoalesceProp = -1;
     m_lastCoalesceIndex = -1;
@@ -1840,11 +1917,12 @@ void AnnotationCanvas::commitTextEdit(const QString &text)
         // bubble standing (a Text annotation is nothing without its string and
         // is removed below). Escaping out of the editor of a just-drawn bubble
         // must not delete the bubble.
-        Annot &a = m_items[m_selectedAnnot];
-        if (a.text != text) {
+        if (m_items.at(m_selectedAnnot).text != text) {
             // Live typing already took the one undo entry for this edit; only a
             // commit that never previewed (a test, a paste-and-confirm) needs one.
+            // Push before taking the reference, or the snapshot shares the write.
             if (!m_textEditLive) pushUndo();
+            Annot &a = m_items[m_selectedAnnot];
             const QRectF oldB = annotChromeBoundsImg(a);
             a.text = text;
             // The bubble fits itself around what was typed instead of leaving the
@@ -2156,7 +2234,8 @@ void AnnotationCanvas::applyCrop()
             p -= QPointF(r.x(), r.y());
     }
     m_selection = {};
-    if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); emit selectedAnnotChanged(); }
+    if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
+    resetGlyphBoxes();
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();
@@ -2178,11 +2257,8 @@ bool AnnotationCanvas::replaceBaseFlattened(const QImage &img)
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     // OCR word boxes are in the old pixel grid.
     if (m_ocrMode) setOcrMode(false);
-    // So are the Highlight glyph boxes: forget them so the next Highlight asks again.
-    m_glyphBoxes.clear();
-    m_glyphBoxesReady = false;
-    m_glyphBoxesRequested = false;
-    m_glyphBoxesBaseKey = -1;
+    // So are the Highlight glyph boxes: forget them and ask again if Highlight is live.
+    resetGlyphBoxes();
     emit imageChanged();
     emit renderScaleChanged();
     emit selectionRectChanged();
@@ -2617,6 +2693,12 @@ void AnnotationCanvas::drawAnnot(QPainter &p, const Annot &a) const
                 p.setBrush(Qt::NoBrush);
                 p.drawPath(path);
             }
+        } else if (a.filled) {
+            // Underline: a solid line just below the snapped text line.
+            const QRectF r = a.rect.normalized();
+            const qreal t = qMax(2.0, r.height() * 0.1);
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            p.fillRect(QRectF(r.left(), r.bottom() + t * 0.5, r.width(), t), c);
         } else {
             // Rectangle band (rect mode) or per-line text-snap band.
             p.setPen(Qt::NoPen);
@@ -2628,9 +2710,20 @@ void AnnotationCanvas::drawAnnot(QPainter &p, const Annot &a) const
     case Step: {
         const qreal r = qMax(14.0, a.stepSize * 0.9);
         const QPointF c = a.rect.topLeft();
+        QPainterPath badge;
+        badge.addEllipse(c, r, r);
+        // A pointer only once the tip clears the badge: a click's jitter
+        // must not grow a stub.
+        const QLineF toTip(c, a.rect.bottomRight());
+        if (toTip.length() > r * 1.3) {
+            const QPointF n = QPointF(-toTip.dy(), toTip.dx()) * (r * 0.6 / toTip.length());
+            QPainterPath tail;
+            tail.addPolygon(QPolygonF({c + n, toTip.p2(), c - n, c + n}));
+            badge = badge.united(tail);
+        }
         p.setPen(QPen(QColor(255, 255, 255, 230), 2));
         p.setBrush(a.color);
-        p.drawEllipse(c, r, r);
+        p.drawPath(badge);
         QFont f;
         f.setPixelSize(int(r));
         f.setBold(true);
@@ -2768,27 +2861,39 @@ QRectF AnnotationCanvas::textEditRect() const
 void AnnotationCanvas::previewCalloutText(const QString &text)
 {
     if (m_selectedAnnot < 0 || m_selectedAnnot >= m_items.size()) return;
-    Annot &a = m_items[m_selectedAnnot];
-    if (a.type != Callout || a.text == text) return;
+    const Annot &cur = m_items.at(m_selectedAnnot);
+    if (cur.type != Callout || cur.text == text) return;
     if (!m_textEditLive || m_textEditIndex != m_selectedAnnot) {
         // First keystroke of this edit: one undo entry for the whole typing run,
         // taken before the string changes.
         m_textEditLive = true;
         m_textEditIndex = m_selectedAnnot;
-        m_textEditBackup = a.text;
-        m_textEditBackupRect = a.rect;
+        m_textEditBackup = cur.text;
+        m_textEditBackupRect = cur.rect;
         pushUndo();
     }
+    // After pushUndo: a non-const reference taken earlier would detach m_items
+    // and the write below would land in the snapshot too.
+    Annot &a = m_items[m_selectedAnnot];
     const QRectF oldB = annotChromeBoundsImg(a);
     a.text = text;
     a.rect = calloutFittedRect(a);
     updateImgRect(oldB.united(annotChromeBoundsImg(a)));
     emit textEditRectChanged();
+    emit liveTextChanged();
 }
 
 void AnnotationCanvas::cancelTextEdit()
 {
     if (!m_textEditLive) return;
+    if (m_textEditIndex != m_selectedAnnot) {
+        // The selection moved mid-edit (tool switch, undo): the backup belongs to
+        // another bubble and the undo top is not ours, so revert nothing.
+        m_textEditLive = false;
+        m_textEditIndex = -1;
+        emit textEditRectChanged();
+        return;
+    }
     m_textEditLive = false;
     if (m_textEditIndex >= 0 && m_textEditIndex < m_items.size()
         && m_items[m_textEditIndex].type == Callout) {
@@ -2900,9 +3005,11 @@ void AnnotationCanvas::drawItem(QPainter &p, const Annot &a, bool chrome) const
 void AnnotationCanvas::drawSpotlights(QPainter &p) const
 {
     QPainterPath holes;
-    auto add = [&holes](const Annot &a) {
+    bool blur = false;
+    auto add = [&holes, &blur](const Annot &a) {
         if (a.type != Spotlight)
             return;
+        blur |= a.spotBlur;
         QPainterPath hole;
         if (a.filled)
             hole.addEllipse(a.rect.normalized());
@@ -2914,14 +3021,29 @@ void AnnotationCanvas::drawSpotlights(QPainter &p) const
         add(a);
     if (m_drawing)
         add(m_current);
+    if (!blur)
+        m_spotBlurImg = QImage();
     if (holes.isEmpty())
         return;
     QPainterPath dim;
     dim.addRect(QRectF(QPointF(0, 0), QSizeF(m_base.size())));
+    dim = dim.subtracted(holes);
     p.save();
+    if (blur) {
+        // The shared outside is one area, so it blurs once if any spotlight asks.
+        if (m_spotBlurKey != m_base.cacheKey() || m_spotBlurImg.isNull()) {
+            const QSize s = m_base.size();
+            m_spotBlurImg = m_base.scaled(qMax(1, s.width() / 12), qMax(1, s.height() / 12),
+                                          Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                .scaled(s, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            m_spotBlurKey = m_base.cacheKey();
+        }
+        p.setClipPath(dim, Qt::IntersectClip);
+        p.drawImage(0, 0, m_spotBlurImg);
+    }
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 150));
-    p.drawPath(dim.subtracted(holes));
+    p.setBrush(QColor(0, 0, 0, blur ? 90 : 150));
+    p.drawPath(dim);
     p.restore();
 }
 
@@ -2972,6 +3094,10 @@ QRectF AnnotationCanvas::annotBoundsImg(const Annot &a) const
     }
     if (a.type == Callout)
         r.setBottom(r.bottom() + calloutTailHeight(r));
+    // Underline paints below its band by up to 1.5x its thickness (drawAnnot
+    // Highlight), which grows with the band: a tall band outruns the pad.
+    if (a.type == Highlight && a.filled && a.points.isEmpty())
+        r.setBottom(r.bottom() + qMax(2.0, r.height() * 0.1) * 1.5);
     // Stroke width + the arrow head (largest overdraw any tool does) + slack
     // for antialiasing; over-estimating only repaints a few extra pixels.
     qreal pad = a.width / 2.0 + arrowHeadLen(a.width) + 4.0;
@@ -3305,6 +3431,7 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent *e)
     emit hoverPointChanged();
     const QPointF img = toImage(e->position().x(), e->position().y());
     m_dragStart = img;
+    m_stepTailIndex = -1; // a release lost to a grab change must not leak into this press
 
     if (e->button() == Qt::RightButton) {
         // Don't fire the copy/confirm shortcut mid-gesture: a right press during
@@ -3370,6 +3497,7 @@ void AnnotationCanvas::mousePressEvent(QMouseEvent *e)
         a.stepSize = m_stepSize;
         a.number = ++m_stepCounter;
         m_items.append(a);
+        m_stepTailIndex = m_items.size() - 1;
         update();
         e->accept();
         return;
@@ -3550,6 +3678,7 @@ void AnnotationCanvas::beginDraw(const QPointF &at)
     // Spotlight does the same: an ellipse hole (1) or a rectangle (0).
     if (m_tool == Spotlight)
         m_current.filled = (m_spotlightShape == 1);
+    m_current.spotBlur = m_tool == Spotlight && m_spotlightBlur;
     if (m_tool == Sticker)
         m_current.image = stickerImage();
     m_current.width = m_strokeWidth;
@@ -3827,6 +3956,15 @@ void AnnotationCanvas::mouseMoveEvent(QMouseEvent *e)
             // the whole scrim + base resample.
             updateImgRect(ocrCaretSpanDirty(prev, c));
         }
+        e->accept();
+        return;
+    }
+
+    // A Step press held and dragged points the badge at what it numbers.
+    if (m_stepTailIndex >= 0 && m_stepTailIndex < m_items.size()
+        && m_items[m_stepTailIndex].type == Step) {
+        m_items[m_stepTailIndex].rect.setBottomRight(img);
+        update();
         e->accept();
         return;
     }
@@ -4138,6 +4276,21 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
 
+    if (m_stepTailIndex >= 0) {
+        // The release point ends a dragged pointer; a plain click keeps the
+        // equal endpoints (no pointer) even if the release jitters.
+        if (m_stepTailIndex < m_items.size() && m_items[m_stepTailIndex].type == Step) {
+            QRectF &r = m_items[m_stepTailIndex].rect;
+            if (r.topLeft() != r.bottomRight()) {
+                r.setBottomRight(toImage(e->position().x(), e->position().y()));
+                update();
+            }
+        }
+        m_stepTailIndex = -1;
+        e->accept();
+        return;
+    }
+
     // A drawing-tool press that never moved: a plain CLICK — select (or
     // deselect, on empty space) the shape under the cursor, Edit-tool style.
     if (m_drag == PendingDraw) {
@@ -4254,7 +4407,7 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent *e)
                     m_items.append(m_current);
                     selectDrawn(m_items.size() - 1);
                 }
-            } else if (m_current.type == Highlight && m_highlightMode == HlText
+            } else if (m_current.type == Highlight && m_highlightMode >= HlText
                 && applyTextAwareHighlight(m_current)) {
                 // snapped to text - a batch of line annotations, nothing single
                 // to hand back to the user

@@ -55,6 +55,10 @@ EOF
 # before the ldd walk so its codec DLLs come along. The MSYS2 build is
 # configured with --enable-gpl, which GPLv3 Unisic may ship.
 cp "$prefix/bin/ffmpeg.exe" "$prefix/bin/ffprobe.exe" "$out_dir/bin/"
+# ONNX Runtime for PaddleOCR, the reader after Windows OCR (OcrEngine.cpp).
+# Loaded at runtime, so the ldd walk below only sees it because it is copied
+# first; its abseil, protobuf and re2 DLLs come along with that walk.
+cp "$prefix/bin/onnxruntime.dll" "$out_dir/bin/"
 
 declare -A seen=()
 while :; do
@@ -92,9 +96,24 @@ cp "$repo_dir/LICENSE" "$out_dir/share/unisic/"
 cp "$repo_dir/third_party/twemoji/LICENSE" "$out_dir/share/unisic/LICENSE.twemoji"
 cp "$repo_dir/third_party/twemoji/LICENSE.unicode" "$out_dir/share/unisic/LICENSE.unicode"
 
+# The PaddleOCR model, PP-OCRv6 tiny (Apache-2.0), where PaddleOcr.cpp looks
+# for it from the exe: bin/../share/unisic/models.
+mkdir -p "$out_dir/share/unisic/models"
+cp "$repo_dir"/third_party/paddleocr/PP-OCRv6_*_tiny.onnx "$out_dir/share/unisic/models/"
+cp "$repo_dir/third_party/paddleocr/LICENSE" "$out_dir/share/unisic/LICENSE.paddleocr"
+cp "$repo_dir/third_party/paddleocr/NOTICE" "$out_dir/share/unisic/NOTICE.paddleocr"
+# onnxruntime.dll is redistributed above, so its MIT notice goes with it, and
+# its third-party notices where the MSYS2 package installed them.
+cp "$repo_dir/third_party/onnxruntime/LICENSE" "$out_dir/share/unisic/LICENSE.onnxruntime"
+ort_notices="$(find "$prefix/share/licenses" -ipath '*onnxruntime*' -iname 'ThirdPartyNotices*' 2>/dev/null | head -n 1)"
+if [ -n "$ort_notices" ]; then
+    cp "$ort_notices" "$out_dir/share/unisic/ThirdPartyNotices.onnxruntime.txt"
+fi
+
 # Runtime-loaded pieces the linker cannot vouch for.
 for f in bin/platforms/qwindows.dll bin/qml/QtQuick/Controls bin/tls bin/ffmpeg.exe bin/ffprobe.exe \
          bin/qml/QtMultimedia bin/multimedia \
+         bin/onnxruntime.dll share/unisic/models/PP-OCRv6_det_tiny.onnx share/unisic/models/PP-OCRv6_rec_tiny.onnx \
          share/tessdata/eng.traineddata; do
     [ -e "$out_dir/$f" ] || { echo "error: $f went missing from the bundle" >&2; exit 1; }
 done

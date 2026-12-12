@@ -79,7 +79,9 @@ void PortalScreenshot::ensureSilentPermission(QObject *context, std::function<vo
 void PortalScreenshot::capture(bool interactive, Callback cb, bool allowInteractiveFallback)
 {
     requestOnce(interactive, [this, interactive, allowInteractiveFallback, cb](const QImage &img, const QString &err) {
-        if (err.isEmpty() || interactive || !allowInteractiveFallback || err == QLatin1String("cancelled")) {
+        if (err.isEmpty() || interactive || !allowInteractiveFallback || err == QLatin1String("cancelled")
+            // A hung backend would hang the untimed interactive retry too.
+            || err == PortalRequest::TimeoutError) {
             cb(img, err);
             return;
         }

@@ -21,8 +21,9 @@ check, each one starts from something you do.
   downloaded from `github.com` and checked against the SHA-256 GitHub
   publishes for it. Distribution packages are updated by your package manager
   instead; an update is installed only after you press Install now.
-- Default: on. Off in development builds, in the Flatpak (Flathub updates it)
-  and in the AUR package (your AUR helper updates it).
+- Default: on. Off in development builds, in the Flatpak (Flathub updates it),
+  in the AUR package (your AUR helper updates it) and in the Microsoft Store
+  package (the Store updates it).
 - Turn it off: Settings > General > Updates > Automatic updates. Check now
   in the same place makes one check when you press it.
 - Third party: GitHub,

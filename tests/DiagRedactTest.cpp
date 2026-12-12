@@ -32,6 +32,17 @@ private slots:
         QVERIFY(out.contains(QStringLiteral("Authorization")));
     }
 
+    void masksHeaderOnNonFinalLine()
+    {
+        const QString out = DiagRedact::redact(QStringLiteral("first\nAuthorization: Bearer s3cret\nlast"));
+        QVERIFY(!out.contains(QStringLiteral("s3cret")));
+        QVERIFY(out.contains(QLatin1String(DiagRedact::marker())));
+        const QStringList lines = out.split(QLatin1Char('\n'));
+        QCOMPARE(lines.size(), 3);
+        QCOMPARE(lines.at(0), QStringLiteral("first"));
+        QCOMPARE(lines.at(2), QStringLiteral("last"));
+    }
+
     void masksJsonStyleSecrets()
     {
         const QString out = r(QStringLiteral("{\"client_secret\": \"s3cr3tvalue\", \"url\": \"https://x.test\"}"));

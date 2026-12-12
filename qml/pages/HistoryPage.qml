@@ -54,6 +54,7 @@ Item {
         else s[id] = true
         page.selection = s
         page.selectionCount = Object.keys(s).length
+        if (page.selectionCount === 0) page.anchorRow = -1
     }
     function selectIds(ids) {
         var s = Object.assign({}, page.selection)
@@ -457,7 +458,16 @@ Item {
                 elide: Text.ElideRight
                 readonly property int topRow: grid.count > 0
                     ? grid.indexAt(grid.cellWidth / 2, grid.contentY + 4) : -1
-                text: topRow >= 0 ? page.dateGroup(filter.timestampAt(topRow)) : ""
+                // timestampAt() is not notifying; rev re-evaluates the text when rows change under a still top row
+                property int rev: 0
+                text: (rev, topRow >= 0) ? page.dateGroup(filter.timestampAt(topRow)) : ""
+                Connections {
+                    target: filter
+                    function onFilterChanged() { dateHeading.rev++; page.anchorRow = -1 }
+                    function onRowsInserted() { dateHeading.rev++; page.anchorRow = -1 }
+                    function onRowsRemoved() { dateHeading.rev++; page.anchorRow = -1 }
+                    function onModelReset() { dateHeading.rev++; page.anchorRow = -1 }
+                }
                 FontMetrics { id: dateMetrics; font: dateHeading.font }
             }
 

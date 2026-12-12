@@ -2388,7 +2388,213 @@ static QString spotlightCheck()
         return QStringLiteral("FAIL (outside the hole is not dimmed)");
     if (out.pixelColor(44, 44).lightness() > 200)
         return QStringLiteral("FAIL (ellipse hole left its corners undimmed)");
-    return QStringLiteral("PASS (ellipse hole lit, the rest dimmed)");
+    // Outside blur: one undo step, and the switch follows undo and redo, or a
+    // stale "on" would make the next click a no-op.
+    c.setSpotlightBlur(true);
+    if (!c.spotlightBlur())
+        return QStringLiteral("FAIL (blur did not switch on)");
+    c.undo();
+    if (c.spotlightBlur())
+        return QStringLiteral("FAIL (the blur switch stayed on after undo)");
+    c.redo();
+    if (!c.spotlightBlur())
+        return QStringLiteral("FAIL (the blur switch stayed off after redo)");
+    return QStringLiteral("PASS (ellipse hole lit, the rest dimmed, blur follows undo/redo)");
+}
+
+// Step pointer: a Step press dragged away grows a pointer that ends where the
+// button is released (not at the last move); a click stays a round badge.
+static QString stepPointerCheck()
+{
+    struct Probe final : AnnotationCanvas {
+        using AnnotationCanvas::mousePressEvent;
+        using AnnotationCanvas::mouseMoveEvent;
+        using AnnotationCanvas::mouseReleaseEvent;
+    } c;
+    c.setWidth(200);
+    c.setHeight(200);
+    QImage base(200, 200, QImage::Format_ARGB32_Premultiplied);
+    base.fill(Qt::white);
+    c.setImage(base);
+    c.setTool(AnnotationCanvas::Step);
+    c.setStrokeColor(QColor(220, 30, 40));
+    c.setStepSize(22);
+    const auto event = [&c](QEvent::Type t, QPointF at) {
+        const Qt::MouseButton button = t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+        const Qt::MouseButtons held = t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+        QMouseEvent e(t, at, at, button, held, Qt::NoModifier);
+        if (t == QEvent::MouseButtonPress)
+            c.mousePressEvent(&e);
+        else if (t == QEvent::MouseMove)
+            c.mouseMoveEvent(&e);
+        else
+            c.mouseReleaseEvent(&e);
+    };
+    event(QEvent::MouseButtonPress, {40, 40});
+    event(QEvent::MouseMove, {100, 100});
+    event(QEvent::MouseButtonRelease, {150, 150});
+    event(QEvent::MouseButtonPress, {160, 40});
+    event(QEvent::MouseButtonRelease, {160, 40});
+    if (c.annotCount() != 2)
+        return QStringLiteral("FAIL (%1 steps placed, 2 expected)").arg(c.annotCount());
+    const QImage out = c.rendered();
+    const auto red = [&out](int x, int y) {
+        const QColor px = out.pixelColor(x, y);
+        return px.red() > 180 && px.green() < 80;
+    };
+    if (!red(110, 110))
+        return QStringLiteral("FAIL (no pointer toward the release)");
+    if (!red(125, 125)) // past the last move, inside the tip that narrows to the release
+        return QStringLiteral("FAIL (the pointer stops at the last move, not the release)");
+    if (red(160, 160))
+        return QStringLiteral("FAIL (the pointer runs past the release)");
+    if (red(160, 80))
+        return QStringLiteral("FAIL (a clicked badge grew a pointer)");
+    return QStringLiteral("PASS (dragged badge points to the release, clicked one stays round)");
+}
+
+void AppContext::devTestStepPointer()
+{
+    if (!devBuild())
+        return;
+    const QString r = stepPointerCheck();
+    showToast(tr("Dev: step pointer: %1").arg(r), !r.startsWith(QLatin1String("PASS")));
+}
+
+void AppContext::underlineCheck(std::function<void(const QString &)> done)
+{
+    struct Probe final : AnnotationCanvas {
+        using AnnotationCanvas::mousePressEvent;
+        using AnnotationCanvas::mouseMoveEvent;
+        using AnnotationCanvas::mouseReleaseEvent;
+    };
+    const QImage base = ocrBoxTestImage();
+    auto *session = new EditorSession(this, base);
+    auto *canvas = new Probe;
+    canvas->setParent(session);
+    canvas->setWidth(base.width());
+    canvas->setHeight(base.height());
+    session->bindCanvas(canvas);
+    canvas->setStrokeColor(QColor(220, 30, 40));
+    canvas->setStrokeWidth(6);
+    canvas->setHighlightMode(AnnotationCanvas::HlUnderline);
+    canvas->setTool(AnnotationCanvas::Highlight); // asks the session for glyph boxes
+    // Polls a flag set on the GUI thread, 50 ms for at most 15 s (the OCR
+    // model loads on the first run); the session and the timer die with it.
+    auto *timer = new QTimer(session);
+    auto ticks = std::make_shared<int>(0);
+    connect(timer, &QTimer::timeout, session, [session, canvas, timer, ticks, base, done] {
+        if (!canvas->glyphBoxesReady() && ++*ticks < 300)
+            return;
+        timer->stop();
+        session->deleteLater();
+        if (!canvas->glyphBoxesReady()) {
+            done(QStringLiteral("FAIL (the editor's glyph request was never answered)"));
+            return;
+        }
+        // "1234" sits in 20..190 x 20..100, its line through y = 60.
+        const auto event = [canvas](QEvent::Type t, QPointF at) {
+            const Qt::MouseButton button = t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            const Qt::MouseButtons held = t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent e(t, at, at, button, held, Qt::NoModifier);
+            if (t == QEvent::MouseButtonPress)
+                canvas->mousePressEvent(&e);
+            else if (t == QEvent::MouseMove)
+                canvas->mouseMoveEvent(&e);
+            else
+                canvas->mouseReleaseEvent(&e);
+        };
+        event(QEvent::MouseButtonPress, {40, 60});
+        event(QEvent::MouseMove, {170, 60});
+        event(QEvent::MouseButtonRelease, {170, 60});
+        if (canvas->annotCount() != 1) {
+            done(QStringLiteral("FAIL (no underline placed)"));
+            return;
+        }
+        const QImage out = canvas->rendered().convertToFormat(QImage::Format_ARGB32);
+        const QImage ref = base.convertToFormat(QImage::Format_ARGB32);
+        int changedOnLine = 0, redBelow = 0;
+        for (int x = 0; x < out.width(); ++x) {
+            if (out.pixel(x, 60) != ref.pixel(x, 60))
+                ++changedOnLine;
+            for (int y = 61; y < out.height(); ++y) {
+                const QColor px = out.pixelColor(x, y);
+                if (px.red() > 180 && px.green() < 80 && px.blue() < 80)
+                    ++redBelow;
+            }
+        }
+        if (changedOnLine > 0)
+            done(QStringLiteral("FAIL (%1 px painted over the text line, a band and not an underline)")
+                     .arg(changedOnLine));
+        else if (redBelow == 0)
+            done(QStringLiteral("FAIL (no line under the text)"));
+        else
+            done(QStringLiteral("PASS (OCR glyph boxes arrived, the line lies under the text)"));
+    });
+    timer->start(50);
+}
+
+void AppContext::devTestUnderline()
+{
+    if (!devBuild())
+        return;
+    underlineCheck([this](const QString &r) {
+        showToast(tr("Dev: underline: %1").arg(r), !r.startsWith(QLatin1String("PASS")));
+    });
+}
+
+QString AppContext::readTextCheck()
+{
+    if (m_overlay->active() || m_captureInFlight)
+        return QStringLiteral("SKIP (a capture is running)");
+    // The overlay half, on a canvas named like the overlay's in a window
+    // never shown. No capture is open, so confirming only arms the flag.
+    QQuickWindow win;
+    auto *overlayCanvas = new AnnotationCanvas(win.contentItem());
+    overlayCanvas->setObjectName(QStringLiteral("overlayCanvas"));
+    overlayCanvas->setImage(devTestImage());
+    (void)m_overlay->takeReadTextRequested();
+    m_overlay->confirmAndReadText(&win);
+    if (m_overlay->takeReadTextRequested())
+        return QStringLiteral("FAIL (armed without a selection)");
+    overlayCanvas->setSelectionRect(QRectF(10, 10, 120, 80));
+    m_overlay->confirmAndReadText(&win);
+    if (!m_overlay->takeReadTextRequested())
+        return QStringLiteral("FAIL (a selection did not arm the text pick)");
+    if (m_overlay->takeReadTextRequested())
+        return QStringLiteral("FAIL (the request outlived its capture)");
+
+    // The AppContext half: the armed shot opens the editor in the text pick,
+    // and no after-capture action runs (nothing lands in history).
+    m_overlay->confirmAndReadText(&win);
+    const int editors = m_editorWindows;
+    const int history = m_history->rowCount();
+    bool picking = false;
+    bool opened = false;
+    {
+        CheckWindowCollector collect(this); // closes the editor, and the count drops again
+        deliverOverlayShot(devTestImage(), true);
+        opened = m_editorWindows > editors;
+        if (!m_checkWindows.isEmpty() && m_checkWindows.last()) {
+            auto *c = m_checkWindows.last()->findChild<AnnotationCanvas *>(QStringLiteral("editorCanvas"));
+            picking = c && c->ocrMode();
+        }
+    }
+    if (!opened)
+        return QStringLiteral("FAIL (no editor opened)");
+    if (!picking)
+        return QStringLiteral("FAIL (the editor did not open in the text pick)");
+    if (m_history->rowCount() != history)
+        return QStringLiteral("FAIL (an after-capture action ran)");
+    return QStringLiteral("PASS (armed only with a selection, editor in text pick, no after-capture action)");
+}
+
+void AppContext::devTestReadText()
+{
+    if (!devBuild())
+        return;
+    const QString r = readTextCheck();
+    showToast(tr("Dev: read text: %1").arg(r), r.startsWith(QLatin1String("FAIL")));
 }
 
 void AppContext::devTestSpotlight()
@@ -3561,6 +3767,75 @@ static void polishTree(QQuickItem *root)
     };
     walk(root);
     walk(root);
+}
+
+// F11 (#154) on the real editor window: full screen from normal and from
+// maximized, and F11 again returns to the state it came from. The compositor
+// answers a state change asynchronously, so each step polls visibility
+// (50 ms, at most 3 s). Leaves the window normal.
+static void editorFullScreenCheck(QQuickWindow *win, QObject *ctx, std::function<void(const QString &)> done)
+{
+    if (!win) {
+        done(QStringLiteral("FAIL (no editor window)"));
+        return;
+    }
+    struct Step { const char *what; std::function<void()> act; QWindow::Visibility want; };
+    const QPointer<QQuickWindow> w(win);
+    const auto toggle = [w] { if (w) QMetaObject::invokeMethod(w, "toggleFullScreen"); };
+    auto steps = std::make_shared<QList<Step>>(QList<Step>{
+        {"normal", [w] { if (w) w->showNormal(); }, QWindow::Windowed},
+        {"F11 from normal", toggle, QWindow::FullScreen},
+        {"F11 back", toggle, QWindow::Windowed},
+        {"maximize", [w] { if (w) w->showMaximized(); }, QWindow::Maximized},
+        {"F11 from maximized", toggle, QWindow::FullScreen},
+        {"F11 back", toggle, QWindow::Maximized},
+    });
+    auto *timer = new QTimer(ctx);
+    auto at = std::make_shared<int>(-1);
+    auto ticks = std::make_shared<int>(0);
+    QObject::connect(timer, &QTimer::timeout, ctx, [=] {
+        const auto finish = [&](const QString &r) {
+            timer->stop();
+            timer->deleteLater();
+            if (w)
+                w->showNormal();
+            done(r);
+        };
+        if (!w)
+            return finish(QStringLiteral("FAIL (the editor closed)"));
+        if (*at >= 0 && w->visibility() != steps->at(*at).want) {
+            if (++*ticks < 60)
+                return;
+            return finish(QStringLiteral("FAIL (%1: visibility %2, expected %3)")
+                              .arg(QLatin1String(steps->at(*at).what))
+                              .arg(int(w->visibility())).arg(int(steps->at(*at).want)));
+        }
+        if (++*at == steps->size())
+            return finish(QStringLiteral("PASS (full screen from normal and maximized, F11 restores each)"));
+        *ticks = 0;
+        steps->at(*at).act();
+    });
+    timer->start(50);
+}
+
+void AppContext::devTestEditorFullScreen()
+{
+    if (!devBuild())
+        return;
+    QPointer<QQuickWindow> win;
+    {
+        CheckWindowCollector collect(this);
+        openEditor(devTestImage());
+        if (!m_checkWindows.isEmpty())
+            win = m_checkWindows.takeLast();
+    }
+    whenLaidOut(win, this, [this, win] {
+        editorFullScreenCheck(win, this, [this, win](const QString &r) {
+            if (win)
+                win->close();
+            showToast(tr("Dev: editor full screen: %1").arg(r), !r.startsWith(QLatin1String("PASS")));
+        });
+    });
 }
 
 // Lays an open editor out both ways (EditorWindow.layoutOverride, so the
@@ -5089,6 +5364,62 @@ void AppContext::devTestNotificationDrag()
                           : QStringLiteral("FAIL (saved=%1 unsaved=%2)")
                                 .arg(savedOk).arg(unsavedOk)),
               !ok);
+}
+
+void AppContext::editorDragCheck(std::function<void(const QString &)> done)
+{
+    // The editor's drag-out payload (#151). Untouched with a file on disk: that
+    // file. Never saved: a temp PNG encoded on a worker (dragUri() returns ""
+    // and dragUriReady carries it), then reused while no edit lands, and gone
+    // with the session. The QML drag gesture can't run headlessly, so assert
+    // the payload. Async, never a nested event loop: F8 starts inside the CLI
+    // socket's readyRead, and a nested loop deletes that socket under it.
+    bool diskOk = false;
+    {
+        QTemporaryDir dir;
+        const QString src = dir.filePath(QStringLiteral("unisic drag source.jpg"));
+        if (!dir.isValid() || !devTestImage().save(src, "JPG")) {
+            done(QStringLiteral("FAIL (could not write the source)"));
+            return;
+        }
+        EditorSession onDisk(this, devTestImage(), src);
+        diskOk = QUrl(onDisk.dragUri()).toLocalFile() == src;
+    }
+    auto *fresh = new EditorSession(this, devTestImage());
+    const bool asyncOk = fresh->dragUri().isEmpty();
+    auto *timeout = new QTimer(fresh);
+    timeout->setSingleShot(true);
+    const auto finish = [this, fresh, timeout, diskOk, asyncOk, done](const QString &uri) {
+        // The first result wins: the other source is cut off before the
+        // deferred delete, so neither can schedule a second one.
+        timeout->stop();
+        fresh->disconnect(this);
+        timeout->disconnect(this);
+        const QString tempPath = QUrl(uri).toLocalFile();
+        const bool tempOk = QFileInfo::exists(tempPath) && tempPath.endsWith(QLatin1String(".png"))
+                            && fresh->dragUri() == uri;
+        // Out of the emission before the session goes.
+        QTimer::singleShot(0, this, [fresh, tempPath, diskOk, asyncOk, tempOk, done] {
+            delete fresh;
+            const bool cleanOk = !tempPath.isEmpty() && !QFileInfo::exists(tempPath);
+            done(diskOk && asyncOk && tempOk && cleanOk
+                     ? QStringLiteral("PASS")
+                     : QStringLiteral("FAIL (source=%1 async=%2 temp=%3 cleanup=%4)")
+                           .arg(diskOk).arg(asyncOk).arg(tempOk).arg(cleanOk));
+        });
+    };
+    connect(fresh, &EditorSession::dragUriReady, this, finish);
+    connect(timeout, &QTimer::timeout, this, [finish] { finish(QString()); });
+    timeout->start(5000);
+}
+
+void AppContext::devTestEditorDrag()
+{
+    if (!devBuild())
+        return;
+    editorDragCheck([this](const QString &r) {
+        showToast(tr("Dev: editor drag payload: %1").arg(r), !r.startsWith(QLatin1String("PASS")));
+    });
 }
 
 void AppContext::devTestCopyLast()
@@ -6981,6 +7312,14 @@ void AppContext::runSmokeTest()
         smokeNext();
     });
 
+    // The editor's drag-out payload, encoded on a worker.
+    m_smokeSteps.append([this] {
+        editorDragCheck([this](const QString &r) {
+            smokeLog(QStringLiteral("editor drag payload: ") + r);
+            smokeNext();
+        });
+    });
+
     // Diagnostics dump + runtime-dependency report (the "Copy diagnostics" and
     // first-run "system check" paths). Package recipes require every listed
     // tool; a local dev box can still be incomplete, so report rather than abort.
@@ -7378,7 +7717,10 @@ void AppContext::runSmokeTest()
             smokeLog(QStringLiteral("editor shape menu: ") + shapeMenuCheck(win));
             smokeLog(QStringLiteral("editor sticker library: ") + stickerLibraryCheck(win, m_settings));
             smokeLog(QStringLiteral("editor auto-redact review: ") + redactReviewCheck(win));
-            smokeNext();
+            editorFullScreenCheck(win, this, [this](const QString &r) {
+                smokeLog(QStringLiteral("editor full screen: ") + r);
+                smokeNext();
+            });
         });
     });
 
@@ -7615,6 +7957,8 @@ void AppContext::runSmokeTest()
     m_smokeSteps.append([this] {
         smokeLog(QStringLiteral("magnifier: ") + magnifyCheck());
         smokeLog(QStringLiteral("spotlight: ") + spotlightCheck());
+        smokeLog(QStringLiteral("step pointer: ") + stepPointerCheck());
+        smokeLog(QStringLiteral("read text: ") + readTextCheck());
         smokeLog(QStringLiteral("image transform: ") + imageTransformCheck());
         smokeLog(QStringLiteral("cut out: ") + cutOutCheck());
         smokeLog(QStringLiteral("stickers: ") + stickerCheck());
@@ -7807,6 +8151,14 @@ void AppContext::runSmokeTest()
                 smokeLog(QStringLiteral("ocr boxes: PASS (%1 glyphs)").arg(words.size()));
             else
                 smokeLog(QStringLiteral("ocr boxes: FAIL (%1 glyphs)").arg(words.size()));
+            smokeNext();
+        });
+    });
+
+    // 3f2a) Underline highlight over the editor's own glyph request.
+    m_smokeSteps.append([this] {
+        underlineCheck([this](const QString &r) {
+            smokeLog(QStringLiteral("underline: ") + r);
             smokeNext();
         });
     });

@@ -302,6 +302,12 @@ AppContext::AppContext(QObject *parent)
         // would be baked into the output.
         if (m_recorder->sourceType() == GifRecorder::Region && !m_pendingRecordRegion.isEmpty())
             showRecordBorder(m_pendingRecordRegion, m_pendingRecordScreen);
+        // A full-screen recording has no outside for a frame, so it gets the
+        // badge alone, and only where the frames leave our windows out: a badge
+        // the recording films would be in every frame of it.
+        else if (QScreen *s = m_recorder->screenWithoutOwnWindows())
+            showRecordBorder(QRect(QPoint(), s->geometry().size() * s->devicePixelRatio()), s, 0, false,
+                             QSize(), /*badgeOnly=*/true);
         // Our own window is in frame exactly like anything else: a recording
         // started from the Record page otherwise films the page that started it.
         // Here rather than at the trigger because the countdown renders as a
@@ -309,6 +315,7 @@ AppContext::AppContext(QObject *parent)
         // converting/failed signals that call it cover every way a recording can
         // end.
         hideOwnWindowForCapture();
+        m_recordHoldsWindow = true;
     });
     // Never hides the window for the instant-replay ring: that rolls for as
     // long as the user leaves it armed, and taking the window away for an
@@ -331,6 +338,7 @@ AppContext::AppContext(QObject *parent)
     connect(m_recorder, &GifRecorder::elapsedChanged, this, &AppContext::recordSecondsChanged);
     connect(m_recorder, &GifRecorder::converting, this, [this] {
         m_converting = true;
+        m_recordHoldsWindow = false;
         endCaptureIsolation();
         hideRecordBorder(); // capture is over; the frame must not linger over encoding
         emit recordingChanged();
@@ -410,6 +418,7 @@ AppContext::AppContext(QObject *parent)
     };
     connect(m_recorder, &GifRecorder::failed, this, [this, dropHold](const QString &e) {
         m_converting = false;
+        m_recordHoldsWindow = false;
         endCaptureIsolation();
         dropHold(m_recorder);
         hideRecordBorder();
@@ -1373,7 +1382,7 @@ void AppContext::endCaptureIsolation()
 {
     if (m_dnd)
         m_dnd->release();
-    if (!m_scrollHoldsWindow)
+    if (!m_scrollHoldsWindow && !m_recordHoldsWindow)
         restoreOwnWindowAfterCapture();
 }
 
@@ -1461,8 +1470,6 @@ void AppContext::captureFullScreen()
     // fullscreen/window hotkey would capture the overlay's own dimming and
     // toolbar and push that garbage through the whole after-capture pipeline.
     if (m_captureInFlight || m_overlay->active()) {
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     const bool inhibited = nowInhibited();
@@ -1506,8 +1513,6 @@ void AppContext::captureMeasure()
 void AppContext::captureScroll()
 {
     if (m_captureInFlight || m_overlay->active() || scrollCaptureActive()) {
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     m_captureInFlight = true;
@@ -1601,8 +1606,6 @@ bool AppContext::captureBusy() const
 void AppContext::captureRegionWithTool(int initialTool)
 {
     if (m_captureInFlight || m_overlay->active()) {
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     const bool inhibited = nowInhibited(); // before the fullscreen overlay opens
@@ -1619,26 +1622,35 @@ void AppContext::captureRegionWithTool(int initialTool)
         m_overlay->pickAnnotatedImage([this, inhibited](const QImage &img) {
             m_captureInFlight = false;
             endCaptureIsolation();
-            if (!img.isNull()) {
-                // Persist the rect for re-capture BEFORE finishCapture so a
-                // task preset that uploads/deletes still leaves the region.
-                const QRect r = m_overlay->lastRegionLogical();
-                if (!r.isEmpty())
-                    m_settings->setLastCaptureRegion(
-                        QStringLiteral("%1|%2,%3,%4,%5")
-                            .arg(m_overlay->lastRegionScreen())
-                            .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
-                finishCapture(img, inhibited, m_overlay->takeCopyRequested());
-            }
-            else
-            {
-                m_nextCaptureTask = {};
-                clearCliCapture(tr("Capture canceled"));
-            }
+            deliverOverlayShot(img, inhibited);
         }, initialTool == AnnotationCanvas::Measure ? OverlayController::Purpose::Measure
                                                   : OverlayController::Purpose::Shot,
            initialTool);
     });
+}
+
+void AppContext::deliverOverlayShot(const QImage &img, bool inhibited)
+{
+    if (!img.isNull() && m_overlay->takeReadTextRequested()) {
+        // Read text (#159): the shot goes to the editor's text pick
+        // only, so none of the after-capture actions run.
+        m_nextCaptureTask = {};
+        clearCliCapture(tr("Capture canceled"));
+        openEditor(img, {}, 0, true);
+    } else if (!img.isNull()) {
+        // Persist the rect for re-capture BEFORE finishCapture so a
+        // task preset that uploads/deletes still leaves the region.
+        const QRect r = m_overlay->lastRegionLogical();
+        if (!r.isEmpty())
+            m_settings->setLastCaptureRegion(
+                QStringLiteral("%1|%2,%3,%4,%5")
+                    .arg(m_overlay->lastRegionScreen())
+                    .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
+        finishCapture(img, inhibited, m_overlay->takeCopyRequested());
+    } else {
+        m_nextCaptureTask = {};
+        clearCliCapture(tr("Capture canceled"));
+    }
 }
 
 void AppContext::captureScreenUnderCursor()
@@ -1654,8 +1666,6 @@ void AppContext::captureScreenNamed(const QString &name)
 void AppContext::captureOneScreen(const QString &name)
 {
     if (m_captureInFlight || m_overlay->active()) { // see captureFullScreen
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     const bool inhibited = nowInhibited();
@@ -1710,8 +1720,6 @@ void AppContext::captureOneScreen(const QString &name)
 void AppContext::recaptureLastRegion()
 {
     if (m_captureInFlight || m_overlay->active()) { // see captureFullScreen
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     // "<screen>|<x>,<y>,<w>,<h>" in logical px of that screen (see
@@ -1750,7 +1758,9 @@ void AppContext::recaptureLastRegion()
     const bool inhibited = nowInhibited();
     m_captureInFlight = true;
     beginCaptureIsolation();
-    withCaptureDelay([this, inhibited, target, rect] {
+    // The monitor can be unplugged during the delay or the async capture.
+    const QPointer<QScreen> screenGuard(target);
+    withCaptureDelay([this, inhibited, screenGuard, rect] {
         if (m_overlay->active()) { // re-check after the capture delay
             m_captureInFlight = false;
             endCaptureIsolation();
@@ -1758,7 +1768,14 @@ void AppContext::recaptureLastRegion()
             clearCliCapture(tr("Another capture is already active"));
             return;
         }
-        m_capture->captureScreen(target, [this, inhibited, target, rect](const QImage &img, const QString &err) {
+        if (!screenGuard) {
+            m_captureInFlight = false;
+            endCaptureIsolation();
+            m_nextCaptureTask = {};
+            clearCliCapture(tr("Region's screen is no longer connected"));
+            return;
+        }
+        m_capture->captureScreen(screenGuard, [this, inhibited, screenGuard, rect](const QImage &img, const QString &err) {
             m_captureInFlight = false;
             endCaptureIsolation();
             if (!err.isEmpty() || img.isNull()) {
@@ -1770,7 +1787,12 @@ void AppContext::recaptureLastRegion()
             }
             // The stored rect is LOGICAL px; the captured image can be native
             // (KWin) or uniformly scaled (portal crop) - rescale, then crop.
-            const double s = double(img.width()) / target->geometry().width();
+            if (!screenGuard) {
+                m_nextCaptureTask = {};
+                clearCliCapture(tr("Region's screen is no longer connected"));
+                return;
+            }
+            const double s = double(img.width()) / screenGuard->geometry().width();
             const QRectF scaled(rect.x() * s, rect.y() * s, rect.width() * s, rect.height() * s);
             const QRect crop = scaled.toAlignedRect().intersected(img.rect());
             if (crop.width() < 2 || crop.height() < 2) {
@@ -1810,8 +1832,6 @@ void AppContext::captureRegionOcr()
 void AppContext::captureWindow()
 {
     if (m_captureInFlight || m_overlay->active()) { // see captureFullScreen
-        m_nextCaptureTask = {};
-        clearCliCapture(tr("Another capture is already active"));
         return;
     }
     const bool inhibited = nowInhibited();
@@ -2372,6 +2392,10 @@ void AppContext::startRecorderCountdown(std::function<void(bool)> begin, GifReco
 {
     if (!target)
         target = m_recorder;
+    // start() ignores a non-Idle recorder and fires neither armed nor failed, so
+    // the hold flag and the isolation share below would never be released.
+    if (target->recording())
+        return;
     // The replay ring rolls open-ended: no do-not-disturb for all of it.
     const bool isolate = target == m_recorder;
     // No countdown for the ring either: it keeps what already happened, so
@@ -3701,11 +3725,14 @@ QStringList AppContext::recordBorderHelperArgs(QRect physRegion, QScreen *screen
 }
 
 void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdown,
-                                  bool countdownOnly, const QSize &countdownRef)
+                                  bool countdownOnly, const QSize &countdownRef, bool badgeOnly)
 {
     hideRecordBorder(); // retire any stale frame first (also clears the flag)
     if (!m_engine || !screen || physRegion.isEmpty() || !capRecordBorder())
         return; // capRecordBorder(): layer-shell, KWin trick, X11 or XWayland helper
+    // The helper is another process, which no stream leaves out.
+    if (badgeOnly && recordBorderViaHelper())
+        return;
     m_recordBorderCountdownOnly = countdownOnly;
     noteForceBlur();
 
@@ -3789,11 +3816,16 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
     ctx->setParent(win);
     borderCtl->setParent(win);
     borderCtl->setWindow(win);
+    if (badgeOnly && !borderCtl->hiddenFromCapture()) {
+        win->deleteLater(); // takes ctx and borderCtl with it
+        return;
+    }
     win->setScreen(screen);
     // An in-process frame is invisible to a replay ring on KWin's native
     // stream (KWin hides the requesting process's windows), so the ring paints
     // it into the clip itself. The helper is another process: KWin shows it.
-    if (!countdownOnly) {
+    // badgeOnly: no frame to paint, and the ring films that screen whole.
+    if (!countdownOnly && !badgeOnly) {
         if (QObject *theme = m_engine->singletonInstance<QObject *>(
                 QStringLiteral("Unisic.Kit"), QStringLiteral("Theme")))
             m_replay->setOwnFrame(physRegion, screen, theme->property("accent").value<QColor>(),
@@ -3804,6 +3836,7 @@ void AppContext::showRecordBorder(QRect physRegion, QScreen *screen, int countdo
     win->setProperty("countdown", countdown);
     // countdownOnly: no frame, no badge, number centered on the whole surface.
     win->setProperty("countdownOnly", countdownOnly);
+    win->setProperty("badgeOnly", badgeOnly);
     // Recorded-target size (logical px) the countdown disc scales to; 0 = whole
     // surface (position is unknowable on Wayland, so only the SIZE tracks it).
     win->setProperty("countdownRefW", countdownRef.width());
@@ -4002,8 +4035,9 @@ void AppContext::finishRecordingEntry(const QString &path, const QImage &thumb, 
 
 void AppContext::noteForceBlur()
 {
-    if (m_forceBlurWarned)
-        return;
+    if (m_forceBlurWarned || m_forceBlurChecked)
+        return; // the verdict does a blocking D-Bus call: once per session
+    m_forceBlurChecked = true;
     m_forceBlurWarning = KWinForceBlur::blursThisApp(m_layerShellAvailable);
     if (!m_forceBlurWarning.isEmpty())
         qWarning().noquote() << "Capture overlay is force-blurred:" << m_forceBlurWarning;
@@ -4027,13 +4061,12 @@ void AppContext::warnForceBlur()
 void AppContext::finishCapture(const QImage &img, bool inhibited, bool forceCopy)
 {
     if (img.isNull()) {
-        // Same reason as the cancel path in clearCliCapture(): a `--output PATH`
-        // run has to hear that its capture failed, not sit and wait.
-        if (!m_nextCaptureOutputPath.isEmpty()) {
-            m_nextCaptureOutputPath.clear();
-            m_nextCaptureOutputFormat.clear();
-            emit cliCaptureFinished(false, {});
-        }
+        // Same reason as the cancel path in clearCliCapture(): a `--output` run
+        // (file or stdout) has to hear it failed, and the one-shot state must not
+        // leak into the next ordinary capture. The message is non-empty because
+        // clearCliCapture() answers a stdout client only when it has one.
+        m_nextCaptureTask = {};
+        clearCliCapture(tr("Capture canceled"));
         return;
     }
 
@@ -5495,7 +5528,8 @@ void AppContext::uploadFromHistory(const QString &filePath, const QString &watch
         noteWatchJob(job);
 }
 
-void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId)
+void AppContext::openEditor(const QImage &img, const QString &overwritePath, quint64 historyId,
+                            bool pickText)
 {
     if (!m_engine)
         return;
@@ -5538,6 +5572,8 @@ void AppContext::openEditor(const QImage &img, const QString &overwritePath, qui
         }
         win->show();
         win->requestActivate();
+        if (pickText)
+            session->startOcrPick(); // the canvas was bound in the window's onCompleted
     } else {
         delete obj;
         session->deleteLater();

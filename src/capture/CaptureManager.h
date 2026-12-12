@@ -82,5 +82,8 @@ private:
     KWinScreenShot2 *m_kwin;
     GnomeScreenshot *m_gnome;
     GrimScreenshot *m_grim;
-    bool m_kwinDenied = false; // remember auth failure, skip straight to portal
+    // Remember an auth failure and skip straight to the portal, but only for a
+    // while: the .desktop file may still be settling right after first run.
+    void noteKWinDenied();
+    bool m_kwinDenied = false;
 };

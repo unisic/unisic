@@ -3,6 +3,8 @@
 // through Explorer, and ZIP export written by the linked libarchive, since
 // Windows ships no zip.exe and System32's tar.exe crashes on non-ASCII names.
 #include "AppContext.h"
+#include "StoreStartup.h"
+#include "update/UpdateChecker.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -23,6 +25,7 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <atomic>
 #include <cerrno>
 #include <memory>
 
@@ -280,8 +283,53 @@ void AppContext::printImage(const QImage &img, const QString &title)
     p.drawImage(printImageRect(img.size(), area), img);
 }
 
+// A Store install's startup task, read once at start and after every switch on
+// a worker, because the WinRT calls block. Error until the first read lands.
+static std::atomic<int> g_storeTaskState{StoreStartup::Error};
+// GUI thread only. Bumped per request, so a read that started before a switch
+// and lands after it cannot put back the state the switch replaced.
+static quint64 g_storeTaskGeneration = 0;
+// GUI thread only. A switch still running: a read started now could see the
+// state from before it and would replace the switch's own answer.
+static bool g_storeTaskChanging = false;
+
+static void runStoreStartupTask(AppContext *ctx, int want)
+{
+    if (want == -1 && g_storeTaskChanging)
+        return; // the switch's result is the newer state
+    auto *watcher = new QFutureWatcher<int>(qApp);
+    QPointer<AppContext> self(ctx);
+    const quint64 generation = ++g_storeTaskGeneration;
+    if (want != -1)
+        g_storeTaskChanging = true;
+    QObject::connect(watcher, &QFutureWatcher<int>::finished, qApp, [watcher, self, want, generation] {
+        const int state = watcher->result();
+        watcher->deleteLater();
+        if (generation != g_storeTaskGeneration)
+            return;
+        g_storeTaskChanging = false;
+        g_storeTaskState = state;
+        if (!self)
+            return;
+        const QString where = QStringLiteral("StartupTask UnisicStartup");
+        if (want == 1 && state == StoreStartup::DisabledByUser)
+            self->showToast(AppContext::tr("Start at login was turned off in Task Manager. Turn "
+                                           "Unisic back on under Startup apps there."), true);
+        else if (want == 1 && state == StoreStartup::Error)
+            self->showToast(AppContext::tr("Could not enable autostart: cannot write %1").arg(where), true);
+        else if (want == 0 && state == StoreStartup::Error)
+            self->showToast(AppContext::tr("Could not disable autostart: cannot remove %1").arg(where), true);
+        emit self->autostartEnabledChanged();
+    });
+    watcher->setFuture(QtConcurrent::run(StoreStartup::apply, want));
+}
+
 bool AppContext::autostartEnabled() const
 {
+    if (UpdateChecker::runsFromStorePackage()) {
+        const int s = g_storeTaskState;
+        return s == StoreStartup::Enabled || s == StoreStartup::EnabledByPolicy;
+    }
     const QString name = QGuiApplication::desktopFileName();
     // A Run value Task Manager switched off does not start: the toggle says so.
     return QSettings(runKey(), QSettings::NativeFormat).contains(name) && !startupSwitchedOff(name);
@@ -289,6 +337,21 @@ bool AppContext::autostartEnabled() const
 
 void AppContext::refreshAutostartIfStale()
 {
+    if (UpdateChecker::runsFromStorePackage()) {
+        runStoreStartupTask(this, -1); // no stale path here: the package names the exe
+        // Task Manager can switch the task on or off behind our back (and the
+        // DisabledByUser toast sends the user there): read it again whenever
+        // Unisic comes back to the front, never on a timer.
+        static bool watching = false;
+        if (!watching) {
+            watching = true;
+            connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState st) {
+                if (st == Qt::ApplicationActive)
+                    runStoreStartupTask(this, -1);
+            });
+        }
+        return;
+    }
     // Self-heal a stale command (the portable folder moved, a reinstall to
     // another path) - otherwise the toggle reads "on" while login autostart
     // silently launches nothing.
@@ -302,6 +365,10 @@ void AppContext::setAutostartEnabled(bool on)
 {
     if (on == autostartEnabled())
         return;
+    if (UpdateChecker::runsFromStorePackage()) {
+        runStoreStartupTask(this, on ? 1 : 0);
+        return;
+    }
     const QString name = QGuiApplication::desktopFileName();
     // Unisic's own switch is the one that counts: a Task Manager "off" left
     // over from earlier would keep a fresh Run value from ever starting.

@@ -5,6 +5,33 @@ use std::hash::{BuildHasher, Hasher};
 
 /// `template` with its tokens filled in and made safe as a file name on every
 /// platform: %date%, %time%, %datetime%, %unix%, %rand% and %i% (`counter`).
+/// FilenameTemplate::help: each variable's token and its name on the chip.
+pub const VARS: [(&str, &str); 6] = [
+    ("%date%", "Date"),
+    ("%time%", "Time"),
+    ("%datetime%", "Date and time"),
+    ("%unix%", "Unix time"),
+    ("%rand%", "Random"),
+    ("%i%", "Counter"),
+];
+
+/// The template cut into runs, true for a variable: what a field draws as a token.
+pub fn pills(text: &str) -> Vec<(&str, bool)> {
+    let mut out = vec![];
+    let mut rest = text;
+    while let Some((at, token)) = rest.match_indices('%').find_map(|(at, _)| VARS.iter().find(|v| rest[at..].starts_with(v.0)).map(|v| (at, v.0))) {
+        if at > 0 {
+            out.push((&rest[..at], false));
+        }
+        out.push((&rest[at..at + token.len()], true));
+        rest = &rest[at + token.len()..];
+    }
+    if !rest.is_empty() {
+        out.push((rest, false));
+    }
+    out
+}
+
 pub fn expand(template: &str, counter: i32, now: &jiff::Zoned) -> String {
     let t = match template.trim() {
         "" => "Unisic_%date%_%time%",
@@ -121,6 +148,14 @@ fn game(entry: &str, tz: &jiff::tz::TimeZone) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_template_is_cut_at_its_variables() {
+        assert_eq!(pills("Unisic_%date%_%time%.x"), [("Unisic_", false), ("%date%", true), ("_", false), ("%time%", true), (".x", false)]);
+        assert_eq!(pills("%datetime%%i%"), [("%datetime%", true), ("%i%", true)]);
+        assert_eq!(pills("100% of %dat%"), [("100% of %dat%", false)]);
+        assert!(pills("").is_empty());
+    }
 
     #[test]
     fn a_stamp_without_a_game_loses_the_separator_too() {

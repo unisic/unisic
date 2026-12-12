@@ -12,7 +12,7 @@ mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
     WindowAppearance, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
@@ -23,11 +23,12 @@ use std::{
     time::Duration,
 };
 use unisic_kit::{
+    input::TextInput,
     kit::*,
     settings::{self, nearest, number, set, word_at},
     theme::*,
 };
-use unisic_settings::{DEFS, Kind, Settings, themes};
+use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
 const TABS: [(&str, &str); 9] = [
@@ -382,6 +383,8 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // The file name template's text, kept here so the variable bar can type into it.
+    template: Entity<TextInput>,
     // A button of the notification preview that is held down.
     notif_drag: Option<notif::Drag>,
     // UColorPopup, while it is open.
@@ -567,6 +570,7 @@ impl SettingsPage {
             notice: None,
             help: None,
             picker: None,
+            template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
             notif_drag: None,
             dev_record: true,
             stamps: Default::default(),
@@ -1201,7 +1205,7 @@ impl SettingsPage {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
                     .children(
-                        self.control(key, *c, r.bind, true, cx)
+                        self.control(key, *c, r.bind, true, window, cx)
                             .map(|c| mark(div().child(c), r.bind.setting().unwrap_or(r.label).to_owned())),
                     )
                     .into_any_element();
@@ -1311,7 +1315,7 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
-        let ctl = self.control(key, r.ctl, r.bind, live, cx).map(|c| {
+        let ctl = self.control(key, r.ctl, r.bind, live, window, cx).map(|c| {
             let d = mark(div().flex_none().child(c), r.bind.setting().unwrap_or(r.label).to_owned());
             if !on {
                 disabled(d, 0.5)
@@ -1848,10 +1852,64 @@ impl SettingsPage {
         cx: &Context<Self>,
     ) -> TextField {
         let Bind::Text(n) = bind else { return text_field(id, shown, placeholder, "") };
+        if n == "filenameTemplate" {
+            return token_field(id, text(settings::get(cx), n), filename::pills, placeholder, "").over(&self.template).on_change(move |t, _, cx| set(cx, n, t));
+        }
         text_field(id, text(settings::get(cx), n), placeholder, "").on_change(move |t, _, cx| set(cx, n, t))
     }
 
-    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    // UVarBar: the template's variables as chips, floating under the field while it has
+    // the keyboard, so nothing below moves. A chip types its token at the caret.
+    // shortcut: always under the field, not pulled back into the pane when the field is at its bottom edge; clamp it if the field ever moves to the end of a pane.
+    fn var_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.template.read(cx).focused(window) {
+            return None;
+        }
+        let chips = filename::VARS.iter().enumerate().map(|(i, (token, label))| {
+            let input = self.template.clone();
+            mark(
+                div().child(
+                    div()
+                        .id(("var-chip", i))
+                        .h(px(28.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(14.))
+                        .border_1()
+                        .border_color(DIVIDER)
+                        .bg(rgb(SURFACE))
+                        .hover(|d| d.bg(rgb(SURFACE_HI)))
+                        .text_size(px(FONT_S))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(TEXT_SECONDARY)
+                        .cursor_pointer()
+                        .child(*label)
+                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, window, cx))),
+                ),
+                format!("var.{token}"),
+            )
+        });
+        Some(deferred(
+            div()
+                .absolute()
+                .top(px(40. + SPACING_XS))
+                .left_0()
+                .w_full()
+                .p(px(SPACING_S))
+                .flex()
+                .flex_wrap()
+                .gap(px(SPACING_XS))
+                .rounded(px(RADIUS_M))
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(DIVIDER)
+                .occlude()
+                .children(chips),
+        ))
+    }
+
+    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
             Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio | Ctl::IconName(_) => return None,
@@ -1979,17 +2037,20 @@ impl SettingsPage {
                     .on_change(move |r, _, cx| set(cx, n, lo + (r * (hi - lo) as f32).round() as i32))
                     .into_any_element()
             }
-            Ctl::Field(shown, placeholder, w) => self
-                .field(("field", key), shown, placeholder, bind, cx)
-                .map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() })
-                .into_any_element(),
+            Ctl::Field(shown, placeholder, w) => {
+                let field = self.field(("field", key), shown, placeholder, bind, cx).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
+                if !matches!(bind, Bind::Text("filenameTemplate")) {
+                    return Some(field.into_any_element());
+                }
+                div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
+            }
             // The setting belongs to the first of the two.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
-                .children(self.control(key, *a, bind, live, cx))
-                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, cx))
+                .children(self.control(key, *a, bind, live, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, window, cx))
                 .into_any_element(),
             Ctl::Task(dest) => {
                 // taskPresetCard.usesUpload.
@@ -2004,7 +2065,7 @@ impl SettingsPage {
                     .child(if uploads && live { to } else { disabled(to, 0.5) })
                     .into_any_element()
             }
-            Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, cx)), 0.4).into_any_element(),
+            Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, window, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => {
                 let chosen = match bind {
                     Bind::Color(n) => text(s, n),
@@ -3858,6 +3919,22 @@ mod tests {
         let s = saved(&file, cx);
         assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
         assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
+    }
+
+    #[gpui::test]
+    fn the_variable_bar_types_a_token_into_the_focused_template(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("varbar", cx);
+        show(&view, "After capture", cx);
+        assert!(cx.debug_bounds("var.%rand%").is_none(), "no bar until the field has the keyboard");
+        view.update_in(cx, |p, window, cx| {
+            window.activate_window();
+            p.template.update(cx, |i, cx| i.focus_all(window, cx))
+        });
+        cx.run_until_parked();
+        // The whole text is selected, so the first token replaces it and the second follows.
+        click("var.%date%", cx);
+        click("var.%i%", cx);
+        assert_eq!(saved(&file, cx).filename_template(), "%date%%i%");
     }
 
     #[gpui::test]

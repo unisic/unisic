@@ -1,26 +1,103 @@
-// The "unisic" palette and tokens of unisic-kit qml/Theme.qml, named after the QML
-// tokens. Every UI colour comes from here.
+// The tokens of unisic-kit qml/Theme.qml, named after the QML tokens. Every UI colour
+// comes from here. A token of the palette is a number that names it, not a colour:
+// `rgb`, `alpha` and `lighter` of this module give its colour in the theme in use,
+// so a page takes `rgb` from here and not from gpui. (gpui's `rgb` reads a token as
+// its colour in the "unisic" theme, whatever the theme.)
 #![allow(dead_code)]
 
-use gpui::Rgba;
-use std::time::Duration;
+use gpui::{Background, Fill, Hsla, Rgba};
+use std::{
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    time::Duration,
+};
+use unisic_settings::themes::{self, Palette, TOKENS, Token};
 
-pub const PRIMARY: u32 = 0x17153B;
-pub const SECONDARY: u32 = 0x2E236C;
-pub const TERTIARY: u32 = 0x433D8B;
-pub const ACCENT: u32 = 0xC8ACD6;
-pub const BACKGROUND: u32 = 0x100E2C;
-pub const BACKGROUND_DEEP: u32 = 0x0B0921;
-pub const SURFACE: u32 = 0x1E1B4A;
-pub const SURFACE_TOP: u32 = 0x252158;
-pub const SURFACE_BOTTOM: u32 = 0x1B1845;
-pub const SURFACE_HI: u32 = 0x221F52;
-pub const SURFACE_HI_TOP: u32 = 0x2C2766;
-pub const TEXT_PRIMARY: u32 = 0xF3F0FA;
-pub const TEXT_ON_ACCENT: u32 = 0x1B1834;
-pub const SUCCESS: u32 = 0x7BD88F;
-pub const DANGER: u32 = 0xFF6B81;
-pub const DANGER_TEXT: u32 = 0x2B0E14;
+// Three more than the palette: the hovers below, which are lighter shades of it.
+const SLOTS: usize = TOKENS + 3;
+
+// The theme in use, 0xAARRGGBB by slot; "unisic" until `apply`. Statics and not a
+// gpui global, because the tokens are read where there is no context at hand.
+static COLORS: [AtomicU32; SLOTS] = [
+    AtomicU32::new(0xFF17153B),
+    AtomicU32::new(0xFF2E236C),
+    AtomicU32::new(0xFF433D8B),
+    AtomicU32::new(0xFFC8ACD6),
+    AtomicU32::new(0xFF100E2C),
+    AtomicU32::new(0xFF0B0921),
+    AtomicU32::new(0xFF1E1B4A),
+    AtomicU32::new(0xFF252158),
+    AtomicU32::new(0xFF1B1845),
+    AtomicU32::new(0xFF221F52),
+    AtomicU32::new(0xFF2C2766),
+    AtomicU32::new(0x1FF3F0FA),
+    AtomicU32::new(0x12FFFFFF),
+    AtomicU32::new(0x73000000),
+    AtomicU32::new(0xFFF3F0FA),
+    AtomicU32::new(0xFF1B1834),
+    AtomicU32::new(0xFF7BD88F),
+    AtomicU32::new(0xFFFF6B81),
+    AtomicU32::new(0xFF2B0E14),
+    AtomicU32::new(0xD9000000),
+    AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0xFFE0C1F0),
+    AtomicU32::new(0xFF4B449C),
+    AtomicU32::new(0xFFFF8A9B),
+];
+static IS_DARK: AtomicBool = AtomicBool::new(true);
+
+/// Puts `palette` behind the tokens. The caller repaints the windows.
+pub fn apply(palette: &Palette) {
+    for (slot, c) in COLORS.iter().zip(palette.colors) {
+        slot.store(c, Relaxed);
+    }
+    // Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
+    for (i, t) in [Token::Accent, Token::Tertiary, Token::Danger].into_iter().enumerate() {
+        COLORS[TOKENS + i].store(themes::lighter(palette.get(t), 1.12), Relaxed);
+    }
+    IS_DARK.store(palette.is_dark, Relaxed);
+}
+
+/// Theme.isDark: whether the theme in use is a dark one.
+pub fn is_dark() -> bool {
+    IS_DARK.load(Relaxed)
+}
+
+// The slot goes in the top byte, which a plain 0xRRGGBB leaves zero; the rest is
+// the colour in "unisic", so the number still reads as a colour.
+const fn slot(i: usize, unisic: u32) -> u32 {
+    (i as u32 + 1) << 24 | unisic
+}
+
+const fn token(t: Token, unisic: u32) -> u32 {
+    slot(t as usize, unisic)
+}
+
+// A token's colour in the theme in use, or `c` itself when it is a plain colour.
+fn resolve(c: u32) -> Rgba {
+    let c = match c >> 24 {
+        0 => 0xFF00_0000 | c,
+        i => COLORS[i as usize - 1].load(Relaxed),
+    };
+    let [a, r, g, b] = c.to_be_bytes().map(|x| x as f32 / 255.);
+    Rgba { r, g, b, a }
+}
+
+pub const PRIMARY: u32 = token(Token::Primary, 0x17153B);
+pub const SECONDARY: u32 = token(Token::Secondary, 0x2E236C);
+pub const TERTIARY: u32 = token(Token::Tertiary, 0x433D8B);
+pub const ACCENT: u32 = token(Token::Accent, 0xC8ACD6);
+pub const BACKGROUND: u32 = token(Token::Background, 0x100E2C);
+pub const BACKGROUND_DEEP: u32 = token(Token::BackgroundDeep, 0x0B0921);
+pub const SURFACE: u32 = token(Token::Surface, 0x1E1B4A);
+pub const SURFACE_TOP: u32 = token(Token::SurfaceTop, 0x252158);
+pub const SURFACE_BOTTOM: u32 = token(Token::SurfaceBottom, 0x1B1845);
+pub const SURFACE_HI: u32 = token(Token::SurfaceHi, 0x221F52);
+pub const SURFACE_HI_TOP: u32 = token(Token::SurfaceHiTop, 0x2C2766);
+pub const TEXT_PRIMARY: u32 = token(Token::TextPrimary, 0xF3F0FA);
+pub const TEXT_ON_ACCENT: u32 = token(Token::TextOnAccent, 0x1B1834);
+pub const SUCCESS: u32 = token(Token::Success, 0x7BD88F);
+pub const DANGER: u32 = token(Token::Danger, 0xFF6B81);
+pub const DANGER_TEXT: u32 = token(Token::DangerText, 0x2B0E14);
 pub const THUMB_TOP: u32 = 0xFFFFFF;
 pub const THUMB_BOTTOM: u32 = 0xDDD6EC;
 pub const MEDIA_BASE: u32 = 0x000000;
@@ -39,8 +116,18 @@ pub const TRAY_ON_LIGHT: u32 = 0x2B2B2B;
 // Name the skeleton used before the port.
 pub const TEXT: u32 = TEXT_PRIMARY;
 
+/// The colour `c`, a token or a plain 0xRRGGBB, opaque.
+pub fn rgb(c: u32) -> Rgba {
+    Rgba { a: 1., ..resolve(c) }
+}
+
 /// Theme.alpha(c, a): the colour `c` at opacity `a`.
-pub const fn alpha(c: u32, a: f32) -> Rgba {
+pub fn alpha(c: u32, a: f32) -> Rgba {
+    Rgba { a, ..resolve(c) }
+}
+
+// `alpha` for the colours no theme changes, which can be constants.
+const fn fixed(c: u32, a: f32) -> Rgba {
     Rgba {
         r: ((c >> 16) & 0xFF) as f32 / 255.,
         g: ((c >> 8) & 0xFF) as f32 / 255.,
@@ -51,7 +138,7 @@ pub const fn alpha(c: u32, a: f32) -> Rgba {
 
 /// Qt.lighter(c, f): HSV value times `f`, any overflow past white taken off the saturation.
 pub fn lighter(c: u32, f: f32) -> Rgba {
-    let Rgba { r, g, b, .. } = alpha(c, 1.);
+    let Rgba { r, g, b, .. } = resolve(c);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let mut v = max * f;
     let mut s = if max > 0. { (max - min) / max } else { 0. };
@@ -67,34 +154,70 @@ pub fn lighter(c: u32, f: f32) -> Rgba {
     Rgba { r: ch(r), g: ch(g), b: ch(b), a: 1. }
 }
 
-pub const DIVIDER: Rgba = alpha(TEXT_PRIMARY, 0.12);
-pub const EDGE_LIGHT: Rgba = alpha(0xFFFFFF, 0.07);
-pub const SHADOW: Rgba = alpha(0x000000, 0.45);
-pub const TOOLTIP_BG: Rgba = alpha(0x000000, 0.85);
-pub const TOOLTIP_TEXT: u32 = 0xFFFFFF;
-pub const TEXT_SECONDARY: Rgba = alpha(TEXT_PRIMARY, 0.62);
-pub const TEXT_TERTIARY: Rgba = alpha(TEXT_PRIMARY, 0.40);
-pub const MODAL_SCRIM: Rgba = alpha(0x000000, 0.45);
-pub const REC_BADGE_BG: Rgba = alpha(0x000000, 0.78);
-pub const RECORD_FRAME_CONTRAST: Rgba = alpha(0x000000, 0.55);
+/// A token at a share of its opacity: a themed colour that is not opaque. Goes
+/// wherever gpui takes a colour; `.rgba()` where an `Rgba` is asked for by name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint(u32, f32);
+
+impl Tint {
+    pub fn rgba(self) -> Rgba {
+        let c = resolve(self.0);
+        Rgba { a: c.a * self.1, ..c }
+    }
+}
+
+impl From<Tint> for Rgba {
+    fn from(t: Tint) -> Self {
+        t.rgba()
+    }
+}
+
+impl From<Tint> for Hsla {
+    fn from(t: Tint) -> Self {
+        t.rgba().into()
+    }
+}
+
+impl From<Tint> for Fill {
+    fn from(t: Tint) -> Self {
+        t.rgba().into()
+    }
+}
+
+impl From<Tint> for Background {
+    fn from(t: Tint) -> Self {
+        t.rgba().into()
+    }
+}
+
+pub const DIVIDER: Tint = Tint(token(Token::Divider, TEXT_PRIMARY), 1.);
+pub const EDGE_LIGHT: Tint = Tint(token(Token::EdgeLight, 0xFFFFFF), 1.);
+pub const SHADOW: Tint = Tint(token(Token::Shadow, 0x000000), 1.);
+pub const TOOLTIP_BG: Tint = Tint(token(Token::TooltipBg, 0x000000), 1.);
+pub const TOOLTIP_TEXT: u32 = token(Token::TooltipText, 0xFFFFFF);
+pub const TEXT_SECONDARY: Tint = Tint(TEXT_PRIMARY, 0.62);
+pub const TEXT_TERTIARY: Tint = Tint(TEXT_PRIMARY, 0.40);
+pub const MODAL_SCRIM: Rgba = fixed(0x000000, 0.45);
+pub const REC_BADGE_BG: Rgba = fixed(0x000000, 0.78);
+pub const RECORD_FRAME_CONTRAST: Rgba = fixed(0x000000, 0.55);
 
 // Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
-pub const ACCENT_LIGHTER: u32 = 0xE0C1F0;
-pub const TERTIARY_LIGHTER: u32 = 0x4B449C;
-pub const DANGER_LIGHTER: u32 = 0xFF8A9B;
+pub const ACCENT_LIGHTER: u32 = slot(TOKENS, 0xE0C1F0);
+pub const TERTIARY_LIGHTER: u32 = slot(TOKENS + 1, 0x4B449C);
+pub const DANGER_LIGHTER: u32 = slot(TOKENS + 2, 0xFF8A9B);
 
 // Tints the Settings page names by their alpha.
-pub const ACCENT_10: Rgba = alpha(ACCENT, 0.10);
-pub const ACCENT_12: Rgba = alpha(ACCENT, 0.12);
-pub const ACCENT_14: Rgba = alpha(ACCENT, 0.14);
-pub const ACCENT_16: Rgba = alpha(ACCENT, 0.16);
-pub const ACCENT_18: Rgba = alpha(ACCENT, 0.18);
-pub const ACCENT_32: Rgba = alpha(ACCENT, 0.32);
-pub const ACCENT_45: Rgba = alpha(ACCENT, 0.45);
-pub const ACCENT_55: Rgba = alpha(ACCENT, 0.55);
-pub const ACCENT_FULL: Rgba = alpha(ACCENT, 1.);
-pub const TEXT_25: Rgba = alpha(TEXT_PRIMARY, 0.25);
-pub const TEXT_65: Rgba = alpha(TEXT_PRIMARY, 0.65);
+pub const ACCENT_10: Tint = Tint(ACCENT, 0.10);
+pub const ACCENT_12: Tint = Tint(ACCENT, 0.12);
+pub const ACCENT_14: Tint = Tint(ACCENT, 0.14);
+pub const ACCENT_16: Tint = Tint(ACCENT, 0.16);
+pub const ACCENT_18: Tint = Tint(ACCENT, 0.18);
+pub const ACCENT_32: Tint = Tint(ACCENT, 0.32);
+pub const ACCENT_45: Tint = Tint(ACCENT, 0.45);
+pub const ACCENT_55: Tint = Tint(ACCENT, 0.55);
+pub const ACCENT_FULL: Tint = Tint(ACCENT, 1.);
+pub const TEXT_25: Tint = Tint(TEXT_PRIMARY, 0.25);
+pub const TEXT_65: Tint = Tint(TEXT_PRIMARY, 0.65);
 
 pub const RADIUS_S: f32 = 8.;
 pub const RADIUS_M: f32 = 12.;
@@ -174,9 +297,36 @@ mod tests {
         assert_eq!(hex(lighter(0x808080, 1.5)), 0xC0C0C0);
         assert_eq!(hex(lighter(0xFFFFFF, 1.12)), 0xFFFFFF);
         // Qt.lighter("#433D8B", 1.12), the tonal button hover.
-        assert_eq!(hex(lighter(TERTIARY, 1.12)), TERTIARY_LIGHTER);
-        assert_eq!(hex(lighter(ACCENT, 1.12)), ACCENT_LIGHTER);
-        assert_eq!(hex(lighter(DANGER, 1.12)), DANGER_LIGHTER);
+        assert_eq!(hex(lighter(TERTIARY, 1.12)), 0x4B449C);
+        assert_eq!(lighter(ACCENT, 1.12), rgb(ACCENT_LIGHTER));
+        assert_eq!(lighter(DANGER, 1.12), rgb(DANGER_LIGHTER));
+    }
+
+    // One test, since the theme in use is shared by the whole process.
+    #[test]
+    fn tokens_follow_the_theme_in_use() {
+        let system = themes::System::default();
+        let unisic = themes::palette("unisic", &system);
+        // The table the tokens start from is the "unisic" theme.
+        for (slot, c) in COLORS.iter().zip(unisic.colors) {
+            assert_eq!(slot.load(Relaxed), c);
+        }
+        // A token reads as its "unisic" colour to gpui's rgb, and a plain colour stays itself.
+        assert_eq!(gpui::rgb(ACCENT), rgb(ACCENT));
+        assert_eq!(rgb(0xC8ACD6), gpui::rgb(0xC8ACD6));
+        assert_eq!(DIVIDER.rgba(), fixed(0xF3F0FA, 31. / 255.));
+
+        apply(&themes::palette("light", &system));
+        assert!(!is_dark());
+        assert_eq!(rgb(ACCENT), gpui::rgb(0x4C6EF5));
+        assert_eq!(rgb(SWATCHES[4]), gpui::rgb(0xC8ACD6));
+        assert_eq!(alpha(TEXT_PRIMARY, 0.5), fixed(0x1B1B1F, 0.5));
+        assert_eq!(TEXT_SECONDARY.rgba(), fixed(0x1B1B1F, 0.62));
+        assert_eq!(SHADOW.rgba(), fixed(0, 41. / 255.));
+        assert_eq!(rgb(ACCENT_LIGHTER), lighter(ACCENT, 1.12));
+        apply(&unisic);
+        assert!(is_dark());
+        assert_eq!(rgb(ACCENT_LIGHTER), gpui::rgb(0xE0C1F0));
     }
 
     #[test]

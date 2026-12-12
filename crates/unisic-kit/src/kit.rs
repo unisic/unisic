@@ -12,7 +12,7 @@ use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
     Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
-    retain_all, rgb, svg,
+    retain_all, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
 
@@ -35,8 +35,8 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .text_color(rgb(TEXT_PRIMARY))
 }
 
-pub fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
+pub fn drop_shadow(color: impl Into<Rgba>, y: f32, blur: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.), px(y), color.into().into()).blur_radius(px(blur))]
 }
 
 fn thumb() -> Div {
@@ -274,7 +274,7 @@ pub fn button(
             d.border_1().border_color(if variant == Variant::Outline {
                 alpha(ACCENT, 0.14)
             } else {
-                DIVIDER
+                DIVIDER.rgba()
             })
         })
         .when(variant == Variant::Filled, |d| {
@@ -440,7 +440,7 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(if checked { rgb(ACCENT) } else { DIVIDER })
+        .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
         .cursor_pointer()
         .ease_to(id, f32::from(u8::from(checked)), ANIM_MED, LINEAR, move |d, t| {
             let x = eased_toward(checked, t, SWITCH_EASE);
@@ -488,7 +488,7 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
                             .left(px(2. + 15. * x))
                             .size(px(knob))
                             .rounded_full()
-                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY }),
+                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY.rgba() }),
                     ),
             )
         },

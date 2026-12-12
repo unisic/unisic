@@ -2,7 +2,7 @@
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, transparent_black,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, transparent_black,
 };
 
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
@@ -260,7 +260,7 @@ impl Render for ClipsPage {
                     .gap(px(6.))
                     .child(page_title("Clips"))
                     .child(div().text_size(px(13.)).text_color(if RECORDING_AVAILABLE {
-                        TEXT_SECONDARY
+                        TEXT_SECONDARY.rgba()
                     } else {
                         rgb(DANGER)
                     }).child(lede)),

@@ -6,8 +6,7 @@
 use super::tools::{Chip, Tool, Tools, main_row, shapes};
 use gpui::{
     AnyElement, App, CursorStyle, DispatchPhase, Div, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, rgb,
-};
+    prelude::*, px, };
 use std::rc::Rc;
 use unisic_annotate::Head;
 use unisic_kit::{kit::*, theme::*};
@@ -181,7 +180,8 @@ pub fn toolbar(
 
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
     let (x, y) = place(sel, bar, screen);
-    let shadow = Rgba { a: SHADOW.a * 0.6, ..SHADOW };
+    let shadow = SHADOW.rgba();
+    let shadow = Rgba { a: shadow.a * 0.6, ..shadow };
     div()
         .id("capture-toolbar")
         .absolute()

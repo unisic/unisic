@@ -3,8 +3,7 @@
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, Window, div,
-    prelude::*, px, relative, rgb,
-};
+    prelude::*, px, relative, };
 
 const BODY: &[&str] = &["Multipart form-data (upload the file)", "Custom JSON body"];
 

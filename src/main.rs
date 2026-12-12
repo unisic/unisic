@@ -6,7 +6,7 @@ use gpui::{
     AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
     FontWeight, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, actions, div, img,
-    prelude::*, px, relative, rgb, size,
+    prelude::*, px, relative, size,
 };
 use gpui_platform::application;
 use pages::Page;
@@ -370,6 +370,7 @@ fn cli_region(output: PathBuf, scroll: bool) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        unisic_kit::settings::init(cx);
         cx.spawn(async move |cx| {
             let frozen = cx.background_spawn(async { page_capture::region::freeze() }).await;
             cx.update(|cx| {
@@ -473,6 +474,7 @@ fn main() {
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).run(|cx: &mut App| {
+        unisic_kit::settings::init(cx);
         cx.bind_keys([
             KeyBinding::new("ctrl-1", ShowCapture, None),
             KeyBinding::new("ctrl-2", ShowRecord, None),
@@ -530,6 +532,7 @@ fn main() {
                 ..Default::default()
             },
             move |window, cx| {
+                unisic_kit::settings::follow_system(window);
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);

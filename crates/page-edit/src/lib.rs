@@ -2,8 +2,7 @@
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
-    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, rgb,
-};
+    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, };
 
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
 const CAP_VIDEO_PLAYBACK: bool = true;

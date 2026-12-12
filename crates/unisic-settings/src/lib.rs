@@ -25,6 +25,7 @@
 //! * [`Settings::export`] and [`Settings::import`] use the JSON of the original's
 //!   `--export-settings`: `{"app": "unisic", "version": 1, "settings": {..}}`. Upload
 //!   destinations are not part of this crate: an export has none, an import skips them.
+//! * [`themes`] holds the palettes the theme setting names.
 //!
 //! Inside the app the settings are a gpui global: `unisic_kit::settings`.
 use serde_json::{Map, Value};
@@ -34,6 +35,7 @@ use std::{
 };
 
 mod defs;
+pub mod themes;
 pub use defs::DEFS;
 
 /// What a setting holds, with its default.
@@ -260,6 +262,12 @@ impl Settings {
     /// The settings of `settings.json` in [`config_dir`].
     pub fn load() -> Self {
         Self::open(config_dir().join("settings.json"))
+    }
+
+    /// The defaults, kept nowhere: for code that runs with no settings file at hand.
+    pub fn defaults() -> Self {
+        let problem = Some("no settings file is in use".into());
+        Self { path: PathBuf::new(), values: Map::new(), dirty: false, problem, locked: true, corrupt_backup: None }
     }
 
     pub fn open(path: impl Into<PathBuf>) -> Self {

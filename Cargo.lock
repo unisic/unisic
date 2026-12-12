@@ -5084,6 +5084,7 @@ name = "unisic-kit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "unisic-settings",
 ]
 
 [[package]]

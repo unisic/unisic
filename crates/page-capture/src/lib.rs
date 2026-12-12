@@ -14,7 +14,7 @@ use unisic_kit::{kit::*, theme::*};
 use gpui::{
     App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
-    TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, size,
 };
 use std::time::Duration;
 
@@ -601,7 +601,7 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
                 txt(11.)
                     .font_family(FONT_MONO)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY })
+                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() })
                     .child(n.to_string()),
             )
         })

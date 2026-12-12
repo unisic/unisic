@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementId, Entity, FocusHandle, Global, InteractiveElement, Interactivity, IntoElement,
     KeyDownEvent, MouseButton, Pixels, RenderOnce, Role, ScrollHandle, Size, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Transformation, WeakEntity, Window, anchored, canvas, deferred, div, point,
-    prelude::*, px, radians, rgb, size, Rgba,
+    prelude::*, px, radians, size, Rgba,
 };
 use std::{f32::consts::PI, rc::Rc, time::Instant};
 
@@ -273,7 +273,7 @@ impl RenderOnce for ComboBox {
             .bg(mix(rgb(SURFACE_HI), rgb(TERTIARY), hover))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
-                None => if open { rgb(ACCENT) } else { DIVIDER },
+                None => if open { rgb(ACCENT) } else { DIVIDER.rgba() },
             })
             .on_hover(move |&h, _, cx| {
                 hover_state.update(cx, |s, cx| {

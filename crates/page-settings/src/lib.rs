@@ -4,8 +4,7 @@
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     AnyElement, Context, Div, FontWeight, Rgba, ScrollHandle, Stateful, Window, WindowAppearance, div, img,
-    prelude::*, px, relative, rgb,
-};
+    prelude::*, px, relative, };
 use std::collections::{HashMap, HashSet};
 
 const TABS: [(&str, &str); 9] = [
@@ -53,7 +52,7 @@ enum Ctl {
     // Bez karty: etykieta i combo w jednym rzedzie.
     Labeled(&'static [&'static str], usize, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
-    Note(Rgba),
+    Note(Tint),
     // Pod karta: UShortcutList z HotkeyRow (skroty po ", ").
     Keys(&'static str),
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
@@ -220,7 +219,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(13.))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY })
+                    .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
                     .child(label),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -253,7 +252,7 @@ impl SettingsPage {
                     .truncate()
                     .text_size(px(FONT_S))
                     .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .text_color(if active { rgb(ACCENT) } else { TEXT_SECONDARY })
+                    .text_color(if active { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() })
                     .child(title),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -348,7 +347,7 @@ impl SettingsPage {
     fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
-            Ctl::Note(color) => return small_text(r.label, color).into_any_element(),
+            Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
             Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
             Ctl::PathRow(text, placeholder, label) => {
                 return div()
@@ -427,7 +426,7 @@ impl SettingsPage {
                 d.child(
                     div()
                         .text_size(px(FONT_S))
-                        .text_color(if warn { rgb(DANGER) } else { TEXT_SECONDARY })
+                        .text_color(if warn { rgb(DANGER) } else { TEXT_SECONDARY.rgba() })
                         .child(detail),
                 )
             });
@@ -476,7 +475,7 @@ impl SettingsPage {
             .border_1()
             .border_color(ACCENT_10)
             .child(head)
-            .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY)))
+            .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY.rgba())))
             .when_some(
                 match r.ctl {
                     Ctl::Keys(list) => Some(shortcut_list(("keys", key), list, r.label)),
@@ -686,9 +685,9 @@ fn tray_tiles(key: usize, dark: bool) -> Div {
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_M))
-            .bg(if sel { ACCENT_18 } else { rgb(SURFACE_HI) })
+            .bg(if sel { ACCENT_18.rgba() } else { rgb(SURFACE_HI) })
             .border(px(if sel { 2. } else { 1. }))
-            .border_color(if sel { rgb(ACCENT) } else { DIVIDER })
+            .border_color(if sel { rgb(ACCENT) } else { DIVIDER.rgba() })
             .cursor_pointer()
     };
     div()

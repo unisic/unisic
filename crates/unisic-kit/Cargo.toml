@@ -5,3 +5,4 @@ edition.workspace = true
 
 [dependencies]
 gpui.workspace = true
+unisic-settings = { path = "../unisic-settings" }

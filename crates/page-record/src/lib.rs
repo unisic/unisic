@@ -4,7 +4,7 @@ const COMPACT: bool = true;
 
 use page_capture::{Art, tile_art};
 use unisic_kit::{kit::*, theme::*};
-use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, Div, Window, div, prelude::*, px};
 
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 // The UComboBox and UValueCombo lists of RecordPage.qml.

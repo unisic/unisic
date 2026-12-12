@@ -477,6 +477,16 @@ fn failure_chain_and_links() {
     assert_eq!((links.url.as_str(), links.server.as_str(), links.link()), ("https://cdn.test/ok.png", "live", "https://cdn.test/ok.png"));
     assert!(links.copy && links.short_url.is_empty());
     assert!(links.note.starts_with("dead failed, uploaded to live. dead: "), "{}", links.note);
+    assert_eq!(links.fell_back_from, "dead");
+    assert!(!links.fell_back_why.is_empty() && !links.fell_back_why.starts_with("dead: "), "{}", links.fell_back_why);
+    let why = &links.fell_back_why;
+    assert_eq!(links.toast(true), format!("dead failed, uploaded to live, link copied. {why}"));
+    assert_eq!(links.toast(false), format!("dead failed, uploaded to live: {}. {why}", links.link()));
+    let plain = Links { url: "https://h/x".into(), server: "live".into(), ..Default::default() };
+    assert_eq!((plain.toast(true), plain.toast(false)), ("Uploaded, link copied".into(), "Uploaded: https://h/x".into()));
+    assert_eq!(Links::default().toast(true), "Uploaded");
+    assert!(plain.opens_in_browser());
+    assert!(!Links { url: "file:///etc/passwd".into(), ..Default::default() }.opens_in_browser());
 
     // Chain off: the active server's own error, and the other one is not asked.
     up.set_options(Options { failure_chain: false, ..Default::default() }).unwrap();

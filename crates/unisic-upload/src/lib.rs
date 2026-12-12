@@ -7,6 +7,7 @@ mod curl;
 mod extract;
 mod redact;
 mod sxcu;
+pub mod watch;
 #[cfg(test)]
 mod tests;
 
@@ -216,11 +217,15 @@ pub struct Options {
     pub shorten_url: bool,
     /// "tinyurl", anything else is is.gd.
     pub shortener: String,
+    /// Open the link in the browser after an upload. Read by whoever owns a window.
+    pub open_in_browser: bool,
+    /// Every new file landing in this folder is uploaded. Empty is off.
+    pub watch_folder: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { failure_chain: true, copy_link: true, shorten_url: false, shortener: "isgd".into() }
+        Self { failure_chain: true, copy_link: true, shorten_url: false, shortener: "isgd".into(), open_in_browser: false, watch_folder: String::new() }
     }
 }
 
@@ -507,6 +512,12 @@ pub struct Links {
     pub server: String,
     /// The options said to copy `link()`. This crate has no clipboard.
     pub copy: bool,
+    /// The server the upload was meant for, when it failed and another took it, and
+    /// what it answered. Empty when the first server took it.
+    pub fell_back_from: String,
+    pub fell_back_why: String,
+    /// Why the shortener gave no short link, when it was asked and did not.
+    pub shorten_error: String,
     /// What the user should be told besides success: the servers that failed before
     /// this one, a shortener that did not answer. Empty when there is nothing.
     pub note: String,
@@ -516,6 +527,31 @@ impl Links {
     /// The link to hand out: the short one when there is one.
     pub fn link(&self) -> &str {
         if self.short_url.is_empty() { &self.url } else { &self.short_url }
+    }
+
+    /// The toast of a finished upload, in AppContext::afterUploadActions' words.
+    /// `copied` is whether the link went to the clipboard.
+    pub fn toast(&self, copied: bool) -> String {
+        if !self.shorten_error.is_empty() {
+            return self.shorten_error.clone();
+        }
+        let (from, to, why, link) = (&self.fell_back_from, &self.server, &self.fell_back_why, self.link());
+        match (link.is_empty(), copied, from.is_empty()) {
+            (true, _, true) => "Uploaded".into(),
+            (true, _, false) => format!("{from} failed, uploaded to {to}. {why}"),
+            (false, true, true) => "Uploaded, link copied".into(),
+            (false, true, false) => format!("{from} failed, uploaded to {to}, link copied. {why}"),
+            (false, false, true) => format!("Uploaded: {link}"),
+            (false, false, false) => format!("{from} failed, uploaded to {to}: {link}. {why}"),
+        }
+    }
+
+    /// Whether `link()` may be opened in a browser on its own. The link comes out of
+    /// the server's answer, so only a web address: never file://, smb:// or a scheme
+    /// some local handler takes.
+    pub fn opens_in_browser(&self) -> bool {
+        let link = self.link().to_ascii_lowercase();
+        link.starts_with("http://") || link.starts_with("https://")
     }
 }
 
@@ -530,7 +566,13 @@ pub fn upload_file(path: &Path, job: &Job) -> Result<Links, String> {
 
 /// `upload_file` over a store the caller already holds.
 pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Links, String> {
-    let done = upload_to(&uploads.destinations, &uploads.chain_for(""), &Payload::File(path.into()), job)?;
+    upload_payload_with(uploads, &Payload::File(path.into()), job)
+}
+
+/// `upload_file_with` for anything that can be sent: bytes in memory too (a copied
+/// image, a copied text).
+pub fn upload_payload_with(uploads: &Uploads, payload: &Payload, job: &Job) -> Result<Links, String> {
+    let done = upload_to(&uploads.destinations, &uploads.chain_for(""), payload, job)?;
     let mut links = Links {
         url: done.url,
         delete_url: done.delete_url,
@@ -543,6 +585,9 @@ pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Lin
         let names = uploads.chain_for("");
         let names = names[..done.failed.len().min(names.len())].join(", ");
         links.note = format!("{names} failed, uploaded to {}. {first}", links.server);
+        links.fell_back_from = uploads.chain_for("").first().cloned().unwrap_or_default();
+        // Each failure reads "server: what it said".
+        links.fell_back_why = first.strip_prefix(&format!("{}: ", links.fell_back_from)).unwrap_or(first).into();
     }
     // An empty link is copied nowhere: it would only wipe the clipboard.
     links.copy = uploads.options.copy_link && !links.url.is_empty();
@@ -553,6 +598,8 @@ pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Lin
             Ok(short) => links.short_url = short,
             // Costs only the short form: the full link goes on.
             Err(e) => {
+                links.shorten_error =
+                    format!("Uploaded, but {} could not shorten the link ({e}). The full link is used.", shortener_name(service));
                 let sep = if links.note.is_empty() { "" } else { " " };
                 links.note += &format!("{sep}{} could not shorten the link ({e}). The full link is used.", shortener_name(service));
             }

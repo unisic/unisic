@@ -419,7 +419,7 @@ impl Editor {
         if ops::insert(&mut self.marks, picture, at) {
             // Selected at once, so it can be dragged into place.
             self.drawing.act(props::Action::Pick(Tool::Edit), &mut self.marks, bounds);
-            self.drawing.select_last(&self.marks);
+            self.drawing.select_last(&mut self.marks);
             self.crop = None;
         }
     }

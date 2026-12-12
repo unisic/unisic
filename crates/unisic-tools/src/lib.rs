@@ -10,4 +10,4 @@ pub mod tools;
 
 pub use draw::{Chrome, Drawing, Layer};
 pub use props::{Action, props};
-pub use tools::{Chip, TOOLS, Tool, Tools, main_row, shapes};
+pub use tools::{Chip, Context, Entry, Prop, TOOLS, Tool, Tools, editor_sequence, main_row, shapes};

@@ -1,11 +1,12 @@
 //! Annotations drawn on a capture, after unisic's AnnotationCanvas: the items in image
 //! pixels, their undo history, and `composite`, which burns them into the image.
 
+pub mod ocr;
 mod raster;
 mod text;
 
 pub use raster::composite;
-pub use text::{callout_at, callout_tail_height, fit_callout, measure, text_bounds};
+pub use text::{TextStyle, callout_at, callout_tail_height, fit_callout, measure, text_bounds};
 
 /// How near a press takes a handle of the selected mark (hitAnnotHandle).
 pub const HANDLE_REACH: f32 = 12.;
@@ -22,14 +23,18 @@ pub const HIGHLIGHT_COLOR: Color = [255, 234, 112, 255];
 /// m_stepSize and m_fontSize: a marker's radius is max(14, 0.9 * size), a text's size
 /// is its font's pixel size.
 pub const SIZE: f32 = 22.;
-/// The alpha of a filled shape's inside (m_fillColor).
-pub const FILL_ALPHA: u8 = 60;
+/// A filled shape's inside until the user picks a colour (m_fillColor).
+pub const FILL_COLOR: Color = [255, 71, 87, 60];
 /// A step marker released closer than this to its press is a click.
 pub const STEP_DRAG: f32 = 4.;
 /// How far above its top edge a selected mark's rotation grip sits, in screen pixels.
-pub const GRIP_DISTANCE: f32 = 24.;
+pub const GRIP_DISTANCE: f32 = 32.;
 /// Undo depth (pushUndo).
 const HISTORY: usize = 100;
+/// What the distinct bases of the undo stack may weigh together, past its first 8 entries.
+const HISTORY_BYTES: usize = 256 << 20;
+/// Changes of one property of one mark within this long are one undo step.
+const COALESCE: std::time::Duration = std::time::Duration::from_millis(900);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
@@ -61,8 +66,17 @@ pub enum Shape {
     Text { at: Point, text: String },
     /// A bubble with a tail off its bottom left, its words wrapped and centred inside.
     Callout { a: Point, b: Point, text: String },
-    /// A picture pasted or inserted over the image, scaled into the box.
-    Image { a: Point, b: Point, picture: std::sync::Arc<Picture> },
+    /// A picture pasted or inserted over the image, scaled into the box; `src` is the part
+    /// of it shown (left, top, right, bottom in its own pixels), None for all of it.
+    Image { a: Point, b: Point, picture: std::sync::Arc<Picture>, src: Option<[f32; 4]> },
+    /// A highlighter band: a box multiplied onto the image (Rect mode, a text-aware
+    /// stroke's lines, highlighted OCR text).
+    Band(Point, Point),
+    /// Only while dragged: the sticker fitted into the box, its aspect kept.
+    Sticker { a: Point, b: Point, picture: std::sync::Arc<Picture> },
+    /// Only while dragged: the band of columns (a drag wider than tall) or rows that a cut
+    /// out takes away.
+    CutOut(Point, Point),
 }
 
 /// An inserted picture's pixels, premultiplied as tiny-skia draws them.
@@ -123,6 +137,7 @@ impl Shape {
             Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => Some((a, b)),
             Shape::Blur(a, b) | Shape::Pixelate(a, b) | Shape::Spotlight { a, b, .. } | Shape::Magnify { a, b, .. } => Some((a, b)),
             Shape::Callout { a, b, .. } | Shape::Measure { a, b, .. } | Shape::Erase(a, b) | Shape::Image { a, b, .. } => Some((a, b)),
+            Shape::Band(a, b) | Shape::Sticker { a, b, .. } | Shape::CutOut(a, b) => Some((a, b)),
             _ => None,
         }
     }
@@ -161,13 +176,41 @@ pub struct Item {
     /// Degrees clockwise about the middle of its box. Only what `can_rotate` accepts holds
     /// one: the effect marks sample the image through an axis-aligned box.
     pub angle: f32,
+    /// What `fill` paints the inside with.
+    pub fill_color: Color,
+    /// A text's font and dressing. A callout keeps the default: only its size is its own.
+    pub style: TextStyle,
+    /// Set on the bars auto-redaction placed.
+    pub redact: Option<Redact>,
 }
 
-/// The keys held during a drag: Shift constrains, Alt draws from the centre.
+/// An auto-redaction bar's finding. The bars of one finding share `group` (1 and up).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Redact {
+    pub kind: String,
+    pub group: u32,
+    /// Switched off in the review: kept, outlined in the editor, left out of exports.
+    pub off: bool,
+    /// The text it covers, whitespace collapsed.
+    pub text: String,
+}
+
+/// arrangeSelected's directions.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Arrange {
+    ToFront,
+    Forward,
+    Backward,
+    ToBack,
+}
+
+/// The keys held during a drag: Shift constrains, Alt works from the centre, Ctrl draws a
+/// freehand stroke straight and crops a picture being resized.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Mods {
     pub shift: bool,
     pub alt: bool,
+    pub ctrl: bool,
 }
 
 /// shiftConstrainedPoint: the pointer snapped to an 8 px grid, then a line kept at its
@@ -194,7 +237,7 @@ pub fn constrain(snap: Snap, origin: Point, p: Point) -> Point {
 
 impl Item {
     pub fn new(shape: Shape, color: Color, width: f32) -> Item {
-        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, angle: 0. }
+        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, angle: 0., fill_color: FILL_COLOR, style: TextStyle::default(), redact: None }
     }
 
     pub fn can_rotate(&self) -> bool {
@@ -297,42 +340,108 @@ impl Item {
                 let r = step_radius(self.size);
                 [at[0] - r, at[1] - r, at[0] + r, at[1] + r]
             }
-            Shape::Text { at, text } => text_bounds(*at, text, self.size),
+            Shape::Text { at, text } => text_bounds(*at, text, self.size, &self.style),
             shape => shape.clone().corners_mut().map(|(a, b)| span(&[*a, *b])).unwrap_or_default(),
         }
     }
 
     fn is_line(&self) -> bool {
-        matches!(self.shape, Shape::Line(..) | Shape::Arrow(..) | Shape::Measure { boxed: false, .. })
+        matches!(self.shape, Shape::Line(..) | Shape::Arrow(..) | Shape::Measure { .. })
     }
 
-    /// annotAt for one mark: a stroke or an outline is hit near its ink, anything solid
-    /// anywhere inside.
+    /// annotAt for one mark, with 6 px of slack around thin ink.
     pub fn hit(&self, p: Point) -> bool {
+        self.hit_within(p, 6.)
+    }
+
+    /// annotAt's first pass: a stroke or an outline is hit near its ink, anything solid
+    /// anywhere inside. `floor` is 6 screen pixels in image pixels.
+    pub fn hit_within(&self, p: Point, floor: f32) -> bool {
         let p = self.turned(p, true);
-        let tol = (self.width / 2. + 3.).max(6.);
-        let near = |a: Point, b: Point| {
-            let (d, len2) = ([b[0] - a[0], b[1] - a[1]], dist(a, b).powi(2));
-            let t = if len2 < 1. { 0. } else { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2).clamp(0., 1.) };
+        let tol = (self.width / 2. + 3.).max(floor);
+        let on = |a: Point, b: Point| {
+            let (d, len) = ([b[0] - a[0], b[1] - a[1]], dist(a, b));
+            if len < 1. {
+                return false;
+            }
+            let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (len * len)).clamp(0., 1.);
             dist(p, [a[0] + t * d[0], a[1] + t * d[1]]) <= tol
         };
         let [l, t, r, b] = self.bounds();
         let inside = |grow: f32| p[0] >= l - grow && p[0] <= r + grow && p[1] >= t - grow && p[1] <= b + grow;
         match &self.shape {
-            Shape::Pen(points) => (0..points.len()).any(|i| near(points[i], points[(i + 1).min(points.len() - 1)])),
-            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Measure { a, b, boxed: false } => near(*a, *b),
+            // A dot has no segment to be near.
+            Shape::Pen(points) => points.windows(2).any(|s| on(s[0], s[1])),
+            // A size box too: Qt tests its diagonal.
+            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Measure { a, b, .. } => dist(p, *a) <= tol || dist(p, *b) <= tol || on(*a, *b),
             Shape::Step { at, .. } => dist(*at, p) <= step_radius(self.size),
-            Shape::Ellipse(..) => {
-                let (rx, ry) = ((r - l) / 2., (b - t) / 2.);
-                if rx < 0.5 || ry < 0.5 {
+            Shape::Ellipse(..) | Shape::Spotlight { round: true, .. } => {
+                let (w, h) = (r - l, b - t);
+                if w < 1. || h < 1. {
                     return false;
                 }
-                let d = (((p[0] - l - rx) / rx).powi(2) + ((p[1] - t - ry) / ry).powi(2)).sqrt();
-                if self.fill { d <= 1. } else { (d - 1.).abs() <= tol / rx.max(ry) }
+                let d = ((p[0] - (l + r) / 2.) / (w / 2.)).powi(2) + ((p[1] - (t + b) / 2.) / (h / 2.)).powi(2);
+                let band = tol / w.max(h);
+                if self.fill || matches!(self.shape, Shape::Spotlight { .. }) { d <= 1. } else { d >= (1. - band).powi(2) && d <= (1. + band).powi(2) }
             }
-            Shape::Rect(..) | Shape::Measure { .. } | Shape::Callout { .. } if !self.fill => inside(tol) && !inside(-tol),
+            Shape::Rect(..) if !self.fill => inside(tol) && !inside(-tol),
+            Shape::Callout { .. } => {
+                let tail = callout_tail([l, t, r, b]);
+                if self.fill {
+                    inside(0.) || tail.is_some_and(|[a, tip, c]| in_triangle(p, a, tip, c))
+                } else {
+                    (inside(tol) && !inside(-tol)) || tail.is_some_and(|[a, tip, c]| on(a, tip) || on(tip, c))
+                }
+            }
+            // Qt tests a stroke's rect, which is its press point: only a marquee picks one.
+            Shape::Highlight(points) => points.first() == Some(&p),
+            Shape::Text { .. } => inside(tol),
             _ => inside(0.),
         }
+    }
+
+    /// annotAt's second pass: the inside of an outline, once nothing was hit by its ink.
+    pub fn hit_inside(&self, p: Point) -> bool {
+        if self.fill {
+            return false;
+        }
+        let p = self.turned(p, true);
+        let [l, t, r, b] = self.bounds();
+        let boxed = p[0] >= l && p[0] <= r && p[1] >= t && p[1] <= b;
+        match self.shape {
+            Shape::Rect(..) => boxed,
+            Shape::Callout { .. } => boxed || callout_tail([l, t, r, b]).is_some_and(|[a, tip, c]| in_triangle(p, a, tip, c)),
+            Shape::Ellipse(..) => r - l >= 1. && b - t >= 1. && ((p[0] - (l + r) / 2.) / ((r - l) / 2.)).powi(2) + ((p[1] - (t + b) / 2.) / ((b - t) / 2.)).powi(2) <= 1.,
+            _ => false,
+        }
+    }
+
+    /// The box in annotBoundsImg's sense: with the stroke, an arrow's head, a callout's tail
+    /// and a measure's ticks and label, turned with the mark. What a marquee tests.
+    pub fn reach_bounds(&self) -> [f32; 4] {
+        let [mut l, mut t, mut r, mut b] = self.bounds();
+        let mut pad = self.width / 2. + arrow_head_len(self.width) + 4.;
+        match &self.shape {
+            Shape::Measure { a, b: end, boxed: false } => {
+                let font = (self.width * 4.).floor().max(12.);
+                let (len, tick) = (dist(*a, *end).max(1e-3), (self.width * 2.5).max(8.) / 2.);
+                let half = [(end[1] - a[1]) / len * tick, -(end[0] - a[0]) / len * tick];
+                let label = [(a[0] + end[0]) / 2. - half[0] * 1.8, (a[1] + end[1]) / 2. - half[1] * 1.8];
+                let grow = (tick).max(0.);
+                (l, t, r, b) = ((l - grow).min(label[0] - 4.5 * font), (t - grow).min(label[1] - 0.9 * font), (r + grow).max(label[0] + 4.5 * font), (b + grow).max(label[1] + 0.9 * font));
+                pad = self.width / 2. + 4.;
+            }
+            Shape::Measure { .. } => pad = self.width / 2. + 4.,
+            Shape::Callout { .. } => b += callout_tail_height(b - t),
+            Shape::Step { .. } => pad = pad.max(4.),
+            _ => {}
+        }
+        let (l, t, r, b) = (l - pad, t - pad, r + pad, b + pad);
+        if self.angle == 0. || !self.can_rotate() {
+            return [l, t, r, b];
+        }
+        // Turned about the middle of the plain box, as it is drawn.
+        [[l, t], [r, t], [r, b], [l, b]].map(|p| self.turned(p, false)).iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])])
     }
 
     /// The points the selected mark is resized by: a line's two ends, a box's corners and
@@ -385,6 +494,84 @@ impl Item {
         (*a, *c) = ([l, t], [r, b]);
     }
 
+    /// The mark (as it was at the press) with handle `handle` dragged by `d`. A line's end:
+    /// Shift snaps it to the grid and 45 degrees about the other end, Alt mirrors the other
+    /// end about the middle. A box: Shift keeps its ratio, Alt grows it about its middle,
+    /// Ctrl on a picture crops instead of scaling. A box dragged through itself flips.
+    pub fn resized(&self, handle: usize, d: Point, mods: Mods) -> Item {
+        let mut item = self.clone();
+        let (line, [l, t, r, b], angle) = (self.is_line(), self.bounds(), self.angle);
+        let Some((a, c)) = item.shape.corners_mut() else { return item };
+        if line {
+            let (first, mid) = (handle == 0, [(a[0] + c[0]) / 2., (a[1] + c[1]) / 2.]);
+            let end = if first { *a } else { *c };
+            let pivot = if mods.alt { mid } else if first { *c } else { *a };
+            let moved = [end[0] + d[0], end[1] + d[1]];
+            let moved = if mods.shift { constrain(Snap::Angle, pivot, moved) } else { moved };
+            let other = if mods.alt { [2. * mid[0] - moved[0], 2. * mid[1] - moved[1]] } else { pivot };
+            (*a, *c) = if first { (moved, other) } else { (other, moved) };
+            return item;
+        }
+        if handle > 7 {
+            return item;
+        }
+        let (sin, cos) = (-angle).to_radians().sin_cos();
+        let d = [d[0] * cos - d[1] * sin, d[0] * sin + d[1] * cos];
+        let (hx, hy) = ([-1., 0., 1., -1., 1., -1., 0., 1.][handle], [-1., -1., -1., 0., 0., 1., 1., 1.][handle]);
+        let (w0, h0, grow) = (r - l, b - t, if mods.alt { 2. } else { 1. });
+        let (mut w, mut h) = (w0 + hx * d[0] * grow, h0 + hy * d[1] * grow);
+        if mods.shift && w0 != 0. && h0 != 0. {
+            let (kx, ky) = (w / w0, h / h0);
+            if hx != 0. && hy != 0. {
+                let k = if kx.abs() >= ky.abs() { kx } else { ky };
+                (w, h) = (w0 * k, h0 * k);
+            } else if hx != 0. {
+                h = h0 * kx.abs();
+            } else {
+                w = w0 * ky.abs();
+            }
+        }
+        let crop = match &self.shape {
+            Shape::Image { picture, src, .. } if mods.ctrl && w0 > 0. && h0 > 0. => Some((picture.size(), *src)),
+            _ => None,
+        };
+        if crop.is_some() {
+            (w, h) = (w.max(1.), h.max(1.));
+        }
+        let side = |h: f32, mid: f32, lo: f32, hi: f32, len: f32| if h == 0. || mods.alt { mid - len / 2. } else if h > 0. { lo } else { hi - len };
+        let (mut x, mut y) = (side(hx, (l + r) / 2., l, r, w), side(hy, (t + b) / 2., t, b, h));
+        if let Some(((pw, ph), src)) = crop {
+            let whole = [0., 0., pw as f32, ph as f32];
+            let s0 = src.unwrap_or(whole);
+            let (kx, ky) = ((s0[2] - s0[0]) / w0, (s0[3] - s0[1]) / h0);
+            let (sl, st) = (s0[0] + (x - l) * kx, s0[1] + (y - t) * ky);
+            let part = [sl.max(0.), st.max(0.), (sl + w * kx).min(whole[2]), (st + h * ky).min(whole[3])];
+            (x, y, w, h) = (l + (part[0] - s0[0]) / kx, t + (part[1] - s0[1]) / ky, (part[2] - part[0]) / kx, (part[3] - part[1]) / ky);
+            if let Shape::Image { src, .. } = &mut item.shape {
+                *src = (part != whole).then_some(part);
+            }
+        }
+        let Some((a, c)) = item.shape.corners_mut() else { return item };
+        (*a, *c) = ([x, y], [x + w, y + h]);
+        if angle != 0. {
+            // The new box turns about a new middle: moved so the edge across stays put.
+            let (c0, c1) = ([(l + r) / 2., (t + b) / 2.], [x + w / 2., y + h / 2.]);
+            let (sin, cos) = angle.to_radians().sin_cos();
+            let v = [c1[0] - c0[0], c1[1] - c0[1]];
+            item.move_by([c0[0] + v[0] * cos - v[1] * sin - c1[0], c0[1] + v[0] * sin + v[1] * cos - c1[1]]);
+        }
+        item
+    }
+
+    /// The angle of the mark (as it was at `press`, on the grip) with the pointer at `p`:
+    /// it turns by what the pointer turned about the middle. `snap`: steps of 15 degrees.
+    pub fn rotated(&self, press: Point, p: Point, snap: bool) -> f32 {
+        let c = self.center();
+        let turn = |q: Point| (q[1] - c[1]).atan2(q[0] - c[0]).to_degrees();
+        let deg = turn(p) - (turn(press) - self.angle);
+        (if snap { (deg / 15.).round() * 15. } else { deg }) % 360.
+    }
+
     /// A step's leader keeps pointing at its source and a loupe keeps showing its own.
     pub fn move_by(&mut self, d: Point) {
         let shift = |p: &mut Point| *p = [p[0] + d[0], p[1] + d[1]];
@@ -429,11 +616,24 @@ pub struct Annotations<B = ()> {
     redo: Vec<(Vec<Item>, u32, B)>,
     /// Counts every undo step taken, undone or redone: what "edited since the save" compares.
     changes: u64,
+    /// The last coalesced step: the property, the primary mark and when.
+    run: Option<(u32, usize, std::time::Instant)>,
+    /// A base's size in bytes and whether two are the same one, for the memory cap.
+    weigh: Option<Weigh<B>>,
 }
+
+type Weigh<B> = (fn(&B) -> usize, fn(&B, &B) -> bool);
 
 impl<B: Clone> Annotations<B> {
     pub fn on(base: B) -> Self {
-        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), changes: 0 }
+        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), changes: 0, run: None, weigh: None }
+    }
+
+    /// Caps the history's memory: past its first 8 entries the oldest go while the distinct
+    /// bases among neighbours weigh over 256 MiB.
+    pub fn weighed(mut self, bytes: fn(&B) -> usize, same: fn(&B, &B) -> bool) -> Self {
+        self.weigh = Some((bytes, same));
+        self
     }
 
     pub fn changes(&self) -> u64 {
@@ -492,7 +692,153 @@ impl<B: Clone> Annotations<B> {
 
     /// The topmost mark under `p`.
     pub fn hit(&self, p: Point) -> Option<usize> {
-        self.items.iter().rposition(|item| item.hit(p))
+        self.hit_within(p, 6.)
+    }
+
+    /// annotAt: the topmost mark whose ink is under `p`, else the topmost outline around it.
+    /// `floor` is 6 screen pixels in image pixels.
+    pub fn hit_within(&self, p: Point, floor: f32) -> Option<usize> {
+        self.items.iter().rposition(|item| item.hit_within(p, floor)).or_else(|| self.items.iter().rposition(|item| item.hit_inside(p)))
+    }
+
+    /// Every mark to change in place. Changes of the same `prop` with the same `primary`
+    /// mark within 900 ms are one undo step (a slider dragged, an arrow key held).
+    pub fn edit_coalesced(&mut self, prop: u32, primary: usize) -> &mut Vec<Item> {
+        let now = std::time::Instant::now();
+        if self.run.is_some_and(|(p, i, at)| p == prop && i == primary && now.duration_since(at) < COALESCE) {
+            self.changes += 1;
+        } else {
+            self.push_undo();
+        }
+        self.run = Some((prop, primary, now));
+        &mut self.items
+    }
+
+    /// Ends a coalesced run: the selection changed or the marks were rearranged.
+    pub fn break_run(&mut self) {
+        self.run = None;
+    }
+
+    /// Takes the last undo step back without redoing it: a cancelled callout edit.
+    pub fn drop_undo(&mut self) {
+        if self.undo.pop().is_some() {
+            self.changes += 1;
+        }
+    }
+
+    /// Appends finished marks as one undo step, numbering the step markers among them.
+    pub fn add_all(&mut self, items: Vec<Item>) {
+        if items.is_empty() {
+            return;
+        }
+        self.push_undo();
+        for mut item in items {
+            if let Shape::Step { n, .. } = &mut item.shape {
+                self.steps += 1;
+                *n = self.steps;
+            }
+            self.items.push(item);
+        }
+    }
+
+    /// duplicateSelected: copies of `selected` on top in their stacking order, `off` right
+    /// and down. A step marker's copy takes the next number, the bars of a redaction get a
+    /// group of their own. The copies' places, in `selected`'s order.
+    pub fn duplicate(&mut self, selected: &[usize], off: f32) -> Vec<usize> {
+        let mut order: Vec<usize> = selected.iter().copied().filter(|&i| i < self.items.len()).collect();
+        if order.is_empty() {
+            return Vec::new();
+        }
+        order.sort_unstable();
+        self.push_undo();
+        let (first, mut next) = (self.items.len(), self.max_group());
+        let mut groups: Vec<(u32, u32)> = Vec::new();
+        for &i in &order {
+            let mut copy = self.items[i].clone();
+            copy.move_by([off, off]);
+            if let Shape::Step { n, .. } = &mut copy.shape {
+                self.steps += 1;
+                *n = self.steps;
+            }
+            if let Some(r) = &mut copy.redact {
+                r.group = match groups.iter().find(|g| g.0 == r.group) {
+                    Some(g) => g.1,
+                    None => {
+                        next += 1;
+                        groups.push((r.group, next));
+                        next
+                    }
+                };
+            }
+            self.items.push(copy);
+        }
+        selected.iter().filter_map(|i| order.iter().position(|o| o == i)).map(|at| first + at).collect()
+    }
+
+    /// arrangeSelected: moves `selected` as a block, its own order kept. Where every mark
+    /// went (old place to new), or None when nothing moved (and no undo step was made).
+    pub fn arrange(&mut self, selected: &[usize], to: Arrange) -> Option<Vec<usize>> {
+        let n = self.items.len();
+        let picked = |i: usize| selected.contains(&i);
+        // order[k]: the old place of the mark now at k.
+        let mut order: Vec<usize> = (0..n).collect();
+        match to {
+            Arrange::ToFront => order.sort_by_key(|&i| picked(i)),
+            Arrange::ToBack => order.sort_by_key(|&i| !picked(i)),
+            Arrange::Forward => {
+                for i in (0..n.saturating_sub(1)).rev() {
+                    if picked(order[i]) && !picked(order[i + 1]) {
+                        order.swap(i, i + 1);
+                    }
+                }
+            }
+            Arrange::Backward => {
+                for i in 1..n {
+                    if picked(order[i]) && !picked(order[i - 1]) {
+                        order.swap(i, i - 1);
+                    }
+                }
+            }
+        }
+        if order.iter().enumerate().all(|(k, &i)| k == i) {
+            return None;
+        }
+        self.push_undo();
+        self.run = None;
+        let mut old: Vec<Option<Item>> = std::mem::take(&mut self.items).into_iter().map(Some).collect();
+        self.items = order.iter().filter_map(|&i| old[i].take()).collect();
+        let mut went = vec![0; n];
+        order.iter().enumerate().for_each(|(k, &i)| went[i] = k);
+        Some(went)
+    }
+
+    /// The highest redaction group in use.
+    pub fn max_group(&self) -> u32 {
+        self.items.iter().filter_map(|i| i.redact.as_ref()).map(|r| r.group).max().unwrap_or(0)
+    }
+
+    /// measuresText: a line per measure in stacking order, as "readable", "plain" or "css".
+    pub fn measures_text(&self, format: &str) -> String {
+        let lines = self.items.iter().filter_map(|i| match i.shape {
+            Shape::Measure { a, b, boxed: true } => {
+                let (w, h) = ((b[0] - a[0]).abs().round(), (b[1] - a[1]).abs().round());
+                Some(match format {
+                    "plain" => format!("{w}x{h}"),
+                    "css" => format!("width: {w}px; height: {h}px"),
+                    _ => format!("{w} × {h}"),
+                })
+            }
+            Shape::Measure { a, b, .. } => {
+                let len = dist(a, b).round();
+                Some(match format {
+                    "plain" => format!("{len}"),
+                    "css" => format!("{len}px"),
+                    _ => format!("{len} px"),
+                })
+            }
+            _ => None,
+        });
+        lines.collect::<Vec<_>>().join("\n")
     }
 
     /// Mark `index` to change in place. `undoable` makes what it is now an undo step: set
@@ -514,6 +860,7 @@ impl<B: Clone> Annotations<B> {
 
     pub fn undo(&mut self) -> bool {
         let Some(s) = self.undo.pop() else { return false };
+        self.run = None;
         self.changes += 1;
         self.redo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
         (self.items, self.steps, self.base) = s;
@@ -522,6 +869,7 @@ impl<B: Clone> Annotations<B> {
 
     pub fn redo(&mut self) -> bool {
         let Some(s) = self.redo.pop() else { return false };
+        self.run = None;
         self.changes += 1;
         self.undo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
         (self.items, self.steps, self.base) = s;
@@ -541,7 +889,17 @@ impl<B: Clone> Annotations<B> {
             self.undo.remove(0);
         }
         self.undo.push((self.items.clone(), self.steps, self.base.clone()));
+        if let Some((bytes, same)) = self.weigh {
+            let weight = |undo: &[(Vec<Item>, u32, B)]| {
+                let distinct = undo.iter().enumerate().filter(|(i, s)| *i == 0 || !same(&undo[i - 1].2, &s.2));
+                distinct.map(|(_, s)| bytes(&s.2)).sum::<usize>()
+            };
+            while self.undo.len() > 8 && weight(&self.undo) > HISTORY_BYTES {
+                self.undo.remove(0);
+            }
+        }
         self.redo.clear();
+        self.run = None;
         self.changes += 1;
     }
 }
@@ -587,6 +945,25 @@ pub fn arrow_parts(tail: Point, tip: Point, width: f32) -> (Option<(Point, Point
     (shaft, triangle)
 }
 
+/// calloutPath's tail under the bubble `[l, t, r, b]`: right end of its base, tip, left end.
+/// None for a bubble too small to have one.
+pub fn callout_tail([l, t, r, b]: [f32; 4]) -> Option<[Point; 3]> {
+    let (w, h) = (r - l, b - t);
+    if w < 12. || h < 12. {
+        return None;
+    }
+    let (radius, tail_w) = ((w.min(h) / 4.).min(12.), (w * 0.24).clamp(12., 42.));
+    let left = l + radius.max(tail_w * 0.35);
+    let right = (r - radius).min(left + tail_w);
+    Some([[right, b - 1.], [left - tail_w * 0.42, b + callout_tail_height(h)], [left, b - 1.]])
+}
+
+fn in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool {
+    let side = |u: Point, v: Point| (p[0] - v[0]) * (u[1] - v[1]) - (u[0] - v[0]) * (p[1] - v[1]);
+    let (d1, d2, d3) = (side(a, b), side(b, c), side(c, a));
+    !((d1 < 0. || d2 < 0. || d3 < 0.) && (d1 > 0. || d2 > 0. || d3 > 0.))
+}
+
 fn dist(a: Point, b: Point) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -602,12 +979,12 @@ mod tests {
         rect.fill = true;
         assert!(rect.hit([60., 50.]));
         let ring = Item::new(Shape::Ellipse([0., 0.], [100., 60.]), DEFAULT_COLOR, 4.);
-        assert!(ring.hit([100., 30.]) && ring.hit([50., 3.]) && !ring.hit([50., 30.]) && !ring.hit([2., 2.]));
+        assert!(ring.hit([100., 30.]) && ring.hit([50., 1.]) && !ring.hit([50., 5.]) && !ring.hit([50., 30.]) && !ring.hit([2., 2.]));
         let arrow = Item::new(Shape::Arrow([0., 0.], [100., 100.]), DEFAULT_COLOR, 4.);
         assert!(arrow.hit([52., 48.]) && arrow.hit([103., 103.]) && !arrow.hit([60., 40.]) && !arrow.hit([110., 110.]));
         let pen = Item::new(Shape::Pen(vec![[0., 0.], [50., 0.], [50., 50.]]), DEFAULT_COLOR, 2.);
         assert!(pen.hit([25., 5.]) && pen.hit([46., 30.]) && !pen.hit([25., 25.]));
-        assert!(Item::new(Shape::Pen(vec![[5., 5.]]), DEFAULT_COLOR, 2.).hit([8., 8.]), "a dot");
+        assert!(!Item::new(Shape::Pen(vec![[5., 5.]]), DEFAULT_COLOR, 2.).hit([5., 5.]), "a dot has no segment");
         let step = Item::new(Shape::Step { at: [50., 50.], n: 1, source: Some([200., 50.]) }, DEFAULT_COLOR, 2.);
         assert!(step.hit([60., 60.]) && !step.hit([68., 68.]) && !step.hit([150., 50.]));
         assert!(Item::new(Shape::Blur([0., 0.], [40., 40.]), DEFAULT_COLOR, 2.).hit([20., 20.]));
@@ -781,15 +1158,15 @@ mod tests {
         assert_eq!(constrain(Snap::Grid, [8., 8.], [21., 3.]), [24., 0.]);
 
         let mut r = Item::new(Shape::Rect([50., 50.], [50., 50.]), DEFAULT_COLOR, 2.);
-        r.drag_to([50., 50.], [70., 60.], Mods { shift: false, alt: true });
+        r.drag_to([50., 50.], [70., 60.], Mods { shift: false, alt: true, ctrl: false });
         assert_eq!(r.shape, Shape::Rect([30., 40.], [70., 60.]));
-        r.drag_to([50., 50.], [70., 60.], Mods { shift: true, alt: true });
+        r.drag_to([50., 50.], [70., 60.], Mods { shift: true, alt: true, ctrl: false });
         assert_eq!(r.shape, Shape::Rect([28., 28.], [72., 72.]));
         // Letting go of Alt mid-drag goes back to the press corner.
         r.release_at([50., 50.], [70., 60.], Mods::default());
         assert_eq!(r.shape, Shape::Rect([50., 50.], [70., 60.]));
         let mut l = Item::new(Shape::Arrow([0., 0.], [0., 0.]), DEFAULT_COLOR, 2.);
-        l.drag_to([0., 0.], [3., 81.], Mods { shift: true, alt: false });
+        l.drag_to([0., 0.], [3., 81.], Mods { shift: true, alt: false, ctrl: false });
         assert!(matches!(l.shape, Shape::Arrow(a, b) if a == [0., 0.] && near(b, [0., 80.])));
     }
 
@@ -820,5 +1197,155 @@ mod tests {
         assert!((l[0] - back).abs() < 1e-3 && (r[0] - back).abs() < 1e-3);
         assert!((l[1] + r[1]).abs() < 1e-4 && (l[1].abs() - 18. * 26f32.to_radians().sin()).abs() < 1e-3);
         assert!(arrow_parts([0., 0.], [15., 0.], 4.).0.is_none(), "no shaft under 0.9 head lengths");
+    }
+
+    #[test]
+    fn outlines_are_hit_inside_only_when_no_ink_is() {
+        let mut marks = <Annotations>::default();
+        marks.add(Item::new(Shape::Rect([0., 0.], [100., 100.]), DEFAULT_COLOR, 4.));
+        marks.add(line([20., 50.], [80., 50.]));
+        marks.add(Item::new(Shape::Ellipse([200., 0.], [300., 100.]), DEFAULT_COLOR, 4.));
+        // The line's ink wins over the box around it; off the line the box's inside is taken.
+        assert_eq!((marks.hit([50., 51.]), marks.hit([50., 20.]), marks.hit([250., 50.]), marks.hit([203., 3.])), (Some(1), Some(0), Some(2), None));
+        // The slack is 6 screen pixels: zoomed out, more image pixels.
+        assert_eq!((marks.hit([50., 70.]), marks.hit_within([50., 70.], 25.)), (Some(0), Some(1)));
+        let boxed = Item::new(Shape::Measure { a: [0., 0.], b: [100., 100.], boxed: true }, DEFAULT_COLOR, 4.);
+        assert!(boxed.hit([50., 50.]) && !boxed.hit([100., 0.]), "a size box is hit on its diagonal");
+        assert_eq!(boxed.handles().len(), 2);
+        let marker = Item::new(Shape::Highlight(vec![[0., 0.], [50., 0.]]), DEFAULT_COLOR, 12.);
+        assert!(!marker.hit([25., 0.]) && marker.hit([0., 0.]));
+        let mut bubble = Item::new(Shape::Callout { a: [0., 0.], b: [100., 60.], text: String::new() }, DEFAULT_COLOR, 4.);
+        let [_, tip, _] = callout_tail([0., 0., 100., 60.]).unwrap();
+        assert_eq!(tip, [12. - 24. * 0.42, 75.]);
+        assert!(bubble.hit([tip[0] + 1., tip[1] - 2.]) && !bubble.hit([50., 30.]) && bubble.hit_inside([50., 30.]));
+        bubble.fill = true;
+        assert!(bubble.hit([50., 30.]) && bubble.hit([8., 66.]) && !bubble.hit_inside([50., 30.]));
+        let mut hole = Item::new(Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: true }, DEFAULT_COLOR, 4.);
+        assert!(hole.hit([50., 50.]) && !hole.hit([3., 3.]));
+        hole.shape = Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: false };
+        assert!(hole.hit([3., 3.]));
+        // A marquee tests the box with the stroke, the head and the tail.
+        assert_eq!(line([0., 0.], [10., 0.]).reach_bounds(), [-24., -24., 34., 24.]);
+        assert_eq!(bubble.reach_bounds()[3], 60. + 15. + 24.);
+    }
+
+    #[test]
+    fn resizing_honours_shift_alt_and_ctrl() {
+        let none = Mods::default();
+        let (shift, alt, ctrl) = (Mods { shift: true, ..none }, Mods { alt: true, ..none }, Mods { ctrl: true, ..none });
+        let rect = Item::new(Shape::Rect([0., 0.], [100., 50.]), DEFAULT_COLOR, 4.);
+        assert_eq!(rect.resized(7, [20., 30.], none).bounds(), [0., 0., 120., 80.]);
+        // Shift keeps the ratio by the larger factor; a side handle scales the other side about the middle.
+        assert_eq!(rect.resized(7, [20., 30.], shift).bounds(), [0., 0., 160., 80.]);
+        assert_eq!(rect.resized(4, [100., 0.], shift).bounds(), [0., -25., 200., 75.]);
+        // Alt grows about the middle, twice as fast.
+        assert_eq!(rect.resized(7, [10., 10.], alt).bounds(), [-10., -10., 110., 60.]);
+        assert_eq!(rect.resized(0, [10., 5.], none).bounds(), [10., 5., 100., 50.]);
+        // Through itself it flips.
+        assert_eq!(rect.resized(4, [-150., 0.], none).bounds(), [-50., 0., 0., 50.]);
+        let line = line([0., 0.], [100., 0.]);
+        assert_eq!(line.resized(1, [0., 40.], none).shape, Shape::Line([0., 0.], [100., 40.]));
+        let Shape::Line(_, end) = line.resized(1, [-4., 96.], shift).shape else { panic!() };
+        assert!(dist(end, [96., 96.]) < 1e-3, "the 8 px grid, then 45 degrees at the same length: {end:?}");
+        assert_eq!(line.resized(0, [0., 10.], alt).shape, Shape::Line([0., 10.], [100., -10.]));
+        // Ctrl on a picture crops it: the box shrinks, the picture's scale stays.
+        let picture = std::sync::Arc::new(Picture::new(200, 100, vec![0; 200 * 100 * 4]).unwrap());
+        let pic = Item::new(Shape::Image { a: [0., 0.], b: [100., 50.], picture, src: None }, DEFAULT_COLOR, 1.);
+        let cropped = pic.resized(4, [-50., 0.], ctrl);
+        assert!(matches!(cropped.shape, Shape::Image { a: [0., 0.], b: [50., 50.], src: Some([0., 0., 100., 100.]), .. }), "{:?}", cropped.shape);
+        // Pulled out again past the picture's edge it stops there, whole.
+        let back = cropped.resized(4, [80., 0.], ctrl);
+        assert!(matches!(back.shape, Shape::Image { a: [0., 0.], b: [100., 50.], src: None, .. }), "{:?}", back.shape);
+        assert!(matches!(pic.resized(4, [-50., 0.], none).shape, Shape::Image { b: [50., 50.], src: None, .. }));
+        // A turned box keeps the edge across from the handle in place.
+        let mut turned = rect.clone();
+        turned.angle = 90.;
+        let grown = turned.resized(4, [0., 20.], none);
+        let near = |a: Point, b: Point| dist(a, b) < 1e-3;
+        assert!(near(grown.handles()[3], turned.handles()[3]) && near(grown.handles()[4], [50., 95.]), "{:?}", grown.handles());
+    }
+
+    #[test]
+    fn the_grip_turns_by_what_the_pointer_turned() {
+        let mut r = Item::new(Shape::Rect([0., 0.], [100., 100.]), DEFAULT_COLOR, 4.);
+        r.angle = 10.;
+        // Pressed a little off the grip's line, the mark does not jump.
+        assert_eq!(r.rotated([55., 0.], [55., 0.], false), 10.);
+        assert!((r.rotated([50., 0.], [100., 50.], false) - 100.).abs() < 1e-3);
+        assert_eq!(r.rotated([50., 0.], [99., 48.], true), 105.);
+    }
+
+    #[test]
+    fn marks_are_arranged_and_duplicated_as_a_block() {
+        let mut marks = <Annotations>::default();
+        for x in 0..5 {
+            marks.add(line([x as f32 * 10., 0.], [x as f32 * 10., 50.]));
+        }
+        let xs = |m: &Annotations| m.items().iter().map(|i| i.bounds()[0] as u32 / 10).collect::<Vec<_>>();
+        assert_eq!(marks.arrange(&[1, 3], Arrange::ToFront), Some(vec![0, 3, 1, 4, 2]));
+        assert_eq!(xs(&marks), [0, 2, 4, 1, 3]);
+        assert_eq!((marks.arrange(&[3, 4], Arrange::ToFront), marks.arrange(&[3, 4], Arrange::Forward)), (None, None));
+        let before = marks.changes();
+        assert_eq!(marks.arrange(&[0, 2], Arrange::Forward), Some(vec![1, 0, 3, 2, 4]));
+        assert_eq!((xs(&marks), marks.changes()), (vec![2, 0, 1, 4, 3], before + 1));
+        assert_eq!(marks.arrange(&[1, 3], Arrange::Backward), Some(vec![1, 0, 3, 2, 4]));
+        assert_eq!(xs(&marks), [0, 2, 4, 1, 3]);
+        assert_eq!(marks.arrange(&[4], Arrange::ToBack), Some(vec![1, 2, 3, 4, 0]));
+        assert_eq!(xs(&marks), [3, 0, 2, 4, 1]);
+
+        marks.add_step([5., 5.], DEFAULT_COLOR);
+        // Copies go on top in stacking order, 16 px off; the answer is in the selection's order.
+        assert_eq!(marks.duplicate(&[5, 0], 16.), [7, 6]);
+        assert_eq!(marks.items()[6].bounds()[..2], [46., 16.]);
+        assert!(matches!(marks.items()[7].shape, Shape::Step { at: [21., 21.], n: 2, .. }));
+        assert!(marks.undo() && marks.items().len() == 6 && marks.next_step() == 2);
+    }
+
+    #[test]
+    fn quick_changes_of_one_property_are_one_undo_step() {
+        let mut marks = <Annotations>::default();
+        marks.add(line([0., 0.], [10., 0.]));
+        for _ in 0..3 {
+            marks.edit_coalesced(7, 0)[0].move_by([1., 0.]);
+        }
+        assert_eq!(marks.items()[0].bounds()[0], 3.);
+        marks.edit_coalesced(8, 0)[0].width = 9.;
+        marks.break_run();
+        marks.edit_coalesced(8, 0)[0].width = 10.;
+        assert!(marks.undo() && marks.items()[0].width == 9.);
+        assert!(marks.undo() && marks.items()[0].width == 4. && marks.items()[0].bounds()[0] == 3.);
+        assert!(marks.undo() && marks.items()[0].bounds()[0] == 0.);
+        // A cancelled edit takes its step back.
+        marks.edit_all(true)[0].width = 1.;
+        marks.drop_undo();
+        assert!(marks.undo() && marks.is_empty() && !marks.can_undo());
+    }
+
+    #[test]
+    fn history_drops_its_oldest_bases_over_256_mib() {
+        let mut marks = Annotations::on(0u32).weighed(|_| 100 << 20, |a, b| a == b);
+        // Ten steps on one base weigh it once.
+        for _ in 0..10 {
+            marks.add(line([0., 0.], [10., 0.]));
+        }
+        assert_eq!(marks.undo.len(), 10);
+        // A third distinct base is over the cap: the oldest entries go, down to 8 at most.
+        marks.rebase(1, Vec::new());
+        marks.rebase(2, Vec::new());
+        assert_eq!(marks.undo.len(), 12);
+        marks.rebase(3, Vec::new());
+        assert_eq!((marks.undo.len(), marks.undo[0].2), (8, 0));
+        for base in 4..40 {
+            marks.rebase(base, Vec::new());
+        }
+        assert_eq!(marks.undo.len(), 8);
+    }
+
+    #[test]
+    fn measures_are_listed_in_three_formats() {
+        let mut marks = <Annotations>::default();
+        marks.add(Item::new(Shape::Measure { a: [0., 0.], b: [30., 40.], boxed: false }, DEFAULT_COLOR, 4.));
+        marks.add(Item::new(Shape::Measure { a: [0., 0.], b: [30., 40.], boxed: true }, DEFAULT_COLOR, 4.));
+        assert_eq!((marks.measures_text("readable"), marks.measures_text("plain"), marks.measures_text("css")), ("50 px\n30 × 40".into(), "50\n30x40".into(), "50px\nwidth: 30px; height: 40px".into()));
     }
 }

@@ -98,7 +98,7 @@ pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool 
     }
     let Some(picture) = Picture::new(w, h, picture.into_raw()) else { return false };
     let a = [(centre[0] - w as f32 / 2.).round(), (centre[1] - h as f32 / 2.).round()];
-    marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture) }, DEFAULT_COLOR, 1.))
+    marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture), src: None }, DEFAULT_COLOR, 1.))
 }
 
 /// Reads an image file by its content. A name that says PNG over JPEG bytes still opens.

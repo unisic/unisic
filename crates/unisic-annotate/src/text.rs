@@ -16,6 +16,41 @@ const FAMILY: &str = "Noto Sans, DejaVu Sans, Segoe UI, Arial, sans-serif";
 /// kCalloutMinTextWidth: what a click-placed bubble wraps into.
 const CALLOUT_MIN_TEXT: f32 = 150.;
 
+/// A Text mark's font and dressing (the Annot's font fields).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStyle {
+    /// Empty: the default UI font.
+    pub family: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub outlined: bool,
+    pub outline_color: Color,
+    /// A rounded plate behind the lines.
+    pub background: bool,
+    pub background_color: Color,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        TextStyle { family: String::new(), bold: true, italic: false, underline: false, outlined: false, outline_color: [0, 0, 0, 255], background: false, background_color: [0, 0, 0, 179] }
+    }
+}
+
+impl TextStyle {
+    /// The svg attributes that pick the face.
+    fn face(&self) -> String {
+        let family = if self.family.is_empty() { FAMILY.to_owned() } else { format!("{}, {FAMILY}", escape(&self.family).replace('"', "")) };
+        format!(r#"font-family="{family}" font-weight="{}" font-style="{}""#, if self.bold { "bold" } else { "normal" }, if self.italic { "italic" } else { "normal" })
+    }
+}
+
+/// The face of everything but a Text mark: the default family, bold.
+fn plain() -> &'static str {
+    static FACE: OnceLock<String> = OnceLock::new();
+    FACE.get_or_init(|| TextStyle::default().face())
+}
+
 /// System fonts load once, on the first text drawn.
 fn options() -> usvg::Options<'static> {
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
@@ -29,10 +64,8 @@ fn options() -> usvg::Options<'static> {
     usvg::Options { fontdb, ..Default::default() }
 }
 
-fn svg(size: f32, anchor: &str, body: &str) -> Option<usvg::Tree> {
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" font-family="{FAMILY}" font-weight="bold" font-size="{size}" text-anchor="{anchor}">{body}</svg>"#
-    );
+fn svg(size: f32, anchor: &str, face: &str, body: &str) -> Option<usvg::Tree> {
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" {face} font-size="{size}" text-anchor="{anchor}">{body}</svg>"#);
     usvg::Tree::from_str(&svg, &options()).ok()
 }
 
@@ -63,15 +96,19 @@ pub(crate) fn draw(pixmap: &mut PixmapMut, at: Transform, lines: &[(Point, &str)
         run(1.5, [0; 3], 160);
     }
     run(0., [color[0], color[1], color[2]], color[3]);
-    if let Some(tree) = svg(size, if middle { "middle" } else { "start" }, &body) {
+    if let Some(tree) = svg(size, if middle { "middle" } else { "start" }, plain(), &body) {
         resvg::render(&tree, at, pixmap);
     }
 }
 
 /// One line's advance width, ascent and height (ascent plus descent) at `size`.
 pub fn measure(text: &str, size: f32) -> [f32; 3] {
-    static SEEN: LazyLock<Mutex<HashMap<(String, u32), [f32; 3]>>> = LazyLock::new(Default::default);
-    let key = (text.to_owned(), size.to_bits());
+    measure_in(text, size, plain())
+}
+
+fn measure_in(text: &str, size: f32, face: &str) -> [f32; 3] {
+    static SEEN: LazyLock<Mutex<HashMap<(String, u32, String), [f32; 3]>>> = LazyLock::new(Default::default);
+    let key = (text.to_owned(), size.to_bits(), face.to_owned());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(m) = seen.get(&key) {
         return *m;
@@ -84,7 +121,7 @@ pub fn measure(text: &str, size: f32) -> [f32; 3] {
         })
     }
     let layout = |text: &str| {
-        let tree = svg(size, "start", &format!(r#"<text xml:space="preserve" x="0" y="0">{}</text>"#, escape(text)))?;
+        let tree = svg(size, "start", face, &format!(r#"<text xml:space="preserve" x="0" y="0">{}</text>"#, escape(text)))?;
         text_box(tree.root())
     };
     // An empty line has no box of its own; any text gives the font's ascent and height.
@@ -99,17 +136,47 @@ pub fn measure(text: &str, size: f32) -> [f32; 3] {
     m
 }
 
-/// A Text mark: `at` is its top-left, the first baseline `size` below it (drawAnnot).
-pub(crate) fn draw_text(pixmap: &mut PixmapMut, at: Transform, origin: Point, text: &str, size: f32, color: Color) {
-    let line = measure("", size)[2];
-    let lines: Vec<(Point, &str)> = text.split('\n').enumerate().map(|(i, l)| ([origin[0], origin[1] + size + i as f32 * line], l)).collect();
-    draw(pixmap, at, &lines, size, color, false, true);
+/// A Text mark: `at` is its top-left, the first baseline `size` below it (drawAnnot). Over
+/// its plate when it has a background; outlined, or else with the contrast shadow a text
+/// without a plate gets.
+pub(crate) fn draw_text(pixmap: &mut PixmapMut, at: Transform, origin: Point, text: &str, size: f32, color: Color, style: &TextStyle) {
+    let face = style.face();
+    let line = measure_in("", size, &face)[2];
+    let hex = |c: Color| format!(r##"#{:02x}{:02x}{:02x}"##, c[0], c[1], c[2]);
+    let mut body = String::new();
+    if style.background {
+        let [l, t, r, b] = text_bounds(origin, text, size, style);
+        let c = style.background_color;
+        let _ = write!(body, r#"<rect x="{}" y="{}" width="{}" height="{}" rx="4" fill="{}" fill-opacity="{}"/>"#, l - 6., t - 4., r - l + 12., b - t + 8., hex(c), c[3] as f32 / 255.);
+    }
+    let underline = if style.underline { r#" text-decoration="underline""# } else { "" };
+    let mut run = |d: f32, c: Color, more: &str| {
+        for (i, l) in text.split('\n').enumerate() {
+            let (x, y) = (origin[0] + d, origin[1] + size + i as f32 * line + d);
+            let _ = write!(body, r#"<text xml:space="preserve" x="{x}" y="{y}" fill="{}" fill-opacity="{}"{underline}{more}>{}</text>"#, hex(c), c[3] as f32 / 255., escape(l));
+        }
+    };
+    if style.outlined {
+        let o = style.outline_color;
+        // shortcut: the underline is outlined with the glyphs (Qt draws it plain); draw it
+        // as its own rect if that shows.
+        run(0., color, &format!(r#" stroke="{}" stroke-opacity="{}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round""#, hex(o), o[3] as f32 / 255., (size / 12.).max(1.)));
+    } else {
+        if !style.background {
+            run(1.5, [0, 0, 0, 160], "");
+        }
+        run(0., color, "");
+    }
+    if let Some(tree) = svg(size, "start", &face, &body) {
+        resvg::render(&tree, at, pixmap);
+    }
 }
 
 /// A Text mark's box (left, top, right, bottom), as textBoundsImg.
-pub fn text_bounds(origin: Point, text: &str, size: f32) -> [f32; 4] {
-    let [_, ascent, line] = measure("", size);
-    let width = text.split('\n').map(|l| measure(l, size)[0]).fold(0., f32::max);
+pub fn text_bounds(origin: Point, text: &str, size: f32, style: &TextStyle) -> [f32; 4] {
+    let face = style.face();
+    let [_, ascent, line] = measure_in("", size, &face);
+    let width = text.split('\n').map(|l| measure_in(l, size, &face)[0]).fold(0., f32::max);
     let top = origin[1] + size - ascent;
     [origin[0], top, origin[0] + width, top + text.split('\n').count() as f32 * line]
 }

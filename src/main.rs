@@ -480,6 +480,7 @@ fn main() {
             KeyBinding::new("ctrl-k", FocusSearch, None),
         ]);
         kit::bind_text_keys(cx);
+        page_capture::dev_options(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

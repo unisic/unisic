@@ -317,6 +317,60 @@ fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedStri
     }
 }
 
+// ~/.config/unisic-gpui/tray-icons: what the user drops here shows up among the tiles.
+fn tray_icons_dir() -> std::path::PathBuf {
+    unisic_settings::config_dir().join("tray-icons")
+}
+
+// The pictures in the icons folder, by name.
+// shortcut: read on every paint of the Appearance pane instead of watched; a folder of
+// thousands of files would want the original's file watcher.
+fn tray_icon_presets() -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(tray_icons_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| TRAY_ICON_TYPES.contains(&e.to_lowercase().as_str())))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    out.sort_by_key(|p| p.to_lowercase());
+    out
+}
+
+// SettingsPage.iconLabel: the file's name without its extension.
+fn icon_label(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if TRAY_ICON_TYPES.contains(&ext.to_lowercase().as_str()) => stem.to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+// The picture at `path` put into `dir` under a name that overwrites nothing: where it
+// is now, and whether it was copied (one already in `dir` is not).
+fn added_tray_icon(path: &Path, dir: &Path) -> Result<(String, bool), String> {
+    if watermark::load_logo(path).is_none() {
+        return Err("Could not load that image as an icon".into());
+    }
+    let failed = || format!("Could not copy the icon into {}", dir.display());
+    std::fs::create_dir_all(dir).map_err(|_| failed())?;
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    if path.parent().is_some_and(|p| same(p, dir)) {
+        return Ok((path.to_string_lossy().into_owned(), false));
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut dest = dir.join(format!("{stem}{ext}"));
+    let mut n = 1;
+    while dest.exists() {
+        dest = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    std::fs::copy(path, &dest).map_err(|_| failed())?;
+    Ok((dest.to_string_lossy().into_owned(), true))
+}
+
 fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
     let (mut ids, mut names) = (vec![String::new()], vec!["Default input"]);
     for (id, label) in mics {
@@ -1138,13 +1192,17 @@ impl SettingsPage {
             }))
     }
 
-    // Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
+    // The tiles of "System tray icon": the default, the app's own, the files in the icons
+    // folder, a file chosen from elsewhere, and "+". 38 px pictures; the chosen one has
+    // the accent ground and a 2 px frame.
     fn tray_tiles(&self, key: usize, cx: &mut Context<Self>) -> Div {
         let dark = matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark);
         let chosen = settings::get(cx).tray_icon_path();
-        let tile = |i: usize, sel: bool| {
+        let presets = tray_icon_presets();
+        let tile = |i: usize, sel: bool, tip: SharedString| {
             div()
-                .id(("tile", key * 16 + i))
+                .id(("tile", key * 4096 + i))
+                .relative()
                 .size(px(62.))
                 .flex()
                 .items_center()
@@ -1154,25 +1212,71 @@ impl SettingsPage {
                 .border(px(if sel { 2. } else { 1. }))
                 .border_color(if sel { rgb(ACCENT) } else { DIVIDER.rgba() })
                 .cursor_pointer()
+                .fade(("tile-tip", key * 4096 + i), 0., ANIM_FAST, move |d, _, h| d.when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h))))
         };
+        // App.selectTrayIcon: a file is taken only if it loads as a picture.
         let choose = |path: String| {
-            cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
-                settings::update(cx, |s| s.set_tray_icon_path(&path));
+            cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                if path.is_empty() || path.starts_with(":/") || watermark::load_logo(Path::new(&path)).is_some() {
+                    settings::update(cx, |s| s.set_tray_icon_path(&path));
+                } else {
+                    this.notice = Some(("Could not load that image as an icon".into(), true));
+                    cx.notify();
+                }
             })
         };
+        let file_tile = |i: usize, path: &str| {
+            tile(i, chosen == path, icon_label(path).into())
+                .child(img(std::path::PathBuf::from(path)).size(px(38.)).object_fit(gpui::ObjectFit::Contain))
+                .on_click(choose(path.to_owned()))
+        };
+        let own = TRAY_ICONS.len() + 1;
+        // A file picked from elsewhere still gets a tile, so the choice is always in view.
+        let outside = (!chosen.is_empty() && !chosen.starts_with(":/") && !presets.contains(&chosen)).then(|| file_tile(own + presets.len(), &chosen));
         div()
             .flex()
             .flex_wrap()
             .gap(px(SPACING_S))
-            .child(tile(0, chosen.is_empty()).child(img("unisic.svg").size(px(38.))).on_click(choose(String::new())))
+            .child(tile(0, chosen.is_empty(), "".into()).child(img("unisic.svg").size(px(38.))).on_click(choose(String::new())))
             .children(TRAY_ICONS.iter().enumerate().map(|(i, name)| {
                 // The path the original stores for a bundled icon, so an export reads the same there.
                 let path = format!(":/resources/icons/{name}.svg");
-                tile(i + 1, chosen == path)
+                tile(i + 1, chosen == path, icon_label(&path).into())
                     .child(icon(name, 38.).text_color(rgb(if dark { TRAY_ON_DARK } else { TRAY_ON_LIGHT })))
                     .on_click(choose(path))
             }))
-            .child(tile(TRAY_ICONS.len() + 1, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
+            .children(presets.iter().enumerate().map(|(i, path)| file_tile(own + i, path)))
+            .children(outside)
+            .child(
+                tile(own + presets.len() + 1, false, "Add an icon (copies it here)".into())
+                    .text_size(px(30.))
+                    .text_color(TEXT_SECONDARY)
+                    .child("+")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_tray_icon(cx))),
+            )
+    }
+
+    // App.addTrayIcon: ask for a picture, copy it into the icons folder and choose it.
+    fn add_tray_icon(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add a tray icon".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            this.update(cx, |this, cx| {
+                this.notice = Some(match added_tray_icon(path, &tray_icons_dir()) {
+                    Ok((kept, copied)) => {
+                        settings::update(cx, |s| s.set_tray_icon_path(&kept));
+                        // One that already lives in the folder is only chosen.
+                        if copied { ("Icon added to your tray icons".into(), false) } else { (String::new(), false) }
+                    }
+                    Err(why) => (why, true),
+                })
+                .filter(|n| !n.0.is_empty());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn combo(&self, key: usize, options: &'static [&'static str], at: usize, bind: Bind, cx: &Context<Self>) -> ComboBox {
@@ -1299,6 +1403,8 @@ impl SettingsPage {
                 .cursor_pointer()
                 .child(text)
                 .into_any_element(),
+            // Nothing to reset while the default icon is the chosen one.
+            Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
@@ -1310,6 +1416,19 @@ impl SettingsPage {
                         cx.notify();
                     }))
                 })
+                .when(text == "Open folder with icons", |b| {
+                    b.on_click(|_, _, cx| {
+                        let dir = tray_icons_dir();
+                        match std::fs::create_dir_all(&dir) {
+                            Ok(()) => cx.open_with_system(&dir),
+                            Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
+                        }
+                    })
+                })
+                // App.clearTrayIcon.
+                .when(text == "Reset", |b| b.on_click(|_, _, cx| {
+                    settings::update(cx, |s| s.set_tray_icon_path(""));
+                }))
                 .when(text == "Open themes folder", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = themes::themes_dir();
@@ -1541,6 +1660,9 @@ fn ctl_width(ctl: Ctl) -> f32 {
 }
 
 // Ikony z resources/icons/tray w kolejnosci QDir (po nazwie); App.trayIconThumb barwi je jednym kolorem.
+// shortcut: .xpm and .ico are listed as in the original but do not decode here, so
+// such a tile is empty and choosing it is refused; add decoders if anyone uses them.
+const TRAY_ICON_TYPES: [&str; 8] = ["png", "svg", "svgz", "xpm", "ico", "jpg", "jpeg", "webp"];
 const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
 
 fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
@@ -2559,7 +2681,7 @@ const APPEARANCE: &[Group] = &[
                         "Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.",
                     ),
                     row("", "", "", Ctl::Tiles),
-                    row("", "", "", Ctl::Bare(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.))),
+                    row("", "", "", Ctl::Bare(&Ctl::Pair(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.), &Ctl::Button("Reset", "", Variant::Ghost, 0.)))),
                 ],
                 SPACING_M,
             ),
@@ -2885,6 +3007,34 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         Settings::open(file)
+    }
+
+    #[test]
+    fn a_tray_icon_is_copied_under_a_free_name_and_listed_by_its_stem() {
+        let dir = std::env::temp_dir().join(format!("unisic-tray-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (from, icons) = (dir.join("from"), dir.join("tray-icons"));
+        std::fs::create_dir_all(&from).unwrap();
+        let logo = from.join("logo.svg");
+        std::fs::write(&logo, r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>"#).unwrap();
+        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
+
+        let (first, copied) = added_tray_icon(&logo, &icons).unwrap();
+        assert!(copied && name(&first) == "logo.svg");
+        // The same name again: the first one is not written over.
+        let (second, _) = added_tray_icon(&logo, &icons).unwrap();
+        assert_eq!(name(&second), "logo-1.svg");
+        // One that already lives in the folder is only chosen.
+        assert_eq!(added_tray_icon(Path::new(&first), &icons), Ok((first.clone(), false)));
+        std::fs::write(from.join("not.png"), "text").unwrap();
+        assert_eq!(added_tray_icon(&from.join("not.png"), &icons), Err("Could not load that image as an icon".into()));
+        assert_eq!(std::fs::read_dir(&icons).unwrap().count(), 2);
+
+        assert_eq!(icon_label(&second), "logo-1");
+        assert_eq!(icon_label(":/resources/icons/tray/logo-lens.svg"), "logo-lens");
+        assert_eq!(icon_label("/a/b/my.icon.PNG"), "my.icon");
+        assert_eq!(icon_label("/a/b/readme.txt"), "readme.txt");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[gpui::test]

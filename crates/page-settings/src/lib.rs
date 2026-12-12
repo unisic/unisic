@@ -8,7 +8,7 @@ mod audio;
 mod color;
 mod help;
 mod notif;
-mod previews;
+pub mod previews;
 pub mod watermark;
 
 use gpui::{

@@ -3,14 +3,17 @@
 const COMPACT: bool = true;
 
 mod border;
+pub mod osd;
 pub mod cli;
+mod game;
 pub mod replay;
 pub mod session;
+mod stamp;
 pub mod trim;
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use gpui::{App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use std::time::Duration;
 use session::{Kind, Request};
 use unisic_record::{
@@ -25,12 +28,16 @@ use unisic_record::{
 /// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
 pub fn init(cx: &mut gpui::App) {
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
-    page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| page_edit::open::show_toast(e, cx)), cx);
+    page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, true)), cx);
     // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
     unisic_kit::kit::set_recent_open(|file, cx| page_edit::open::open_path(file.into(), cx), cx);
-    if settings::text(cx, "instantReplayAuto") == "launch" {
-        replay::start(cx);
-    }
+    // A watermark setting changed while recording: the mark is drawn again.
+    settings::observe(cx, |cx| {
+        stamp::refresh(cx);
+        replay::update_dot(cx);
+        game::update(cx);
+    })
+    .detach();
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
         let (recording, replay) = (session::status(cx).is_some(), replay::replay(cx).read(cx).active());
@@ -38,7 +45,14 @@ pub fn init(cx: &mut gpui::App) {
     };
     let (session, ring) = (session::session(cx), replay::replay(cx));
     cx.observe(&session, move |_, cx| tray(cx)).detach();
-    cx.observe(&ring, move |_, cx| tray(cx)).detach();
+    cx.observe(&ring, move |_, cx| {
+        tray(cx);
+        replay::update_dot(cx);
+        game::update(cx);
+    })
+    .detach();
+    // Settings::instantReplayAuto: "launch" starts the ring now, "game" the detector.
+    game::update(cx);
     if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
         trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
     }
@@ -132,6 +146,10 @@ pub fn options(cx: &App) -> Options {
         },
         replay_secs: int("instantReplaySeconds"),
         video_encoder: settings::text(cx, "videoEncoder"),
+        stamp: {
+            stamp::refresh(cx);
+            Some(stamp::stamp())
+        },
         ..defaults
     }
 }

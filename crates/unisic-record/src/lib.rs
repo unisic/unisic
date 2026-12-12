@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod ffmpeg;
+pub mod game;
 #[cfg(target_os = "linux")]
 pub mod input;
 #[cfg(target_os = "linux")]
@@ -62,6 +63,27 @@ impl Output {
     }
 }
 
+/// The watermark, drawn by the caller: this crate only blends it into every frame.
+#[derive(Clone)]
+pub struct Stamp {
+    /// The mark for a frame of this size, cropped to what it covers, with where it goes.
+    pub build: Arc<dyn Fn(u32, u32) -> Option<(overlay::Sprite, [i32; 2])> + Send + Sync>,
+    /// Raised when the mark changed (a setting, the game in its text): it is built again.
+    pub version: Arc<AtomicU64>,
+}
+
+impl PartialEq for Stamp {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.build, &other.build)
+    }
+}
+
+impl std::fmt::Debug for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Stamp")
+    }
+}
+
 /// The recording settings, with the defaults of unisic/src/Settings.h. This is the one
 /// place to fill from the settings crate once it exists.
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +118,10 @@ pub struct Options {
     pub replay_secs: u32,
     /// Settings::videoEncoder: "auto", "software", "nvenc" or "vaapi".
     pub video_encoder: String,
+    pub stamp: Option<Stamp>,
+    /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
+    /// then holds the whole session and writes it there as one file when it stops.
+    pub keep_session: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -119,6 +145,8 @@ impl Default for Options {
             audio: audio::Audio::default(),
             replay_secs: 30,
             video_encoder: "auto".into(),
+            stamp: None,
+            keep_session: None,
         }
     }
 }
@@ -203,6 +231,10 @@ struct Shared {
     ring: Mutex<Option<replay::Ring>>,
     /// Held by the one save in flight.
     saving: Mutex<()>,
+    /// The game being played, for the session's file name.
+    game: Mutex<String>,
+    /// Where a session's segments went when its ring ended by an error.
+    kept: Mutex<Option<PathBuf>>,
 }
 
 impl Shared {
@@ -216,6 +248,8 @@ impl Shared {
             elapsed_ms: AtomicU64::new(0),
             ring: Mutex::new(None),
             saving: Mutex::new(()),
+            game: Mutex::default(),
+            kept: Mutex::default(),
         }
     }
 
@@ -250,7 +284,10 @@ impl Recorder {
         let shared = Arc::new(Shared::new());
         let theirs = shared.clone();
         let thread = thread::spawn(move || {
-            let result = run(&theirs, open, output, &path, &options);
+            let mut result = run(&theirs, open, output, &path, &options);
+            if let (Err(e), Some(kept)) = (&result, theirs.kept.lock().unwrap().take()) {
+                result = Err(format!("{e}. The session recording is kept in {}", kept.display()));
+            }
             theirs.set(Phase::Done);
             result
         });
@@ -292,10 +329,17 @@ impl Recorder {
     /// Saves the last seconds of a running instant replay as a clip and returns its file.
     /// Blocks while the segments are copied and joined; call it off the UI thread. `game`
     /// goes into the name when it is not empty. The ring keeps running.
-    pub fn save_replay(&self, game: &str) -> Result<PathBuf, String> {
+    pub fn save_replay(&self, game: &str, seconds: u32) -> Result<PathBuf, String> {
         let Ok(_one) = self.shared.saving.try_lock() else { return Err("A clip is already being saved".into()) };
         let ring = self.shared.ring.lock().unwrap().clone().ok_or("Start instant replay first")?;
-        ring.save(game, &self.shared.abort)
+        ring.save(game, seconds, &self.shared.abort)
+    }
+
+    /// The game being played: it names the session a ring keeps.
+    pub fn set_game(&self, name: &str) {
+        if !name.is_empty() {
+            *self.shared.game.lock().unwrap() = name.into();
+        }
     }
 
     /// Waits for the recording to end by itself, by `stop` or by `abort`. None when it was
@@ -417,11 +461,32 @@ pub(crate) fn cache_root() -> Result<PathBuf, String> {
 /// One recording's scratch folder, removed with everything in it on drop.
 struct Scratch(PathBuf);
 
+/// A ring that keeps the session must not take the session with it when it ends by an
+/// error: unless told the session is settled, this moves the segments aside.
+struct SessionGuard<'a> {
+    dir: &'a Path,
+    shared: &'a Shared,
+    settled: bool,
+}
+
+impl Drop for SessionGuard<'_> {
+    fn drop(&mut self) {
+        // A cancelled ring is discarded, as the user asked.
+        if !self.settled && !self.shared.aborted() {
+            *self.shared.kept.lock().unwrap() = replay::keep_failed(self.dir);
+        }
+    }
+}
+
 impl Scratch {
     fn new() -> Result<Self, String> {
+        Self::at(&cache_root()?)
+    }
+
+    fn at(root: &Path) -> Result<Self, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = cache_root()?;
-        sweep(&root);
+        fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        sweep(root);
         let dir = root.join(format!("rec-{}-{}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Self(dir))
@@ -430,7 +495,14 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        if self.0.join(replay::KEPT_MARKER).exists() {
+            return;
+        }
         let _ = fs::remove_dir_all(&self.0);
+        // The hidden folder a session ring made in the user's sessions folder, once empty.
+        if let Some(base) = self.0.parent().filter(|b| b.file_name().is_some_and(|n| n == ".unisic-ring")) {
+            let _ = fs::remove_dir(base);
+        }
     }
 }
 
@@ -445,7 +517,7 @@ fn sweep(root: &Path) {
             continue;
         };
         // shortcut: liveness is read from /proc, so only Linux sweeps; add a check per platform when recording reaches it.
-        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() {
+        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() && !entry.path().join(replay::KEPT_MARKER).exists() {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
@@ -577,7 +649,14 @@ fn run(
     }
 
     // Only now: a recording given up while its source opens must leave nothing to clean.
-    let scratch = Scratch::new()?;
+    // A session ring grows to tens of GB: it lives on the sessions disk (hidden, so that
+    // folder shows recordings only), or in the cache when that folder cannot be made.
+    let session = options.keep_session.as_deref().filter(|_| replay);
+    let scratch = match session.and_then(|dir| Scratch::at(&std::path::absolute(dir).ok()?.join(".unisic-ring")).ok()) {
+        Some(scratch) => scratch,
+        None => Scratch::new()?,
+    };
+    let mut session_guard = session.map(|_| SessionGuard { dir: &scratch.0, shared, settled: false });
     let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let fps = options.fps(output);
     let limit = options.max_duration(output);
@@ -609,9 +688,10 @@ fn run(
     args.extend(strings(&["-map", "0:v", "-fps_mode", "passthrough"]));
     args.extend(sound.output.iter().cloned());
     if replay {
-        let segments = replay::segment_count(options.replay_secs);
-        args.extend(replay::muxer_args(&scratch.0, segments, options.replay_secs));
-        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds: options.replay_secs, titles: sound.titles.clone(), out_dir: path.into() };
+        // A session ring lists the longest clip there is: the clip length can grow while it runs.
+        let (segments, seconds) = if session.is_some() { (replay::SESSION_SECS as usize / 2 + 2, 3600) } else { (replay::segment_count(options.replay_secs), options.replay_secs) };
+        args.extend(replay::muxer_args(&scratch.0, segments, seconds));
+        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, titles: sound.titles.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
         *shared.ring.lock().unwrap() = Some(ring);
     } else {
         args.push(path_str(&intermediate));
@@ -649,6 +729,8 @@ fn run(
     // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
     let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
     let (mut painted, mut pointer_samples) = (Vec::new(), 0u64);
+    // GifRecorder::buildReplayStamp: built for the frame's size, again when its version moves.
+    let mut mark = None::<(u64, (u32, u32), Option<(overlay::Sprite, [i32; 2])>)>;
     let mut recorded = Duration::ZERO;
     loop {
         if shared.aborted() {
@@ -710,11 +792,22 @@ fn run(
             }
         }
         let now_ns = overlay::now_ns();
-        let draw = pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        if let Some(stamp) = &options.stamp {
+            let key = (stamp.version.load(Relaxed), (frame.width, frame.height));
+            if mark.as_ref().is_none_or(|m| (m.0, m.1) != key) {
+                mark = Some((key.0, key.1, (stamp.build)(frame.width, frame.height)));
+            }
+        }
+        let mark_sprite = mark.as_ref().and_then(|m| m.2.as_ref());
+        let draw = mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
         if draw {
             // On a copy: the frame is held and written again while the source has nothing newer.
             painted.clone_from(&frame.data);
             std::mem::swap(&mut painted, &mut frame.data);
+            // Under the pointer and the badge, as the original paints it first.
+            if let Some((sprite, at)) = mark_sprite {
+                overlay::blit(&mut frame, sprite, at[0], at[1], 1.);
+            }
             pointer.iter_mut().for_each(|p| p.paint(&mut frame, now_ns));
             keys.iter_mut().for_each(|k| k.paint(&mut frame, now_ns));
             std::mem::swap(&mut painted, &mut frame.data);
@@ -751,9 +844,20 @@ fn run(
     drop(stdin); // EOF: the encoder flushes and exits
     if replay {
         // A save still copying keeps its segments: it holds the lock until it is done.
-        *shared.ring.lock().unwrap() = None;
+        let ring = shared.ring.lock().unwrap().take();
         drop(shared.saving.lock());
-        return Ok(None);
+        let (Some(ring), Some(guard)) = (ring, &mut session_guard) else { return Ok(None) };
+        // The whole session: the encoder closes its last segment first.
+        if drain(encoder, &scratch.0.join("ring.txt"), STALL, shared)?.is_none() {
+            return Ok(None);
+        }
+        let game = shared.game.lock().unwrap().clone();
+        let exported = ring.export_session(&game, &shared.abort);
+        // Exported, empty, or kept aside by the export itself.
+        guard.settled = true;
+        let Some(file) = exported? else { return Ok(None) };
+        let bytes = fs::metadata(&file).map_err(|e| format!("{}: {e}", file.display()))?.len();
+        return Ok(Some(Finished { path: file, output, width, height, bytes, duration: recorded + period, frames, fresh, dropped, pointer_samples, note }));
     }
     if drain(encoder, &intermediate, STALL, shared)?.is_none() {
         return Ok(None);
@@ -857,7 +961,10 @@ mod tests {
 
         // The duration limit ends a GIF by itself.
         let gif = dir.join("a.gif");
-        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), options.clone()).finish().unwrap().unwrap();
+        // With a watermark: the caller's sprite, built for the frame's size, is in the picture.
+        let build = |w: u32, h: u32| Some((overlay::Sprite { width: 16, height: 16, data: [0, 255, 0, 255].repeat(256) }, [w as i32 - 24, h as i32 - 24]));
+        let marked = Options { stamp: Some(Stamp { build: Arc::new(build), version: Default::default() }), ..options.clone() };
+        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), marked).finish().unwrap().unwrap();
         assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
         // Only what holds on a busy machine too: the limit caps the frames and the length;
         // how many frames a loaded sampler drops below that is not this test's business.
@@ -866,6 +973,9 @@ mod tests {
         assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
         assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
         assert_eq!(poster(&gif).map(|p| p.dimensions()), Some((64, 48)));
+        let picture = poster(&gif).unwrap();
+        let (in_mark, beside) = (picture.get_pixel(48, 32).0, picture.get_pixel(20, 32).0);
+        assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
         assert_eq!(poster(&dir.join("missing.mp4")), None);
 
         // Paused time is not recorded.
@@ -916,15 +1026,30 @@ mod tests {
         // Instant replay: a clip of the ring's last seconds, the ring gone after the stop.
         let clips = dir.join("clips");
         let ring = Options { video_fps: 30, replay_secs: 10, ..Default::default() };
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring.clone());
+        thread::sleep(Duration::from_millis(300));
+        rec.stop();
+        assert_eq!(rec.finish(), Ok(None), "a plain ring leaves no file");
+        assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+        // The same, keeping the session: the ring lives in the sessions folder and becomes one file there.
+        let sessions = dir.join("sessions");
+        let ring = Options { keep_session: Some(sessions.clone()), ..ring };
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring);
-        assert_eq!(rec.save_replay("").map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
+        rec.set_game("Game");
+        assert_eq!(rec.save_replay("", 30).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
         thread::sleep(Duration::from_millis(6600));
-        let clip = rec.save_replay("A: game").unwrap();
+        let clip = rec.save_replay("A: game", 30).unwrap();
         assert!(clip.file_name().unwrap().to_string_lossy().ends_with("_A- game.mp4"), "{clip:?}");
         let length = trim::probe(&clip).unwrap().duration;
         assert!((3.5..=6.5).contains(&length), "{length} s from a ring 6.6 s old, in whole 2 s segments");
+        assert!(sessions.join(".unisic-ring").is_dir());
         rec.stop();
-        assert_eq!(rec.finish(), Ok(None));
+        let session = rec.finish().unwrap().expect("the session");
+        assert!(session.path.starts_with(&sessions) && session.path.file_name().unwrap().to_string_lossy().starts_with("Unisic_Session_"), "{:?}", session.path);
+        assert!(session.path.to_string_lossy().ends_with("_Game.mp4"));
+        let whole = trim::probe(&session.path).unwrap().duration;
+        assert!(whole > length && (6.0..=8.5).contains(&whole), "{whole} s, all of it and not the clip's {length}");
+        assert_eq!(fs::read_dir(&sessions).unwrap().count(), 1, "the hidden ring folder is gone");
         assert_eq!(fs::read_dir(&clips).unwrap().count(), 1);
         assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
 

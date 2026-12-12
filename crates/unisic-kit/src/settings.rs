@@ -96,6 +96,11 @@ pub fn get(cx: &App) -> &Settings {
     cx.try_global::<Store>().map_or(&DEFAULTS, |store| &store.settings)
 }
 
+/// Calls `f` after every change of the settings.
+pub fn observe(cx: &mut App, f: impl FnMut(&mut App) + 'static) -> gpui::Subscription {
+    cx.observe_global::<Store>(f)
+}
+
 /// Changes settings: `f` returns whether it changed anything, as the setters do.
 pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings) -> bool) -> bool {
     if !cx.has_global::<Store>() || !f(&mut cx.global_mut::<Store>().settings) {

@@ -128,12 +128,54 @@ pub(crate) struct Ring {
     pub titles: Vec<String>,
     /// Where clips go.
     pub out_dir: PathBuf,
+    /// Settings::clipKeepSession: where the whole session goes when the ring stops.
+    pub session_dir: Option<PathBuf>,
 }
 
-/// "Unisic_Replay_<stamp>", "_<game>" after it when one is known, with what a file name
-/// cannot hold made a dash.
-fn stem(game: &str) -> String {
-    let mut stem = jiff::Zoned::now().strftime("Unisic_Replay_%Y-%m-%d_%H-%M-%S").to_string();
+/// GifRecorder::kSessionSeconds: how much of a session a ring that keeps it holds.
+pub const SESSION_SECS: u32 = 4 * 3600;
+/// In a ring folder that must outlive its recording: the scratch cleanup leaves it.
+pub(crate) const KEPT_MARKER: &str = "unisic-kept-session";
+
+fn has_segments(dir: &Path) -> bool {
+    !written_segments(dir).is_empty()
+}
+
+/// Every segment with something in it, oldest first by its time: for a ring that has ended.
+fn written_segments(dir: &Path) -> Vec<String> {
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let meta = e.metadata().ok()?;
+            (name.starts_with("segment-") && name.ends_with(".mkv") && meta.len() > 0).then(|| (meta.modified().ok(), name))
+        })
+        .collect();
+    files.sort();
+    files.into_iter().map(|(_, name)| name).collect()
+}
+
+/// GifRecorder::keepFailedSession: a session's ring is its only copy, so one that failed
+/// moves out of the name the cleanup removes. Returns where it is; None with no segments.
+pub(crate) fn keep_failed(dir: &Path) -> Option<PathBuf> {
+    if !has_segments(dir) {
+        return None;
+    }
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let kept = dir.with_file_name(format!("failed-session-{}-{}", jiff::Zoned::now().strftime("%Y-%m-%d_%H-%M-%S"), NEXT.fetch_add(1, Relaxed)));
+    if fs::rename(dir, &kept).is_ok() {
+        return Some(kept);
+    }
+    let _ = fs::write(dir.join(KEPT_MARKER), "");
+    Some(dir.into())
+}
+
+/// "Unisic_Replay_<stamp>" or "Unisic_Session_<stamp>", "_<game>" after it when one is
+/// known, with what a file name cannot hold made a dash.
+fn stem(kind: &str, game: &str) -> String {
+    let mut stem = format!("Unisic_{kind}_{}", jiff::Zoned::now().strftime("%Y-%m-%d_%H-%M-%S"));
     let tag: String = game.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
     let tag: String = tag.trim().chars().take(60).collect();
     if !tag.is_empty() && !tag.starts_with('.') {
@@ -144,55 +186,41 @@ fn stem(game: &str) -> String {
 }
 
 impl Ring {
-    /// Writes the last `seconds` of the ring to a new MP4 in the clips folder. Blocks for
-    /// the copy and the join (the picture is copied, only the sound is encoded).
-    pub fn save(&self, game: &str, cancel: &AtomicBool) -> Result<PathBuf, String> {
-        let mut segments = ring_order(&self.dir);
+    /// The whole session, when the ring that keeps it has ended: every segment joined into
+    /// one MP4 in the sessions folder. None when nothing was recorded. A failed export
+    /// keeps the segments and says where.
+    pub fn export_session(&self, game: &str, cancel: &AtomicBool) -> Result<Option<PathBuf>, String> {
+        let (Some(out_dir), segments) = (&self.session_dir, written_segments(&self.dir)) else { return Ok(None) };
         if segments.is_empty() {
-            return Err("Instant replay needs at least one completed segment".into());
+            return Ok(None);
         }
-        // A full ring's oldest file is the next one the muxer truncates, maybe while it is read.
-        if segments.len() > 1 && segments.len() + 1 >= self.segments {
-            segments.remove(0);
-        }
-        let keep = segment_count(self.seconds) - 2;
-        segments.drain(..segments.len().saturating_sub(keep));
+        self.export(&self.dir, &segments, out_dir, stem("Session", game), cancel).map(Some).map_err(|e| {
+            eprintln!("unisic-record: session export failed: {e}");
+            match keep_failed(&self.dir) {
+                Some(kept) => format!("Session not saved. Its recording is kept in {}", kept.display()),
+                None => e,
+            }
+        })
+    }
 
-        // A byte copy, not a link: the muxer reopens the ring's names and rewrites the
-        // same file, so a link would be read while it changes.
-        let snapshot = Scratch::new()?;
-        let stamp = |p: &Path| fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
-        let sources: Vec<PathBuf> = segments.iter().map(|name| self.dir.join(name)).collect();
-        // Stamped first: a slow copy can fall behind the writer, and a segment rewritten
-        // before its copy finished must fail the save, not shorten or corrupt the clip.
-        let stamps: Vec<_> = sources.iter().map(|p| stamp(p)).collect();
-        let mut concat = String::new();
-        for (i, (source, before)) in sources.iter().zip(&stamps).enumerate() {
-            if cancel.load(Relaxed) {
-                return Err("Instant replay stopped before the clip was saved".into());
-            }
-            let name = format!("{i:04}.mkv");
-            let copied = fs::copy(source, snapshot.0.join(&name)).is_ok();
-            if !copied || before.is_none() || stamp(source) != *before {
-                return Err("Could not snapshot the replay segments".into());
-            }
-            // Bare names: ffmpeg resolves them beside the list.
-            concat.push_str(&format!("file '{name}'\n"));
-        }
-        let list = snapshot.0.join("concat.txt");
+    /// Joins `names` (files in `dir`) into a new MP4 in `out_dir`: the picture is copied,
+    /// only the sound is encoded.
+    fn export(&self, dir: &Path, names: &[String], out_dir: &Path, stem: String, cancel: &AtomicBool) -> Result<PathBuf, String> {
+        // Bare names: ffmpeg resolves them beside the list.
+        let concat: String = names.iter().map(|name| format!("file '{name}'\n")).collect();
+        let list = dir.join("concat.txt");
         fs::write(&list, concat).map_err(|_| "Could not prepare the replay export".to_string())?;
 
-        fs::create_dir_all(&self.out_dir).map_err(|e| format!("{}: {e}", self.out_dir.display()))?;
-        let stem = stem(game);
+        fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
         let out = (0..)
-            .map(|n| self.out_dir.join(if n == 0 { format!("{stem}.mp4") } else { format!("{stem}-{n}.mp4") }))
+            .map(|n| out_dir.join(if n == 0 { format!("{stem}.mp4") } else { format!("{stem}-{n}.mp4") }))
             .find(|p| !p.exists())
             .expect("an unbounded range");
         let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy(), "-c:v", "copy", "-map", "0:v:0"]);
         // The ring keeps its sound as FLAC, which MP4 does not carry portably.
         args.extend(audio::final_args(false, &self.titles));
         args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
-        let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &snapshot.0.join("export.log"))?;
+        let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
             if cancel.load(Relaxed) {
                 break Err("Instant replay stopped before the clip was saved".to_string());
@@ -209,6 +237,43 @@ impl Ring {
         }
         Ok(out)
     }
+
+    /// Writes the last `seconds` of the ring (at most what it holds) to a new MP4 in the
+    /// clips folder. Blocks for the copy and the join.
+    pub fn save(&self, game: &str, seconds: u32, cancel: &AtomicBool) -> Result<PathBuf, String> {
+        let mut segments = ring_order(&self.dir);
+        if segments.is_empty() {
+            return Err("Instant replay needs at least one completed segment".into());
+        }
+        // A full ring's oldest file is the next one the muxer truncates, maybe while it is read.
+        if segments.len() > 1 && segments.len() + 1 >= self.segments {
+            segments.remove(0);
+        }
+        let keep = segment_count(seconds.min(self.seconds)) - 2;
+        segments.drain(..segments.len().saturating_sub(keep));
+
+        // A byte copy, not a link: the muxer reopens the ring's names and rewrites the
+        // same file, so a link would be read while it changes.
+        let snapshot = Scratch::new()?;
+        let stamp = |p: &Path| fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
+        let sources: Vec<PathBuf> = segments.iter().map(|name| self.dir.join(name)).collect();
+        // Stamped first: a slow copy can fall behind the writer, and a segment rewritten
+        // before its copy finished must fail the save, not shorten or corrupt the clip.
+        let stamps: Vec<_> = sources.iter().map(|p| stamp(p)).collect();
+        let mut names = Vec::new();
+        for (i, (source, before)) in sources.iter().zip(&stamps).enumerate() {
+            if cancel.load(Relaxed) {
+                return Err("Instant replay stopped before the clip was saved".into());
+            }
+            let name = format!("{i:04}.mkv");
+            let copied = fs::copy(source, snapshot.0.join(&name)).is_ok();
+            if !copied || before.is_none() || stamp(source) != *before {
+                return Err("Could not snapshot the replay segments".into());
+            }
+            names.push(name);
+        }
+        self.export(&snapshot.0, &names, &self.out_dir, stem("Replay", game), cancel)
+    }
 }
 
 #[cfg(test)]
@@ -218,8 +283,9 @@ mod tests {
     #[test]
     fn ring_sizes_and_names() {
         assert_eq!((segment_count(30), segment_count(1), segment_count(100_000)), (17, 7, 1802));
-        assert!(stem("Half/Life: 2").ends_with("_Half-Life- 2"));
-        assert!(!stem(".hidden").contains("hidden"));
+        assert!(stem("Replay", "Half/Life: 2").ends_with("_Half-Life- 2"));
+        assert!(stem("Session", "").starts_with("Unisic_Session_2"));
+        assert!(!stem("Replay", ".hidden").contains("hidden"));
         let args = muxer_args(Path::new("/r"), 17, 30);
         assert_eq!(args[args.len() - 2..], ["16".to_string(), "/r/segment-%03d.mkv".to_string()]);
     }
@@ -236,6 +302,14 @@ mod tests {
         // Wrapped: the list, not the names, says which is oldest.
         fs::write(dir.join("ring.txt"), "segment-002.mkv\nsegment-000.mkv\nnoise\n").unwrap();
         assert_eq!(ring_order(&dir), ["segment-002.mkv", "segment-000.mkv"]);
+        // A failed session moves aside with what it wrote; an empty one has nothing to keep.
+        fs::write(dir.join("segment-009.mkv"), "").unwrap();
+        assert_eq!(written_segments(&dir).len(), 3, "the empty segment is not one");
+        let kept = keep_failed(&dir).unwrap();
+        assert!(!dir.exists() && kept.file_name().unwrap().to_string_lossy().starts_with("failed-session-") && kept.join("segment-001.mkv").exists());
+        fs::remove_dir_all(&kept).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(keep_failed(&dir), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

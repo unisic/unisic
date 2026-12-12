@@ -289,17 +289,25 @@ static std::atomic<int> g_storeTaskState{StoreStartup::Error};
 // GUI thread only. Bumped per request, so a read that started before a switch
 // and lands after it cannot put back the state the switch replaced.
 static quint64 g_storeTaskGeneration = 0;
+// GUI thread only. A switch still running: a read started now could see the
+// state from before it and would replace the switch's own answer.
+static bool g_storeTaskChanging = false;
 
 static void runStoreStartupTask(AppContext *ctx, int want)
 {
+    if (want == -1 && g_storeTaskChanging)
+        return; // the switch's result is the newer state
     auto *watcher = new QFutureWatcher<int>(qApp);
     QPointer<AppContext> self(ctx);
     const quint64 generation = ++g_storeTaskGeneration;
+    if (want != -1)
+        g_storeTaskChanging = true;
     QObject::connect(watcher, &QFutureWatcher<int>::finished, qApp, [watcher, self, want, generation] {
         const int state = watcher->result();
         watcher->deleteLater();
         if (generation != g_storeTaskGeneration)
             return;
+        g_storeTaskChanging = false;
         g_storeTaskState = state;
         if (!self)
             return;

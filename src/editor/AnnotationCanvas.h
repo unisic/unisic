@@ -422,6 +422,9 @@ signals:
     void selectionRectChanged();
     void hoverPointChanged();
     void historyChanged();
+    // A callout's text changed while typing: the picture changed with no
+    // history entry (only the first keystroke takes one).
+    void liveTextChanged();
     void imageChanged();
     void renderScaleChanged();
     void textRequested(qreal imgX, qreal imgY);

@@ -2880,6 +2880,7 @@ void AnnotationCanvas::previewCalloutText(const QString &text)
     a.rect = calloutFittedRect(a);
     updateImgRect(oldB.united(annotChromeBoundsImg(a)));
     emit textEditRectChanged();
+    emit liveTextChanged();
 }
 
 void AnnotationCanvas::cancelTextEdit()

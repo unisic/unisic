@@ -258,6 +258,7 @@ jobs:
       # those update channels (windows-asset needs this whole job). A PR build
       # still goes red. store-submit then finds no windows-msix and fails alone.
       - name: Build the MSIX, install it, capture, remove it
+        id: msix
         continue-on-error: ${{ inputs.build-number != '' }}
         shell: pwsh
         timeout-minutes: 8
@@ -308,8 +309,11 @@ jobs:
           if (Get-AppxPackage -Name $name) { throw "$name is still installed after Remove-AppxPackage" }
           'package installed, captured and removed'
 
-      # The unsigned package, for upload to Partner Center.
+      # The unsigned package, for upload to Partner Center. Only one that
+      # passed the checks above: continue-on-error makes a failed step's
+      # conclusion "success", its outcome stays "failure".
       - uses: actions/upload-artifact@v4
+        if: ${{ steps.msix.outcome == 'success' }}
         continue-on-error: ${{ inputs.build-number != '' }}
         with:
           name: windows-msix

@@ -25,10 +25,14 @@ echo "pid $P over ${S}s: RssAnon ${rss0} -> ${rss1} kB, threads $(ls /proc/"$P"/
 # A task absent at the start counts from zero; one gone at the end is dropped
 # from the rows, while TOTAL cpu comes from the process-wide counters.
 awk -v S="$S" -v HZ="$hz" -v PT="$((p1 - p0))" '
-    FILENAME == ARGV[1] { t0[$1] = $3; w0[$1] = $4; next }
+    # A task that exited between its reads leaves a short row: skip it, and
+    # skip its id at the end too rather than count it from zero.
+    FILENAME == ARGV[1] { if (NF == 4) { t0[$1] = $3; w0[$1] = $4 } else bad[$1] = 1; next }
+    NF != 4 || ($1 in bad) { next }
     { dc = $3 - t0[$1]; dw = $4 - w0[$1]; w += dw
       if (dc > 0 || dw / S >= 1) printf "  %-18s cpu %5.1f%%  wakeups/s %6.1f\n", $2, 100*dc/HZ/S, dw/S }
     END { printf "  TOTAL              cpu %5.1f%%  wakeups/s %6.1f\n", 100*PT/HZ/S, w/S }' "$A"/t0 "$A"/t1
 awk -v S="$S" -v HZ="$hz" '
-    FILENAME == ARGV[1] { c0[$1] = $3; next }
+    FILENAME == ARGV[1] { if (NF == 3) c0[$1] = $3; else bad[$1] = 1; next }
+    NF != 3 || ($1 in bad) { next }
     { printf "  child %-12s cpu %5.1f%%\n", $2, 100*($3 - c0[$1])/HZ/S }' "$A"/c0 "$A"/c1

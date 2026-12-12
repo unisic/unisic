@@ -50,6 +50,7 @@ void EditorSession::bindCanvas(AnnotationCanvas *canvas)
             });
         });
         connect(m_canvas, &AnnotationCanvas::historyChanged, this, [this] { ++m_edits; });
+        connect(m_canvas, &AnnotationCanvas::liveTextChanged, this, [this] { ++m_edits; });
     }
 }
 

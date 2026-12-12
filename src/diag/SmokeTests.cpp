@@ -5389,8 +5389,12 @@ void AppContext::editorDragCheck(std::function<void(const QString &)> done)
     const bool asyncOk = fresh->dragUri().isEmpty();
     auto *timeout = new QTimer(fresh);
     timeout->setSingleShot(true);
-    const auto finish = [this, fresh, diskOk, asyncOk, done](const QString &uri) {
+    const auto finish = [this, fresh, timeout, diskOk, asyncOk, done](const QString &uri) {
+        // The first result wins: the other source is cut off before the
+        // deferred delete, so neither can schedule a second one.
+        timeout->stop();
         fresh->disconnect(this);
+        timeout->disconnect(this);
         const QString tempPath = QUrl(uri).toLocalFile();
         const bool tempOk = QFileInfo::exists(tempPath) && tempPath.endsWith(QLatin1String(".png"))
                             && fresh->dragUri() == uri;

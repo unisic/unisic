@@ -11,7 +11,7 @@ pub use crate::{
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
-    Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, Transformation,
+    Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
     retain_all, rgb, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
@@ -35,18 +35,8 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .text_color(rgb(TEXT_PRIMARY))
 }
 
-/// The background of a control that shrinks to `scale` around its centre while pressed
-/// (QML's `scale`), the control's own box and layout staying as they are. Add it first.
-// shortcut: gpui has no element transform, so each part is scaled on its own (the plate,
-// the icon, the label's font size); wrap the subtree in one once gpui can transform it.
-fn plate(scale: f32) -> Div {
-    let m = relative((1. - scale) / 2.);
-    div().absolute().top(m).bottom(m).left(m).right(m)
-}
-
-fn icon_scaled(name: &'static str, size: f32, scale: f32) -> Svg {
-    icon(name, size).with_transformation(Transformation::scale(gpui::size(scale, scale)))
-}
+/// How much darker a filled control gets while pressed, as a `lighter` factor.
+const PRESSED: f32 = 0.88;
 
 pub fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
@@ -263,9 +253,13 @@ pub fn button(
         Variant::Ghost => alpha(ACCENT, 0.14),
         _ => lighter(base, 1.12),
     };
+    let down = match variant {
+        Variant::Ghost => alpha(ACCENT, 0.26),
+        _ => lighter(base, PRESSED),
+    };
+    // QML draws the border inside the width; gpui adds it, so the padding gives it back.
     let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
-    let pad_x = if compact { 14. } else { 20. };
-    let font = if compact { FONT_S + 1. } else { FONT_M };
+    let pad_x = (if compact { 14. } else { 20. }) - (if bordered { 1. } else { 0. });
     let icon_size = match (variant, compact) {
         (Variant::Outline, _) => 15.,
         (_, true) => 16.,
@@ -282,42 +276,34 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(7.))
+        .rounded_full()
+        .when(bordered, |d| {
+            d.border_1().border_color(if variant == Variant::Outline {
+                alpha(ACCENT, 0.14)
+            } else {
+                DIVIDER
+            })
+        })
+        .when(variant == Variant::Filled, |d| {
+            d.shadow(drop_shadow(alpha(ACCENT, 0.45 * 0.5), 3., 16.))
+        })
+        .when(variant == Variant::Danger, |d| {
+            d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))
+        })
         .cursor_pointer()
         .whitespace_nowrap()
         .text_color(fg)
-        .text_size(px(font))
+        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
         .font_weight(if variant == Variant::Outline {
             FontWeight::MEDIUM
         } else {
             FontWeight::SEMIBOLD
         })
-        .press(id, 0., ANIM_FAST, move |d, _, h, p| {
-            let scale = 1. - 0.04 * p;
-            d.child(
-                plate(scale)
-                    .rounded_full()
-                    .bg(mix(rest, hover, h))
-                    .when(bordered, |d| d.border_1().border_color(if variant == Variant::Outline { alpha(ACCENT, 0.14) } else { DIVIDER }))
-                    .when(variant == Variant::Filled, |d| d.shadow(drop_shadow(alpha(ACCENT, 0.45 * 0.5), 3., 16.)))
-                    .when(variant == Variant::Danger, |d| d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))),
-            )
-            // Unseen full-size content holds the layout; the seen copy over it shrinks
-            // around the button's centre, so an icon moves inward as well as shrinking.
-            .when(!icon_name.is_empty(), |d| d.child(div().flex_none().size(px(icon_size))))
-            .when(!label.is_empty(), |d| d.child(div().opacity(0.).child(label.clone())))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(7. * scale))
-                    .text_size(px(font * scale))
-                    .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, icon_size * scale).text_color(fg)))
-                    .when(!label.is_empty(), |d| d.child(label)),
-            )
+        .when(!icon_name.is_empty(), |d| {
+            d.child(icon(icon_name, icon_size).text_color(fg))
         })
+        .when(!label.is_empty(), |d| d.child(label))
+        .press(id, 0., ANIM_FAST, move |d, _, h, p| d.bg(mix(mix(rest, hover, h), down, p)))
 }
 
 /// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`,
@@ -330,21 +316,39 @@ pub fn icon_button(
 ) -> Animated<Stateful<Div>> {
     let id = id.into();
     let hover = alpha(ACCENT, 0.16);
-    icon_button_box(id.clone()).cursor_pointer().press(id, 0., ANIM_FAST, move |d, _, h, p| {
-        let scale = 1. - 0.08 * p;
-        d.child(plate(scale).rounded(px(RADIUS_M * scale)).bg(if active { rgb(ACCENT) } else { mix(clear(hover), hover, h) }))
-            .child(icon_scaled(icon_name, icon_size, scale).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })))
-    })
+    icon_button_face(id.clone(), icon_name, icon_size, active)
+        .cursor_pointer()
+        .press(id, 0., ANIM_FAST, move |d, _, h, p| {
+            if active {
+                d.bg(mix(rgb(ACCENT), lighter(ACCENT, PRESSED), p))
+            } else {
+                d.bg(mix(mix(clear(hover), hover, h), alpha(ACCENT, 0.3), p))
+            }
+        })
 }
 
 /// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
 /// goes on to whatever lies under it. Give it no listener.
 pub fn icon_button_inert(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32) -> Stateful<Div> {
-    icon_button_box(id).opacity(0.35).child(icon(icon_name, icon_size))
+    icon_button_face(id, icon_name, icon_size, false).opacity(0.35)
 }
 
-fn icon_button_box(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).role(Role::Button).size(px(38.)).flex().flex_none().items_center().justify_center()
+fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, active: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .size(px(38.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_M))
+        .when(active, |d| d.bg(rgb(ACCENT)))
+        .child(icon(icon_name, icon_size).text_color(rgb(if active {
+            TEXT_ON_ACCENT
+        } else {
+            TEXT_PRIMARY
+        })))
 }
 
 /// UHoverTip over a 40 px anchor: centred 8 px above it, or below it when the window's
@@ -389,14 +393,14 @@ pub fn tool_chip(
         .flex_none()
         .items_center()
         .justify_center()
-        .when(enabled, |d| d.cursor_pointer());
+        .rounded(px(RADIUS_M))
+        .when(enabled, |d| d.cursor_pointer())
+        .child(icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })));
     let chip = if enabled { chip } else { disabled(chip, 0.35) };
     chip.press(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h, p| {
         let (h, p) = if enabled { (h, p) } else { (0., 0.) };
-        let scale = 1. - 0.1 * p;
-        d.child(plate(scale).rounded(px(RADIUS_M * scale)).bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))))
-            .child(icon_scaled(icon_name, icon_size, scale).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })))
-            .when(h > 0., |d| d.child(hover_tip(tip, h)))
+        let down = if active { lighter(ACCENT, PRESSED) } else { alpha(ACCENT, 0.32) };
+        d.bg(mix(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18)), down, p)).when(h > 0., |d| d.child(hover_tip(tip, h)))
     })
 }
 

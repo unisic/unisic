@@ -117,7 +117,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
     }
 
     /// `fade` plus a third value that is 1 while the left button is held on the element
-    /// and eases there and back with OutBack in animFast: a button's pressed scale.
+    /// and fades there and back in animFast: a button's pressed shade.
     fn press(
         self,
         id: impl Into<ElementId>,
@@ -186,7 +186,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
             let press_to = f32::from(u8::from(s.pointer.1.get()));
             s.value.set(target, now, dur, ease);
             s.hover.set(hover_to, now, ANIM_FAST, LINEAR);
-            s.press.set(press_to, now, ANIM_FAST, OUT_BACK);
+            s.press.set(press_to, now, ANIM_FAST, LINEAR);
             let out = if calm {
                 (target, hover_to, press_to, s.pointer.clone())
             } else {
@@ -196,7 +196,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
                 (
                     s.value.value(now, dur, ease),
                     s.hover.value(now, ANIM_FAST, LINEAR),
-                    s.press.value(now, ANIM_FAST, OUT_BACK),
+                    s.press.value(now, ANIM_FAST, LINEAR),
                     s.pointer.clone(),
                 )
             };

@@ -190,7 +190,7 @@ impl From<Tint> for Background {
     }
 }
 
-pub const DIVIDER: Tint = Tint(token(Token::Divider, TEXT_PRIMARY), 1.);
+pub const DIVIDER: Tint = Tint(token(Token::Divider, 0xF3F0FA), 1.);
 pub const EDGE_LIGHT: Tint = Tint(token(Token::EdgeLight, 0xFFFFFF), 1.);
 pub const SHADOW: Tint = Tint(token(Token::Shadow, 0x000000), 1.);
 pub const TOOLTIP_BG: Tint = Tint(token(Token::TooltipBg, 0x000000), 1.);
@@ -291,42 +291,43 @@ pub const INSPECTOR_W: f32 = 300.;
 mod tests {
     use super::*;
 
-    #[test]
-    fn lighter_matches_qt() {
-        let hex = |c: Rgba| [c.r, c.g, c.b].iter().fold(0, |n, x| n << 8 | (x * 255.).round() as u32);
-        assert_eq!(hex(lighter(0x808080, 1.5)), 0xC0C0C0);
-        assert_eq!(hex(lighter(0xFFFFFF, 1.12)), 0xFFFFFF);
-        // Qt.lighter("#433D8B", 1.12), the tonal button hover.
-        assert_eq!(hex(lighter(TERTIARY, 1.12)), 0x4B449C);
-        assert_eq!(lighter(ACCENT, 1.12), rgb(ACCENT_LIGHTER));
-        assert_eq!(lighter(DANGER, 1.12), rgb(DANGER_LIGHTER));
+    // 0xAARRGGBB, since two ways to the same colour differ in the last float bit.
+    fn hex(c: Rgba) -> u32 {
+        [c.a, c.r, c.g, c.b].iter().fold(0, |n, x| n << 8 | (x * 255.).round() as u32)
     }
 
-    // One test, since the theme in use is shared by the whole process.
+    // One test for everything that reads a token, since the theme in use is shared
+    // by the whole process and tests run side by side.
     #[test]
     fn tokens_follow_the_theme_in_use() {
+        assert_eq!(hex(lighter(0x808080, 1.5)), 0xFFC0C0C0);
+        assert_eq!(hex(lighter(0xFFFFFF, 1.12)), 0xFFFFFFFF);
         let system = themes::System::default();
         let unisic = themes::palette("unisic", &system);
         // The table the tokens start from is the "unisic" theme.
         for (slot, c) in COLORS.iter().zip(unisic.colors) {
             assert_eq!(slot.load(Relaxed), c);
         }
+        // Qt.lighter(x, 1.12) of the tonal, filled and danger buttons.
+        assert_eq!(hex(lighter(TERTIARY, 1.12)), 0xFF4B449C);
+        assert_eq!(hex(lighter(ACCENT, 1.12)), hex(rgb(ACCENT_LIGHTER)));
+        assert_eq!(hex(lighter(DANGER, 1.12)), hex(rgb(DANGER_LIGHTER)));
         // A token reads as its "unisic" colour to gpui's rgb, and a plain colour stays itself.
         assert_eq!(gpui::rgb(ACCENT), rgb(ACCENT));
         assert_eq!(rgb(0xC8ACD6), gpui::rgb(0xC8ACD6));
-        assert_eq!(DIVIDER.rgba(), fixed(0xF3F0FA, 31. / 255.));
+        assert_eq!(hex(DIVIDER.rgba()), 0x1FF3F0FA);
 
         apply(&themes::palette("light", &system));
         assert!(!is_dark());
-        assert_eq!(rgb(ACCENT), gpui::rgb(0x4C6EF5));
-        assert_eq!(rgb(SWATCHES[4]), gpui::rgb(0xC8ACD6));
-        assert_eq!(alpha(TEXT_PRIMARY, 0.5), fixed(0x1B1B1F, 0.5));
-        assert_eq!(TEXT_SECONDARY.rgba(), fixed(0x1B1B1F, 0.62));
-        assert_eq!(SHADOW.rgba(), fixed(0, 41. / 255.));
-        assert_eq!(rgb(ACCENT_LIGHTER), lighter(ACCENT, 1.12));
+        assert_eq!(hex(rgb(ACCENT)), 0xFF4C6EF5);
+        assert_eq!(hex(rgb(SWATCHES[4])), 0xFFC8ACD6);
+        assert_eq!(hex(alpha(TEXT_PRIMARY, 0.5)), 0x801B1B1F);
+        assert_eq!(hex(TEXT_SECONDARY.rgba()), 0x9E1B1B1F);
+        assert_eq!(hex(SHADOW.rgba()), 0x29000000);
+        assert_eq!(hex(rgb(ACCENT_LIGHTER)), hex(lighter(ACCENT, 1.12)));
         apply(&unisic);
         assert!(is_dark());
-        assert_eq!(rgb(ACCENT_LIGHTER), gpui::rgb(0xE0C1F0));
+        assert_eq!(hex(rgb(ACCENT_LIGHTER)), 0xFFE0C1F0);
     }
 
     #[test]

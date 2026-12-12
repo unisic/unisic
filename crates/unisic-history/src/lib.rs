@@ -242,6 +242,8 @@ mod tests {
             width: 1920,
             height: 1080,
             size: 1234,
+            url: String::new(),
+            delete_url: String::new(),
         }
     }
 
@@ -330,6 +332,11 @@ mod tests {
         };
         let a = shot("a.png", 1920, 1080);
         let b = shot("b.png", 640, 400);
+        // An upload's links go on the entry of its file, and only there.
+        assert!(store.set_links(&dir.join("a.png"), "https://h.test/a", "https://h.test/del").unwrap());
+        assert!(!store.set_links(&dir.join("absent.png"), "x", "").unwrap());
+        let a = Entry { url: "https://h.test/a".into(), delete_url: "https://h.test/del".into(), ..a };
+        assert!(fs::read_to_string(store.json()).unwrap().contains("\"deleteUrl\":\"https://h.test/del\""));
         let loaded = store.load().unwrap();
         let thumb = image::open(b.thumb.as_ref().unwrap()).unwrap();
         fs::remove_dir_all(&dir).unwrap();

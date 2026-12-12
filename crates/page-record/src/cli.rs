@@ -1,0 +1,175 @@
+// --gif and --record: one recording to --output, then exit.
+
+use crate::session::{self, Kind, Request};
+use gpui::{App, Application, QuitMode};
+use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+use unisic_record::{Options, Output, source::Backend};
+
+pub const USAGE: &str = "       unisic-gpui (--gif | --record) [--fullscreen | --window | --region | --area x,y,w,h] --output <path>
+                   [--duration <seconds>] [--fps <n>] [--cursor] [--quality <n>] [--screen <name>]
+                   [--source auto|kwin-cast|kwin-shot|portal]
+  --record takes the format from the path: .mp4 or .webm. Recording ends after --duration,
+  at the duration limit, or on Ctrl+C (SIGINT, SIGTERM), and the file is finished either way.
+  --quality is 0..2 for a GIF (palette) and 0..100 for a video.";
+
+/// None when the arguments ask for no recording; the usage error otherwise.
+pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
+    let gif = args.iter().any(|a| a == "--gif");
+    if !gif && !args.iter().any(|a| a == "--record") {
+        return None;
+    }
+    Some((|| {
+        if gif && args.iter().any(|a| a == "--record") {
+            return Err("pick one of --gif and --record".to_string());
+        }
+        let (mut kind, mut path, mut area, mut screen) = (None, None::<PathBuf>, None, None);
+        let (mut duration, mut fps, mut quality, mut backend) = (None, None, None, Backend::Auto);
+        let mut options = Options::default();
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let mut value = |what: &str| args.next().ok_or(format!("{arg} needs {what}"));
+            let k = match arg.as_str() {
+                "--gif" | "--record" => continue,
+                "--fullscreen" => Kind::Screen,
+                "--window" => Kind::Window,
+                "--region" => Kind::Region,
+                "--area" => {
+                    let v: Vec<i32> = value("x,y,w,h")?.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>().unwrap_or_default();
+                    let [x, y, w, h] = v[..] else { return Err("--area needs x,y,w,h".into()) };
+                    if w <= 0 || h <= 0 {
+                        return Err("--area needs a width and a height above 0".into());
+                    }
+                    area = Some([x, y, w, h]);
+                    Kind::Region
+                }
+                "--output" => {
+                    path = Some(value("a path")?.into());
+                    continue;
+                }
+                "--screen" => {
+                    screen = Some(value("a screen name")?.clone());
+                    continue;
+                }
+                "--cursor" => {
+                    options.include_cursor = true;
+                    continue;
+                }
+                "--duration" | "--fps" | "--quality" => {
+                    let n: u32 = value("a number")?.parse().map_err(|_| format!("{arg} needs a whole number"))?;
+                    *match arg.as_str() {
+                        "--duration" => &mut duration,
+                        "--fps" => &mut fps,
+                        _ => &mut quality,
+                    } = Some(n);
+                    continue;
+                }
+                "--source" => {
+                    let name = value("a source")?;
+                    backend = Backend::parse(name).ok_or(format!("no source {name:?}"))?;
+                    continue;
+                }
+                other => return Err(format!("unknown argument {other:?}")),
+            };
+            if kind.replace(k).is_some() {
+                return Err("pick one of --fullscreen, --window, --region and --area".into());
+            }
+        }
+        let path = path.ok_or("--output <path> is required")?;
+        let output = if gif { Output::Gif } else { Output::from_path(&path).filter(|o| *o != Output::Gif).ok_or("--record needs an .mp4 or .webm path")? };
+        if gif {
+            (options.gif_fps, options.gif_quality) = (fps.unwrap_or(options.gif_fps), quality.unwrap_or(options.gif_quality).min(2));
+            // The switch replaces the settings' limit, it does not add to it.
+            options.gif_max_secs = duration.unwrap_or(options.gif_max_secs);
+        } else {
+            options.video_format = output;
+            (options.video_fps, options.video_quality_percent) = (fps.unwrap_or(options.video_fps), quality.unwrap_or(options.video_quality_percent).min(100));
+            options.video_max_secs = duration.unwrap_or(options.video_max_secs);
+        }
+        Ok(Request { kind: kind.unwrap_or(Kind::Screen), output, options, path: Some(path), backend, area, screen })
+    })())
+}
+
+/// Records as asked and returns the exit code: 0 saved, 1 failed, 3 cancelled.
+pub fn run(request: Request, app: Application) -> i32 {
+    unisic_record::stop_on_signals();
+    let code = Rc::new(Cell::new(1));
+    let result = code.clone();
+    app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        session::start(request, None, cx, move |ended, cx| {
+            code.set(match ended {
+                Ok(Some(done)) => {
+                    let secs = done.duration.as_secs_f64();
+                    println!(
+                        "{} {}x{} {} frames ({} new) {secs:.2} s {:.1} fps {} dropped {} bytes",
+                        done.path.display(),
+                        done.width,
+                        done.height,
+                        done.frames,
+                        done.fresh,
+                        done.frames as f64 / secs.max(0.001),
+                        done.dropped,
+                        done.bytes
+                    );
+                    if let Some(note) = &done.note {
+                        eprintln!("unisic-gpui: {note}");
+                    }
+                    0
+                }
+                Ok(None) => 3,
+                Err(e) => {
+                    eprintln!("unisic-gpui: {e}");
+                    1
+                }
+            });
+            cx.quit();
+        });
+        // A signal while the region is still being picked: there is no recorder to stop yet.
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                if unisic_record::signalled() && cx.update(|cx| session::status(cx)).is_none_or(|s| s.phase == unisic_record::Phase::Starting) {
+                    cx.update(|cx| session::stop(cx));
+                    cx.background_executor().timer(Duration::from_millis(1500)).await;
+                    if cx.update(|cx| session::status(cx)).is_some_and(|s| s.phase == unisic_record::Phase::Starting) {
+                        cx.update(|cx| cx.quit());
+                    }
+                }
+            }
+        })
+        .detach();
+    });
+    result.get()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Option<Result<Request, String>> {
+        super::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn cli() {
+        assert!(parse(&["--fullscreen", "--output", "a.png"]).is_none());
+        let r = parse(&["--gif", "--area", "10,20,300,200", "--output", "a.gif", "--duration", "3", "--fps", "20", "--cursor"]).unwrap().unwrap();
+        assert_eq!((r.kind, r.output, r.area), (Kind::Region, Output::Gif, Some([10, 20, 300, 200])));
+        assert_eq!((r.options.gif_fps, r.options.gif_max_secs, r.options.include_cursor), (20, 3, true));
+        let r = parse(&["--record", "--window", "--output", "a.webm", "--quality", "80", "--source", "kwin-cast"]).unwrap().unwrap();
+        assert_eq!((r.kind, r.output, r.backend), (Kind::Window, Output::WebM, Backend::KwinCast));
+        assert_eq!((r.options.video_quality_percent, r.options.video_max_secs), (80, 0));
+        assert_eq!(parse(&["--record", "--output", "a.mp4"]).unwrap().unwrap().kind, Kind::Screen);
+        for bad in [
+            &["--record", "--output", "a.gif"][..],
+            &["--record"],
+            &["--gif", "--record", "--output", "a.gif"],
+            &["--gif", "--area", "1,2,3", "--output", "a.gif"],
+            &["--gif", "--area", "1,2,0,4", "--output", "a.gif"],
+            &["--gif", "--region", "--window", "--output", "a.gif"],
+            &["--gif", "--output", "a.gif", "--source", "x11"],
+            &["--gif", "--output", "a.gif", "--duration", "soon"],
+        ] {
+            assert!(parse(bad).unwrap().is_err(), "{bad:?}");
+        }
+    }
+}

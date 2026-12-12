@@ -5,9 +5,10 @@ An experimental rewrite of [Unisic](https://github.com/unisic/unisic) in Rust on
 the product; this is a port in progress that copies its interface 1:1 and is replacing
 its subsystems one at a time.
 
-**State today:** all seven pages are drawn, and screenshots work (full screen, active
-window, region with annotation tools, scrolling capture on KDE) with a capture history.
-Everything else on the pages is a faithful skeleton: the controls are there and respond, but recording, the editor, uploads, global
+**State today:** all seven pages are drawn, screenshots work (full screen, active
+window, region with annotation tools, scrolling capture on KDE) with a capture history,
+and the screen can be recorded to MP4, WebM or GIF without sound (screen, region, window; KDE checked).
+Everything else on the pages is a faithful skeleton: the controls are there and respond, but the editor, uploads, global
 hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
 
 ## Build and run
@@ -21,9 +22,12 @@ cargo test --workspace
 Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
 [unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
 `Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
-`Cargo.toml`; cargo fetches it. No system libraries beyond what GPUI itself
-links (Wayland/X11, Vulkan, fontconfig); in particular no Qt, PipeWire, Tesseract or
-ffmpeg.
+`Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
+fontconfig) the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,
+`clang`; the `pipewire` crate generates its bindings), for recording. No Qt and no
+Tesseract. Recording runs the `ffmpeg` program from `PATH` (6.0 or newer, with
+libx264 or another H.264 encoder for MP4 and libvpx-vp9 for WebM); it is not linked,
+and without it only recording is unavailable.
 
 ```sh
 unisic-gpui --fullscreen --output shot.png
@@ -33,6 +37,20 @@ unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
 ```
 
 Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
+
+```sh
+unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
+unisic-gpui --record --region --output clip.webm --duration 10
+unisic-gpui --gif --area 100,100,640,360 --output clip.gif --fps 15 --quality 2
+unisic-gpui --record --window --output clip.mp4 --cursor --source kwin-cast
+```
+
+`--record` takes the format from the path (`.mp4`, `.webm`). A recording ends after
+`--duration` seconds, at the duration limit (30 s for a GIF unless `--duration` says
+otherwise) or on Ctrl+C / SIGTERM; the file is finished in each case. `--source` picks
+the frame source: `kwin-cast` (KWin's own screencast over PipeWire, no dialog),
+`kwin-shot` (repeated KWin stills), `portal` (ScreenCast portal, shows the share
+dialog) or `auto`, which tries them in that order.
 
 Captures from the tiles go to `~/Pictures/Unisic-gpui`, the history to
 `~/.local/share/app.unisic.UnisicGpui/` (`history.json` + `thumbs/`). Both are separate
@@ -69,7 +87,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
 | Settings | persisted, export/import | controls drawn, nothing persisted |
-| Recording, GIF, clips | yes | pages only |
+| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
+| Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; servers are reordered with a star button, not by dragging; no Imgur Client-ID is shipped |
 | Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
@@ -97,7 +116,12 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 ## Where it is worse
 
 - **It does a fraction of the job.** See the table: of the capture, annotate, share and
-  record workflow, only "capture, annotate on the overlay and save" exists.
+  record workflow, only "capture, annotate on the overlay and save" and silent
+  recording exist.
+- **Recording is checked on KDE only.** The KWin screencast and KWin stills were run;
+  the portal path (every other desktop) is written but its share dialog was never
+  answered, so it has never produced a frame. Recordings have no sound. A window that
+  is resized ends its recording. Windows has no frame source.
 - **It depends on a fork of GPUI.** One commit on top of 0.3.0 today, but it is ours to
   rebase whenever GPUI moves.
 - **Barely tested in use.** Verified on one machine, KDE Plasma on Wayland, mostly by
@@ -135,10 +159,15 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
 capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
-captures and the history at other folders), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
+captures and the history at other folders; recording keeps its temporary files under
+`UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
 (open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|default:<name>|import:<path>`
 (what the Servers buttons do), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
-does not go to this machine's loopback).
+does not go to this machine's loopback),
+`UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
+(the Record page starts that recording when it opens; with `region`, set
+`UNISIC_GPUI_REGION` too) and `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
+records that process's biggest window, not the active one).
 
 ## License
 

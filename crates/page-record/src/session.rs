@@ -1,0 +1,266 @@
+// The one recording of the app: picks the source, starts unisic_record on it, shows the
+// frame around a region and reports the end. The Record page, the CLI and (later) the
+// global hotkeys and the tray all go through start, stop and toggle_pause here.
+
+use crate::border;
+use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Global};
+use page_capture::{HiddenForCapture, region};
+use std::{path::PathBuf, time::Duration};
+use unisic_capture::Monitor;
+use unisic_record::{
+    Finished, Options, Output, Phase, Recorder,
+    source::{self, Backend, Target},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Screen,
+    Region,
+    Window,
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub kind: Kind,
+    pub output: Output,
+    pub options: Options,
+    /// None: a dated name in the captures folder.
+    pub path: Option<PathBuf>,
+    pub backend: Backend,
+    /// Region only: this rectangle (logical desktop layout) instead of asking the user.
+    pub area: Option<[i32; 4]>,
+    /// Screen only: the monitor's name; None is the first one.
+    pub screen: Option<String>,
+}
+
+/// What a recording ended with: the file, None when it was cancelled.
+pub type Ended = Result<Option<Finished>, String>;
+
+#[derive(Default)]
+pub struct Session {
+    /// From the click until the recorder runs: picking the region, opening the source.
+    preparing: bool,
+    recorder: Option<Recorder>,
+    output: Option<Output>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Status {
+    pub phase: Phase,
+    pub elapsed: Duration,
+    pub output: Output,
+}
+
+struct Handle(Entity<Session>);
+
+impl Global for Handle {}
+
+/// The session's entity, to observe; it notifies on every change of `status`.
+pub fn session(cx: &mut App) -> Entity<Session> {
+    if let Some(handle) = cx.try_global::<Handle>() {
+        return handle.0.clone();
+    }
+    let session = cx.new(|_| Session::default());
+    cx.set_global(Handle(session.clone()));
+    session
+}
+
+/// None when nothing is being recorded or prepared.
+pub fn status(cx: &mut App) -> Option<Status> {
+    let session = session(cx);
+    let s = session.read(cx);
+    match (&s.recorder, s.output) {
+        (Some(recorder), Some(output)) => Some(Status { phase: recorder.phase(), elapsed: recorder.elapsed(), output }),
+        (None, Some(output)) if s.preparing => Some(Status { phase: Phase::Starting, elapsed: Duration::ZERO, output }),
+        _ => None,
+    }
+}
+
+/// Ends the running recording; its file is then encoded and `start`'s callback gets it.
+pub fn stop(cx: &mut App) {
+    if let Some(recorder) = &session(cx).read(cx).recorder {
+        recorder.stop();
+    }
+}
+
+pub fn toggle_pause(cx: &mut App) {
+    let session = session(cx);
+    if let Some(recorder) = &session.read(cx).recorder {
+        recorder.set_paused(!recorder.paused());
+    }
+    session.update(cx, |_, cx| cx.notify());
+}
+
+/// Starts a recording; `done` is called once when it ended. `owner` is the window that
+/// asked: it draws nothing while the region is picked, so what is under it can be.
+pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, done: impl FnOnce(Ended, &mut App) + 'static) {
+    let session = session(cx);
+    if status(cx).is_some() {
+        return done(Err("a recording is already running".into()), cx);
+    }
+    session.update(cx, |s, cx| {
+        (s.preparing, s.output) = (true, Some(request.output));
+        cx.notify();
+    });
+    cx.spawn(async move |cx| {
+        let ended = run(request, owner, &session, cx).await;
+        cx.update(|cx| {
+            session.update(cx, |s, cx| {
+                *s = Session::default();
+                cx.notify();
+            });
+            done(ended, cx)
+        });
+    })
+    .detach();
+}
+
+fn hide(owner: Option<AnyWindowHandle>, on: bool, cx: &mut AsyncApp) {
+    let Some(owner) = owner else { return };
+    let _ = owner.update(cx, |_, window, cx| {
+        cx.set_global(HiddenForCapture(on));
+        window.refresh();
+    });
+}
+
+/// The monitor `rect` starts on, else the first.
+fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
+    let holds = |m: &&Monitor| {
+        let [x, y, w, h] = m.geometry;
+        (x..x + w).contains(&rect[0]) && (y..y + h).contains(&rect[1])
+    };
+    monitors.iter().find(holds).or(monitors.first())
+}
+
+fn scale_of(monitor: &Monitor) -> f64 {
+    monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64
+}
+
+async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<Session>, cx: &mut AsyncApp) -> Ended {
+    let Request { kind, output, options, path, backend, area, screen } = request;
+    let mut place = None;
+    let target = match kind {
+        // Our own window is the active one after a click on the tile: the one under it is meant.
+        Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
+        Kind::Screen => {
+            let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+            let monitor = match &screen {
+                Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
+                None => monitors.first().ok_or("no screen")?,
+            };
+            Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor) }
+        }
+        Kind::Region => {
+            let picked = match area {
+                Some(rect) => {
+                    let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+                    let monitor = monitor_of(&monitors, rect).ok_or("no screen")?;
+                    region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }
+                }
+                None => {
+                    hide(owner, true, cx);
+                    // kSelfHideSettleMs: let the compositor show a frame without us.
+                    cx.background_executor().timer(Duration::from_millis(180)).await;
+                    let frozen = cx.background_spawn(async { region::freeze() }).await;
+                    let (tx, rx) = futures_channel();
+                    match frozen {
+                        Ok(monitors) => cx.update(|cx| region::pick("Record", monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
+                        Err(e) => tx(Err(e.to_string())),
+                    }
+                    let picked = rx.await;
+                    hide(owner, false, cx);
+                    match picked? {
+                        Some(place) => place,
+                        None => return Ok(None),
+                    }
+                }
+            };
+            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale };
+            place = Some(picked);
+            target
+        }
+    };
+    let path = match path {
+        Some(path) => path,
+        None => unisic_record::default_path(output)?,
+    };
+    let (cursor, fps) = (options.include_cursor, options.fps(output));
+    let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);
+    session.update(cx, |s, cx| {
+        (s.preparing, s.recorder) = (false, Some(recorder));
+        cx.notify();
+    });
+    let frame = match place {
+        Some(place) => border::open(place, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok(),
+        None => None,
+    };
+    let mut seen = None;
+    loop {
+        cx.background_executor().timer(Duration::from_millis(100)).await;
+        let now = cx.update(|cx| status(cx));
+        if now.is_none_or(|s| s.phase == Phase::Done) {
+            break;
+        }
+        // The elapsed time shows whole seconds, so that is how often anything redraws.
+        let shown = now.map(|s| (s.phase, s.elapsed.as_secs()));
+        if shown != seen {
+            seen = shown;
+            session.update(cx, |_, cx| cx.notify());
+        }
+    }
+    if let Some(frame) = frame {
+        let _ = frame.update(cx, |_, window, _| window.remove_window());
+    }
+    let recorder = session.update(cx, |s, _| s.recorder.take());
+    match recorder {
+        // Joining a thread that has said it is done; still off the UI thread.
+        Some(recorder) => cx.background_spawn(async move { recorder.finish() }).await,
+        None => Ok(None),
+    }
+}
+
+/// UNISIC_GPUI_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest
+/// window, not the active one, so a test can record a window of its own.
+fn dev_window_pids() -> Vec<u32> {
+    std::env::var("UNISIC_GPUI_RECORD_WINDOW_PID").ok().and_then(|v| v.trim().parse().ok()).into_iter().collect()
+}
+
+/// A one-value channel between a callback and a task, without a futures dependency.
+fn futures_channel<T: 'static>() -> (impl FnOnce(T), impl Future<Output = T>) {
+    use std::{cell::RefCell, rc::Rc, task::{Poll, Waker}};
+    let slot = Rc::new(RefCell::new((None::<T>, None::<Waker>)));
+    let theirs = slot.clone();
+    let send = move |value| {
+        let mut slot = theirs.borrow_mut();
+        slot.0 = Some(value);
+        if let Some(waker) = slot.1.take() {
+            waker.wake();
+        }
+    };
+    let receive = std::future::poll_fn(move |task| {
+        let mut slot = slot.borrow_mut();
+        match slot.0.take() {
+            Some(value) => Poll::Ready(value),
+            None => {
+                slot.1 = Some(task.waker().clone());
+                Poll::Pending
+            }
+        }
+    });
+    (send, receive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_by_the_rect_origin() {
+        let m = |name: &str, x| Monitor { name: name.into(), geometry: [x, 0, 2560, 1440], image: unisic_capture::Image::new(5120, 2880) };
+        let monitors = [m("left", 0), m("right", 2560)];
+        assert_eq!(monitor_of(&monitors, [2600, 10, 50, 50]).unwrap().name, "right");
+        assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
+        assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
+        assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+}

@@ -53,6 +53,8 @@ struct Session {
     spot: Rc<Cell<Option<crate::scroll::Spot>>>,
     /// Picking for a scrolling capture: confirm starts it.
     scroll: bool,
+    /// The confirm button's label.
+    confirm: &'static str,
     /// This desktop can take a scrolling capture, so the toolbar offers the switch.
     scroll_ok: bool,
 }
@@ -63,12 +65,77 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
     open_for(false, monitors, owner, cx, done)
 }
 
+/// A rectangle picked for something that is not a shot (a recording).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    /// The monitor it is on: its name and logical geometry.
+    pub screen: String,
+    pub geometry: [i32; 4],
+    /// x, y, width, height in the desktop's logical layout.
+    pub rect: [i32; 4],
+    /// Image pixels per logical pixel on that monitor.
+    pub scale: f64,
+}
+
+/// The overlays with the plain selection only, no drawing tools; `confirm` labels the
+/// button. Calls `done` once with the place, None when cancelled.
+pub fn pick(
+    confirm: &'static str,
+    monitors: Vec<Monitor>,
+    owner: Option<WindowId>,
+    cx: &mut App,
+    done: impl FnOnce(Result<Option<Place>, String>, &mut App) + 'static,
+) {
+    open_with(true, confirm, monitors, owner, cx, move |picked, spot, cx| {
+        let place = picked.map(|_| {
+            spot.map(|s| {
+                let [gx, gy, gw, gh] = s.geometry;
+                let (sx, sy) = (s.size.0 as f64 / gw.max(1) as f64, s.size.1 as f64 / gh.max(1) as f64);
+                let r = s.rect;
+                let rect = [
+                    gx + (r.left as f64 / sx).round() as i32,
+                    gy + (r.top as f64 / sy).round() as i32,
+                    (r.width() as f64 / sx).round() as i32,
+                    (r.height() as f64 / sy).round() as i32,
+                ];
+                Place { screen: s.name, geometry: s.geometry, rect, scale: sx }
+            })
+        });
+        done(place, cx)
+    })
+}
+
 pub(crate) fn open_for(
     scroll: bool,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
+) {
+    let confirm = if scroll { "Start scrolling" } else { "Capture" };
+    open_with(scroll, confirm, monitors, owner, cx, move |picked, spot, cx| match (picked, spot) {
+        (Ok(_), Some(spot)) => {
+            // A shot that switched to scrolling: the asking window is back on screen by
+            // now and may lie over the region, so it stays down until the capture ends.
+            let owner = owner.filter(|_| !scroll);
+            isolate(owner, true, cx);
+            crate::scroll::start(spot, cx, move |picked, cx| {
+                isolate(owner, false, cx);
+                done(picked, cx)
+            })
+        }
+        (picked, _) => done(picked, cx),
+    })
+}
+
+/// `done` also gets where the selection was when the session ended on a spot, not a crop.
+fn open_with(
+    scroll: bool,
+    confirm: &'static str,
+    monitors: Vec<Monitor>,
+    owner: Option<WindowId>,
+    cx: &mut App,
+    done: impl FnOnce(Picked, Option<crate::scroll::Spot>, &mut App) + 'static,
 ) {
     let screens: Vec<Screen> = monitors
         .into_iter()
@@ -83,19 +150,7 @@ pub(crate) fn open_for(
         .collect();
     let spot = Rc::new(Cell::new(None));
     let taken = spot.clone();
-    let done = move |picked: Picked, cx: &mut App| match (picked, taken.take()) {
-        (Ok(_), Some(spot)) => {
-            // A shot that switched to scrolling: the asking window is back on screen by
-            // now and may lie over the region, so it stays down until the capture ends.
-            let owner = owner.filter(|_| !scroll);
-            isolate(owner, true, cx);
-            crate::scroll::start(spot, cx, move |picked, cx| {
-                isolate(owner, false, cx);
-                done(picked, cx)
-            })
-        }
-        (picked, _) => done(picked, cx),
-    };
+    let done = move |picked: Picked, cx: &mut App| done(picked, taken.take(), cx);
     let session = cx.new(|cx: &mut Context<Session>| {
         let closed = cx.on_window_closed({
             let session = cx.weak_entity();
@@ -107,7 +162,7 @@ pub(crate) fn open_for(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, scroll_ok: false }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, confirm, scroll_ok: false }
     });
     if !scroll {
         let supported = crate::scroll::supported(cx);
@@ -158,7 +213,7 @@ pub(crate) fn open_for(
 /// the name is matched that way, and the logical bounds only when no name matches
 /// (X11, a compositor without output names). gpui's Wayland bounds divide by the integer
 /// scale, so they are wrong at fractional scales and are not tried first.
-pub(crate) fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
+pub fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
     let ids = name_ids(name);
     let by_name = displays.iter().find(|d| !name.is_empty() && d.uuid().is_ok_and(|id| ids.contains(&id)));
     let by_bounds = || {

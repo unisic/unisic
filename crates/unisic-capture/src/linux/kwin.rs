@@ -20,7 +20,7 @@ pub const APP_ID: &str = "app.unisic.UnisicGpui";
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
 pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
-    shoot(|options, fd| match target {
+    shoot(false, |options, fd| match target {
         Target::FullScreen => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
         Target::ActiveWindow => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
         Target::Screen(name) => bus.call_method(DEST, PATH, IFACE, "CaptureScreen", &(name, options, fd)),
@@ -28,18 +28,18 @@ pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
 }
 
 /// One rectangle of the desktop in logical coordinates, at native resolution.
-pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4]) -> Result<Image, String> {
-    shoot(|options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
+pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4], cursor: bool) -> Result<Image, String> {
+    shoot(cursor, |options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
 }
 
 const DEST: Option<&str> = Some("org.kde.KWin");
 const PATH: &str = "/org/kde/KWin/ScreenShot2";
 const IFACE: Option<&str> = Some("org.kde.KWin.ScreenShot2");
 
-fn shoot(request: impl FnOnce(Options, Fd) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
+fn shoot(cursor: bool, request: impl FnOnce(Options, Fd) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
     let (mut reader, writer) = io::pipe().map_err(|e| format!("pipe: {e}"))?;
     let options = HashMap::from([
-        ("include-cursor", Value::from(false)),
+        ("include-cursor", Value::from(cursor)),
         ("include-decoration", Value::from(true)),
         ("include-shadow", Value::from(false)),
         ("native-resolution", Value::from(true)),

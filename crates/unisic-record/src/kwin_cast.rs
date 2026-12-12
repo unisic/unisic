@@ -1,0 +1,77 @@
+// KWin's own screencast protocol, zkde_screencast_unstable_v1 (the Spectacle path): the
+// app names the region or window itself, so there is no share dialog. KWin hands back a
+// PipeWire node. It offers the protocol only to apps whose installed desktop file lists
+// it in X-KDE-Wayland-Interfaces; without that the bind fails and the caller falls back.
+
+use crate::pw;
+use std::time::{Duration, Instant};
+use wayland_client::{
+    Connection, Dispatch, QueueHandle, delegate_noop,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::wl_registry::WlRegistry,
+};
+use wayland_protocols_plasma::screencast::v1::client::{
+    zkde_screencast_stream_unstable_v1::{self, ZkdeScreencastStreamUnstableV1},
+    zkde_screencast_unstable_v1::ZkdeScreencastUnstableV1,
+};
+
+pub enum What {
+    /// x, y, width, height in the desktop's logical layout, and the scale to render at.
+    Region([i32; 4], f64),
+    /// KWin's window id (a UUID).
+    Window(String),
+}
+
+#[derive(Default)]
+struct State(Option<Result<u32, String>>);
+
+/// The connection is the session: KWin ends the stream when it goes.
+struct Session(#[allow(dead_code)] Connection, #[allow(dead_code)] ZkdeScreencastStreamUnstableV1);
+
+pub fn open(what: What, cursor: bool, fps: u32) -> Result<pw::Stream, String> {
+    let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
+    let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
+    let qh = queue.handle();
+    let cast: ZkdeScreencastUnstableV1 = globals.bind(&qh, 3..=4, ()).map_err(|_| "KWin does not offer its screencast to this app")?;
+    // 2 draws the pointer into the frames, 1 leaves it out.
+    let pointer = if cursor { 2 } else { 1 };
+    let stream = match what {
+        What::Region([x, y, w, h], scale) => cast.stream_region(x, y, w.max(1) as u32, h.max(1) as u32, scale, pointer, &qh, ()),
+        What::Window(uuid) => cast.stream_window(uuid, pointer, &qh, ()),
+    };
+    let mut state = State::default();
+    let asked = Instant::now();
+    while state.0.is_none() {
+        if asked.elapsed() > Duration::from_secs(5) {
+            return Err("KWin did not answer the screencast request".into());
+        }
+        queue.blocking_dispatch(&mut state).map_err(|e| format!("Wayland: {e}"))?;
+    }
+    let node = state.0.take().expect("set by the loop above")?;
+    Ok(pw::Stream::open(node, None, fps, Box::new(Session(conn, stream))))
+}
+
+impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZkdeScreencastStreamUnstableV1,
+        event: zkde_screencast_stream_unstable_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use zkde_screencast_stream_unstable_v1::Event;
+        state.0 = Some(match event {
+            Event::Created { node } => Ok(node),
+            Event::Failed { error } => Err(format!("KWin screencast: {error}")),
+            Event::Closed => Err("KWin closed the screencast".into()),
+            _ => return,
+        });
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for State {
+    fn event(_: &mut Self, _: &WlRegistry, _: <WlRegistry as wayland_client::Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+delegate_noop!(State: ZkdeScreencastUnstableV1);

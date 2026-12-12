@@ -8,7 +8,7 @@ mod screencopy;
 
 pub use kwin::ensure_desktop_file;
 
-use crate::{CaptureError, Image, Target};
+use crate::{CaptureError, Image, Monitor, Target};
 use std::time::Duration;
 use zbus::blocking::Connection;
 
@@ -95,21 +95,76 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
 }
 
 pub fn capture(target: &Target) -> Result<Image, CaptureError> {
+    run(target, |bus, backend| match (bus, backend) {
+        (_, Backend::Screencopy) => screencopy::capture(target),
+        (Err(no_bus), _) => Err(no_bus.clone()),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, target),
+        (Ok(bus), Backend::Portal) => portal::capture(bus, target, true),
+        (Ok(bus), Backend::Gnome) => gnome::capture(bus, target),
+    })
+}
+
+/// Each monitor on its own where the backend can (KWin, wlr-screencopy); otherwise one
+/// workspace shot cut along the Wayland layout. X11 has none, so there it is one monitor.
+pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
+    let outputs = screencopy::outputs().unwrap_or_default();
+    let whole = Target::FullScreen;
+    run(&whole, |bus, backend| match (bus, backend) {
+        (_, Backend::Screencopy) => screencopy::capture_outputs(None).map(|parts| {
+            parts.into_iter().map(|(name, image, geometry)| Monitor { name, geometry, image }).collect()
+        }),
+        (Err(no_bus), _) => Err(no_bus.clone()),
+        (Ok(bus), Backend::KWin) if !outputs.is_empty() => outputs
+            .iter()
+            .map(|(name, geometry)| {
+                let image = kwin::capture(bus, &Target::Screen(name.clone())).map_err(|e| format!("{name}: {e}"))?;
+                Ok(Monitor { name: name.clone(), geometry: *geometry, image })
+            })
+            .collect(),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::Portal) => portal::capture(bus, &whole, false).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole).map(|image| split(image, &outputs)),
+    })
+}
+
+/// Cuts a workspace shot into monitors, each axis of the layout scaled to the image
+/// (the workspace is rendered at one scale). Without a layout it is all one monitor.
+fn split(image: Image, outputs: &[(String, [i32; 4])]) -> Vec<Monitor> {
+    let (w, h) = image.dimensions();
+    if outputs.is_empty() {
+        return vec![Monitor { name: String::new(), geometry: [0, 0, w as i32, h as i32], image }];
+    }
+    let x0 = outputs.iter().map(|(_, r)| r[0]).min().unwrap_or(0);
+    let y0 = outputs.iter().map(|(_, r)| r[1]).min().unwrap_or(0);
+    let x1 = outputs.iter().map(|(_, r)| r[0] + r[2]).max().unwrap_or(0);
+    let y1 = outputs.iter().map(|(_, r)| r[1] + r[3]).max().unwrap_or(0);
+    let px = |v: i32, v0: i32, v1: i32, size: u32| {
+        ((v - v0) as f64 * size as f64 / (v1 - v0).max(1) as f64).round().clamp(0., size as f64) as u32
+    };
+    outputs
+        .iter()
+        .filter_map(|(name, geometry @ [x, y, gw, gh])| {
+            let (left, right) = (px(*x, x0, x1, w), px(x + gw, x0, x1, w));
+            let (top, bottom) = (px(*y, y0, y1, h), px(y + gh, y0, y1, h));
+            (right > left && bottom > top).then(|| Monitor {
+                name: name.clone(),
+                geometry: *geometry,
+                image: image::imageops::crop_imm(&image, left, top, right - left, bottom - top).to_image(),
+            })
+        })
+        .collect()
+}
+
+/// Tries each backend of the chain for `target` until one answers.
+fn run<T>(target: &Target, mut attempt: impl FnMut(Result<&Connection, &String>, Backend) -> Result<T, String>) -> Result<T, CaptureError> {
     let bus = zbus::blocking::connection::Builder::session()
         .map(|b| b.method_timeout(Duration::from_secs(30)))
         .and_then(|b| b.build())
         .map_err(|e| format!("no D-Bus session bus: {e}"));
     let mut tried = Vec::new();
     for backend in chain(Session::detect(bus.as_ref().ok()), target) {
-        let result = match (&bus, backend) {
-            (_, Backend::Screencopy) => screencopy::capture(target),
-            (Err(no_bus), _) => Err(no_bus.clone()),
-            (Ok(bus), Backend::KWin) => kwin::capture(bus, target),
-            (Ok(bus), Backend::Portal) => portal::capture(bus, target),
-            (Ok(bus), Backend::Gnome) => gnome::capture(bus, target),
-        };
-        match result {
-            Ok(image) => return Ok(image),
+        match attempt(bus.as_ref(), backend) {
+            Ok(found) => return Ok(found),
             Err(why) => {
                 // The user closed the portal's dialog: take no other backend's picture behind their back.
                 let cancelled = why == "cancelled";
@@ -153,5 +208,50 @@ mod tests {
         assert_eq!(both(gnome_x11), [vec![Portal, Gnome], vec![Portal, Gnome]]);
         let bare_x11 = Session { x11: true, ..Default::default() };
         assert_eq!(both(bare_x11), [vec![Portal], vec![Portal]]);
+    }
+
+    /// A workspace image of `layout` at `scale`, each monitor filled with its index.
+    fn workspace(layout: &[[i32; 4]], scale: f64) -> Image {
+        let x0 = layout.iter().map(|r| r[0]).min().unwrap();
+        let y0 = layout.iter().map(|r| r[1]).min().unwrap();
+        let px = |v: i32| (v as f64 * scale).round() as u32;
+        let w = layout.iter().map(|r| px(r[0] + r[2] - x0)).max().unwrap();
+        let h = layout.iter().map(|r| px(r[1] + r[3] - y0)).max().unwrap();
+        Image::from_fn(w, h, |x, y| {
+            let at = layout.iter().position(|r| {
+                (px(r[0] - x0)..px(r[0] + r[2] - x0)).contains(&x) && (px(r[1] - y0)..px(r[1] + r[3] - y0)).contains(&y)
+            });
+            image::Rgba([at.map_or(255, |i| i as u8), 0, 0, 255])
+        })
+    }
+
+    #[test]
+    fn workspace_splits_along_the_layout_at_any_scale() {
+        // Side by side, one above with a gap, one at a negative origin.
+        let layouts: [&[[i32; 4]]; 3] = [
+            &[[0, 0, 1280, 720], [1280, 0, 1024, 768]],
+            &[[0, 0, 800, 600], [1000, 600, 640, 480]],
+            &[[-1920, 0, 1920, 1080], [0, 200, 1600, 900]],
+        ];
+        for layout in layouts {
+            for scale in [1., 1.25, 2.] {
+                let outputs: Vec<_> = layout.iter().enumerate().map(|(i, r)| (format!("OUT-{i}"), *r)).collect();
+                let monitors = split(workspace(layout, scale), &outputs);
+                assert_eq!(monitors.len(), layout.len());
+                for (i, (m, r)) in monitors.iter().zip(layout).enumerate() {
+                    assert_eq!((m.name.as_str(), m.geometry), (format!("OUT-{i}").as_str(), *r));
+                    let size = ((r[2] as f64 * scale).round() as u32, (r[3] as f64 * scale).round() as u32);
+                    assert_eq!(m.image.dimensions(), size, "{layout:?} at {scale}");
+                    assert!(m.image.pixels().all(|p| p.0[0] == i as u8), "{layout:?} at {scale}: other pixels in {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_layout_is_one_monitor() {
+        let monitors = split(Image::new(30, 20), &[]);
+        assert_eq!(monitors.len(), 1);
+        assert_eq!((monitors[0].geometry, monitors[0].image.dimensions()), ([0, 0, 30, 20], (30, 20)));
     }
 }

@@ -20,7 +20,9 @@ use zbus::{
 const DEST: Option<&str> = Some("org.freedesktop.portal.Desktop");
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
-pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
+/// With `dialog` false a failed silent shot stays failed: a region freeze must be the
+/// plain screen, not the dialog's pick (allowInteractive false in the original).
+pub fn capture(bus: &Connection, target: &Target, dialog: bool) -> Result<Image, String> {
     let interactive = match target {
         Target::FullScreen => false,
         // The portal has no "active window"; its dialog lets the user pick one.
@@ -32,7 +34,7 @@ pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
     let no_options = HashMap::<&str, Value>::new();
     let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(super::kwin::APP_ID, no_options));
     match request(bus, interactive) {
-        Err(silent) if !interactive && silent != "cancelled" => {
+        Err(silent) if dialog && !interactive && silent != "cancelled" => {
             request(bus, true).map_err(|e| format!("{silent}; with a dialog: {e}"))
         }
         result => result,

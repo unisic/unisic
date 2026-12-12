@@ -17,10 +17,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub use image;
 pub use platform::ensure_desktop_file;
 
 /// Straight-alpha RGBA, rows tightly packed.
 pub type Image = image::RgbaImage;
+
+/// One monitor's picture with where it sits on the desktop.
+pub struct Monitor {
+    /// Connector name, e.g. "DP-1" (the GDI device name on Windows); empty when unknown.
+    pub name: String,
+    /// x, y, width, height in the desktop's logical layout; physical pixels on Windows,
+    /// which has no single logical space.
+    pub geometry: [i32; 4],
+    pub image: Image,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -53,6 +64,12 @@ impl std::error::Error for CaptureError {}
 
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
     platform::capture(&target)
+}
+
+/// Every monitor at once, each in its own image at its native resolution where the
+/// backend allows. Never asks through a dialog.
+pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
+    platform::capture_monitors()
 }
 
 /// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic.

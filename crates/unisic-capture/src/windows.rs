@@ -2,7 +2,7 @@
 // "active window" rule in CaptureTarget_win.h. Every rect is in physical pixels, the
 // space BitBlt reads from, because the capturing thread is per-monitor DPI aware.
 
-use crate::{CaptureError, Image, Target};
+use crate::{CaptureError, Image, Monitor, Target};
 use std::{
     ffi::c_void,
     io,
@@ -51,6 +51,18 @@ pub fn capture(target: &Target) -> Result<Image, CaptureError> {
     area.and_then(grab).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
 }
 
+pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
+    let _dpi = DpiAware::enter();
+    monitors()
+        .into_iter()
+        .map(|(name, r)| {
+            let geometry = [r.left, r.top, r.right - r.left, r.bottom - r.top];
+            grab(r).map(|image| Monitor { name, geometry, image })
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|why| CaptureError { tried: vec![("GDI", why)] })
+}
+
 /// Per-monitor DPI awareness (v2) for this thread, put back on drop. An unaware thread
 /// sees scaled-down metrics, so a grab would miss part of a scaled monitor.
 struct DpiAware(DPI_AWARENESS_CONTEXT);
@@ -83,6 +95,16 @@ fn virtual_screen() -> RECT {
 
 /// The monitor whose GDI device name is `name`.
 fn monitor_rect(name: &str) -> Result<RECT, String> {
+    let monitors = monitors();
+    if let Some((_, rect)) = monitors.iter().find(|(device, _)| device == name) {
+        return Ok(*rect);
+    }
+    let names: Vec<_> = monitors.iter().map(|(device, _)| device.as_str()).collect();
+    Err(format!("no monitor named {name}; there are {}", names.join(", ")))
+}
+
+/// Every monitor's GDI device name and rect.
+fn monitors() -> Vec<(String, RECT)> {
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
         let found = unsafe { &mut *(found as *mut Vec<(String, RECT)>) };
         let mut info = MONITORINFOEXW::default();
@@ -95,11 +117,7 @@ fn monitor_rect(name: &str) -> Result<RECT, String> {
     }
     let mut monitors: Vec<(String, RECT)> = Vec::new();
     unsafe { EnumDisplayMonitors(null_mut(), null(), Some(each), &raw mut monitors as LPARAM) };
-    if let Some((_, rect)) = monitors.iter().find(|(device, _)| device == name) {
-        return Ok(*rect);
-    }
-    let names: Vec<_> = monitors.iter().map(|(device, _)| device.as_str()).collect();
-    Err(format!("no monitor named {name}; there are {}", names.join(", ")))
+    monitors
 }
 
 fn active_window_rect() -> Result<RECT, String> {

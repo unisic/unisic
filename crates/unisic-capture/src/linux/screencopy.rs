@@ -15,7 +15,7 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
     backend::WaylandError,
     delegate_noop,
-    globals::{GlobalListContents, registry_queue_init},
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::WlBuffer,
         wl_callback::{self, WlCallback},
@@ -35,14 +35,58 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 };
 
 pub fn capture(target: &Target) -> Result<Image, String> {
-    if *target == Target::ActiveWindow {
-        return Err("wlr-screencopy captures outputs, not windows".into());
-    }
-    let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
-    let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
+    let only = match target {
+        Target::ActiveWindow => return Err("wlr-screencopy captures outputs, not windows".into()),
+        Target::Screen(name) => Some(name.as_str()),
+        Target::FullScreen => None,
+    };
+    Ok(compose(capture_outputs(only)?.into_iter().map(|(_, image, rect)| (image, rect)).collect()))
+}
+
+/// Each output's name and logical [x, y, width, height], from any Wayland compositor.
+pub fn outputs() -> Result<Vec<(String, [i32; 4])>, String> {
+    let (_conn, _globals, _queue, state, _) = connect()?;
+    Ok(state.outputs.iter().map(|o| (o.name.clone().unwrap_or_default(), o.rect())).collect())
+}
+
+/// One picture per output, or of the one named, with its name and logical rect.
+pub fn capture_outputs(only: Option<&str>) -> Result<Vec<(String, Image, [i32; 4])>, String> {
+    let (_conn, globals, mut queue, mut state, wl_outputs) = connect()?;
     let qh = queue.handle();
     let manager: ZwlrScreencopyManagerV1 =
         globals.bind(&qh, 1..=3, ()).map_err(|_| "the compositor has no zwlr_screencopy_manager_v1")?;
+    let picked: Vec<usize> = match only {
+        Some(name) => {
+            let found = state.outputs.iter().position(|o| o.name.as_deref() == Some(name));
+            let names: Vec<_> = state.outputs.iter().filter_map(|o| o.name.as_deref()).collect();
+            vec![found.ok_or_else(|| format!("no output named {name}; there are {}", names.join(", ")))?]
+        }
+        None => (0..wl_outputs.len()).collect(),
+    };
+    if picked.is_empty() {
+        return Err("the compositor lists no outputs".into());
+    }
+    for (n, &output) in picked.iter().enumerate() {
+        manager.capture_output(0, &wl_outputs[output], &qh, n);
+        state.shots.push(Shot { output, ..Default::default() });
+    }
+    dispatch_until(&mut queue, &mut state, |s| s.shots.iter().all(|shot| shot.done.is_some()))?;
+
+    let mut parts = Vec::new();
+    for shot in &state.shots {
+        let output = &state.outputs[shot.output];
+        let name = output.name.clone().unwrap_or_default();
+        let image = shot.image().map_err(|e| format!("{}: {e}", output.name.as_deref().unwrap_or("output")))?;
+        parts.push((name, upright(image, shot.y_invert, output.transform), output.rect()));
+    }
+    Ok(parts)
+}
+
+/// Our own connection with every output's name and layout read.
+fn connect() -> Result<(Connection, GlobalList, EventQueue<State>, State, Vec<WlOutput>), String> {
+    let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
+    let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
+    let qh = queue.handle();
     let shm = globals.bind(&qh, 1..=1, ()).map_err(|_| "the compositor has no wl_shm")?;
     let wl_outputs: Vec<WlOutput> = globals
         .contents()
@@ -62,35 +106,7 @@ pub fn capture(target: &Target) -> Result<Image, String> {
     let mut state = State { shm, outputs, shots: Vec::new(), synced: false };
     conn.display().sync(&qh, ());
     dispatch_until(&mut queue, &mut state, |s| s.synced)?;
-
-    let picked: Vec<usize> = match target {
-        Target::Screen(name) => {
-            let found = state.outputs.iter().position(|o| o.name.as_deref() == Some(name.as_str()));
-            let names: Vec<_> = state.outputs.iter().filter_map(|o| o.name.as_deref()).collect();
-            vec![found.ok_or_else(|| format!("no output named {name}; there are {}", names.join(", ")))?]
-        }
-        _ => (0..wl_outputs.len()).collect(),
-    };
-    if picked.is_empty() {
-        return Err("the compositor lists no outputs".into());
-    }
-    for (n, &output) in picked.iter().enumerate() {
-        manager.capture_output(0, &wl_outputs[output], &qh, n);
-        state.shots.push(Shot { output, ..Default::default() });
-    }
-    dispatch_until(&mut queue, &mut state, |s| s.shots.iter().all(|shot| shot.done.is_some()))?;
-
-    let mut parts = Vec::new();
-    for shot in &state.shots {
-        let output = &state.outputs[shot.output];
-        let image = shot.image().map_err(|e| format!("{}: {e}", output.name.as_deref().unwrap_or("output")))?;
-        let image = upright(image, shot.y_invert, output.transform);
-        let scale = output.scale.max(1);
-        let size = output.logical_size.unwrap_or((image.width() as i32 / scale, image.height() as i32 / scale));
-        let (x, y) = output.logical_position.unwrap_or(output.position);
-        parts.push((image, [x, y, size.0, size.1]));
-    }
-    Ok(compose(parts))
+    Ok((conn, globals, queue, state, wl_outputs))
 }
 
 #[derive(Default)]
@@ -99,8 +115,22 @@ struct Output {
     transform: u32,
     scale: i32,
     position: (i32, i32),
+    /// The current mode, in buffer pixels before the transform.
+    mode: (i32, i32),
     logical_position: Option<(i32, i32)>,
     logical_size: Option<(i32, i32)>,
+}
+
+impl Output {
+    /// Logical [x, y, width, height]; without xdg-output, the turned mode over the scale.
+    fn rect(&self) -> [i32; 4] {
+        let (x, y) = self.logical_position.unwrap_or(self.position);
+        let (w, h) = self.logical_size.unwrap_or_else(|| {
+            let (w, h) = if self.transform % 2 == 1 { (self.mode.1, self.mode.0) } else { self.mode };
+            (w / self.scale.max(1), h / self.scale.max(1))
+        });
+        [x, y, w, h]
+    }
 }
 
 #[derive(Default)]
@@ -285,6 +315,11 @@ impl Dispatch<WlOutput, usize> for State {
             wl_output::Event::Geometry { x, y, transform, .. } => {
                 output.position = (x, y);
                 output.transform = transform.into();
+            }
+            wl_output::Event::Mode { flags: WEnum::Value(flags), width, height, .. }
+                if flags.contains(wl_output::Mode::Current) =>
+            {
+                output.mode = (width, height)
             }
             wl_output::Event::Scale { factor } => output.scale = factor,
             wl_output::Event::Name { name } => output.name = Some(name),

@@ -335,6 +335,12 @@ impl Drawing {
         if self.tools.active == Tool::Edit { &self.selected } else { &[] }
     }
 
+    /// Selects the topmost mark: the one just inserted.
+    pub fn select_last<B: Clone>(&mut self, marks: &Annotations<B>) {
+        self.selected = marks.items().len().checked_sub(1).into_iter().collect();
+        self.rev += 1;
+    }
+
     pub fn delete_selected<B: Clone>(&mut self, marks: &mut Annotations<B>) -> bool {
         let mut gone = self.selection().to_vec();
         if gone.is_empty() {

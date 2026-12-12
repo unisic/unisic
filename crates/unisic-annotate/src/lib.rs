@@ -427,11 +427,17 @@ pub struct Annotations<B = ()> {
     base: B,
     undo: Vec<(Vec<Item>, u32, B)>,
     redo: Vec<(Vec<Item>, u32, B)>,
+    /// Counts every undo step taken, undone or redone: what "edited since the save" compares.
+    changes: u64,
 }
 
 impl<B: Clone> Annotations<B> {
     pub fn on(base: B) -> Self {
-        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new() }
+        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), changes: 0 }
+    }
+
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     pub fn base(&self) -> &B {
@@ -508,6 +514,7 @@ impl<B: Clone> Annotations<B> {
 
     pub fn undo(&mut self) -> bool {
         let Some(s) = self.undo.pop() else { return false };
+        self.changes += 1;
         self.redo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
         (self.items, self.steps, self.base) = s;
         true
@@ -515,6 +522,7 @@ impl<B: Clone> Annotations<B> {
 
     pub fn redo(&mut self) -> bool {
         let Some(s) = self.redo.pop() else { return false };
+        self.changes += 1;
         self.undo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
         (self.items, self.steps, self.base) = s;
         true
@@ -534,6 +542,7 @@ impl<B: Clone> Annotations<B> {
         }
         self.undo.push((self.items.clone(), self.steps, self.base.clone()));
         self.redo.clear();
+        self.changes += 1;
     }
 }
 

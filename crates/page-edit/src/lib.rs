@@ -1,4 +1,6 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
+pub mod editor;
+
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
@@ -39,6 +41,19 @@ impl EditPage {
             stroke_width: 3,
             text_size: 7,
             strip_top: [0.],
+        }
+    }
+
+    /// The column's picks as the editor takes them.
+    fn defaults(&self) -> editor::Defaults {
+        let px_of = |list: &[&str], at: usize| list[at].trim_end_matches(" px").parse().unwrap_or(4.);
+        editor::Defaults {
+            layout: editor::Layout::ALL[self.layout],
+            stroke_color: SWATCHES[self.stroke_color],
+            stroke_width: px_of(STROKE_WIDTHS, self.stroke_width),
+            text_size: px_of(TEXT_SIZES, self.text_size),
+            reset_colors: self.reset_colors,
+            reset_tools: self.reset_tools,
         }
     }
 
@@ -134,6 +149,8 @@ impl EditPage {
 
 impl Render for EditPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The one place the editor's defaults are wired: a settings store would feed this.
+        cx.set_global(self.defaults());
         let lh = qt_line(window);
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);

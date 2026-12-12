@@ -5,6 +5,7 @@
 pub mod color;
 pub mod draw;
 pub mod props;
+pub mod script;
 pub mod tools;
 
 pub use draw::{Chrome, Drawing, Layer};

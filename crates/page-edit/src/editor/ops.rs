@@ -1,0 +1,231 @@
+//! What the editor does to the picture itself (AnnotationCanvas: applyCrop, rotateImage,
+//! flipImage, scaleImage, insertImageAnnot) and how it reads and writes files.
+
+use image::{RgbaImage, imageops};
+use std::{io, path::Path, sync::Arc};
+use unisic_annotate::{Annotations, DEFAULT_COLOR, Item, Picture, Point, Shape};
+
+/// The picture under the marks is part of the history: a crop or a turn undoes like a mark.
+pub type Marks = Annotations<Arc<RgbaImage>>;
+pub type P = Point;
+
+/// scaleImage's limits: 4 bytes a pixel, so 64 MP is a 256 MB base.
+pub const MAX_SIDE: u32 = 16384;
+pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+
+/// What the dialogs offer to open; the file's content decides, not its name.
+// shortcut: no AVIF, which the original opens through Qt's plugin: the image crate needs
+// the native dav1d for it. Add the feature if a pure-Rust decoder lands.
+pub const OPEN_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"];
+
+pub fn size(marks: &Marks) -> (u32, u32) {
+    marks.base().dimensions()
+}
+
+pub fn bounds(marks: &Marks) -> [f32; 4] {
+    let (w, h) = size(marks);
+    [0., 0., w as f32, h as f32]
+}
+
+/// The picture with every mark burned in: what Save, Copy and the turns work on.
+pub fn rendered(marks: &Marks, pending: &[Item]) -> RgbaImage {
+    let mut image = (**marks.base()).clone();
+    let (w, h) = image.dimensions();
+    unisic_annotate::composite(&mut image, w, h, [0., 0.], marks.items().iter().chain(pending));
+    image
+}
+
+/// Keeps the pixels between `a` and `b`; the marks stay where they were on the picture.
+pub fn crop(marks: &mut Marks, a: Point, b: Point) -> bool {
+    let (w, h) = size(marks);
+    let (l, t) = (a[0].min(b[0]).floor().clamp(0., w as f32) as u32, a[1].min(b[1]).floor().clamp(0., h as f32) as u32);
+    let (r, bt) = (a[0].max(b[0]).ceil().clamp(0., w as f32) as u32, a[1].max(b[1]).ceil().clamp(0., h as f32) as u32);
+    if r <= l || bt <= t || (r - l, bt - t) == (w, h) {
+        return false;
+    }
+    let base = imageops::crop_imm(&**marks.base(), l, t, r - l, bt - t).to_image();
+    let mut items = marks.items().to_vec();
+    items.iter_mut().for_each(|i| i.move_by([-(l as f32), -(t as f32)]));
+    marks.rebase(Arc::new(base), items);
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Turn {
+    Left,
+    Right,
+    FlipH,
+    FlipV,
+}
+
+// shortcut: the marks are burned in first (replaceBaseFlattened), so they turn with the
+// picture but stop being editable until an undo; map each mark through the transform if
+// re-editing after a turn ever matters.
+fn flatten(marks: &mut Marks, to: impl FnOnce(&RgbaImage) -> RgbaImage) {
+    let base = to(&rendered(marks, &[]));
+    marks.rebase(Arc::new(base), Vec::new());
+}
+
+pub fn turn(marks: &mut Marks, turn: Turn) {
+    flatten(marks, |i| match turn {
+        Turn::Left => imageops::rotate270(i),
+        Turn::Right => imageops::rotate90(i),
+        Turn::FlipH => imageops::flip_horizontal(i),
+        Turn::FlipV => imageops::flip_vertical(i),
+    })
+}
+
+/// Scales the picture to `w` x `h`; false when that is past the limits.
+pub fn resize(marks: &mut Marks, w: u32, h: u32) -> bool {
+    if w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE || w as u64 * h as u64 > MAX_PIXELS {
+        return false;
+    }
+    if (w, h) != size(marks) {
+        flatten(marks, |i| imageops::resize(i, w, h, imageops::FilterType::CatmullRom));
+    }
+    true
+}
+
+/// Lays `picture` over the image as a mark centred on `centre`, scaled down once to 60% of
+/// the image when it is larger, so a full-screen paste stays movable.
+pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool {
+    let (bw, bh) = size(marks);
+    let (mut w, mut h) = picture.dimensions();
+    let fit = (bw as f32 * 0.6 / w as f32).min(bh as f32 * 0.6 / h as f32);
+    if fit < 1. {
+        (w, h) = (((w as f32 * fit).round() as u32).max(1), ((h as f32 * fit).round() as u32).max(1));
+        picture = imageops::resize(&picture, w, h, imageops::FilterType::CatmullRom);
+    }
+    let Some(picture) = Picture::new(w, h, picture.into_raw()) else { return false };
+    let a = [(centre[0] - w as f32 / 2.).round(), (centre[1] - h as f32 / 2.).round()];
+    marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture) }, DEFAULT_COLOR, 1.))
+}
+
+/// Reads an image file by its content. A name that says PNG over JPEG bytes still opens.
+pub fn load(path: &Path) -> Result<RgbaImage, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    image::load_from_memory(&bytes).map(|i| i.into_rgba8()).map_err(|e| e.to_string())
+}
+
+/// Whether the file's first bytes are an image this build decodes.
+pub fn is_image(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(64).read_to_end(&mut head)).is_ok() && image::guess_format(&head).is_ok_and(|f| f.reading_enabled())
+}
+
+/// The format a file name asks for; None for one this build cannot write.
+pub fn format_for(path: &Path) -> Option<image::ImageFormat> {
+    image::ImageFormat::from_path(path).ok().filter(|f| f.writing_enabled())
+}
+
+/// Encodes `image` for `path`'s extension. In memory first, so a failed encode leaves the
+/// file that was there.
+pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
+    let format = format_for(path).ok_or_else(|| io::Error::other("no encoder for this file type"))?;
+    let mut bytes = io::Cursor::new(Vec::new());
+    if format == image::ImageFormat::Jpeg {
+        // JPEG has no alpha: over white, like a page.
+        let mut flat = image::RgbImage::new(image.width(), image.height());
+        for (to, from) in flat.pixels_mut().zip(image.pixels()) {
+            let a = from[3] as u32;
+            to.0 = [0, 1, 2].map(|c| ((from[c] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
+        }
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90).encode_image(&flat).map_err(io::Error::other)?;
+    } else {
+        image.write_to(&mut bytes, format).map_err(io::Error::other)?;
+    }
+    std::fs::write(path, bytes.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    /// Every pixel tells its place: red is x, green is y.
+    fn ramp(w: u32, h: u32) -> Marks {
+        Marks::on(Arc::new(RgbaImage::from_fn(w, h, |x, y| Rgba([x as u8, y as u8, 0, 255]))))
+    }
+
+    fn rect(a: Point, b: Point) -> Item {
+        let mut r = Item::new(Shape::Rect(a, b), [0, 0, 255, 255], 2.);
+        r.fill = true;
+        r
+    }
+
+    #[test]
+    fn crop_keeps_the_marks_on_their_pixels_and_undoes() {
+        let mut m = ramp(40, 30);
+        m.add(rect([10., 10.], [20., 20.]));
+        assert!(crop(&mut m, [5.2, 4.9], [25., 24.]));
+        assert_eq!(size(&m), (20, 20));
+        assert_eq!(m.base().get_pixel(0, 0).0, [5, 4, 0, 255]);
+        assert_eq!(m.items()[0].bounds(), [5., 6., 15., 16.]);
+        assert!(!crop(&mut m, [0., 0.], [20., 20.]), "the whole picture is no crop");
+        assert!(!crop(&mut m, [50., 50.], [60., 60.]), "nor is one outside it");
+        assert!(m.undo() && size(&m) == (40, 30) && m.items()[0].bounds() == [10., 10., 20., 20.]);
+    }
+
+    #[test]
+    fn turns_move_the_pixels_and_burn_the_marks_in() {
+        let mut m = ramp(4, 2);
+        turn(&mut m, Turn::Right);
+        // The top-left pixel goes to the top right.
+        assert_eq!((size(&m), m.base().get_pixel(1, 0).0), ((2, 4), [0, 0, 0, 255]));
+        turn(&mut m, Turn::Left);
+        assert_eq!((size(&m), m.base().get_pixel(3, 1).0), ((4, 2), [3, 1, 0, 255]));
+        turn(&mut m, Turn::FlipH);
+        assert_eq!(m.base().get_pixel(0, 0).0, [3, 0, 0, 255]);
+        turn(&mut m, Turn::FlipV);
+        assert_eq!(m.base().get_pixel(0, 0).0, [3, 1, 0, 255]);
+
+        let mut m = ramp(40, 30);
+        m.add(rect([0., 0.], [10., 10.]));
+        turn(&mut m, Turn::FlipH);
+        assert!(m.is_empty() && m.base().get_pixel(35, 5).0[2] > 0 && m.base().get_pixel(5, 5).0[2] == 0);
+        assert!(m.undo() && m.items().len() == 1);
+    }
+
+    #[test]
+    fn resize_has_limits() {
+        let mut m = ramp(40, 30);
+        assert!(resize(&mut m, 20, 15) && size(&m) == (20, 15));
+        assert!(resize(&mut m, 20, 15) && m.undo() && !m.can_undo(), "the same size is no undo step");
+        assert!(!resize(&mut m, 0, 5) && !resize(&mut m, MAX_SIDE + 1, 1) && !resize(&mut m, 16384, 8192));
+    }
+
+    #[test]
+    fn a_large_insert_is_scaled_to_the_picture() {
+        let mut m = ramp(100, 100);
+        assert!(insert(&mut m, RgbaImage::from_pixel(400, 200, Rgba([9, 9, 9, 255])), [50., 50.]));
+        assert_eq!(m.items()[0].bounds(), [20., 35., 80., 65.]);
+        assert!(insert(&mut m, RgbaImage::from_pixel(10, 10, Rgba([9, 9, 9, 255])), [50., 50.]));
+        assert_eq!(m.items()[1].bounds(), [45., 45., 55., 55.]);
+        assert_eq!(rendered(&m, &[]).get_pixel(50, 50).0, [9, 9, 9, 255]);
+    }
+
+    #[test]
+    fn files_round_trip_by_extension_and_open_by_content() {
+        let dir = std::env::temp_dir().join(format!("unisic-editor-ops-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let image = RgbaImage::from_fn(16, 8, |x, _| Rgba([x as u8 * 16, 100, 200, 255]));
+        for ext in ["png", "webp", "bmp", "tiff", "gif"] {
+            let path = dir.join(format!("a.{ext}"));
+            save(&image, &path).unwrap();
+            assert!(is_image(&path) && load(&path).unwrap() == image, "{ext}");
+        }
+        let jpg = dir.join("a.jpg");
+        save(&image, &jpg).unwrap();
+        assert_eq!(load(&jpg).unwrap().dimensions(), (16, 8));
+        // Named for the wrong format: the bytes decide.
+        let liar = dir.join("b.png");
+        std::fs::copy(&jpg, &liar).unwrap();
+        assert!(is_image(&liar) && load(&liar).is_ok());
+        let text = dir.join("c.png");
+        std::fs::write(&text, "not a picture").unwrap();
+        assert!(!is_image(&text) && load(&text).is_err());
+        assert!(save(&image, &dir.join("a.avif")).is_err() && !dir.join("a.avif").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

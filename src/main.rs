@@ -465,6 +465,17 @@ fn main() {
         });
         return;
     }
+    // UNISIC_GPUI_EDITOR: only an editor window, see page_edit::editor::dev.
+    if let Ok(spec) = std::env::var(page_edit::editor::dev::DEV_EDITOR) {
+        application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+            cx.on_window_closed(|cx, _| cx.quit()).detach();
+            if let Err(e) = page_edit::editor::dev::run(&spec, cx) {
+                eprintln!("{}: {e}", page_edit::editor::dev::DEV_EDITOR);
+                cx.quit();
+            }
+        });
+        return;
+    }
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).run(|cx: &mut App| {

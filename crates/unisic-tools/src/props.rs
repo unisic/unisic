@@ -67,6 +67,22 @@ pub fn tool_chip_for(t: Tool, active: bool, act: &Act) -> AnyElement {
 /// and for a tool with a width its combo under the "Stroke" caption. With its size, for
 /// the pill's.
 pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
+    let cells = cells(state, act);
+    if cells.is_empty() {
+        return None;
+    }
+    let mut strip = div().flex().items_center().gap(px(PROPS_GAP));
+    let mut size = (-(2. * PROPS_GAP + 1.), 0f32);
+    for (i, (cell, (w, h))) in cells.into_iter().enumerate() {
+        strip = strip.when(i > 0, |s| s.child(divider())).child(cell);
+        size = (size.0 + w + 2. * PROPS_GAP + 1., size.1.max(h));
+    }
+    Some((strip.into_any_element(), size))
+}
+
+/// The cells of `props` each with its size, for a caller that lays them out itself (the
+/// editor's inspector stacks them).
+pub fn cells(state: &Drawing, act: &Act) -> Vec<(AnyElement, (f32, f32))> {
     let tool = state.tools.active;
     let [r, g, b, _] = state.color();
     let color = u32::from_be_bytes([0, r, g, b]);
@@ -98,7 +114,7 @@ pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
             color_dot(("recent", i), c, c == color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
         });
         let more = act.clone();
-        let strip = div().flex().items_center().gap(px(PROPS_GAP)).children(dots).children(recent).child(
+        let strip = div().flex().flex_wrap().items_center().gap(px(PROPS_GAP)).children(dots).children(recent).child(
             icon_button("more-colors", "color-picker", 16., state.picker().is_some())
                 .size(px(30.))
                 .aria_label("More colors")
@@ -140,16 +156,7 @@ pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
         let chip = tool_chip("fill-color", ICON, "Fill shapes", fill, true).on_click(move |_, w, cx| act(Action::Fill(!fill), w, cx));
         cells.push((chip.into_any_element(), (CHIP, CHIP)));
     }
-    if cells.is_empty() {
-        return None;
-    }
-    let mut strip = div().flex().items_center().gap(px(PROPS_GAP));
-    let mut size = (-(2. * PROPS_GAP + 1.), 0f32);
-    for (i, (cell, (w, h))) in cells.into_iter().enumerate() {
-        strip = strip.when(i > 0, |s| s.child(divider())).child(cell);
-        size = (size.0 + w + 2. * PROPS_GAP + 1., size.1.max(h));
-    }
-    Some((strip.into_any_element(), size))
+    cells
 }
 
 /// The popup's parts, in its own pixels: the padding, the saturation and value square, the

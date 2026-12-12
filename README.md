@@ -134,7 +134,12 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 `tool [#rrggbb] [width] x,y x,y; ...`), `UNISIC_GPUI_REGION_PLAIN` (save without the
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
-capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+capture by itself), `UNISIC_GPUI_EDITOR=<file>|WxH` (only an editor window, on a file or
+on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay's strokes
+in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
+`layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
+grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
+(quit that long after the script), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders).
 
 ## License

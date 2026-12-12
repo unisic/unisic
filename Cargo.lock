@@ -3447,7 +3447,12 @@ name = "page-edit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "unisic-annotate",
+ "unisic-capture",
+ "unisic-history",
  "unisic-kit",
+ "unisic-tools",
 ]
 
 [[package]]

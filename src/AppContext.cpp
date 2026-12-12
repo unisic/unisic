@@ -217,13 +217,15 @@ AppContext::AppContext(QObject *parent)
         // desktop's notification service); GNOME without the AppIndicator
         // extension gets the toast only. Upgrade to a direct
         // org.freedesktop.Notifications call if that matters.
-        if (m_tray && m_settings->showNotifications() && !recording() && !instantReplayActive())
+        if (m_tray && m_settings->showNotifications() && !recording() && !instantReplayActive()) {
+            m_trayMessageMs = QDateTime::currentMSecsSinceEpoch();
             m_tray->showMessage(tr("Unisic %1 is available").arg(v),
                                 m_updater->canSelfUpdate()
                                     ? tr("It installs itself in the background. Click to open Unisic.")
                                     : m_updater->canInstallViaScript()
                                           ? tr("Click to open Unisic and install it.")
                                           : tr("Update it the way you installed Unisic. Click to open it."));
+        }
         // Native package install: no silent self-update path, but we CAN offer to
         // run install.sh in a terminal. Ask instead of toasting - QML opens the
         // "Install now?" prompt (once per version, gated by updateFound itself).
@@ -1125,9 +1127,11 @@ void AppContext::showToast(const QString &text, bool important)
 
 void AppContext::flushHeldProblem()
 {
-    if (!m_heldProblem.isEmpty() && m_tray && !recording() && !instantReplayActive())
+    if (!m_heldProblem.isEmpty() && m_tray && !recording() && !instantReplayActive()) {
+        m_trayMessageMs = QDateTime::currentMSecsSinceEpoch();
         m_tray->showMessage(QGuiApplication::applicationDisplayName(), std::exchange(m_heldProblem, {}),
                             QSystemTrayIcon::Warning);
+    }
 }
 
 void AppContext::reportBrokenWindow(const QQmlComponent &component)
@@ -7476,8 +7480,15 @@ void AppContext::setupTray()
         if (r == QSystemTrayIcon::Trigger)
             emit showMainWindowRequested();
     });
-    // The only message this icon shows is the update notice above (Windows).
-    connect(m_tray, &QSystemTrayIcon::messageClicked, this, &AppContext::showMainWindowRequested);
+    // Qt's DBus tray reports messageClicked for ANY notification action on the
+    // bus (QTBUG-112170, fixed in Qt 6.8.4), with no id to tell ours apart. Only
+    // honour it while a notice this app posted could still be on screen.
+    connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
+        if (m_trayMessageMs <= 0 || QDateTime::currentMSecsSinceEpoch() - m_trayMessageMs > 60000)
+            return;
+        m_trayMessageMs = 0;
+        emit showMainWindowRequested();
+    });
     m_tray->show();
     emit trayAvailableChanged();
     flushHeldProblem(); // a startup problem (damaged history, settings) raised before the tray

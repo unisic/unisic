@@ -176,6 +176,18 @@ impl<E> Animated<E> {
     }
 }
 
+/// Where on one axis to scale by `s` from, for a box at `lo`, `size` long, so both of its
+/// edges come in by the same number of device pixels. gpui snaps each edge on its own, so
+/// around the plain centre a box on a half pixel (centred in its row) moved one edge only.
+fn scale_origin(lo: f32, size: f32, s: f32, sf: f32) -> f32 {
+    if s == 1. {
+        return lo + size / 2.;
+    }
+    // gpui's round_half_toward_zero.
+    let snapped = ((lo * sf).abs() - 0.5).ceil().copysign(lo) / sf;
+    (snapped - lo * s) / (1. - s) + size / 2.
+}
+
 struct AnimState {
     value: Tween,
     hover: Tween,
@@ -263,7 +275,12 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         window: &mut Window,
         cx: &mut App,
     ) {
-        window.with_paint_scale(*scale, bounds.center(), |window| el.paint(window, cx));
+        let sf = window.scale_factor();
+        let origin = gpui::point(
+            gpui::px(scale_origin(bounds.left().into(), bounds.size.width.into(), *scale, sf)),
+            gpui::px(scale_origin(bounds.top().into(), bounds.size.height.into(), *scale, sf)),
+        );
+        window.with_paint_scale(*scale, origin, |window| el.paint(window, cx));
         if let Some(hitbox) = hitbox.take() {
             // Content scrolled under a still pointer moves no mouse, so check here too.
             if hitbox.is_hovered(window) != pointer.0.get() {
@@ -320,6 +337,18 @@ impl<E: ParentElement> ParentElement for Animated<E> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pressed_box_on_a_half_pixel_comes_in_on_both_sides() {
+        let snap = |v: f32| (v.abs() - 0.5).ceil().copysign(v);
+        for lo in [200., 200.5, 200.25, 0.5] {
+            let (size, s) = (34., 0.96);
+            let o = super::scale_origin(lo, size, s, 1.);
+            let at = |p: f32| snap(o + (p - o) * s);
+            assert_eq!(at(lo) - snap(lo), snap(lo + size) - at(lo + size), "lo {lo}");
+            assert_eq!(at(lo) - snap(lo), 1., "lo {lo}");
+        }
+    }
+
     use super::*;
 
     #[test]

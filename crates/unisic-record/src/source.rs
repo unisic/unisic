@@ -1,0 +1,208 @@
+// Where frames come from. A source hands over its newest frame when asked; the recorder
+// decides when to ask (the sampler), so a source never paces anything.
+
+/// Four bytes a pixel, in memory order; the names are ffmpeg's pix_fmts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PixelFormat {
+    #[default]
+    Rgba,
+    Bgra,
+    /// "rgb0": the fourth byte is filler.
+    Rgbx,
+    /// "bgr0".
+    Bgrx,
+}
+
+impl PixelFormat {
+    /// The Matroska ColourSpace FourCC ffmpeg's raw decoder maps back to the pix_fmt.
+    pub fn fourcc(self) -> [u8; 4] {
+        match self {
+            PixelFormat::Rgba => *b"RGBA",
+            PixelFormat::Bgra => *b"BGRA",
+            PixelFormat::Rgbx => *b"RGB\0",
+            PixelFormat::Bgrx => *b"BGR\0",
+        }
+    }
+}
+
+/// One picture, rows tightly packed. Reused between calls so a source can fill it in place.
+#[derive(Default)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub format: PixelFormat,
+    pub data: Vec<u8>,
+}
+
+pub trait FrameSource {
+    /// Puts the newest frame into `frame` and returns true; false when there is none
+    /// newer than the one handed over last (the caller holds the old one). An error
+    /// means the source is gone for good.
+    fn latest(&mut self, frame: &mut Frame) -> Result<bool, String>;
+
+    /// For logs and the frame-rate report.
+    fn name(&self) -> &'static str;
+}
+
+/// What to record.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// `rect` (x, y, width, height, logical desktop layout) on the monitor whose
+    /// logical geometry is `screen` and which shows `scale` pixels per logical one.
+    /// A whole screen is the area that equals its monitor.
+    Area { rect: [i32; 4], screen: [i32; 4], scale: f64 },
+    /// The active window, or the topmost other one when the active one is of process
+    /// `skip`; with `of`, the biggest window of those processes (a dev hook).
+    Window { of: Vec<u32>, skip: Option<u32> },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Backend {
+    /// KWin's screencast, then KWin's stills, then the portal and its dialog.
+    #[default]
+    Auto,
+    KwinCast,
+    KwinShot,
+    Portal,
+}
+
+impl Backend {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "auto" => Backend::Auto,
+            "kwin-cast" => Backend::KwinCast,
+            "kwin-shot" => Backend::KwinShot,
+            "portal" => Backend::Portal,
+            _ => return None,
+        })
+    }
+}
+
+/// Opens the first frame source that works for `target`. May block on the portal's dialog.
+#[cfg(target_os = "linux")]
+pub fn open(target: &Target, backend: Backend, cursor: bool, fps: u32) -> Result<Box<dyn FrameSource>, String> {
+    use crate::{kwin_cast, kwin_window, portal};
+    let boxed = |s: crate::pw::Stream| Box::new(s) as Box<dyn FrameSource>;
+    let cast = || match target {
+        Target::Area { rect, scale, .. } => kwin_cast::open(kwin_cast::What::Region(*rect, *scale), cursor, fps).map(boxed),
+        Target::Window { of, skip } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
+    };
+    let shot = || match target {
+        Target::Area { rect, .. } => KwinArea::open(*rect, cursor).map(|s| Box::new(s) as Box<dyn FrameSource>),
+        // shortcut: stills of a window's rectangle would show whatever covers it; the screencast follows the window itself.
+        Target::Window { .. } => Err("KWin stills cannot follow a window".to_string()),
+    };
+    let portal = || match target {
+        Target::Area { rect, screen, scale } => {
+            let stream = portal::open(false, cursor, fps)?;
+            // The portal shares the whole monitor the user picked; the region is cut out of it.
+            let px = |v: i32| (v as f64 * scale).round() as u32;
+            let crop = [px(rect[0] - screen[0]), px(rect[1] - screen[1]), px(rect[2]), px(rect[3])];
+            Ok(if rect == screen { boxed(stream) } else { Box::new(Cropped { inner: stream, crop, whole: Frame::default() }) })
+        }
+        Target::Window { .. } => portal::open(true, cursor, fps).map(boxed),
+    };
+    match backend {
+        Backend::KwinCast => cast(),
+        Backend::KwinShot => shot(),
+        Backend::Portal => portal(),
+        Backend::Auto => cast().or_else(|a| shot().or_else(|b| portal().map_err(|c| format!("{a}; {b}; {c}")))),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn open(_: &Target, _: Backend, _: bool, _: u32) -> Result<Box<dyn FrameSource>, String> {
+    // shortcut: Windows has no frame source yet; Windows.Graphics.Capture or DXGI duplication is the one to add.
+    Err("screen recording is not supported on this system yet".into())
+}
+
+/// Cuts `crop` (x, y, width, height in pixels) out of every frame of `inner`.
+pub struct Cropped<S> {
+    inner: S,
+    crop: [u32; 4],
+    whole: Frame,
+}
+
+impl<S: FrameSource> FrameSource for Cropped<S> {
+    fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+        if !self.inner.latest(&mut self.whole)? {
+            return Ok(false);
+        }
+        let [x, y, w, h] = self.crop;
+        let whole = &self.whole;
+        if x + w > whole.width || y + h > whole.height || w == 0 || h == 0 {
+            return Err(format!("the region does not fit the shared screen ({}x{}); pick the screen the region is on", whole.width, whole.height));
+        }
+        (frame.width, frame.height, frame.format) = (w, h, whole.format);
+        frame.data.clear();
+        for row in y..y + h {
+            let at = ((row * whole.width + x) * 4) as usize;
+            frame.data.extend_from_slice(&whole.data[at..at + w as usize * 4]);
+        }
+        Ok(true)
+    }
+
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct One(Frame);
+
+    impl FrameSource for One {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            (frame.width, frame.height, frame.format) = (self.0.width, self.0.height, self.0.format);
+            frame.data.clone_from(&self.0.data);
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "one"
+        }
+    }
+
+    #[test]
+    fn crop_takes_the_rows_and_refuses_what_does_not_fit() {
+        // 3x2, the pixel's first byte is 10 * row + column.
+        let whole = || One(Frame { width: 3, height: 2, format: PixelFormat::Bgrx, data: (0..6u8).flat_map(|i| [10 * (i / 3) + i % 3, 0, 0, 0]).collect() });
+        let mut out = Frame::default();
+        let mut crop = Cropped { inner: whole(), crop: [1, 1, 2, 1], whole: Frame::default() };
+        assert_eq!(crop.latest(&mut out), Ok(true));
+        assert_eq!((out.width, out.height, out.data.as_slice()), (2, 1, &[11, 0, 0, 0, 12, 0, 0, 0][..]));
+        assert!(Cropped { inner: whole(), crop: [2, 0, 2, 1], whole: Frame::default() }.latest(&mut out).is_err());
+    }
+}
+
+/// Repeated KWin ScreenShot2 area captures on one D-Bus connection, the path the
+/// scrolling capture already uses. Every call is a fresh still, so the rate is however
+/// fast KWin answers. KWin only; no dialog.
+pub struct KwinArea {
+    grabber: unisic_capture::AreaGrabber,
+    rect: [i32; 4],
+    cursor: bool,
+}
+
+impl KwinArea {
+    /// `rect` is x, y, width, height in the desktop's logical layout.
+    pub fn open(rect: [i32; 4], cursor: bool) -> Result<Self, String> {
+        let grabber = unisic_capture::AreaGrabber::open().map_err(|e| e.replace("scrolling capture", "this frame source"))?;
+        Ok(Self { grabber, rect, cursor })
+    }
+}
+
+impl FrameSource for KwinArea {
+    fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+        let image = if self.cursor { self.grabber.grab_with_cursor(self.rect) } else { self.grabber.grab(self.rect) }?;
+        (frame.width, frame.height, frame.format) = (image.width(), image.height(), PixelFormat::Rgba);
+        frame.data = image.into_raw();
+        Ok(true)
+    }
+
+    fn name(&self) -> &'static str {
+        "KWin ScreenShot2 area"
+    }
+}

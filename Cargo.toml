@@ -41,6 +41,9 @@ gpui_platform = { version = "0.3.0", features = ["wayland"] }
 unisic-kit = { path = "crates/unisic-kit" }
 unisic-capture = { path = "crates/unisic-capture" }
 unisic-history = { path = "crates/unisic-history" }
+unisic-settings = { path = "crates/unisic-settings" }
+unisic-upload = { path = "crates/unisic-upload" }
+unisic-shell = { path = "crates/unisic-shell" }
 page-capture = { path = "crates/page-capture" }
 page-record = { path = "crates/page-record" }
 page-clips = { path = "crates/page-clips" }
@@ -55,7 +58,12 @@ page-settings = { path = "crates/page-settings" }
 opt-level = 3
 [profile.dev.package.page-capture]
 opt-level = 3
+# Copies whole frames at the frame rate.
+[profile.dev.package.unisic-record]
+opt-level = 3
 [profile.dev.package.unisic-annotate]
+opt-level = 3
+[profile.dev.package.unisic-tools]
 opt-level = 3
 # Strokes and fills annotations over whole captures.
 [profile.dev.package.tiny-skia]

@@ -44,6 +44,9 @@ pub struct Entry {
     /// "replay", "clip" or "session" for what the recorder saved by itself; else empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub origin: String,
+    /// The link that deletes the last upload; empty when none.
+    #[serde(default, rename = "deleteUrl", skip_serializing_if = "String::is_empty")]
+    pub delete_url: String,
 }
 
 /// What addresses an entry across reloads and filters: its time, in nanoseconds.
@@ -63,6 +66,7 @@ impl Entry {
             favorite: false,
             url: String::new(),
             origin: String::new(),
+            delete_url: String::new(),
         }
     }
 
@@ -111,6 +115,50 @@ pub fn file_is_for_game(file: &Path, tag: &str) -> bool {
     is(game) || unnumbered(game).strip_suffix("-trimmed").or_else(|| game.strip_suffix("-trimmed")).is_some_and(is)
 }
 
+/// Tells when history.json is replaced, by this process or another. Sleeps in the
+/// kernel between changes.
+pub struct Watch {
+    #[cfg(target_os = "linux")]
+    inotify: std::os::fd::OwnedFd,
+}
+
+impl Watch {
+    /// Blocks until the list on disk was written again.
+    #[cfg(target_os = "linux")]
+    pub fn wait(&self) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        // Room for a few events; each is a 16 byte header and the file's name.
+        let mut events = [0u8; 1024];
+        loop {
+            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+            if n < 0 {
+                let e = io::Error::last_os_error();
+                if e.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            let mut at = 0;
+            while at + 16 <= n as usize {
+                let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
+                let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
+                // The write is a rename onto history.json; the .tmp before it is not news.
+                if name.split(|&b| b == 0).next() == Some(b"history.json") {
+                    return Ok(());
+                }
+                at += 16 + len;
+            }
+        }
+    }
+
+    // shortcut: a one second poll off Linux; ReadDirectoryChangesW when Windows is a target that runs.
+    #[cfg(not(target_os = "linux"))]
+    pub fn wait(&self) -> io::Result<()> {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        Ok(())
+    }
+}
+
 /// One history.json and its thumbs/ folder.
 pub struct Store {
     dir: PathBuf,
@@ -155,6 +203,27 @@ impl Store {
             self.write(&entries)?;
         }
         Ok(entries)
+    }
+
+    /// A watch on the list. Take it before `load`, so a write in between is not missed.
+    pub fn watch(&self) -> io::Result<Watch> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::{fd::FromRawFd, unix::ffi::OsStrExt};
+            fs::create_dir_all(&self.dir)?;
+            let dir = std::ffi::CString::new(self.dir.as_os_str().as_bytes()).map_err(io::Error::other)?;
+            let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let inotify = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+            if unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Watch { inotify })
+        }
+        #[cfg(not(target_os = "linux"))]
+        Ok(Watch {})
     }
 
     /// Records the capture just saved at `file`, its thumbnail made from `image`, the
@@ -253,6 +322,17 @@ impl Store {
             }
             Ok(entry.clone())
         })?
+    }
+
+    /// HistoryStore::setUrl: the links of an upload, on the newest entry of `file`.
+    /// False when the file is not in the history.
+    pub fn set_links(&self, file: &Path, url: &str, delete_url: &str) -> io::Result<bool> {
+        let file = std::path::absolute(file)?;
+        let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut entries = self.read()?;
+        let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(false) };
+        (entry.url, entry.delete_url) = (url.into(), delete_url.into());
+        self.write(&entries).map(|()| true)
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {
@@ -362,6 +442,23 @@ fn make_thumb(src: &RgbaImage) -> RgbaImage {
 mod tests {
     use super::*;
 
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_watch_wakes_when_the_list_is_written_and_not_before() {
+        let dir = std::env::temp_dir().join(format!("unisic-history-watch-{}", std::process::id()));
+        let store = Store::new(dir.clone());
+        let watch = store.watch().unwrap();
+        let (woke, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || woke.send(watch.wait().is_ok()));
+        // Another file in the folder is not the list.
+        fs::write(dir.join("other.json"), "[]").unwrap();
+        assert!(heard.recv_timeout(std::time::Duration::from_millis(200)).is_err());
+        store.write(&[]).unwrap();
+        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
+        let _ = fs::remove_dir_all(dir);
+    }
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("unisic-history-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -381,6 +478,7 @@ mod tests {
             favorite: false,
             url: String::new(),
             origin: String::new(),
+            delete_url: String::new(),
         }
     }
 
@@ -541,6 +639,11 @@ mod tests {
         };
         let a = shot("a.png", 1920, 1080);
         let b = shot("b.png", 640, 400);
+        // An upload's links go on the entry of its file, and only there.
+        assert!(store.set_links(&dir.join("a.png"), "https://h.test/a", "https://h.test/del").unwrap());
+        assert!(!store.set_links(&dir.join("absent.png"), "x", "").unwrap());
+        let a = Entry { url: "https://h.test/a".into(), delete_url: "https://h.test/del".into(), ..a };
+        assert!(fs::read_to_string(store.json()).unwrap().contains("\"deleteUrl\":\"https://h.test/del\""));
         let loaded = store.load().unwrap();
         let thumb = image::open(b.thumb.as_ref().unwrap()).unwrap();
         fs::remove_dir_all(&dir).unwrap();

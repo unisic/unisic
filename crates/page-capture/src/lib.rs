@@ -14,11 +14,12 @@ mod selection;
 
 use unisic_capture::{Image, Target};
 use unisic_history::{Entry, label};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings, theme::*};
+use unisic_shell::Action;
 use gpui::{
     App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
-    TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, size,
 };
 use std::time::Duration;
 
@@ -27,34 +28,83 @@ pub struct HiddenForCapture(pub bool);
 
 impl Global for HiddenForCapture {}
 
-/// What the capture and the steps after it follow. THE place to wire unisic-settings
-/// in: load into this global at startup and save it when it changes. Until then it
-/// starts from the original's defaults (and UNISIC_GPUI_OPTIONS) and lasts one run.
+/// UNISIC_GPUI_OPTIONS for this run: "key=value;..." laid over the settings, see Options::set.
 #[derive(Default)]
-pub struct CaptureOptions(pub unisic_after::Options);
+struct DevOptions(String);
 
-impl Global for CaptureOptions {}
+impl Global for DevOptions {}
 
+/// What the capture and the steps after it follow: the settings, read now.
 pub fn options(cx: &App) -> unisic_after::Options {
-    cx.try_global::<CaptureOptions>().map(|o| o.0.clone()).unwrap_or_default()
-}
-
-/// UNISIC_GPUI_OPTIONS="delay=3;format=jpg": options for this run, see Options::set.
-pub fn dev_options(cx: &mut App) {
-    if let Ok(list) = std::env::var("UNISIC_GPUI_OPTIONS")
-        && let Err(e) = cx.default_global::<CaptureOptions>().0.set_all(&list)
+    let (flag, int, text) = (|n| settings::flag(cx, n), |n| settings::int(cx, n).max(0) as u32, |n| settings::text(cx, n));
+    let mut o = unisic_after::Options {
+        save: flag("autoSave"),
+        copy: flag("copyToClipboard"),
+        upload: flag("uploadAfterCapture"),
+        copy_link: flag("afterUploadCopyLink"),
+        open_editor: flag("openEditor"),
+        folder: Some(text("saveDirectory")).filter(|d| !d.is_empty()).map(Into::into),
+        date_subfolders: flag("dateSubfolders"),
+        template: text("filenameTemplate"),
+        counter: settings::int(cx, "filenameCounter"),
+        format: text("imageFormat"),
+        quality: int("imageQuality").clamp(1, 100) as u8,
+        // Under a second (the 200 ms default) is "Off" on the page: no countdown.
+        delay_secs: int("captureDelayMs") / 1000,
+        cursor: flag("includeCursor"),
+        hide_window: flag("hideWindowOnCapture"),
+        fullscreen_scope: text("fullscreenScope"),
+        popup: flag("showCapturePopup"),
+        popup_position: text("capturePopupPosition"),
+        popup_secs: int("capturePopupDurationSec"),
+        popup_margin: int("capturePopupMargin"),
+        popup_style: text("capturePopupStyle"),
+        popup_hidden_actions: text("hiddenNotifActions"),
+        popup_action_order: text("notificationActionOrder"),
+        last_region: None,
+    };
+    // "<screen>|x,y,w,h"; one that does not parse is no region.
+    let _ = o.set("last_region", &text("lastCaptureRegion"));
+    if let Some(dev) = cx.try_global::<DevOptions>()
+        && let Err(e) = o.set_all(&dev.0)
     {
         eprintln!("UNISIC_GPUI_OPTIONS: {e}");
     }
+    o
+}
+
+pub fn dev_options(cx: &mut App) {
+    if let Ok(list) = std::env::var("UNISIC_GPUI_OPTIONS") {
+        cx.set_global(DevOptions(list));
+    }
+    tray_state(cx);
+}
+
+/// Tells the tray what only this crate knows: whether there is a region to repeat,
+/// and the screens for its "Capture monitor" submenu.
+// shortcut: recording and replay go out as false, nothing here knows them; whoever
+// ports those must merge the two before the tray shows a running recording.
+fn tray_state(cx: &mut App) {
+    let has_last_region = options(cx).last_region.is_some();
+    let screens = cx.background_spawn(async { unisic_capture::screens() });
+    cx.spawn(async move |cx| {
+        // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
+        let screens = screens.await;
+        cx.update(|cx| {
+            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording: false, replay: false, has_last_region, screens }, cx)
+        });
+    })
+    .detach();
 }
 
 /// The region just confirmed on a screen, kept for Repeat last region. `rect` is in
 /// the pixels of the screen's image, `image_width` wide over `geometry`'s logical width.
 pub(crate) fn remember_region(screen: &str, geometry: [i32; 4], image_width: u32, rect: [i32; 4], cx: &mut App) {
     let scale = image_width as f64 / geometry[2].max(1) as f64;
-    let logical = rect.map(|v| (v as f64 / scale).round() as i32);
-    if !screen.is_empty() && logical[2] > 1 && logical[3] > 1 {
-        cx.default_global::<CaptureOptions>().0.last_region = Some((screen.into(), logical));
+    let [x, y, w, h] = rect.map(|v| (v as f64 / scale).round() as i32);
+    if !screen.is_empty() && w > 1 && h > 1 {
+        settings::set(cx, "lastCaptureRegion", format!("{screen}|{x},{y},{w},{h}"));
+        tray_state(cx);
     }
 }
 
@@ -99,13 +149,10 @@ enum Shot {
     Last,
 }
 
-const DELAYS: [u32; 4] = [0, 3, 5, 10];
-
 pub struct CapturePage {
     // Seconds left of the delay before a capture, for the line under the title.
     countdown: Option<u32>,
     strip_top: [f32; 1],
-    destination: usize,
     busy: bool,
     // Why the last capture failed; a saved one shows up in Recent instead.
     error: Option<SharedString>,
@@ -125,7 +172,6 @@ const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl comman
 impl CapturePage {
     pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
-        cx.observe_global::<CaptureOptions>(|_, cx| cx.notify()).detach();
         let dev_shot = match std::env::var("UNISIC_GPUI_SHOOT").as_deref() {
             Ok("fullscreen") => Some(Shot::Now(Target::FullScreen)),
             Ok("window") => Some(Shot::Now(Target::ActiveWindow)),
@@ -150,12 +196,21 @@ impl CapturePage {
         Self {
             countdown: None,
             strip_top: [0.],
-            destination: 0,
             busy: false,
             error: None,
             history,
             dev_shot,
             scroll_ok: false,
+        }
+    }
+
+    /// What `unisic_shell::dispatch` ends in while this page is up: the tiles, the tray
+    /// and the hotkeys all start a capture here.
+    pub fn run(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match shot_of(action, cx) {
+            Some(shot) => self.shoot(shot, window, cx),
+            None if action == Action::CaptureScroll => self.scroll(window, cx),
+            None => {}
         }
     }
 
@@ -291,6 +346,78 @@ impl CapturePage {
     }
 }
 
+/// The actions `CapturePage::run` and `headless` take.
+pub const ACTIONS: &[Action] = &[
+    Action::CaptureFullscreen,
+    Action::CaptureRegion,
+    Action::CaptureWindow,
+    Action::CaptureScroll,
+    Action::CaptureScreen,
+    Action::CaptureMonitor,
+    Action::Recapture,
+];
+
+/// The shot an action stands for; None for one that is not a plain shot (scrolling).
+fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
+    Some(match action {
+        Action::CaptureFullscreen if options(cx).fullscreen_scope == "screen" => Shot::Now(Target::ActiveScreen),
+        Action::CaptureFullscreen => Shot::Now(Target::FullScreen),
+        Action::CaptureWindow => Shot::Now(Target::ActiveWindow),
+        Action::CaptureScreen => Shot::Now(Target::ActiveScreen),
+        // The tray's submenu left the screen's name with the shell.
+        Action::CaptureMonitor => match cx.try_global::<unisic_shell::Shell>().and_then(|s| s.picked_monitor.clone()) {
+            Some(name) => Shot::Now(Target::Screen(name)),
+            None => Shot::Now(Target::ActiveScreen),
+        },
+        Action::CaptureRegion => Shot::Region,
+        Action::Recapture => Shot::Last,
+        _ => return None,
+    })
+}
+
+/// A capture with no Capture page to run it: the window is closed to the tray, or shows
+/// another page. Nothing is hidden first; a failure goes to the toast and stderr.
+pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
+    let page = WeakEntity::new_invalid();
+    let shot = shot_of(action, cx);
+    let options = options(cx);
+    card::dismiss(cx);
+    cx.spawn(async move |cx| {
+        let log = |shot: Result<Option<Image>, String>, cx: &mut gpui::AsyncApp| {
+            shot.inspect_err(|e| cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)))
+        };
+        // AppContext::withDelay, without the countdown line there is no page to draw.
+        cx.background_executor().timer(Duration::from_secs(options.delay_secs as u64)).await;
+        let cursor = options.cursor;
+        let shot = match (shot, options.last_region) {
+            (Some(Shot::Now(target)), _) => {
+                cx.background_spawn(async move { unisic_capture::capture_with(target, cursor).map_err(|e| e.to_string()) }).await
+            }
+            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect) }).await,
+            (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
+            _ => {
+                let frozen = cx.background_spawn(async { region::freeze() }).await;
+                let monitors = match frozen {
+                    Ok(monitors) => monitors,
+                    Err(e) => return keep(page, history, log(Err(e.to_string()), cx), cx).await,
+                };
+                return cx.update(|cx| {
+                    let done = move |picked, cx: &mut App| {
+                        cx.spawn(async move |cx| keep(page, history, log(picked, cx), cx).await).detach()
+                    };
+                    if action == Action::CaptureScroll {
+                        scroll::open(monitors, None, cx, done)
+                    } else {
+                        region::open(monitors, None, cx, done)
+                    }
+                });
+            }
+        };
+        keep(page, history, log(shot.map(Some), cx), cx).await;
+    })
+    .detach();
+}
+
 /// Runs the after-capture steps on a shot, or shows why it failed. `None` was
 /// cancelled and only frees the page for the next one.
 async fn keep(
@@ -314,6 +441,11 @@ async fn keep(
 }
 
 // (etykieta, podpis, czy to czesc kroku powyzej)
+// The setting each step's switch keeps, in the order of STEPS.
+const STEP_SETTINGS: [&str; 5] = ["autoSave", "copyToClipboard", "uploadAfterCapture", "afterUploadCopyLink", "openEditor"];
+// The Delay presets, in ms; the first is "Off".
+const DELAYS: [i32; 4] = [0, 3000, 5000, 10000];
+
 const STEPS: [(&str, &str, bool); 5] = [
     ("Save to disk automatically", "/home/user/Pictures/Unisic", false),
     ("Copy image to clipboard", "Ready to paste anywhere", false),
@@ -354,7 +486,6 @@ impl Render for CapturePage {
         if let Some(shot) = self.dev_shot.take() {
             cx.defer_in(window, |this, window, cx| if scroll::dev_mode() { this.scroll(window, cx) } else { this.shoot(shot, window, cx) });
         }
-        let options = options(cx);
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
         // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
@@ -389,39 +520,47 @@ impl Render for CapturePage {
                     .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
-        let one_screen = options.fullscreen_scope == "screen";
-        let shots: [(&str, Art, &str, &str, &[&str]); 4] = [
-            ("fullScreen", Art::FullScreen, "Full screen", if one_screen { "The monitor under the cursor" } else { "Every monitor at once" }, &["Meta", "Shift", "1"]),
-            ("region", Art::Region, "Region", "Select, then annotate live", &["Meta", "Shift", "2"]),
-            ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
-            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
+        let full_sub = if settings::text(cx, "fullscreenScope") == "screen" {
+            "The monitor under the cursor"
+        } else {
+            "Every monitor at once"
+        };
+        let shots: [(&str, Art, &str, &str, &str); 4] = [
+            ("fullScreen", Art::FullScreen, "Full screen", full_sub, "hotkeyFullScreen"),
+            ("region", Art::Region, "Region", "Select, then annotate live", "hotkeyRegion"),
+            ("window", Art::Window, "Window", "The active window, frame included", "hotkeyWindow"),
+            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", "hotkeyScroll"),
         ];
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let enabled = id != "scroll" || scroll_ok;
-            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled };
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 2, enabled };
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
-            let shot = match id {
-                "fullScreen" => Shot::Now(if one_screen { Target::ActiveScreen } else { Target::FullScreen }),
-                "window" => Shot::Now(Target::ActiveWindow),
-                "region" => Shot::Region,
-                "scroll" if enabled => {
-                    return tile.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.scroll(window, cx)));
-                }
+            let action = match id {
+                "fullScreen" => Action::CaptureFullscreen,
+                "window" => Action::CaptureWindow,
+                "region" => Action::CaptureRegion,
+                "scroll" if enabled => Action::CaptureScroll,
                 _ => return tile,
             };
-            tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(shot.clone(), window, cx)))
+            // The same door the tray and the hotkeys use; it comes back to `run`.
+            tile.on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
 
-        let more: [(&str, &str, &str, &str, &[&str]); 4] = [
-            ("copyText", "line-text-scan", "Copy text", "OCR from a region", &["Meta", "Shift", "T"]),
-            ("measure", "line-ruler", "Measure", "Distances and angles", &[]),
-            ("recordGif", "line-film", "Record GIF", "Region, up to 30 s", &["Meta", "Shift", "G"]),
-            ("recordVideo", "line-record", "Record video", "Region, MP4", &["Meta", "Shift", "R"]),
+        let gif_sub = match settings::int(cx, "gifMaxDurationSec") {
+            0 => "Region, no time limit".to_owned(),
+            s => format!("Region, up to {s} s"),
+        };
+        let video_sub = format!("Region, {}", settings::text(cx, "videoFormat").to_uppercase());
+        let more: [(&str, &str, &str, String, &str); 4] = [
+            ("copyText", "line-text-scan", "Copy text", "OCR from a region".into(), "hotkeyOcr"),
+            ("measure", "line-ruler", "Measure", "Distances and angles".into(), "hotkeyMeasure"),
+            ("recordGif", "line-film", "Record GIF", gif_sub, "hotkeyGif"),
+            ("recordVideo", "line-record", "Record video", video_sub, "hotkeyRecord"),
         ];
         let more = more.map(|(id, icon, title, sub, hotkey)| {
-            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey, enabled: true };
+            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
             action_tile(id, t, card_w, COMPACT, window)
         });
 
@@ -462,10 +601,16 @@ impl Render for CapturePage {
         let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         let mut number = 0;
-        // Kolejnosc jak AppContext::finishCapture: zapis, schowek, upload, link, edytor.
-        let save_folder = options.folder.clone().or_else(unisic_capture::default_folder);
-        let steps = [options.save, options.copy, options.upload, options.copy_link, options.open_editor];
+        let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
+        let save_dir = settings::text(cx, "saveDirectory");
+        // shortcut: the server list is the Servers page's sample, so an unset name shows the first one.
+        let server = format!("To {}", DESTINATIONS[settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"))]);
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
+            let sub: SharedString = match i {
+                0 => save_dir.clone().into(),
+                2 => server.clone().into(),
+                _ => sub.into(),
+            };
             let on = steps[i];
             // Wiersz-czesc czeka na krok tuz nad nim i nie dostaje numeru.
             let enabled = !part || steps[i - 1];
@@ -480,16 +625,10 @@ impl Render for CapturePage {
             let sub_text = txt(12.).text_color(TEXT_SECONDARY).overflow_hidden().whitespace_nowrap();
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
-            let sub: SharedString = match (i, &save_folder) {
-                (0, Some(folder)) => folder.to_string_lossy().into_owned().into(),
-                _ => sub.into(),
-            };
             let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
             let switch = if enabled {
                 mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    let o = &mut cx.default_global::<CaptureOptions>().0;
-                    let step = [&mut o.save, &mut o.copy, &mut o.upload, &mut o.copy_link, &mut o.open_editor];
-                    *step.into_iter().nth(i).unwrap() ^= true;
+                    settings::toggle(cx, STEP_SETTINGS[i]);
                 }))
             } else {
                 mini_switch_inert(("step", i), on).aria_label(name)
@@ -549,6 +688,13 @@ impl Render for CapturePage {
                     .children(step_rows),
             );
 
+        let delay = settings::int(cx, "captureDelayMs");
+        // lastCaptureRegion is "screen|x,y,w,h"; the row shows w×h and is dim while there is none.
+        let last_region = settings::text(cx, "lastCaptureRegion");
+        let region_size = (!last_region.is_empty()).then(|| {
+            let g: Vec<&str> = last_region.split('|').nth(1).unwrap_or("").split(',').collect();
+            if g.len() == 4 { format!("{}×{}", g[2], g[3]) } else { String::new() }
+        });
         let capture = inspector_section(COMPACT, false)
             .child(section_label("Capture"))
             .child(labeled(
@@ -556,17 +702,26 @@ impl Render for CapturePage {
                 segmented(
                     "delay",
                     &["Off", "3 s", "5 s", "10 s"],
-                    DELAYS.iter().position(|&d| d == options.delay_secs),
-                    cx.listener(|_, ix: &usize, _, cx| cx.default_global::<CaptureOptions>().0.delay_secs = DELAYS[*ix]),
+                    // CapturePage.qml: up to the 200 ms default is "Off", another value lights nothing.
+                    if delay <= 200 { Some(0) } else { DELAYS.iter().position(|&d| d == delay) },
+                    cx.listener(move |_, ix: &usize, _, cx| {
+                        if *ix > 0 {
+                            settings::set(cx, "captureDelayMs", DELAYS[*ix]);
+                        } else if delay > 200 {
+                            settings::set(cx, "captureDelayMs", 200);
+                        }
+                    }),
                 )
                 .aria_label("Delay"),
             ))
             .child(inspector_row(
                 "Include mouse cursor",
                 "",
-                mini_switch("cursor", options.cursor).aria_label("Include mouse cursor").on_click(cx.listener(
-                    |_, _: &ClickEvent, _, cx| cx.default_global::<CaptureOptions>().0.cursor ^= true,
-                )),
+                mini_switch("cursor", settings::flag(cx, "includeCursor")).aria_label("Include mouse cursor").on_click(
+                    cx.listener(|_, _: &ClickEvent, _, cx| {
+                        settings::toggle(cx, "includeCursor");
+                    }),
+                ),
             ))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
@@ -583,18 +738,21 @@ impl Render for CapturePage {
                     .border_1()
                     .border_color(alpha(ACCENT, 0.12))
                     .map(|d| {
-                        if options.last_region.is_none() {
+                        if region_size.is_none() {
                             return d.opacity(0.5);
                         }
+                        // The same door the tray's "Re-capture last region" uses.
                         d.cursor_pointer()
                             .hover(|s| s.bg(rgb(SURFACE_TOP)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.shoot(Shot::Last, window, cx)))
+                            .on_click(|_: &ClickEvent, _, cx| unisic_shell::dispatch(Action::Recapture, cx))
                     })
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
-                    .child(field_label("Repeat last region").min_w_0().truncate()),
+                    .child(field_label("Repeat last region").flex_1().min_w_0().truncate())
+                    .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
-        let (name, kind) = (DESTINATIONS[self.destination], DESTINATION_KINDS[self.destination]);
+        let destination = settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"));
+        let (name, kind) = (DESTINATIONS[destination], DESTINATION_KINDS[destination]);
         let upload = inspector_section(COMPACT, false)
             .child(
                 div()
@@ -606,7 +764,7 @@ impl Render for CapturePage {
             )
             .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                combo_box("destination", DESTINATIONS, self.destination)
+                combo_box("destination", DESTINATIONS, destination)
                     .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
@@ -639,7 +797,9 @@ impl Render for CapturePage {
                             )
                             .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
                     })
-                    .on_select(assign(cx, |s| &mut s.destination))
+                    .on_select(|&ix: &usize, _, cx| {
+                        settings::set(cx, "activeDestination", DESTINATIONS[ix]);
+                    })
                     .w_full()
                     .h(px(48.))
                     .p_0()
@@ -718,7 +878,7 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
                 txt(11.)
                     .font_family(FONT_MONO)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY })
+                    .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() })
                     .child(n.to_string()),
             )
         })

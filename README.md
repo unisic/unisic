@@ -5,10 +5,11 @@ An experimental rewrite of [Unisic](https://github.com/unisic/unisic) in Rust on
 the product; this is a port in progress that copies its interface 1:1 and is replacing
 its subsystems one at a time.
 
-**State today:** all seven pages are drawn, and screenshots work (full screen, active
-window, region with annotation tools, scrolling capture on KDE) with a capture history.
-Everything else on the pages is a faithful skeleton: the controls are there and respond, but recording, the editor, uploads, global
-hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
+**State today:** all seven pages are drawn, screenshots work (full screen, active
+window, region with annotation tools, scrolling capture on KDE) with a capture history,
+and the screen can be recorded to MP4, WebM or GIF without sound (screen, region, window; KDE checked).
+Everything else on the pages is a faithful skeleton: the controls are there and respond, but the editor, uploads, global
+hotkeys are not behind them yet. Settings and themes are persisted. Do not use it in place of Unisic.
 
 ## Build and run
 
@@ -21,10 +22,14 @@ cargo test --workspace
 Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
 [unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
 `Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
-`Cargo.toml`; cargo fetches it. No system libraries beyond what GPUI itself
-links (Wayland/X11, Vulkan, fontconfig); in particular no Qt, PipeWire, Tesseract or
-ffmpeg libraries. Two programs are used when present: `ffmpeg` to write a still as GIF,
-`zip` for the History page's ZIP export; `wl-copy` is the clipboard fallback.
+`Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
+fontconfig) the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,
+`clang`; the `pipewire` crate generates its bindings), for recording. No Qt and no
+Tesseract. Recording runs the `ffmpeg` program from `PATH` (6.0 or newer, with
+libx264 or another H.264 encoder for MP4 and libvpx-vp9 for WebM); it is not linked,
+and without it only recording is unavailable. Two more programs are used when present: `zip` for the
+History page's ZIP export and `wl-copy` as the clipboard fallback; `ffmpeg` also writes a
+still as GIF.
 
 ```sh
 unisic-gpui --fullscreen --output shot.png
@@ -36,6 +41,20 @@ unisic-gpui --screen DP-1 --output shot      --format webp
 ```
 
 Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
+
+```sh
+unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
+unisic-gpui --record --region --output clip.webm --duration 10
+unisic-gpui --gif --area 100,100,640,360 --output clip.gif --fps 15 --quality 2
+unisic-gpui --record --window --output clip.mp4 --cursor --source kwin-cast
+```
+
+`--record` takes the format from the path (`.mp4`, `.webm`). A recording ends after
+`--duration` seconds, at the duration limit (30 s for a GIF unless `--duration` says
+otherwise) or on Ctrl+C / SIGTERM; the file is finished in each case. `--source` picks
+the frame source: `kwin-cast` (KWin's own screencast over PipeWire, no dialog),
+`kwin-shot` (repeated KWin stills), `portal` (ScreenCast portal, shows the share
+dialog) or `auto`, which tries them in that order.
 
 Captures from the tiles go to `~/Pictures/Unisic-gpui`, the history to
 `~/.local/share/app.unisic.UnisicGpui/` (`history.json` + `thumbs/`). Both are separate
@@ -49,7 +68,11 @@ crates/unisic-kit       theme tokens and the shared controls (the QML kit's coun
 crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui dependency
 crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
                         dependency; the same rasterizer draws the preview and the file
+crates/unisic-settings  every setting, its file, import/export and the theme palettes, no
+                        gpui dependency
 crates/unisic-history   history list + thumbnails, no gpui dependency
+crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
+                        one `dispatch` that tiles, tray, hotkeys and a second launch share
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
 ```
@@ -71,13 +94,17 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossless only) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, delay, pointer in the shot, repeat last region, one-monitor scope. Editor and upload are hooks with nothing behind them; the card's link, QR, OCR, trim and upload progress wait for those |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | the same page: search, kind and Starred/Uploaded filters, selection (click, Shift, Ctrl, keyboard), stars, copy, copy as path/Markdown/HTML, open, floating preview, convert, ZIP export (the `zip` program), drag-out, trash with confirmations, follows captures made by another process. Upload, QR, OCR, print, edit and trim are drawn disabled until their ports exist; nothing records GIFs or video yet, so those entries only come from the store's API |
-| Settings | persisted, export/import | controls drawn, nothing persisted |
-| Recording, GIF, clips | yes | pages only |
+| Settings | persisted, export/import | persisted in one JSON file, export/import (also `--export-settings`, `--import-settings`); the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
+| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
+| Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
-| Uploads, link shortener | yes | page only |
-| Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
+| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
+| Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
+| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run). Without either, the desktop shortcut stores: COSMIC and labwc files, gsettings for GNOME and Cinnamon, xfconf for Xfce, pasted commands elsewhere (the gsettings and xfconf calls are pinned by tests, never run on a real desktop). Entries carry `unisic-gpui`, so the C++ app's stay untouched; the C++ app, matching on `unisic`, removes ours when it installs its own. No X11 or Windows grabs. The original's default chords are in the code but never registered by themselves: the C++ app owns them on a shared desktop. Bindings live in `hotkeys.json` |
+| Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu and the same rules for what shows (recording, replay, last region, a submenu of screens once something reports them); no menu icons, icon choice or recording badge. Autostart file `app.unisic.UnisicGpui.desktop`. Linux only. Stored in `shell.json` |
+| Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is stored in `shell.json` for the settings to pick up; no live card preview. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
-| Themes | nine palettes, system bridge, community themes | the default palette only |
+| Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the system theme reads KDE's kdeglobals only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
 | Packaging, self-update | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
 
@@ -100,7 +127,12 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 ## Where it is worse
 
 - **It does a fraction of the job.** See the table: of the capture, annotate, share and
-  record workflow, only "capture, annotate on the overlay and save" exists.
+  record workflow, only "capture, annotate on the overlay and save" and silent
+  recording exist.
+- **Recording is checked on KDE only.** The KWin screencast and KWin stills were run;
+  the portal path (every other desktop) is written but its share dialog was never
+  answered, so it has never produced a frame. Recordings have no sound. A window that
+  is resized ends its recording. Windows has no frame source.
 - **It depends on a fork of GPUI.** One commit on top of 0.3.0 today, but it is ours to
   rebase whenever GPUI moves.
 - **Barely tested in use.** Verified on one machine, KDE Plasma on Wayland, mostly by
@@ -111,14 +143,14 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   all unverified. The C++ app has years of bug reports behind each of those.
 - **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
   missing: no four-way move cursor, a window cannot hide itself on Wayland, colour
-  emoji draw blank, no native file dialogs or tray, no input-method support checked,
+  emoji draw blank, no native file dialogs, a hand-written tray, no input-method support checked,
   no accessibility tree comparable to Qt's AT-SPI bridge.
 - **Size and memory are not measured against the C++ app.** Only a debug build exists
   (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
   shared with the rest of a KDE desktop while GPUI is linked into the binary, so do not
   assume this side wins until a release build has been compared.
-- **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
-  rather than by grapheme, the Settings search field is static, the Window tile
+- **Known defects:** Backspace deletes by `char`
+  rather than by grapheme, the Window tile
   captures the app's own window outside KWin (on KWin it takes the window that was
   active before ours), emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame, a control
@@ -137,13 +169,44 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 `tool [#rrggbb] [width] x,y x,y; ...`), `UNISIC_GPUI_REGION_PLAIN` (save without the
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
-capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
-captures and the history at other folders), `UNISIC_GPUI_OPTIONS="key=value;..."` (the
+capture by itself), `UNISIC_GPUI_EDITOR=<file>|WxH` (only an editor window, on a file or
+on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay's strokes
+in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
+`layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
+grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
+(quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
+files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+`UNISIC_GPUI_OPTIONS="key=value;..."` (the
 after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region`, ...),
 `UNISIC_GPUI_SHOOT=fullscreen|window|region|last|monitor` (take that shot at start),
 `UNISIC_GPUI_CARD=window|<action>` (the capture card in an ordinary window, or one of
 its actions run by itself), `UNISIC_GPUI_HISTORY="select=0,2;star;menu=1;..."` (what a
-pointer or the keyboard would do on the History page, one step every half second).
+pointer or the keyboard would do on the History page, one step every half second),
+`UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+captures and the history at other folders; recording keeps its temporary files under
+`UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
+(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>`
+(what the Servers buttons do), `UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold]` (drag a
+server to a slot and drop it, or keep it in hand), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
+does not go to this machine's loopback),
+`UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
+(the Record page starts that recording when it opens; with `region`, set
+`UNISIC_GPUI_REGION` too) and `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
+records that process's biggest window, not the active one).
+
+A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
+instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray` overrides
+that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
+`UNISIC_GPUI_HOTKEYS=portal` forces the portal backend and `=none` plays a desktop with no
+backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_HOME`),
+`UNISIC_GPUI_PANE=hotkeys:end` opens a settings pane scrolled to its end,
+`UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
+(an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]`
+opens that dialog and `UNISIC_GPUI_DIALOG=first-run` runs the first-run check, which a dev
+run otherwise skips. `UNISIC_GPUI_CONFIG` is the folder that holds `settings.json` and
+`themes/` (by default `~/.config/unisic-gpui`), `UNISIC_GPUI_VIDEOS` the default recordings
+folder, and `UNISIC_GPUI_SET="name=value;name=value"` changes settings at start by their
+original names, e.g. `themeName=light;imageQuality=80`.
 
 ## License
 

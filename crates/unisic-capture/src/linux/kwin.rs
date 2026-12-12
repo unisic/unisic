@@ -94,8 +94,8 @@ callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Window", id);
 }
 
 /// One rectangle of the desktop in logical coordinates, at native resolution.
-pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4]) -> Result<Image, String> {
-    shoot(false, |options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
+pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4], cursor: bool) -> Result<Image, String> {
+    shoot(cursor, |options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
 }
 
 const DEST: Option<&str> = Some("org.kde.KWin");

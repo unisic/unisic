@@ -85,6 +85,15 @@ pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
     Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
 }
 
+/// Name and logical size of each connected screen, for a menu of them. Empty where
+/// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
+pub fn screens() -> Vec<(String, u32, u32)> {
+    #[cfg(target_os = "linux")]
+    return linux::screens();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
 /// Every monitor at once, each in its own image at its native resolution where the
 /// backend allows. Never asks through a dialog.
 pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
@@ -105,6 +114,11 @@ impl AreaGrabber {
     /// the native resolution.
     pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
         self.0.grab(rect)
+    }
+
+    /// The same with the pointer drawn in, for a recording's frames.
+    pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
+        self.0.grab_with_cursor(rect)
     }
 }
 

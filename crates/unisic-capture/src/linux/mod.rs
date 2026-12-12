@@ -171,7 +171,11 @@ impl Area {
     }
 
     pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
-        kwin::capture_area(&self.0, rect)
+        kwin::capture_area(&self.0, rect, false)
+    }
+
+    pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
+        kwin::capture_area(&self.0, rect, true)
     }
 }
 
@@ -313,4 +317,9 @@ mod tests {
         assert_eq!(monitors.len(), 1);
         assert_eq!((monitors[0].geometry, monitors[0].image.dimensions()), ([0, 0, 30, 20], (30, 20)));
     }
+}
+
+pub fn screens() -> Vec<(String, u32, u32)> {
+    let outputs = screencopy::outputs().unwrap_or_default();
+    outputs.into_iter().filter(|(name, _)| !name.is_empty()).map(|(name, [_, _, w, h])| (name, w.max(0) as u32, h.max(0) as u32)).collect()
 }

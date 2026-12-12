@@ -51,6 +51,10 @@ impl Area {
     pub fn grab(&self, _: [i32; 4]) -> Result<Image, String> {
         Err("scrolling capture is not supported on Windows yet".into())
     }
+
+    pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
+        self.grab(rect)
+    }
 }
 
 pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {

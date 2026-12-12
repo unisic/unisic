@@ -6,3 +6,9 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-annotate = { path = "../unisic-annotate" }
+unisic-tools = { path = "../unisic-tools" }
+unisic-capture = { path = "../unisic-capture" }
+unisic-history = { path = "../unisic-history" }
+# The codecs gpui already builds, for the files the editor opens and saves.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }

@@ -173,7 +173,7 @@ impl Render for Preview {
             .when(self.actions, |d| d.child(div().ml(px(4.)).child(actions)))
             .child(div().flex_1())
             .child(
-                own_press(slider("opacity", ratio).w(px(110.)).aria_label("Preview opacity")).on_mouse_down(
+                own_press(div().id("opacity-box").aria_label("Preview opacity").child(slider("opacity", ratio).w(px(110.)))).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();

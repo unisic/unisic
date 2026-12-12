@@ -2,7 +2,7 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use crate::{CaptureOptions, options};
+use crate::options;
 use gpui::{AppContext, ClipboardItem, Entity};
 use std::{
     path::{Path, PathBuf},
@@ -115,7 +115,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
             cx.notify();
             // %i% counts the captures saved under it.
             if options.template.contains("%i%") {
-                cx.default_global::<CaptureOptions>().0.counter += 1;
+                unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
             }
         }
         copy_fallback(png, cx);

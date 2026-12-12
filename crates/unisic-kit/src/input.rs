@@ -12,7 +12,7 @@ use gpui::{
     InteractiveElement, Interactivity, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, RenderOnce, ShapedLine, SharedString, Stateful, StatefulInteractiveElement, Style,
     StyleRefinement, Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
-    prelude::*, px, quad, relative, rgb, size,
+    prelude::*, px, quad, relative, size,
 };
 use std::{ops::Range, rc::Rc, time::Instant};
 
@@ -625,6 +625,7 @@ pub struct TextField {
     input: Option<Entity<TextInput>>,
     header: bool,
     escape_clears: bool,
+    autofocus: bool,
     on_change: Option<OnChange>,
 }
 
@@ -647,6 +648,7 @@ pub fn text_field(
         input: None,
         header: false,
         escape_clears: false,
+        autofocus: false,
         on_change: None,
     }
 }
@@ -684,6 +686,12 @@ impl TextField {
         self
     }
 
+    /// QML's forceFocus on open: the field takes the keyboard when it is first drawn.
+    pub fn autofocus(mut self) -> Self {
+        self.autofocus = true;
+        self
+    }
+
     /// Called with the whole text after every edit.
     pub fn on_change(mut self, f: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
@@ -715,8 +723,14 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, on_change } = self;
-        let input = input.unwrap_or_else(|| window.use_keyed_state(id.clone(), cx, |_, cx| TextInput::new(&id, &value, cx)));
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, on_change } = self;
+        let input = input.unwrap_or_else(|| {
+            window.use_keyed_state(id.clone(), cx, |_, cx| {
+                let mut input = TextInput::new(&id, &value, cx);
+                input.dev_focus |= autofocus;
+                input
+            })
+        });
         let focus = input.read(cx).focus.clone();
         let focused = focus.is_focused(window);
         // QML's activeFocus drops while the window is inactive; gpui's focus stays.

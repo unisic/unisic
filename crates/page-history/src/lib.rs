@@ -30,38 +30,41 @@ use unisic_kit::{
 type Capture = unisic_history::Entry;
 
 /// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
-/// changes, so a capture the command line took shows without a restart.
+/// is written, so a capture the command line took shows without a restart. Between
+/// writes nothing runs: a thread sleeps in the store's watch.
 pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
-    cx.spawn(async move |cx| {
-        let mut seen = None;
-        loop {
-            let loaded = cx
-                .background_spawn(async move {
-                    let store = unisic_history::Store::default_location()?;
-                    // The time first: a write between the two is then picked up next round.
-                    let at = store.modified();
-                    if at == seen {
-                        return Ok(None);
+    let (loaded, lists) = async_channel::unbounded();
+    std::thread::spawn(move || {
+        let run = || -> std::io::Result<()> {
+            let store = unisic_history::Store::default_location()?;
+            let watch = store.watch()?;
+            let mut seen = None;
+            loop {
+                // The time first: a write between the two is then picked up next round.
+                let at = store.modified();
+                if at != seen || seen.is_none() {
+                    // load() tidies the file, which wakes the watch once more; the time says it is ours.
+                    let list = store.load()?;
+                    seen = store.modified();
+                    if loaded.send_blocking(list).is_err() {
+                        return Ok(());
                     }
-                    // load() tidies the file, which moves the time once more.
-                    store.load().map(|list| Some((list, at)))
-                })
-                .await;
-            match loaded {
-                Ok(Some((list, at))) => {
-                    seen = at;
-                    history.update(cx, |shown, cx| {
-                        if *shown != list {
-                            *shown = list;
-                            cx.notify();
-                        }
-                    });
                 }
-                Ok(None) => {}
-                Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+                watch.wait()?;
             }
-            // shortcut: one stat a second, a file watcher if that ever shows in a profile.
-            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        };
+        if let Err(e) = run() {
+            eprintln!("unisic-gpui: capture history: {e}");
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(list) = lists.recv().await {
+            history.update(cx, |shown, cx| {
+                if *shown != list {
+                    *shown = list;
+                    cx.notify();
+                }
+            });
         }
     })
     .detach();
@@ -1349,7 +1352,7 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
         .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
-        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY }))
+        .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() }))
         .child(label)
 }
 

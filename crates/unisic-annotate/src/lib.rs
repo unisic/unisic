@@ -26,6 +26,8 @@ pub const SIZE: f32 = 22.;
 pub const FILL_ALPHA: u8 = 60;
 /// A step marker released closer than this to its press is a click.
 pub const STEP_DRAG: f32 = 4.;
+/// How far above its top edge a selected mark's rotation grip sits, in screen pixels.
+pub const GRIP_DISTANCE: f32 = 24.;
 /// Undo depth (pushUndo).
 const HISTORY: usize = 100;
 
@@ -59,6 +61,41 @@ pub enum Shape {
     Text { at: Point, text: String },
     /// A bubble with a tail off its bottom left, its words wrapped and centred inside.
     Callout { a: Point, b: Point, text: String },
+    /// A picture pasted or inserted over the image, scaled into the box.
+    Image { a: Point, b: Point, picture: std::sync::Arc<Picture> },
+}
+
+/// An inserted picture's pixels, premultiplied as tiny-skia draws them.
+#[derive(PartialEq)]
+pub struct Picture {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
+impl Picture {
+    /// From straight-alpha RGBA; None when `rgba` is not `width` x `height` pixels.
+    pub fn new(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Picture> {
+        if width == 0 || height == 0 || rgba.len() != width as usize * height as usize * 4 {
+            return None;
+        }
+        raster::premultiply(&mut rgba);
+        Some(Picture { width, height, data: rgba })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub(crate) fn data(&self) -> &[u8] {
+        &self.data
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Picture({} x {})", self.width, self.height)
+    }
 }
 
 /// What Shift does to a drag.
@@ -75,7 +112,7 @@ impl Shape {
     fn snap(&self) -> Snap {
         match self {
             Shape::Line(..) | Shape::Arrow(..) | Shape::Measure { .. } => Snap::Angle,
-            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Callout { .. } => Snap::Square,
+            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Callout { .. } | Shape::Image { .. } => Snap::Square,
             _ => Snap::Grid,
         }
     }
@@ -85,7 +122,7 @@ impl Shape {
         match self {
             Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => Some((a, b)),
             Shape::Blur(a, b) | Shape::Pixelate(a, b) | Shape::Spotlight { a, b, .. } | Shape::Magnify { a, b, .. } => Some((a, b)),
-            Shape::Callout { a, b, .. } | Shape::Measure { a, b, .. } | Shape::Erase(a, b) => Some((a, b)),
+            Shape::Callout { a, b, .. } | Shape::Measure { a, b, .. } | Shape::Erase(a, b) | Shape::Image { a, b, .. } => Some((a, b)),
             _ => None,
         }
     }
@@ -121,6 +158,9 @@ pub struct Item {
     pub fill: bool,
     /// An arrow's head.
     pub head: Head,
+    /// Degrees clockwise about the middle of its box. Only what `can_rotate` accepts holds
+    /// one: the effect marks sample the image through an axis-aligned box.
+    pub angle: f32,
 }
 
 /// The keys held during a drag: Shift constrains, Alt draws from the centre.
@@ -154,7 +194,50 @@ pub fn constrain(snap: Snap, origin: Point, p: Point) -> Point {
 
 impl Item {
     pub fn new(shape: Shape, color: Color, width: f32) -> Item {
-        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled }
+        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, angle: 0. }
+    }
+
+    pub fn can_rotate(&self) -> bool {
+        matches!(self.shape, Shape::Rect(..) | Shape::Ellipse(..) | Shape::Callout { .. } | Shape::Image { .. })
+    }
+
+    pub fn center(&self) -> Point {
+        let [l, t, r, b] = self.bounds();
+        [(l + r) / 2., (t + b) / 2.]
+    }
+
+    /// `p` turned by the mark's angle about its middle (`back`: the other way, into the
+    /// space where its box is axis-aligned).
+    pub fn turned(&self, p: Point, back: bool) -> Point {
+        if self.angle == 0. {
+            return p;
+        }
+        let (c, (sin, cos)) = (self.center(), (if back { -self.angle } else { self.angle }).to_radians().sin_cos());
+        let d = [p[0] - c[0], p[1] - c[1]];
+        [c[0] + d[0] * cos - d[1] * sin, c[1] + d[0] * sin + d[1] * cos]
+    }
+
+    /// The corners of its box as they stand on the image, clockwise from the top left.
+    pub fn outline(&self) -> [Point; 4] {
+        let [l, t, r, b] = self.bounds();
+        [[l, t], [r, t], [r, b], [l, b]].map(|p| self.turned(p, false))
+    }
+
+    /// Where the rotation grip sits: `distance` above the middle of the top edge.
+    pub fn grip(&self, distance: f32) -> Option<Point> {
+        let [l, t, r, _] = self.bounds();
+        self.can_rotate().then(|| self.turned([(l + r) / 2., t - distance], false))
+    }
+
+    /// Turns the mark so its grip points at `p`; `snap` keeps to steps of 15 degrees.
+    pub fn rotate_to(&mut self, p: Point, snap: bool) {
+        if !self.can_rotate() {
+            return;
+        }
+        let c = self.center();
+        // The grip is straight up at 0 degrees.
+        let angle = (p[0] - c[0]).atan2(c[1] - p[1]).to_degrees();
+        self.angle = if snap { (angle / 15.).round() * 15. } else { angle } % 360.;
     }
 
     /// Moves the end of a drag that began at `start` to `p`. A stroke keeps samples at
@@ -226,6 +309,7 @@ impl Item {
     /// annotAt for one mark: a stroke or an outline is hit near its ink, anything solid
     /// anywhere inside.
     pub fn hit(&self, p: Point) -> bool {
+        let p = self.turned(p, true);
         let tol = (self.width / 2. + 3.).max(6.);
         let near = |a: Point, b: Point| {
             let (d, len2) = ([b[0] - a[0], b[1] - a[1]], dist(a, b).powi(2));
@@ -258,7 +342,7 @@ impl Item {
         let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
         match self.shape.clone().corners_mut() {
             Some((a, b)) if self.is_line() => vec![*a, *b],
-            Some(_) => vec![[l, t], [cx, t], [r, t], [l, cy], [r, cy], [l, b], [cx, b], [r, b]],
+            Some(_) => [[l, t], [cx, t], [r, t], [l, cy], [r, cy], [l, b], [cx, b], [r, b]].map(|p| self.turned(p, false)).to_vec(),
             None => Vec::new(),
         }
     }
@@ -272,6 +356,16 @@ impl Item {
 
     /// Moves handle `handle` of `handles` to `p`.
     pub fn resize(&mut self, handle: usize, p: Point) {
+        if self.angle != 0. && handle < 8 {
+            // In the mark's own space, then moved back so the handle across from the
+            // dragged one stays where it was: the new box turns about a new middle.
+            let (fixed, p) = (self.handles()[7 - handle], self.turned(p, true));
+            let angle = std::mem::take(&mut self.angle);
+            self.resize(handle, p);
+            self.angle = angle;
+            let now = self.handles()[7 - handle];
+            return self.move_by([fixed[0] - now[0], fixed[1] - now[1]]);
+        }
         let (line, [mut l, mut t, mut r, mut b]) = (self.is_line(), self.bounds());
         let Some((a, c)) = self.shape.corners_mut() else { return };
         if line {
@@ -324,16 +418,46 @@ impl Item {
 }
 
 /// The items and their undo and redo stacks. A snapshot keeps the step counter, so undoing
-/// a marker hands its number to the next one.
+/// a marker hands its number to the next one, and the base: whatever the items lie on (the
+/// editor's picture, nothing on the overlay), so a crop is one more step of the same history.
 #[derive(Default)]
-pub struct Annotations {
+pub struct Annotations<B = ()> {
     items: Vec<Item>,
     steps: u32,
-    undo: Vec<(Vec<Item>, u32)>,
-    redo: Vec<(Vec<Item>, u32)>,
+    base: B,
+    undo: Vec<(Vec<Item>, u32, B)>,
+    redo: Vec<(Vec<Item>, u32, B)>,
+    /// Counts every undo step taken, undone or redone: what "edited since the save" compares.
+    changes: u64,
 }
 
-impl Annotations {
+impl<B: Clone> Annotations<B> {
+    pub fn on(base: B) -> Self {
+        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), changes: 0 }
+    }
+
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    pub fn base(&self) -> &B {
+        &self.base
+    }
+
+    /// A new base with the items that go on it, as one undo step.
+    pub fn rebase(&mut self, base: B, items: Vec<Item>) {
+        self.push_undo();
+        (self.base, self.items) = (base, items);
+    }
+
+    /// Every mark to change in place, as one undo step when `undoable`.
+    pub fn edit_all(&mut self, undoable: bool) -> &mut Vec<Item> {
+        if undoable {
+            self.push_undo();
+        }
+        &mut self.items
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.items
     }
@@ -390,15 +514,17 @@ impl Annotations {
 
     pub fn undo(&mut self) -> bool {
         let Some(s) = self.undo.pop() else { return false };
-        self.redo.push((std::mem::take(&mut self.items), self.steps));
-        (self.items, self.steps) = s;
+        self.changes += 1;
+        self.redo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
+        (self.items, self.steps, self.base) = s;
         true
     }
 
     pub fn redo(&mut self) -> bool {
         let Some(s) = self.redo.pop() else { return false };
-        self.undo.push((std::mem::take(&mut self.items), self.steps));
-        (self.items, self.steps) = s;
+        self.changes += 1;
+        self.undo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
+        (self.items, self.steps, self.base) = s;
         true
     }
 
@@ -414,8 +540,9 @@ impl Annotations {
         if self.undo.len() == HISTORY {
             self.undo.remove(0);
         }
-        self.undo.push((self.items.clone(), self.steps));
+        self.undo.push((self.items.clone(), self.steps, self.base.clone()));
         self.redo.clear();
+        self.changes += 1;
     }
 }
 
@@ -485,7 +612,7 @@ mod tests {
         assert!(step.hit([60., 60.]) && !step.hit([68., 68.]) && !step.hit([150., 50.]));
         assert!(Item::new(Shape::Blur([0., 0.], [40., 40.]), DEFAULT_COLOR, 2.).hit([20., 20.]));
 
-        let mut marks = Annotations::default();
+        let mut marks = <Annotations>::default();
         marks.add(Item::new(Shape::Blur([0., 0.], [100., 100.]), DEFAULT_COLOR, 2.));
         marks.add(line([0., 50.], [100., 50.]));
         assert_eq!((marks.hit([50., 52.]), marks.hit([50., 80.]), marks.hit([150., 80.])), (Some(1), Some(0), None));
@@ -521,8 +648,39 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_box_is_hit_resized_and_gripped_where_it_stands() {
+        let mut r = Item::new(Shape::Rect([0., 40.], [100., 60.]), DEFAULT_COLOR, 4.);
+        r.fill = true;
+        assert_eq!(r.grip(24.), Some([50., 16.]));
+        r.rotate_to([100., 50.], false);
+        assert_eq!(r.angle, 90.);
+        // A quarter turn: the wide box now stands tall about its middle (50, 50).
+        assert!(r.hit([50., 5.]) && !r.hit([5., 50.]));
+        let near = |a: Point, b: Point| dist(a, b) < 1e-3;
+        assert!(near(r.outline()[0], [60., 0.]) && near(r.handles()[7], [40., 100.]) && near(r.grip(24.).unwrap(), [84., 50.]));
+        // Its bottom-right handle pulled down: the top-left one across from it stays put.
+        r.resize(7, [40., 140.]);
+        assert!(near(r.handles()[0], [60., 0.]) && near(r.handles()[7], [40., 140.]), "{:?}", r.handles());
+        r.rotate_to([57., 0.], true);
+        assert_eq!(r.angle, 0., "snapped to 15 degree steps");
+        let mut pen = Item::new(Shape::Pen(vec![[0., 0.], [9., 9.]]), DEFAULT_COLOR, 2.);
+        pen.rotate_to([50., 0.], false);
+        assert!(pen.angle == 0. && pen.grip(24.).is_none());
+    }
+
+    #[test]
+    fn rebase_is_an_undo_step_with_its_base() {
+        let mut a = Annotations::on(1u8);
+        a.add(line([0., 0.], [10., 10.]));
+        a.rebase(2, Vec::new());
+        assert!(*a.base() == 2 && a.is_empty());
+        assert!(a.undo() && *a.base() == 1 && a.items().len() == 1);
+        assert!(a.redo() && *a.base() == 2 && a.is_empty());
+    }
+
+    #[test]
     fn a_drag_and_a_delete_are_one_undo_step_each() {
-        let mut marks = Annotations::default();
+        let mut marks = <Annotations>::default();
         marks.add(line([0., 0.], [10., 10.]));
         marks.add(line([20., 0.], [30., 10.]));
         for (i, dx) in [5., 9.].into_iter().enumerate() {
@@ -546,7 +704,7 @@ mod tests {
 
     #[test]
     fn undo_redo_keep_step_numbers() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add_step([10., 10.], DEFAULT_COLOR);
         a.add_step([20., 10.], DEFAULT_COLOR);
         assert!(a.undo());
@@ -570,7 +728,7 @@ mod tests {
 
     #[test]
     fn dragged_step_keeps_its_source_and_a_click_does_not() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add(step([10., 10.], [12., 12.]));
         a.add(step([10., 10.], [90., 40.]));
         assert_eq!(a.items()[0].shape, Shape::Step { at: [10., 10.], n: 1, source: None });
@@ -593,7 +751,7 @@ mod tests {
 
     #[test]
     fn tiny_drags_are_dropped() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         assert!(!a.add(line([5., 5.], [6., 7.])));
         assert!(a.add(line([5., 5.], [8., 7.])));
         assert!(!a.can_redo() && a.can_undo());
@@ -645,7 +803,7 @@ mod tests {
         assert_eq!(loupe([60., 40.], [100., 60.]).shape, Shape::Magnify { a: [40., 30.], b: [120., 70.], src: Some([60., 40., 100., 60.]) });
         // Pushed back inside, and never larger than the bounds.
         assert_eq!(loupe([10., 10.], [-20., 90.]).shape, Shape::Magnify { a: [0., 0.], b: [20., 100.], src: Some([0., 10., 10., 90.]) });
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         assert!(!a.add(loupe([50., 50.], [53., 80.])), "a source under 4 px is no loupe");
         assert!(a.add(loupe([50., 50.], [60., 80.])));
     }

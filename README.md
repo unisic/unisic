@@ -1,0 +1,123 @@
+# unisic-gpui
+
+An experimental rewrite of [Unisic](https://github.com/unisic/unisic) in Rust on
+[GPUI](https://www.gpui.rs), the UI framework of the Zed editor. The C++/Qt Quick app is
+the product; this is a port in progress that copies its interface 1:1 and is replacing
+its subsystems one at a time.
+
+**State today:** all seven pages are drawn, and screenshots work (full screen, active
+window, region) with a capture history. Everything else on the pages is a faithful
+skeleton: the controls are there and respond, but recording, the editor, uploads, global
+hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
+
+## Build and run
+
+```sh
+cargo build --workspace
+cargo run                       # the window
+cargo test --workspace
+```
+
+Needs a Rust toolchain with edition 2024. No system libraries beyond what GPUI itself
+links (Wayland/X11, Vulkan, fontconfig); in particular no Qt, PipeWire, Tesseract or
+ffmpeg.
+
+```sh
+unisic-gpui --fullscreen --output shot.png
+unisic-gpui --window     --output shot.png
+unisic-gpui --region     --output shot.png
+```
+
+Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region).
+
+Captures from the tiles go to `~/Pictures/Unisic-gpui`, the history to
+`~/.local/share/app.unisic.UnisicGpui/` (`history.json` + `thumbs/`). Both are separate
+from the real Unisic's folders on purpose, so the two can live side by side.
+
+## Layout
+
+```
+src/                    the shell: window chrome, navigation rail, header, CLI
+crates/unisic-kit       theme tokens and the shared controls (the QML kit's counterpart)
+crates/unisic-capture   screenshots, no gpui dependency
+crates/unisic-history   history list + thumbnails, no gpui dependency
+crates/page-*           one crate per page: capture, record, clips, edit, history,
+                        servers, settings
+```
+
+`MIGRATION.md` is the guide for moving page code onto the kit.
+
+## What differs from the C++ version
+
+| Area | C++ / Qt Quick | This port |
+|---|---|---|
+| Language, UI | C++20, Qt 6, QML | Rust, GPUI (GPU-rendered, no QML, no scripting layer) |
+| Build | CMake, about 20 system `-devel` packages | `cargo build`, crates only |
+| Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
+| Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
+| Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
+| X11 session | supported | not handled: capture goes through the portal or fails |
+| Region overlay | layer-shell, annotate before the shot | layer-shell, select only: no annotation tools, no magnifier, no window snapping |
+| After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
+| History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
+| Settings | persisted, export/import | controls drawn, nothing persisted |
+| Recording, GIF, clips, scrolling capture | yes | pages only |
+| Editor, OCR, QR, background removal | yes | page only |
+| Uploads, link shortener | yes | page only |
+| Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
+| Translations | eight languages | English only |
+| Themes | nine palettes, system bridge, community themes | the default palette only |
+| Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
+| Packaging, self-update | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
+
+## Where it is better
+
+- **One toolchain, no system `-devel` packages.** `cargo build` on a fresh machine is
+  the whole setup. The C++ build stops at configure until about twenty packages are
+  installed, and each one must be carried by every packaging recipe.
+- **No capture helper programs.** wlroots and niri capture does not depend on `grim`
+  being installed; the protocol is implemented in the crate.
+- **Capture and history are plain libraries.** `unisic-capture` and `unisic-history`
+  do not depend on the UI, so the CLI uses them without booting a window, and they are
+  unit-tested without a display.
+- **Ownership is checked by the compiler.** The class of bug `AGENTS.md` in the C++
+  repo spends a chapter on (parentless `QObject`s, dangling lambda captures, deleting
+  an object with queued events) cannot be written in safe Rust.
+- **One language.** No C++/QML boundary, no context properties, no metaobject strings
+  that only fail at run time.
+
+## Where it is worse
+
+- **It does a fraction of the job.** See the table: of the capture, annotate, share and
+  record workflow, only "capture and save" exists.
+- **Barely tested in use.** Verified on one machine, KDE Plasma on Wayland, mostly by
+  checking image sizes. Dragging a region with the mouse, the portal path after the
+  last refactor, GNOME, wlroots, niri, X11, Windows, fractional and mixed scales are
+  all unverified. The C++ app has years of bug reports behind each of those.
+- **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
+  missing: no four-way move cursor, a window cannot hide itself on Wayland, colour
+  emoji draw blank, no native file dialogs or tray, no input-method support checked,
+  no accessibility tree comparable to Qt's AT-SPI bridge.
+- **Size and memory are not measured against the C++ app.** Only a debug build exists
+  (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
+  shared with the rest of a KDE desktop while GPUI is linked into the binary, so do not
+  assume this side wins until a release build has been compared.
+- **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
+  rather than by grapheme, the Settings search field is static, the Window tile
+  captures the app's own window, a single monitor cannot be captured through the portal
+  or GNOME, a CLI capture shows in a running app only after a restart.
+- **A second codebase to keep in step.** Every change to the C++ app's interface has to
+  be copied here by hand until one of the two is retired.
+
+## Dev switches
+
+Environment variables for driving the app without input, used to verify changes:
+`UNISIC_GPUI_PAGE`, `UNISIC_GPUI_PANE`, `UNISIC_GPUI_OPEN`, `UNISIC_GPUI_FOCUS`,
+`UNISIC_GPUI_TYPE` (start on a page, pane, open flyout, focused field, typed text),
+`UNISIC_GPUI_REGION="x,y,w,h[@screen]"` and `UNISIC_GPUI_REGION_CANCEL=<ms>` (confirm or
+cancel a region with no pointer), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+captures and the history at other folders).
+
+## License
+
+GPLv3, as Unisic.

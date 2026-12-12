@@ -68,8 +68,6 @@ pub struct Options {
     pub video_quality_percent: u32,
     pub video_max_secs: u32,
     pub include_cursor: bool,
-    pub system_audio: bool,
-    pub microphone: bool,
 }
 
 impl Default for Options {
@@ -83,8 +81,6 @@ impl Default for Options {
             video_quality_percent: 50,
             video_max_secs: 0,
             include_cursor: false,
-            system_audio: false,
-            microphone: false,
         }
     }
 }

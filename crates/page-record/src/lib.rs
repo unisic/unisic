@@ -85,9 +85,6 @@ pub struct RecordPage {
     video_fps: usize,
     gif_fps: usize,
     cursor: bool,
-    system_audio: bool,
-    mic: bool,
-    tracks: bool,
     gif_quality: usize,
     gif_max: usize,
     video_quality: usize,
@@ -110,9 +107,6 @@ impl RecordPage {
             video_fps: 1,
             gif_fps: 0,
             cursor: false,
-            system_audio: false,
-            mic: false,
-            tracks: false,
             gif_quality: 2,
             gif_max: 4,
             video_quality: 2,
@@ -135,8 +129,6 @@ impl RecordPage {
             video_quality_percent: leading_number(VIDEO_QUALITY[self.video_quality]),
             video_max_secs: leading_number(VIDEO_MAX[self.video_max]),
             include_cursor: self.cursor,
-            system_audio: self.system_audio,
-            microphone: self.mic,
         }
     }
 
@@ -445,15 +437,12 @@ impl Render for RecordPage {
                     .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            more.child(Self::switch_row(
-                "system-audio",
-                "Record system audio",
-                "",
-                self.system_audio,
-                |s| &mut s.system_audio,
-                cx,
-            ))
-            .child(Self::switch_row("mic", "Record microphone", "", self.mic, |s| &mut s.mic, cx))
+            // shortcut: no audio is recorded yet, so its switches are off and disabled; wire them with the audio capture.
+            let off = |id: &'static str, label: &'static str, sub: &'static str| {
+                disabled(inspector_row(label, sub, mini_switch_inert(id, false).aria_label(label)), 0.5)
+            };
+            more.child(off("system-audio", "Record system audio", ""))
+            .child(off("mic", "Record microphone", ""))
             // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
             .child(labeled(
                 "Application audio only",
@@ -461,13 +450,10 @@ impl Render for RecordPage {
                     .text_color(TEXT_TERTIARY)
                     .child("No application is playing audio. Start playback and it appears here."),
             ))
-            .child(Self::switch_row(
+            .child(off(
                 "tracks",
                 "Separate audio tracks",
                 "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
-                self.tracks,
-                |s| &mut s.tracks,
-                cx,
             ))
             .child(inspector_row(
                 "Replay length",

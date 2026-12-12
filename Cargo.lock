@@ -5730,6 +5730,7 @@ dependencies = [
  "dirs",
  "gpui",
  "libc",
+ "regex",
  "resvg",
  "serde",
  "serde_json",

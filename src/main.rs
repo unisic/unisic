@@ -704,6 +704,7 @@ fn main() {
         .detach();
         cx.set_global(Main { history, window: None, opening: false });
         unisic_shell::run(cx, page_capture::ACTIONS, run_action);
+        unisic_shell::set_toast(|text, cx| page_edit::open::show_toast(text, cx), cx);
         match command {
             Command::Show => open_window(start, cx),
             // In the tray, or straight into the capture a flag asked for.

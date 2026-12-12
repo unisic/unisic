@@ -19,7 +19,7 @@ use unisic_kit::{
     theme::*,
 };
 use unisic_settings::{DEFS, Kind, Settings, themes};
-use unisic_shell::{Action, Shell, autostart, dialogs, hotkeys, tray};
+use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
 const TABS: [(&str, &str); 9] = [
     ("General", "line-sliders"),
@@ -69,12 +69,11 @@ enum Ctl {
     Keys(Action),
     // Przelacznik opcji powloki (unisic_shell::Options), nie lokalny.
     Shell(ShellOpt),
-    // Objasnienie zalezne od tego, czym pulpit wiaze skroty.
-    HotkeyNote,
+    // Naglowek skrotow (opis, przycisk, uwaga) i karta skrotow pulpitu: rysuje je powloka.
+    HotkeyHead,
+    Binder,
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
     Bare(&'static Ctl),
-    // Jak Bare, ale kontrolka przy prawej krawedzi (anchors.right).
-    End(&'static Ctl),
     // Rzad ColorDot 26 px; zaznaczony indeks.
     Dots(&'static [u32], usize),
     // Bez karty: wiersze w kolumnie z podanym odstepem.
@@ -316,14 +315,18 @@ fn mark(d: Div, _: String) -> Div {
 
 impl SettingsPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane.
-        let tab = std::env::var("UNISIC_GPUI_PANE")
-            .ok()
-            .and_then(|name| TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name))
-            .unwrap_or(0);
+        // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
+        // "hotkeys:end" opens it scrolled to its end, for a screenshot of what is down there.
+        let pane = std::env::var("UNISIC_GPUI_PANE").unwrap_or_default();
+        let (name, end) = pane.strip_suffix(":end").map_or((pane.as_str(), false), |name| (name, true));
+        let tab = TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0);
+        let scroll: [ScrollHandle; 9] = Default::default();
+        if end {
+            scroll[tab].scroll_to_bottom();
+        }
         Self {
             tab,
-            scroll: Default::default(),
+            scroll,
             pick: None,
             flipped: HashSet::new(),
             picked: HashMap::new(),
@@ -555,7 +558,7 @@ impl SettingsPage {
     fn rail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         // (child index in the pane, title): the untitled banner group is a pane child too.
         let titles: Vec<(usize, &'static str)> =
-            PANES[self.tab].iter().enumerate().filter(|(_, g)| !g.title.is_empty()).map(|(c, g)| (c, g.title)).collect();
+            PANES[self.tab].iter().enumerate().filter(|(_, g)| !g.title.is_empty() && shown(g, cx)).map(|(c, g)| (c, g.title)).collect();
         // Jedna grupa to nie lista: nie ma miedzy czym skakac.
         let sections = if titles.len() > 1 { titles } else { vec![] };
         let current = self.current_section(&sections);
@@ -581,6 +584,7 @@ impl SettingsPage {
 
     fn pane(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let tab = self.tab;
+        let groups: Vec<_> = PANES[tab].iter().enumerate().filter(|(_, grp)| shown(grp, cx)).collect();
         div()
             .id(("pane", tab))
             .flex_1()
@@ -594,7 +598,7 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_L))
             .pb(px(SPACING_XL))
-            .children(PANES[tab].iter().enumerate().map(|(g, grp)| self.group(tab, g, grp, cx)))
+            .children(groups.into_iter().map(|(g, grp)| self.group(tab, g, grp, cx)))
     }
 
     fn group(&self, tab: usize, g: usize, grp: &'static Group, cx: &mut Context<Self>) -> Div {
@@ -626,12 +630,11 @@ impl SettingsPage {
                     .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
                     .into_any_element();
             }
-            Ctl::Bare(c) | Ctl::End(c) => {
+            Ctl::Bare(c) => {
                 return div()
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .when(matches!(r.ctl, Ctl::End(_)), |d| d.justify_end())
                     .when(!r.label.is_empty(), |d| d.h(px(40.)))
                     .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
                     .when(!r.label.is_empty(), |d| {
@@ -653,15 +656,8 @@ impl SettingsPage {
             }
             Ctl::Tiles => return self.tray_tiles(key, cx).into_any_element(),
             Ctl::TrayMenu => return self.tray_menu(key, cx).into_any_element(),
-            Ctl::HotkeyNote => {
-                let how = match cx.try_global::<Shell>().map(|s| s.hotkeys.backend) {
-                    Some(hotkeys::Backend::KGlobalAccel) => "Registered through KDE global shortcuts (KGlobalAccel).",
-                    Some(hotkeys::Backend::Portal) => "Registered through the desktop's GlobalShortcuts portal, which may ask you to confirm them.",
-                    _ => "Global hotkeys are not available in this session, so nothing here is bound.",
-                };
-                let text = format!("{how} Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.");
-                return small_text(text, TEXT_TERTIARY.rgba()).into_any_element();
-            }
+            Ctl::HotkeyHead => return binder::head(cx).into_any_element(),
+            Ctl::Binder => return binder::card(cx).into_any_element(),
             Ctl::Labeled(options, at, w) => {
                 return div()
                     .flex()
@@ -775,7 +771,7 @@ impl SettingsPage {
                 |d, action| {
                     let keys = cx.try_global::<Shell>().map(|s| &s.hotkeys);
                     // Bez sposobu na skrot globalny wiersz zostaje, wylaczony.
-                    let on = on && keys.is_some_and(|k| k.backend != hotkeys::Backend::None);
+                    let on = on && (keys.is_some_and(|k| k.backend != hotkeys::Backend::None) || binder::auto(cx));
                     let list = keys.map_or("", |k| k.binding(action));
                     let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
@@ -1018,7 +1014,6 @@ impl SettingsPage {
                     })
                 })
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
-                .when(text == "Apply hotkeys", |b| b.on_click(|_, _, cx| cx.global::<Shell>().hotkeys.apply_all()))
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
@@ -1185,6 +1180,13 @@ impl Render for SettingsPage {
 
 // A group holds fewer rows than this, so the second control of a Pair takes a key no row has.
 const PAIR_SECOND: usize = 500;
+
+// Ostatnia grupa panelu Hotkeys jest tylko tam, gdzie pulpit nie da zwiazac skrotu.
+fn shown(g: &Group, cx: &gpui::App) -> bool {
+    g.title != NO_HOTKEYS || binder::unavailable(cx)
+}
+
+const NO_HOTKEYS: &str = "Global hotkeys unavailable on this desktop";
 
 fn key(tab: usize, g: usize, i: usize) -> usize {
     tab * 1_000_000 + g * 1_000 + i
@@ -2264,11 +2266,7 @@ const HOTKEYS: &[Group] = &[
     Group {
         title: "Global hotkeys",
         rows: &[
-            row("", "", "", Ctl::HotkeyNote),
-            row("", "", "", Ctl::End(&Ctl::Button("Apply hotkeys", "", Variant::Filled, 0.))),
-            note(
-                "Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.",
-            ),
+            row("", "", "", Ctl::HotkeyHead),
         ],
     },
     Group {
@@ -2391,6 +2389,7 @@ const HOTKEYS: &[Group] = &[
             row("line-window", "Window hotkey", "", TASK_PAIR).set(Bind::Ids("windowTask", TASK_IDS)),
         ],
     },
+    Group { title: NO_HOTKEYS, rows: &[row("", "", "", Ctl::Binder)] },
 ];
 
 // Listy combo z SettingsPage.qml (UComboBox model, UValueCombo values z suffix).

@@ -49,18 +49,22 @@ struct Session {
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
     drawing: drawing::Drawing,
-    /// Picking for a scrolling capture: confirm leaves where the selection is here.
-    spot: Option<Rc<Cell<Option<crate::scroll::Spot>>>>,
+    /// Where the selection was when the session ended in a scrolling capture.
+    spot: Rc<Cell<Option<crate::scroll::Spot>>>,
+    /// Picking for a scrolling capture: confirm starts it.
+    scroll: bool,
+    /// This desktop can take a scrolling capture, so the toolbar offers the switch.
+    scroll_ok: bool,
 }
 
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
 /// Closing `owner` (the window that asked) or any overlay cancels.
 pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
-    open_for(None, monitors, owner, cx, done)
+    open_for(false, monitors, owner, cx, done)
 }
 
 pub(crate) fn open_for(
-    spot: Option<Rc<Cell<Option<crate::scroll::Spot>>>>,
+    scroll: bool,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
@@ -77,6 +81,21 @@ pub(crate) fn open_for(
             Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection, marks: Default::default() }
         })
         .collect();
+    let spot = Rc::new(Cell::new(None));
+    let taken = spot.clone();
+    let done = move |picked: Picked, cx: &mut App| match (picked, taken.take()) {
+        (Ok(_), Some(spot)) => {
+            // A shot that switched to scrolling: the asking window is back on screen by
+            // now and may lie over the region, so it stays down until the capture ends.
+            let owner = owner.filter(|_| !scroll);
+            isolate(owner, true, cx);
+            crate::scroll::start(spot, cx, move |picked, cx| {
+                isolate(owner, false, cx);
+                done(picked, cx)
+            })
+        }
+        (picked, _) => done(picked, cx),
+    };
     let session = cx.new(|cx: &mut Context<Session>| {
         let closed = cx.on_window_closed({
             let session = cx.weak_entity();
@@ -88,8 +107,20 @@ pub(crate) fn open_for(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, scroll_ok: false }
     });
+    if !scroll {
+        let supported = crate::scroll::supported(cx);
+        let session = session.downgrade();
+        cx.spawn(async move |cx| {
+            let ok = supported.await;
+            let _ = session.update(cx, |s, cx| {
+                s.scroll_ok = ok;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 
     // gpui opens windows in a task, so the session goes on from one too.
     cx.spawn(async move |cx| {
@@ -207,6 +238,22 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
     opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))
 }
 
+impl Screen {
+    fn spot(&self) -> crate::scroll::Spot {
+        crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect }
+    }
+}
+
+/// Draws nothing in the `owner` window and lets input through it, or undoes that.
+fn isolate(owner: Option<WindowId>, on: bool, cx: &mut App) {
+    let Some(window) = cx.windows().into_iter().find(|w| Some(w.window_id()) == owner) else { return };
+    let _ = window.update(cx, |_, window, cx| {
+        cx.set_global(crate::HiddenForCapture(on));
+        window.set_input_region(if on { Some(&[]) } else { None });
+        window.refresh();
+    });
+}
+
 impl Session {
     fn finish(&mut self, picked: Picked, cx: &mut Context<Self>) {
         let Some(done) = self.done.take() else { return };
@@ -231,10 +278,18 @@ impl Session {
         dev::save_plain(&crop);
         let (w, h) = crop.dimensions();
         unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], screen.marks.items());
-        if let Some(spot) = &self.spot {
-            spot.set(Some(crate::scroll::Spot { name: screen.name.clone(), geometry: screen.geometry, size: screen.size, rect: screen.selection.rect }));
+        if self.scroll {
+            self.spot.set(Some(screen.spot()));
         }
         self.finish(Ok(Some(crop)), cx);
+    }
+
+    /// OverlayController::startScrollCapture: the shot is dropped, marks and all, and
+    /// the selection is captured while the user scrolls it.
+    fn scroll_instead(&mut self, cx: &mut Context<Self>) {
+        let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
+        self.spot.set(Some(screen.spot()));
+        self.finish(Ok(None), cx);
     }
 
     fn nudge(&mut self, dx: i32, dy: i32, cx: &mut Context<Self>) {
@@ -433,7 +488,7 @@ impl Render for Overlay {
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let label = format!("{} × {}", r.width(), r.height());
         let hover = if selection.exists() && !session.drawing_tool() { self.hover } else { Hit::Outside };
-        let scroll = self.session.read(cx).spot.is_some();
+        let scroll = self.session.read(cx).scroll;
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,

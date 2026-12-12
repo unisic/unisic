@@ -19,6 +19,8 @@ pub enum Action {
     Undo,
     Redo,
     Confirm,
+    /// Capture the selection as a scrolling screenshot instead.
+    Scroll,
     Cancel,
     Color(u32),
     Width(f32),
@@ -62,6 +64,7 @@ pub struct State<'a> {
     pub width: f32,
     /// Picking for a scrolling capture: no tools, and the button says what it starts.
     pub scroll: bool,
+    pub can_scroll: bool,
     pub spot_round: bool,
     pub measure_box: bool,
     pub head: Head,
@@ -223,8 +226,14 @@ pub fn toolbar(
                 .gap(px(GAP))
                 .when(!state.scroll, |d| {
                     d.child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
-                        // Scrolling capture comes with its own slice.
-                        .child(icon_button_inert("scroll", "chevron-down", 15.))
+                        .child(if state.can_scroll {
+                            icon_button("scroll", "chevron-down", 15., false)
+                                .aria_label("Scrolling capture")
+                                .on_click(on(Action::Scroll))
+                                .into_any_element()
+                        } else {
+                            icon_button_inert("scroll", "chevron-down", 15.).into_any_element()
+                        })
                 })
                 .child(button("capture", confirm, "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
                 .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),

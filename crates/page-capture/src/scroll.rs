@@ -46,11 +46,7 @@ pub(crate) struct Spot {
 /// Picks a region on the frozen `monitors`, captures it while the user scrolls, and calls
 /// `done` once: the stitched image, `None` when cancelled or nothing was captured.
 pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
-    let spot = Rc::new(Cell::new(None));
-    region::open_for(Some(spot.clone()), monitors, owner, cx, move |picked, cx| match (picked, spot.take()) {
-        (Ok(Some(_)), Some(spot)) => start(spot, cx, done),
-        (picked, _) => done(picked, cx),
-    });
+    region::open_for(true, monitors, owner, cx, done);
 }
 
 /// Whether this desktop can take the stills, for the Scrolling tile.
@@ -59,7 +55,7 @@ pub fn supported(cx: &App) -> Task<bool> {
     cx.background_spawn(async move { wayland && AreaGrabber::open().is_ok() })
 }
 
-fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
+pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
     // The stitcher refuses frames below this, so the capture would end with nothing.
     if spot.rect.width() < ScrollStitcher::MIN_WIDTH as i32 || spot.rect.height() < ScrollStitcher::MIN_HEIGHT as i32 {
         return done(Err("Selection is too small for scrolling capture".into()), cx);

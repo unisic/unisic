@@ -78,6 +78,7 @@ impl Session {
             Action::Undo => self.history(Annotations::undo),
             Action::Redo => self.history(Annotations::redo),
             Action::Confirm => return self.confirm(cx),
+            Action::Scroll => return self.scroll_instead(cx),
             Action::Cancel => return self.finish(Ok(None), cx),
             Action::Color(c) => self.drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]),
             Action::Width(w) => self.drawing.width = w,
@@ -93,7 +94,7 @@ impl Session {
     /// The tool letters, once a selection exists (before it, a tool would leave the user
     /// unable to select), and undo/redo. Whether the key was taken.
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
-        if self.spot.is_some() {
+        if self.scroll {
             return false;
         }
         let m = &key.modifiers;
@@ -349,7 +350,8 @@ impl Overlay {
             can_redo: marks.can_redo(),
             color: u32::from_be_bytes([0, r, g, b]),
             width: s.drawing.width,
-            scroll: s.spot.is_some(),
+            scroll: s.scroll,
+            can_scroll: s.scroll_ok,
             spot_round: s.drawing.spot_round,
             measure_box: s.drawing.measure_box,
             head: s.drawing.head,

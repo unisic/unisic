@@ -276,6 +276,24 @@ pub fn default_path(output: Output) -> Result<PathBuf, String> {
     }
 }
 
+/// A frame of the recording at `file` for its thumbnail, at most 960 wide: no image
+/// decoder reads MP4 or WebM, so ffmpeg extracts it. None when it cannot (30 s at most).
+pub fn poster(file: &Path) -> Option<unisic_capture::Image> {
+    let scratch = Scratch::new().ok()?;
+    let png = scratch.0.join("poster.png");
+    let args = strings(&["-i", &file.to_string_lossy(), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", &png.to_string_lossy()]);
+    let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &scratch.0.join("poster.log")).ok()?;
+    let began = Instant::now();
+    loop {
+        match child.poll() {
+            Some(ended) => break ended.ok()?,
+            None if began.elapsed() > Duration::from_secs(30) => return None,
+            None => thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    Some(unisic_capture::image::open(&png).ok()?.into_rgba8())
+}
+
 /// Where the intermediates go: gigabytes, so the cache folder on disk, never /tmp (often RAM).
 pub(crate) fn cache_root() -> Result<PathBuf, String> {
     std::env::var_os("UNISIC_GPUI_DATA")
@@ -660,6 +678,8 @@ mod tests {
         assert!((25..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
         assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
         assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
+        assert_eq!(poster(&gif).map(|p| p.dimensions()), Some((64, 48)));
+        assert_eq!(poster(&dir.join("missing.mp4")), None);
 
         // Paused time is not recorded.
         let mp4 = dir.join("b.mp4");

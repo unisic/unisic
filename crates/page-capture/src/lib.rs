@@ -226,7 +226,7 @@ const RECENT: [(&str, &str, &str); 4] = [
 ];
 
 /// RecentStrip's delegate texts for one history entry.
-fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let ext = e.file.extension().unwrap_or_default().to_string_lossy();
     let (badge, video) = match e.kind.as_str() {
         "image" => ("".into(), false),

@@ -3594,6 +3594,7 @@ dependencies = [
  "gpui",
  "page-capture",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
  "unisic-record",
 ]

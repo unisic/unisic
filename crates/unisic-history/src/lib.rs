@@ -95,13 +95,25 @@ impl Store {
     /// Records the capture just saved at `file`, its thumbnail made from `image`, the
     /// picture still in memory, so the file is never read back.
     pub fn add(&self, file: &Path, image: &RgbaImage) -> io::Result<Entry> {
-        let mut entry = Entry::new(file, image);
-        let mut png = Vec::new();
-        make_thumb(image).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
-        fs::create_dir_all(self.thumbs())?;
-        let thumb = self.thumbs().join(format!("{}.png", entry.time.as_nanosecond()));
-        fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
-        entry.thumb = Some(thumb);
+        self.insert(Entry::new(file, image), Some(image))
+    }
+
+    /// Records the recording just finished at `file`: `kind` is "gif" or "video", the size
+    /// is the recording's own and `poster` is a frame of it for the thumbnail, if there is one.
+    pub fn add_media(&self, file: &Path, kind: &str, width: u32, height: u32, poster: Option<&RgbaImage>) -> io::Result<Entry> {
+        let entry = Entry { kind: kind.into(), width, height, ..Entry::new(file, &RgbaImage::new(0, 0)) };
+        self.insert(entry, poster)
+    }
+
+    fn insert(&self, mut entry: Entry, image: Option<&RgbaImage>) -> io::Result<Entry> {
+        if let Some(image) = image {
+            let mut png = Vec::new();
+            make_thumb(image).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+            fs::create_dir_all(self.thumbs())?;
+            let thumb = self.thumbs().join(format!("{}.png", entry.time.as_nanosecond()));
+            fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
+            entry.thumb = Some(thumb);
+        }
 
         let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.read()?;
@@ -153,6 +165,14 @@ pub fn record(file: &Path, image: &RgbaImage) -> Entry {
     Store::default_location().and_then(|store| store.add(file, image)).unwrap_or_else(|e| {
         eprintln!("unisic-gpui: capture history: {e}");
         Entry::new(file, image)
+    })
+}
+
+/// `record` for a recording, see `Store::add_media`.
+pub fn record_media(file: &Path, kind: &str, width: u32, height: u32, poster: Option<&RgbaImage>) -> Entry {
+    Store::default_location().and_then(|store| store.add_media(file, kind, width, height, poster)).unwrap_or_else(|e| {
+        eprintln!("unisic-gpui: capture history: {e}");
+        Entry { kind: kind.into(), width, height, ..Entry::new(file, &RgbaImage::new(0, 0)) }
     })
 }
 
@@ -319,5 +339,20 @@ mod tests {
         assert_eq!((b.width, b.height, b.kind.as_str()), (640, 400, "image"));
         assert!(b.size > 0);
         assert_eq!((thumb.width(), thumb.height()), (480, 300));
+    }
+
+    #[test]
+    fn a_recording_keeps_its_kind_and_size() {
+        let dir = temp("media");
+        let store = Store::new(dir.join("data"));
+        let file = dir.join("a.mp4");
+        fs::write(&file, b"12345").unwrap();
+        let with = store.add_media(&file, "video", 1920, 1080, Some(&RgbaImage::new(960, 540))).unwrap();
+        let without = store.add_media(&file, "gif", 400, 300, None).unwrap();
+        let loaded = store.load().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(loaded, [without.clone(), with.clone()]);
+        assert_eq!((with.kind.as_str(), with.width, with.height, with.size, with.thumb.is_some()), ("video", 1920, 1080, 5, true));
+        assert_eq!((without.kind.as_str(), without.thumb), ("gif", None));
     }
 }

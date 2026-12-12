@@ -8,4 +8,5 @@ gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 page-capture = { path = "../page-capture" }
 unisic-capture = { path = "../unisic-capture" }
+unisic-history = { path = "../unisic-history" }
 unisic-record = { path = "../unisic-record" }

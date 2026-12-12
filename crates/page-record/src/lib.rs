@@ -6,9 +6,9 @@ mod border;
 pub mod cli;
 pub mod session;
 
-use page_capture::{Art, tile_art};
+use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, theme::*};
-use gpui::{ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 use std::time::Duration;
 use session::{Kind, Request};
 use unisic_record::{
@@ -66,24 +66,9 @@ const GIF_TIPS: [&str; 4] = [
     "Instant replay always saves a video, never a GIF - its length and audio options live in Video mode.",
 ];
 
-// (nazwa, opis, plakietka)
-const VIDEOS: [(&str, &str, &str); 5] = [
-    ("Unisic_2025-06-12_14-05-12.mp4", "Just now · 1920×1080", "MP4"),
-    ("Unisic_2025-06-12_13-41-30.mp4", "31 min ago · 1280×720", "MP4"),
-    ("Unisic_2025-06-12_09-17-44.webm", "5 h ago · 2560×1440", "WEBM"),
-    ("Unisic_2025-06-11_21-02-08.mp4", "Yesterday · 1920×1080", "MP4"),
-    ("Unisic_2025-06-11_16-55-19.mp4", "Yesterday · 1366×768", "MP4"),
-];
-
-const GIFS: [(&str, &str, &str); 5] = [
-    ("Unisic_2025-06-12_14-08-51.gif", "Just now · 640×360", "GIF"),
-    ("Unisic_2025-06-12_12-30-02.gif", "1 h ago · 800×450", "GIF"),
-    ("Unisic_2025-06-12_11-14-37.gif", "2 h ago · 480×320", "GIF"),
-    ("Unisic_2025-06-11_19-48-26.gif", "Yesterday · 720×405", "GIF"),
-    ("Unisic_2025-06-10_10-03-55.gif", "10/06/2025 · 600×400", "GIF"),
-];
-
 pub struct RecordPage {
+    // The capture history, newest first; Recent shows its recordings of the mode's kind.
+    history: Entity<Vec<unisic_history::Entry>>,
     // QML trzyma tryb w App.settings.recordPageMode, bo Loader niszczy strone; tu tylko stan widoku.
     mode: usize,
     format: usize,
@@ -110,7 +95,8 @@ pub struct RecordPage {
 }
 
 impl RecordPage {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<unisic_history::Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode).
@@ -136,6 +122,7 @@ impl RecordPage {
         }
         // Domyslne wartosci z unisic/src/Settings.h: mp4, 30 i 15 FPS, wszystkie przelaczniki wylaczone.
         Self {
+            history,
             mode: 0,
             format: 0,
             video_fps: 1,
@@ -377,13 +364,10 @@ impl Render for RecordPage {
             }
         });
 
-        let recent = (if gif { GIFS } else { VIDEOS }).map(|(name, meta, badge)| Recent {
-            name: name.into(),
-            meta: meta.into(),
-            badge: badge.into(),
-            video: true,
-            thumb: None,
-        });
+        // HistoryFilterModel with one kind per mode: recordings in Video mode, GIFs in GIF mode.
+        let now = unisic_history::label::Zoned::now();
+        let kind = if gif { "gif" } else { "video" };
+        let recent: Vec<Recent> = self.history.read(cx).iter().filter(|e| e.kind == kind).map(|e| recent_item(e, &now)).collect();
         let col = div()
             .flex()
             .flex_col()

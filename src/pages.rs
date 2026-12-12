@@ -46,11 +46,11 @@ impl Page {
         }
     }
 
-    /// `history` is the capture history both Capture and History show.
+    /// `history` is the capture history Capture, Record and History show.
     pub fn view(self, history: &Entity<Vec<Entry>>, cx: &mut App) -> AnyView {
         match self {
             Page::Capture => cx.new(|cx| page_capture::CapturePage::new(history.clone(), cx)).into(),
-            Page::Record => cx.new(page_record::RecordPage::new).into(),
+            Page::Record => cx.new(|cx| page_record::RecordPage::new(history.clone(), cx)).into(),
             Page::Clips => cx.new(page_clips::ClipsPage::new).into(),
             Page::Edit => cx.new(page_edit::EditPage::new).into(),
             Page::History => cx.new(|cx| page_history::HistoryPage::new(history.clone(), cx)).into(),

@@ -51,6 +51,37 @@ pub struct Status {
     pub output: Output,
 }
 
+/// The capture history the pages show; a finished recording is put in front of it.
+struct History(Entity<Vec<unisic_history::Entry>>);
+
+impl Global for History {}
+
+/// Names the list a finished recording is added to (the file's entry in the history on
+/// disk is written either way). The app calls this once at start.
+pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
+    cx.set_global(History(history));
+}
+
+/// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
+async fn remember(done: &Finished, cx: &mut AsyncApp) {
+    let (file, kind, width, height) = (done.path.clone(), done.kind(), done.width, done.height);
+    let entry = cx
+        .background_spawn(async move {
+            let poster = unisic_record::poster(&file);
+            unisic_history::record_media(&file, kind, width, height, poster.as_ref())
+        })
+        .await;
+    cx.update(|cx| {
+        if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
+            history.update(cx, |list, cx| {
+                list.insert(0, entry);
+                list.truncate(unisic_history::LIMIT);
+                cx.notify();
+            });
+        }
+    });
+}
+
 struct Handle(Entity<Session>);
 
 impl Global for Handle {}
@@ -104,6 +135,9 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
+        if let Ok(Some(done)) = &ended {
+            remember(done, cx).await;
+        }
         cx.update(|cx| {
             session.update(cx, |s, cx| {
                 *s = Session::default();

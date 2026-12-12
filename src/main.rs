@@ -506,6 +506,7 @@ fn main() {
         });
         let history = cx.new(|_| Vec::new());
         let loading = history.clone();
+        page_record::session::set_history(history.clone(), cx);
         cx.spawn(async move |cx| {
             let loaded = cx.background_spawn(async { unisic_history::Store::default_location()?.load() }).await;
             match loaded {

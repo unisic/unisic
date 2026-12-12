@@ -1,5 +1,5 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
     StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, };
@@ -7,64 +7,46 @@ use gpui::{
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
 const CAP_VIDEO_PLAYBACK: bool = true;
 
-// Listy combo z EditPage.qml; 22 px (domyslne) dopisane, bo UValueCombo pokazuje wartosc spoza listy.
+// Listy combo z EditPage.qml.
 const LAYOUTS: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
+const LAYOUT_IDS: &[&str] = &["panels", "top", "bottom", "floating"];
 const STROKE_WIDTHS: &[&str] =
     &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 const TEXT_SIZES: &[&str] = &[
-    "8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px",
+    "8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "24 px", "28 px", "32 px", "40 px", "48 px",
     "56 px", "64 px", "72 px", "96 px", "144 px",
 ];
 
 pub struct EditPage {
-    stroke_color: usize,
-    reset_colors: bool,
-    reset_tools: bool,
-    layout: usize,
-    stroke_width: usize,
-    text_size: usize,
     // y RecentStrip wzgledem kolumny, z poprzedniej klatki
     strip_top: [f32; 1],
 }
 
 impl EditPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        // editor/strokeColor = #FF4757, pierwsza probka
-        Self {
-            stroke_color: 0,
-            reset_colors: false,
-            reset_tools: false,
-            layout: 0,
-            stroke_width: 3,
-            text_size: 7,
-            strip_top: [0.],
-        }
+        Self { strip_top: [0.] }
     }
 
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
+        // Qt.colorEqual: "#ff4757" and "#FF4757" are one colour.
+        let stroke = settings::text(cx, "editorStrokeColor").to_lowercase();
         let dots = SWATCHES[..5].iter().enumerate().map(|(i, &c)| {
-            color_dot(("swatch", i), c, i == self.stroke_color).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.stroke_color = i;
-                    cx.notify();
-                },
-            ))
+            let hex = format!("#{c:06x}");
+            color_dot(("swatch", i), c, stroke == hex)
+                .on_click(move |_: &ClickEvent, _, cx| settings::set(cx, "editorStrokeColor", hex.to_uppercase()))
         });
-
-        let combo_row = |id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field, w: f32| {
-            let combo = combo_box(id, options, at).on_select(assign(cx, field));
-            inspector_row(label, "", combo.w(px(w)).aria_label(format!("{label}: {}", options[at])))
+        let layout = settings::word_at(LAYOUT_IDS, &settings::text(cx, "editorLayout"));
+        let value_row = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str| {
+            inspector_row(label, "", settings::value_combo(id, cx, name, options).w(px(104.)))
         };
-        let switch = |id: &'static str, label: &'static str, about: &'static str, on: bool, flip: fn(&mut Self)| {
+        let switch = |id: &'static str, label: &'static str, about: &'static str, name: &'static str| {
             inspector_row(
                 label,
                 "",
-                mini_switch(id, on).aria_label(label).aria_description(about).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        flip(this);
-                        cx.notify();
-                    },
-                )),
+                mini_switch(id, settings::flag(cx, name))
+                    .aria_label(label)
+                    .aria_description(about)
+                    .on_click(|_: &ClickEvent, _, cx| settings::toggle(cx, name)),
             )
         };
 
@@ -86,7 +68,14 @@ impl EditPage {
                             )
                             .child(link("manage", "Manage").aria_description("Open Settings at Editor")),
                     )
-                    .child(combo_row("layout", "Layout", LAYOUTS, self.layout, |s| &mut s.layout, 150.))
+                    .child(inspector_row(
+                        "Layout",
+                        "",
+                        combo_box("layout", LAYOUTS, layout)
+                            .on_select(|&ix: &usize, _, cx| settings::set(cx, "editorLayout", LAYOUT_IDS[ix]))
+                            .w(px(150.))
+                            .aria_label(format!("Layout: {}", LAYOUTS[layout])),
+                    ))
                     .child(inspector_row(
                         "Stroke color",
                         "",
@@ -98,21 +87,19 @@ impl EditPage {
                             .gap(px(6.))
                             .children(dots),
                     ))
-                    .child(combo_row("strokeWidth", "Stroke width", STROKE_WIDTHS, self.stroke_width, |s| &mut s.stroke_width, 104.))
-                    .child(combo_row("textSize", "Text size", TEXT_SIZES, self.text_size, |s| &mut s.text_size, 104.))
+                    .child(value_row("strokeWidth", "Stroke width", STROKE_WIDTHS, "editorStrokeWidth"))
+                    .child(value_row("textSize", "Text size", TEXT_SIZES, "editorFontSize"))
                     .child(switch(
                         "resetColors",
                         "Always start with the default colors",
                         "Color picks made while annotating last for that session only.",
-                        self.reset_colors,
-                        |p| p.reset_colors = !p.reset_colors,
+                        "editorResetColors",
                     ))
                     .child(switch(
                         "resetTools",
                         "Always start with the default tool options",
                         "Stroke width, text style and fill toggles last for that session only.",
-                        self.reset_tools,
-                        |p| p.reset_tools = !p.reset_tools,
+                        "editorResetTools",
                     )),
             )
             .child(inspector_divider())
@@ -148,16 +135,16 @@ impl Render for EditPage {
         let cols: f32 = if w >= 3. * min_card + 2. * flow_sp { 3. } else { 1. };
         let cell_w = ((w - (cols - 1.) * flow_sp) / cols).floor();
         let share = [
-            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server"),
-            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text"),
-            ("qrClipboard", "line-qr", "QR code", "Of the text you copied"),
+            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", "hotkeyUploadFile"),
+            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", "hotkeyUploadClipboard"),
+            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", "hotkeyQrClipboard"),
         ]
-        .map(|(id, icon, title, sub)| {
-            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: &[], enabled: true };
+        .map(|(id, icon, title, sub, hotkey)| {
+            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
             action_tile(id, tile, cell_w, compact, window)
         });
-        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str| {
-            let t = SourceTile { title, sub: sub.into(), hotkey: &[], bindable: true, sub_lines: 1, enabled: true };
+        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str| {
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 1, enabled: true };
             source_tile(id, t, art, card_w, compact)
         };
 
@@ -202,8 +189,8 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur"))
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end")),
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage"))
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo")),
                     ),
             )
             .child(

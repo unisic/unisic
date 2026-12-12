@@ -10,7 +10,7 @@ mod selection;
 
 use unisic_capture::{Image, Target};
 use unisic_history::{Entry, label};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
     App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
@@ -24,12 +24,7 @@ pub struct HiddenForCapture(pub bool);
 impl Global for HiddenForCapture {}
 
 pub struct CapturePage {
-    // Kolejnosc jak AppContext::finishCapture: zapis, schowek, upload, link, edytor.
-    steps: [bool; 5],
-    delay: usize,
-    cursor: bool,
     strip_top: [f32; 1],
-    destination: usize,
     busy: bool,
     // Why the last capture failed; a saved one shows up in Recent instead.
     error: Option<SharedString>,
@@ -57,13 +52,8 @@ impl CapturePage {
             });
         })
         .detach();
-        // Domyslne wartosci z unisic/src/Settings.h.
         Self {
-            steps: [true, true, false, true, true],
-            delay: 0,
-            cursor: false,
             strip_top: [0.],
-            destination: 0,
             busy: false,
             error: None,
             history,
@@ -209,6 +199,11 @@ async fn keep(
 }
 
 // (etykieta, podpis, czy to czesc kroku powyzej)
+// The setting each step's switch keeps, in the order of STEPS.
+const STEP_SETTINGS: [&str; 5] = ["autoSave", "copyToClipboard", "uploadAfterCapture", "afterUploadCopyLink", "openEditor"];
+// The Delay presets, in ms; the first is "Off".
+const DELAYS: [i32; 4] = [0, 3000, 5000, 10000];
+
 const STEPS: [(&str, &str, bool); 5] = [
     ("Save to disk automatically", "/home/user/Pictures/Unisic", false),
     ("Copy image to clipboard", "Ready to paste anywhere", false),
@@ -282,16 +277,21 @@ impl Render for CapturePage {
                     .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
             );
 
-        let shots: [(&str, Art, &str, &str, &[&str]); 4] = [
-            ("fullScreen", Art::FullScreen, "Full screen", "Every monitor at once", &["Meta", "Shift", "1"]),
-            ("region", Art::Region, "Region", "Select, then annotate live", &["Meta", "Shift", "2"]),
-            ("window", Art::Window, "Window", "The active window, frame included", &["Meta", "Shift", "3"]),
-            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", &[]),
+        let full_sub = if settings::text(cx, "fullscreenScope") == "screen" {
+            "The monitor under the cursor"
+        } else {
+            "Every monitor at once"
+        };
+        let shots: [(&str, Art, &str, &str, &str); 4] = [
+            ("fullScreen", Art::FullScreen, "Full screen", full_sub, "hotkeyFullScreen"),
+            ("region", Art::Region, "Region", "Select, then annotate live", "hotkeyRegion"),
+            ("window", Art::Window, "Window", "The active window, frame included", "hotkeyWindow"),
+            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", "hotkeyScroll"),
         ];
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let enabled = id != "scroll" || scroll_ok;
-            let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled };
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 2, enabled };
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
             let target = match id {
@@ -306,14 +306,19 @@ impl Render for CapturePage {
             tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(target.clone(), window, cx)))
         });
 
-        let more: [(&str, &str, &str, &str, &[&str]); 4] = [
-            ("copyText", "line-text-scan", "Copy text", "OCR from a region", &["Meta", "Shift", "T"]),
-            ("measure", "line-ruler", "Measure", "Distances and angles", &[]),
-            ("recordGif", "line-film", "Record GIF", "Region, up to 30 s", &["Meta", "Shift", "G"]),
-            ("recordVideo", "line-record", "Record video", "Region, MP4", &["Meta", "Shift", "R"]),
+        let gif_sub = match settings::int(cx, "gifMaxDurationSec") {
+            0 => "Region, no time limit".to_owned(),
+            s => format!("Region, up to {s} s"),
+        };
+        let video_sub = format!("Region, {}", settings::text(cx, "videoFormat").to_uppercase());
+        let more: [(&str, &str, &str, String, &str); 4] = [
+            ("copyText", "line-text-scan", "Copy text", "OCR from a region".into(), "hotkeyOcr"),
+            ("measure", "line-ruler", "Measure", "Distances and angles".into(), "hotkeyMeasure"),
+            ("recordGif", "line-film", "Record GIF", gif_sub, "hotkeyGif"),
+            ("recordVideo", "line-record", "Record video", video_sub, "hotkeyRecord"),
         ];
         let more = more.map(|(id, icon, title, sub, hotkey)| {
-            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey, enabled: true };
+            let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
             action_tile(id, t, card_w, COMPACT, window)
         });
 
@@ -354,8 +359,16 @@ impl Render for CapturePage {
         let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         let mut number = 0;
-        let steps = self.steps;
+        let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
+        let save_dir = settings::text(cx, "saveDirectory");
+        // shortcut: the server list is the Servers page's sample, so an unset name shows the first one.
+        let server = format!("To {}", DESTINATIONS[settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"))]);
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
+            let sub: SharedString = match i {
+                0 => save_dir.clone().into(),
+                2 => server.clone().into(),
+                _ => sub.into(),
+            };
             let on = steps[i];
             // Wiersz-czesc czeka na krok tuz nad nim i nie dostaje numeru.
             let enabled = !part || steps[i - 1];
@@ -372,9 +385,8 @@ impl Render for CapturePage {
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
             let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
             let switch = if enabled {
-                mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.steps[i] = !this.steps[i];
-                    cx.notify();
+                mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    settings::toggle(cx, STEP_SETTINGS[i]);
                 }))
             } else {
                 mini_switch_inert(("step", i), on).aria_label(name)
@@ -434,6 +446,13 @@ impl Render for CapturePage {
                     .children(step_rows),
             );
 
+        let delay = settings::int(cx, "captureDelayMs");
+        // lastCaptureRegion is "screen|x,y,w,h"; the row shows w×h and is dim while there is none.
+        let last_region = settings::text(cx, "lastCaptureRegion");
+        let region_size = (!last_region.is_empty()).then(|| {
+            let g: Vec<&str> = last_region.split('|').nth(1).unwrap_or("").split(',').collect();
+            if g.len() == 4 { format!("{}×{}", g[2], g[3]) } else { String::new() }
+        });
         let capture = inspector_section(COMPACT, false)
             .child(section_label("Capture"))
             .child(labeled(
@@ -441,10 +460,14 @@ impl Render for CapturePage {
                 segmented(
                     "delay",
                     &["Off", "3 s", "5 s", "10 s"],
-                    Some(self.delay),
-                    cx.listener(|this, ix: &usize, _, cx| {
-                        this.delay = *ix;
-                        cx.notify();
+                    // CapturePage.qml: up to the 200 ms default is "Off", another value lights nothing.
+                    if delay <= 200 { Some(0) } else { DELAYS.iter().position(|&d| d == delay) },
+                    cx.listener(move |_, ix: &usize, _, cx| {
+                        if *ix > 0 {
+                            settings::set(cx, "captureDelayMs", DELAYS[*ix]);
+                        } else if delay > 200 {
+                            settings::set(cx, "captureDelayMs", 200);
+                        }
                     }),
                 )
                 .aria_label("Delay"),
@@ -452,12 +475,11 @@ impl Render for CapturePage {
             .child(inspector_row(
                 "Include mouse cursor",
                 "",
-                mini_switch("cursor", self.cursor).aria_label("Include mouse cursor").on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.cursor = !this.cursor;
-                        cx.notify();
-                    },
-                )),
+                mini_switch("cursor", settings::flag(cx, "includeCursor")).aria_label("Include mouse cursor").on_click(
+                    cx.listener(|_, _: &ClickEvent, _, cx| {
+                        settings::toggle(cx, "includeCursor");
+                    }),
+                ),
             ))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
@@ -472,12 +494,14 @@ impl Render for CapturePage {
                     .bg(rgb(PRIMARY))
                     .border_1()
                     .border_color(alpha(ACCENT, 0.12))
-                    .opacity(0.5)
+                    .opacity(if region_size.is_some() { 1. } else { 0.5 })
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
-                    .child(field_label("Repeat last region").min_w_0().truncate()),
+                    .child(field_label("Repeat last region").flex_1().min_w_0().truncate())
+                    .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
-        let (name, kind) = (DESTINATIONS[self.destination], DESTINATION_KINDS[self.destination]);
+        let destination = settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"));
+        let (name, kind) = (DESTINATIONS[destination], DESTINATION_KINDS[destination]);
         let upload = inspector_section(COMPACT, false)
             .child(
                 div()
@@ -489,7 +513,7 @@ impl Render for CapturePage {
             )
             .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                combo_box("destination", DESTINATIONS, self.destination)
+                combo_box("destination", DESTINATIONS, destination)
                     .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
@@ -522,7 +546,9 @@ impl Render for CapturePage {
                             )
                             .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
                     })
-                    .on_select(assign(cx, |s| &mut s.destination))
+                    .on_select(|&ix: &usize, _, cx| {
+                        settings::set(cx, "activeDestination", DESTINATIONS[ix]);
+                    })
                     .w_full()
                     .h(px(48.))
                     .p_0()

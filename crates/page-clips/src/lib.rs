@@ -1,5 +1,5 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, relative, transparent_black,
@@ -9,7 +9,6 @@ use gpui::{
 const RECORDING_AVAILABLE: bool = true;
 const REPLAY_ACTIVE: bool = false;
 // Listy combo z ClipsPage.qml.
-const LENGTH_SECONDS: [u32; 9] = [10, 15, 30, 60, 120, 300, 600, 1800, 3600];
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
@@ -17,7 +16,12 @@ const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
 const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const CURRENT_GAME: &str = "";
-const HOTKEY_INSTANT_REPLAY: &[&str] = &["Meta", "Shift", "I"];
+// The value each combo entry stores, in the order of the lists above.
+const SOURCE_IDS: &[&str] = &["screen", "window"];
+const AUTO_IDS: &[&str] = &["off", "launch", "game"];
+const STYLE_IDS: &[&str] = &["pill", "compact", "dot", "tinted"];
+const FRAME_IDS: &[&str] = &["original", "16:9", "9:16", "1:1"];
+const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
 // clips/recentGames, najnowsze pierwsze: nazwa i "Last played".
 const GAMES: [(&str, &str); 4] = [
     ("Hades II", "11/28/26, 9:42 PM"),
@@ -27,39 +31,14 @@ const GAMES: [(&str, &str); 4] = [
 ];
 
 pub struct ClipsPage {
-    system_audio: bool,
-    microphone: bool,
-    indicator: bool,
-    keep_session: bool,
-    open_replay: bool,
     game_filter: Option<&'static str>,
-    length: usize,
-    source: usize,
-    auto: usize,
-    style: usize,
-    frame: usize,
-    size: usize,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
 }
 
 impl ClipsPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self {
-            system_audio: true,
-            microphone: false,
-            indicator: true,
-            keep_session: false,
-            open_replay: false,
-            game_filter: None,
-            length: 2,
-            source: 0,
-            auto: 0,
-            style: 0,
-            frame: 0,
-            size: 0,
-            strip_tops: [0.; 2],
-        }
+        Self { game_filter: None, strip_tops: [0.; 2] }
     }
 
     fn aside(&self, window: &Window, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
@@ -70,82 +49,78 @@ impl ClipsPage {
                 .fold(0., f32::max);
             (m.ceil() + 50.).max(least)
         };
-        let combo = |id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field| {
-            combo_box(id, options, at).on_select(assign(cx, field)).aria_label(format!("{label}: {}", options[at]))
+        // A combo over a setting that stores one of `ids`.
+        let combo = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str, ids: &'static [&'static str]| {
+            let at = settings::word_at(ids, &settings::text(cx, name));
+            combo_box(id, options, at)
+                .on_select(move |&ix: &usize, _, cx| settings::set(cx, name, ids[ix]))
+                .aria_label(format!("{label}: {}", options[at]))
         };
-        let combo_row = |id, label, options, at, field, w: f32| inspector_row(label, "", combo(id, label, options, at, field).w(px(w)));
-        let switch = |id: &'static str, label: &'static str, on: bool, flip: fn(&mut Self)| {
+        let combo_row = |id, label, options, name, ids, w: f32| inspector_row(label, "", combo(id, label, options, name, ids).w(px(w)));
+        let switch = |id: &'static str, label: &'static str, name: &'static str| {
             inspector_row(
                 label,
                 "",
-                mini_switch(id, on).aria_label(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    flip(this);
-                    cx.notify();
-                })),
+                mini_switch(id, settings::flag(cx, name)).aria_label(label).on_click(|_: &ClickEvent, _, cx| settings::toggle(cx, name)),
             )
         };
+        let size = SIZE_IDS.iter().position(|&v| v == settings::int(cx, "clipShortSide")).unwrap_or(0);
 
         inspector("clipsAside")
             .aria_label("Clip options")
             .child(
                 inspector_section(compact, true)
                     .child(section_label("Instant replay").id("replayHeading").role(Role::Heading))
-                    .child(combo_row("length", "Replay length", LENGTHS, self.length, |p| &mut p.length, 104.))
+                    .child(inspector_row(
+                        "Replay length",
+                        "",
+                        settings::value_combo("length", cx, "instantReplaySeconds", LENGTHS).w(px(104.)),
+                    ))
                     .child(combo_row(
                         "source",
                         "What to record",
                         SOURCES,
-                        self.source,
-                        |p| &mut p.source,
+                        "clipSource",
+                        SOURCE_IDS,
                         combo_w(SOURCES, 150.),
                     ))
-                    .child(labeled("Start automatically", combo("auto", "Start automatically", AUTO, self.auto, |p| &mut p.auto).w_full()))
-                    .child(switch("systemAudio", "Record system audio", self.system_audio, |p| {
-                        p.system_audio = !p.system_audio
-                    }))
-                    .child(switch("mic", "Record microphone", self.microphone, |p| {
-                        p.microphone = !p.microphone
-                    }))
-                    .child(switch("osd", "On-screen indicator", self.indicator, |p| {
-                        p.indicator = !p.indicator
-                    }))
+                    .child(labeled("Start automatically", combo("auto", "Start automatically", AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
+                    .child(switch("systemAudio", "Record system audio", "clipSystemAudio"))
+                    .child(switch("mic", "Record microphone", "clipMicrophone"))
+                    .child(switch("osd", "On-screen indicator", "clipIndicator"))
                     .child(
                         combo_row(
                             "style",
                             "Indicator style",
                             STYLES,
-                            self.style,
-                            |p| &mut p.style,
+                            "clipIndicatorStyle",
+                            STYLE_IDS,
                             combo_w(STYLES, 104.),
                         )
-                        .map(|r| if self.indicator { r } else { disabled(r, 0.5) }),
+                        .map(|r| if settings::flag(cx, "clipIndicator") { r } else { disabled(r, 0.5) }),
                     )
-                    .child(switch("session", "Keep the whole session", self.keep_session, |p| {
-                        p.keep_session = !p.keep_session
-                    })),
+                    .child(switch("session", "Keep the whole session", "clipKeepSession")),
             )
             .child(inspector_divider())
             .child(
                 inspector_section(compact, false)
                     .child(section_label("Clip editor"))
-                    .child(switch("openReplay", "Open saved clips in the editor", self.open_replay, |p| {
-                        p.open_replay = !p.open_replay
-                    }))
+                    .child(switch("openReplay", "Open saved clips in the editor", "clipOpenReplay"))
                     .child(combo_row(
                         "frame",
                         "Default frame",
                         FRAMES,
-                        self.frame,
-                        |p| &mut p.frame,
+                        "clipAspect",
+                        FRAME_IDS,
                         combo_w(FRAMES, 130.),
                     ))
-                    .child(combo_row(
-                        "size",
+                    .child(inspector_row(
                         "Default clip size",
-                        SIZES,
-                        self.size,
-                        |p| &mut p.size,
-                        combo_w(SIZES, 130.),
+                        "",
+                        combo_box("size", SIZES, size)
+                            .on_select(|&ix: &usize, _, cx| settings::set(cx, "clipShortSide", SIZE_IDS[ix]))
+                            .aria_label(format!("Default clip size: {}", SIZES[size]))
+                            .w(px(combo_w(SIZES, 130.))),
                     ))
                     .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full()),
             )
@@ -160,7 +135,7 @@ impl Render for ClipsPage {
         let compact = page_h < 760. || w < 3. * 200. + 2. * 14.;
         let col_y = if compact { 20. } else { 28. };
         let spacing = if compact { 18. } else { 30. };
-        let len = length_label(LENGTH_SECONDS[self.length]);
+        let len = length_label(settings::int(cx, "instantReplaySeconds").max(0) as u32);
 
         let lede: SharedString = if !RECORDING_AVAILABLE {
             "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
@@ -179,7 +154,7 @@ impl Render for ClipsPage {
                     icon_color: rgb(if REPLAY_ACTIVE { DANGER } else { REC_DOT }),
                     title: if REPLAY_ACTIVE { "Stop replay" } else { "Start replay" },
                     sub: (if REPLAY_ACTIVE { "Running" } else { "Off" }).into(),
-                    hotkey: &[],
+                    hotkey: settings::keys(cx, "hotkeyReplayToggle"),
                     enabled: REPLAY_ACTIVE || RECORDING_AVAILABLE,
                 },
                 cell_w,
@@ -193,7 +168,7 @@ impl Render for ClipsPage {
                     icon_color: rgb(ACCENT),
                     title: "Save clip",
                     sub: format!("The last {len}").into(),
-                    hotkey: HOTKEY_INSTANT_REPLAY,
+                    hotkey: settings::keys(cx, "hotkeyInstantReplay"),
                     enabled: REPLAY_ACTIVE,
                 },
                 cell_w,
@@ -207,7 +182,7 @@ impl Render for ClipsPage {
                     icon_color: rgb(ACCENT),
                     title: "Edit a clip",
                     sub: "Cut any recording".into(),
-                    hotkey: &[],
+                    hotkey: settings::keys(cx, "hotkeyTrimVideo"),
                     enabled: true,
                 },
                 cell_w,
@@ -219,7 +194,7 @@ impl Render for ClipsPage {
         let played_note = if CURRENT_GAME != "" {
             Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
         } else if GAMES.is_empty() {
-            Some(if self.auto == 2 || REPLAY_ACTIVE {
+            Some(if settings::text(cx, "instantReplayAuto") == "game" || REPLAY_ACTIVE {
                 "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
             } else {
                 "Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.".into()
@@ -240,7 +215,7 @@ impl Render for ClipsPage {
         });
 
         let [top1, top2] = self.strip_tops;
-        let sessions_empty = if self.keep_session {
+        let sessions_empty = if settings::flag(cx, "clipKeepSession") {
             "Every instant replay session is saved here when it stops. Click one to cut clips from it."
         } else {
             "Turn on Keep the whole session to save every instant replay session here and cut clips from it later."

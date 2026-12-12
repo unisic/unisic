@@ -5,7 +5,7 @@
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, PathPromptOptions, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, Context, Div, FontWeight, PathPromptOptions, Rgba, ScrollHandle, SharedString, Stateful, Window,
     WindowAppearance, div, img, prelude::*, px, relative,
 };
 use std::{
@@ -13,7 +13,11 @@ use std::{
     path::Path,
     time::Duration,
 };
-use unisic_kit::{kit::*, settings, theme::*};
+use unisic_kit::{
+    kit::*,
+    settings::{self, nearest, number, set, word_at},
+    theme::*,
+};
 use unisic_settings::{DEFS, Kind, Settings, themes};
 
 const TABS: [(&str, &str); 9] = [
@@ -89,6 +93,8 @@ enum Bind {
     Ids(&'static str, &'static [&'static str]),
     // Combo: the number each option starts with ("200 ms"); the nearest one is shown.
     Num(&'static str),
+    // UValueCombo: the same presets, the value itself in the field, and a Custom entry.
+    Value(&'static str),
     // Combo: the option's index.
     Index(&'static str),
     // Combo: the theme list, read from the themes folder.
@@ -108,7 +114,7 @@ impl Bind {
         match self {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
-            Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Index(n) => Some(n),
+            Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Keys(n) | Bind::Color(n) => Some(n),
         }
     }
@@ -132,11 +138,6 @@ fn range(name: &str) -> (i32, i32) {
         Some(&Kind::Int(_, lo, hi)) => (lo, hi),
         _ => (0, 100),
     }
-}
-
-// The number an option starts with: 200 for "200 ms", 0 for "As recorded".
-fn number(option: &str) -> i32 {
-    option.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 // `label` with its number replaced by `v`: "Opacity: 75%" shows the slider's value.
@@ -172,11 +173,6 @@ fn holds(cond: &str, s: &Settings) -> bool {
         let on = flag(s, name) || !text(s, name).trim().is_empty();
         on != c.starts_with('!')
     })
-}
-
-fn set(cx: &mut App, name: &'static str, v: impl Into<unisic_settings::Value>) {
-    let v = v.into();
-    settings::update(cx, |s| s.set(name, v));
 }
 
 #[derive(Clone, Copy)]
@@ -843,15 +839,14 @@ impl SettingsPage {
     }
 
     fn combo(&self, key: usize, options: &'static [&'static str], at: usize, bind: Bind, cx: &Context<Self>) -> ComboBox {
+        if let Bind::Value(n) = bind {
+            return settings::value_combo(("combo", key), cx, n, options);
+        }
         let s = settings::get(cx);
         let options = if let Bind::Theme = bind { self.themes.1 } else { options };
         let at = match bind {
-            Bind::Ids(n, ids) => ids.iter().position(|id| *id == text(s, n)).unwrap_or(0),
-            // nearestFps in QML: a value no option names shows the closest one.
-            Bind::Num(n) => {
-                let v = int(s, n);
-                (0..options.len()).min_by_key(|&i| (number(options[i]) - v).abs()).unwrap_or(0)
-            }
+            Bind::Ids(n, ids) => word_at(ids, &text(s, n)),
+            Bind::Num(n) => nearest(options, int(s, n)),
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
@@ -1175,7 +1170,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture behavior",
         rows: &[
-            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 3, 130.)).more().set(Bind::Num("captureDelayMs")),
+            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 3, 130.)).more().set(Bind::Value("captureDelayMs")),
             row(
                 "line-eye-off",
                 "Hide Unisic while capturing",
@@ -1242,7 +1237,7 @@ const CAPTURE: &[Group] = &[
                 "How big the tool icons on the selection overlay are.",
                 Ctl::Combo(MAGNIFIER_PX, 4, 110.),
             )
-            .more().set(Bind::Num("overlayIconSize")),
+            .more().set(Bind::Value("overlayIconSize")),
             row(
                 "line-info",
                 "Show which capture mode is running",
@@ -1307,7 +1302,7 @@ const CAPTURE: &[Group] = &[
                 "How big the stamp is, against the size the pattern picks itself.",
                 Ctl::Combo(STAMP_SIZE, 3, 120.),
             )
-            .more().set(Bind::Num("watermarkScale")).needs("watermarkEnabled"),
+            .more().set(Bind::Value("watermarkScale")).needs("watermarkEnabled"),
             row(
                 "line-opacity",
                 "Opacity: 75%",
@@ -1458,7 +1453,7 @@ const RECORDING: &[Group] = &[
             "Waits this many seconds before recording starts, showing a 3-2-1 cue.",
             Ctl::Combo(COUNTDOWN, 0, 120.),
         )
-        .more().set(Bind::Num("recordCountdownSec"))],
+        .more().set(Bind::Value("recordCountdownSec"))],
     },
     Group {
         title: "Video",
@@ -1470,7 +1465,7 @@ const RECORDING: &[Group] = &[
                 "How much detail the encoder keeps, from 0% to 100%.",
                 Ctl::Combo(VIDEO_QUALITY, 2, 120.),
             )
-            .more().set(Bind::Num("videoQualityPercent")),
+            .more().set(Bind::Value("videoQualityPercent")),
             row(
                 "line-cpu",
                 "MP4 encoder",
@@ -1490,7 +1485,7 @@ const RECORDING: &[Group] = &[
                 "Auto-stops GIF recording after this many seconds. 0 = unlimited.",
                 Ctl::Combo(GIF_MAX, 4, 120.),
             )
-            .more().set(Bind::Num("gifMaxDurationSec")),
+            .more().set(Bind::Value("gifMaxDurationSec")),
             row("line-gauge", "GIF quality", "Color fidelity of the generated GIF.", Ctl::Combo(GIF_QUALITY, 2, 180.)).more().set(Bind::Index("gifQuality")),
         ],
     },
@@ -1573,7 +1568,7 @@ const RECORDING: &[Group] = &[
                 Ctl::Field("Unisic", "", 260.),
             ).set(Bind::Text("replayWatermarkText")).needs("replayWatermarkEnabled"),
             row("line-position", "Position", "", Ctl::Combo(WATERMARK_POS, 5, 180.)).set(Bind::Ids("replayWatermarkPosition", WATERMARK_POS_IDS)).needs("replayWatermarkEnabled"),
-            row("line-resize", "Size", "", Ctl::Combo(REC_STAMP_SIZE, 2, 120.)).set(Bind::Num("replayWatermarkScale")).needs("replayWatermarkEnabled"),
+            row("line-resize", "Size", "", Ctl::Combo(REC_STAMP_SIZE, 2, 120.)).set(Bind::Value("replayWatermarkScale")).needs("replayWatermarkEnabled"),
             row("line-opacity", "Opacity: 80%", "", Ctl::Slider((80. - 10.) / 90., 200.)).set(Bind::Level("replayWatermarkOpacity")).needs("replayWatermarkEnabled"),
         ],
     },
@@ -1599,7 +1594,7 @@ const CLIPS: &[Group] = &[
                 Ctl::Combo(AUTO, 0, 220.),
             )
             .more().set(Bind::Ids("instantReplayAuto", &["off", "launch", "game"])),
-            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo(REPLAY, 2, 130.)).more().set(Bind::Num("instantReplaySeconds")),
+            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo(REPLAY, 2, 130.)).more().set(Bind::Value("instantReplaySeconds")),
             row(
                 "line-monitor",
                 "What to record",
@@ -1746,8 +1741,8 @@ const EDITOR: &[Group] = &[
                 Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 0),
             )
             .more().set(Bind::Color("editorStrokeColor")),
-            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo(STROKE, 3, 110.)).more().set(Bind::Num("editorStrokeWidth")),
-            row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo(TEXT_SIZE, 7, 110.)).more().set(Bind::Num("editorFontSize")),
+            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo(STROKE, 3, 110.)).more().set(Bind::Value("editorStrokeWidth")),
+            row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo(TEXT_SIZE, 7, 110.)).more().set(Bind::Value("editorFontSize")),
             row(
                 "line-repeat",
                 "Always start with the default colors",
@@ -1863,7 +1858,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "How long the program may run before Unisic stops it.",
                 Ctl::Combo(GIVE_UP, 2, 130.),
             )
-            .more().set(Bind::Num("externalActionTimeoutSec")),
+            .more().set(Bind::Value("externalActionTimeoutSec")),
             row("line-bolt", "Run after capture", "", Ctl::Switch(false)).set(Bind::Flag("externalActionEnabled")).live("externalActionCommand"),
         ],
     },
@@ -2053,14 +2048,14 @@ const NOTIFICATIONS: &[Group] = &[
                 "Gap between the capture card and the edge of the screen.",
                 Ctl::Combo(EDGE, 1, 120.),
             )
-            .more().set(Bind::Num("capturePopupMargin")),
+            .more().set(Bind::Value("capturePopupMargin")),
             row(
                 "line-timer",
                 "Hide after",
                 "How long the capture card stays on screen. 0 keeps it open.",
                 Ctl::Combo(HIDE_AFTER, 3, 120.),
             )
-            .more().set(Bind::Num("capturePopupDurationSec")),
+            .more().set(Bind::Value("capturePopupDurationSec")),
             row(
                 "line-moon",
                 "Hide during fullscreen and Do Not Disturb",
@@ -2415,7 +2410,7 @@ mod tests {
             let ok = match r.bind {
                 Bind::None => continue,
                 Bind::Flag(n) => matches!(kind(n), Kind::Bool(_)),
-                Bind::Num(n) => matches!(kind(n), Kind::Int(..)) && combo.is_some(),
+                Bind::Num(n) | Bind::Value(n) => matches!(kind(n), Kind::Int(..)) && combo.is_some(),
                 Bind::Index(n) => matches!(kind(n), &Kind::Int(_, 0, hi) if hi as usize + 1 == combo.unwrap().len()),
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
@@ -2428,7 +2423,7 @@ mod tests {
             let s = Settings::defaults();
             match (r.bind, r.ctl) {
                 (Bind::Flag(n), Ctl::Switch(shown)) => assert_eq!(flag(&s, n), shown, "{}", r.label),
-                (Bind::Num(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
+                (Bind::Num(n) | Bind::Value(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
                 (Bind::Ids(n, ids), Ctl::Combo(_, at, _)) => assert_eq!(ids[at], text(&s, n), "{}", r.label),
                 (Bind::Level(n), Ctl::Slider(..)) => assert_eq!(with_value(r.label, int(&s, n)), r.label),
                 _ => {}

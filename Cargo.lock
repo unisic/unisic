@@ -3491,6 +3491,9 @@ name = "page-history"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "page-capture",
+ "unisic-after",
  "unisic-history",
  "unisic-kit",
 ]

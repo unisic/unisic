@@ -7,3 +7,6 @@ edition.workspace = true
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-history = { path = "../unisic-history" }
+unisic-after = { path = "../unisic-after" }
+page-capture = { path = "../page-capture" }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }

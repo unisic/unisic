@@ -138,6 +138,11 @@ impl Store {
         self.dir.join("history.json")
     }
 
+    /// When the list was last written; None before the first capture.
+    pub fn modified(&self) -> Option<std::time::SystemTime> {
+        fs::metadata(self.json()).and_then(|m| m.modified()).ok()
+    }
+
     fn thumbs(&self) -> PathBuf {
         self.dir.join("thumbs")
     }

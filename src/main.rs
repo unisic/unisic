@@ -494,20 +494,7 @@ fn main() {
                 })
         });
         let history = cx.new(|_| Vec::new());
-        let loading = history.clone();
-        cx.spawn(async move |cx| {
-            let loaded = cx.background_spawn(async { unisic_history::Store::default_location()?.load() }).await;
-            match loaded {
-                Ok(mut loaded) => loading.update(cx, |list, cx| {
-                    // A capture saved meanwhile is listed already, and may be on disk too.
-                    loaded.retain(|e| !list.contains(e));
-                    list.append(&mut loaded);
-                    cx.notify();
-                }),
-                Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
-            }
-        })
-        .detach();
+        page_history::follow(history.clone(), cx);
         let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
         cx.open_window(
             WindowOptions {

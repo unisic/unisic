@@ -10,6 +10,44 @@ use gpui::{
 use std::{path::Path, sync::Arc};
 use unisic_history::label;
 
+/// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
+/// changes, so a capture the command line took shows without a restart.
+pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
+    cx.spawn(async move |cx| {
+        let mut seen = None;
+        loop {
+            let loaded = cx
+                .background_spawn(async move {
+                    let store = unisic_history::Store::default_location()?;
+                    // The time first: a write between the two is then picked up next round.
+                    let at = store.modified();
+                    if at == seen {
+                        return Ok(None);
+                    }
+                    // load() tidies the file, which moves the time once more.
+                    store.load().map(|list| Some((list, at)))
+                })
+                .await;
+            match loaded {
+                Ok(Some((list, at))) => {
+                    seen = at;
+                    history.update(cx, |shown, cx| {
+                        if *shown != list {
+                            *shown = list;
+                            cx.notify();
+                        }
+                    });
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+            }
+            // shortcut: one stat a second, a file watcher if that ever shows in a profile.
+            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        }
+    })
+    .detach();
+}
+
 // Flip to see the page with no history at all; else the samples fill it until the
 // first real capture, as their made-up dates would not sort among real ones.
 const SHOW_EMPTY: bool = false;

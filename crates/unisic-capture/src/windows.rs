@@ -41,6 +41,18 @@ pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
+pub struct Area;
+
+impl Area {
+    pub fn open() -> Result<Self, String> {
+        Err("scrolling capture is not supported on Windows yet".into())
+    }
+
+    pub fn grab(&self, _: [i32; 4]) -> Result<Image, String> {
+        Err("scrolling capture is not supported on Windows yet".into())
+    }
+}
+
 pub fn capture(target: &Target) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {

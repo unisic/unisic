@@ -73,6 +73,23 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
     platform::capture_monitors()
 }
 
+/// Stills of one rectangle of the desktop taken one after another, the frames of a
+/// scrolling capture. Blocking, like everything here.
+pub struct AreaGrabber(platform::Area);
+
+impl AreaGrabber {
+    /// Fails where no backend can take stills fast and silently enough.
+    pub fn open() -> Result<Self, String> {
+        platform::Area::open().map(Self)
+    }
+
+    /// `rect` is x, y, width, height in the desktop's logical layout; the image comes at
+    /// the native resolution.
+    pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
+        self.0.grab(rect)
+    }
+}
+
 /// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic; UNISIC_GPUI_PICTURES
 /// when set, for dev runs.
 pub fn default_folder() -> Option<PathBuf> {

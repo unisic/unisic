@@ -17,7 +17,26 @@ use zbus::{
 
 pub const APP_ID: &str = "app.unisic.UnisicGpui";
 
+type Options<'a> = HashMap<&'static str, Value<'a>>;
+
 pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
+    shoot(|options, fd| match target {
+        Target::FullScreen => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
+        Target::ActiveWindow => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
+        Target::Screen(name) => bus.call_method(DEST, PATH, IFACE, "CaptureScreen", &(name, options, fd)),
+    })
+}
+
+/// One rectangle of the desktop in logical coordinates, at native resolution.
+pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4]) -> Result<Image, String> {
+    shoot(|options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
+}
+
+const DEST: Option<&str> = Some("org.kde.KWin");
+const PATH: &str = "/org/kde/KWin/ScreenShot2";
+const IFACE: Option<&str> = Some("org.kde.KWin.ScreenShot2");
+
+fn shoot(request: impl FnOnce(Options, Fd) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
     let (mut reader, writer) = io::pipe().map_err(|e| format!("pipe: {e}"))?;
     let options = HashMap::from([
         ("include-cursor", Value::from(false)),
@@ -25,13 +44,7 @@ pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
         ("include-shadow", Value::from(false)),
         ("native-resolution", Value::from(true)),
     ]);
-    let fd = Fd::from(&writer);
-    let (dest, path, iface) = (Some("org.kde.KWin"), "/org/kde/KWin/ScreenShot2", Some("org.kde.KWin.ScreenShot2"));
-    let reply = match target {
-        Target::FullScreen => bus.call_method(dest, path, iface, "CaptureWorkspace", &(options, fd)),
-        Target::ActiveWindow => bus.call_method(dest, path, iface, "CaptureActiveWindow", &(options, fd)),
-        Target::Screen(name) => bus.call_method(dest, path, iface, "CaptureScreen", &(name, options, fd)),
-    };
+    let reply = request(options, Fd::from(&writer));
     // KWin has its own copy now; ours would keep a stalled KWin from reading as EOF.
     drop(writer);
     let meta: HashMap<String, OwnedValue> =

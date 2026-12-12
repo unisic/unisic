@@ -127,6 +127,24 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
     })
 }
 
+/// A bus kept open for stills of one rectangle in a row. KWin only: the portal asks
+/// every time, and the other backends were not measured for a pace a scroll needs.
+pub struct Area(Connection);
+
+impl Area {
+    pub fn open() -> Result<Self, String> {
+        let bus = Connection::session().map_err(|e| format!("no D-Bus session bus: {e}"))?;
+        if !Session::detect(Some(&bus)).kwin {
+            return Err("scrolling capture needs KWin, it is not supported on this desktop yet".into());
+        }
+        Ok(Self(bus))
+    }
+
+    pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
+        kwin::capture_area(&self.0, rect)
+    }
+}
+
 /// Cuts a workspace shot into monitors, each axis of the layout scaled to the image
 /// (the workspace is rendered at one scale). Without a layout it is all one monitor.
 fn split(image: Image, outputs: &[(String, [i32; 4])]) -> Vec<Monitor> {

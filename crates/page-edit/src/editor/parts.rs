@@ -719,8 +719,9 @@ impl Editor {
         let mut all = vec![title.into_any_element(), actions.into_any_element()];
         all.extend(f.tools.map(|r| self.tool_pill(r, frameless, cx).into_any_element()));
         all.push(whole.into_any_element());
-        if let (Some((r, _)), Some(items)) = (f.options, options) {
-            let flow = div().absolute().inset(px(PILL_PAD)).flex().flex_wrap().items_center().justify_center().content_center().gap(px(6.)).children(items);
+        if let (Some((r, wrapped)), Some(items)) = (f.options, options) {
+            // On one line nothing may drop under the pill when a width is a pixel off.
+            let flow = div().absolute().inset(px(PILL_PAD)).flex().when(wrapped, |d| d.flex_wrap()).items_center().justify_center().content_center().gap(px(6.)).children(items);
             all.push(self.drag(pill(r), frameless, cx).child(flow).id("editorToolOptions").role(Role::Group).aria_label("Tool options").into_any_element());
         }
         all.push(status.into_any_element());

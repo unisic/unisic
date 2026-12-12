@@ -212,6 +212,37 @@ jobs:
           }
           'uninstall left nothing behind'
 
+      - uses: actions/upload-artifact@v4
+        with:
+          # Deliberately not unisic-*: the release job sweeps up every artifact
+          # matching that prefix, and it must not wait on this job. The zip
+          # reaches the release through windows-release below instead.
+          name: windows-portable
+          path: dist-win
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: installer/*-setup.exe
+          if-no-files-found: error
+
+      # A numbered build ships the installer beside the zip, once the step above
+      # has installed and uninstalled it. The app never downloads it: an
+      # installed copy updates from the zip.
+      - name: Add the installer to the release files
+        if: ${{ inputs.build-number != '' }}
+        run: cp installer/*-setup.exe release-win/
+
+      # Only for a numbered (release) build: release.yml's windows-asset job
+      # attaches these files to the release once it exists.
+      - if: ${{ inputs.build-number != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: release-win
+          if-no-files-found: error
+
       # The Microsoft Store package around the same folder (pack-msix.ps1,
       # docs/dev/packaging.md). Its identity comes from the repository variables
       # MSSTORE_IDENTITY_NAME, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY_NAME,
@@ -221,7 +252,13 @@ jobs:
       # throwaway certificate only to install it, takes a PNG and a GIF through
       # the execution alias (with package identity, as a Store install runs),
       # then removes the package.
+      #
+      # Last, and allowed to fail in a release build: the portable zip and the
+      # installer are uploaded above, and a broken MSIX must not hold back
+      # those update channels (windows-asset needs this whole job). A PR build
+      # still goes red. store-submit then finds no windows-msix and fails alone.
       - name: Build the MSIX, install it, capture, remove it
+        continue-on-error: ${{ inputs.build-number != '' }}
         shell: pwsh
         timeout-minutes: 8
         env:
@@ -273,38 +310,8 @@ jobs:
 
       # The unsigned package, for upload to Partner Center.
       - uses: actions/upload-artifact@v4
+        continue-on-error: ${{ inputs.build-number != '' }}
         with:
           name: windows-msix
           path: msix/*.msix
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          # Deliberately not unisic-*: the release job sweeps up every artifact
-          # matching that prefix, and it must not wait on this job. The zip
-          # reaches the release through windows-release below instead.
-          name: windows-portable
-          path: dist-win
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-installer
-          path: installer/*-setup.exe
-          if-no-files-found: error
-
-      # A numbered build ships the installer beside the zip, once the step above
-      # has installed and uninstalled it. The app never downloads it: an
-      # installed copy updates from the zip.
-      - name: Add the installer to the release files
-        if: ${{ inputs.build-number != '' }}
-        run: cp installer/*-setup.exe release-win/
-
-      # Only for a numbered (release) build: release.yml's windows-asset job
-      # attaches these files to the release once it exists.
-      - if: ${{ inputs.build-number != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-release
-          path: release-win
           if-no-files-found: error

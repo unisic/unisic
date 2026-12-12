@@ -164,8 +164,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   rather than by grapheme, the Window tile
   captures the app's own window outside KWin (on KWin it takes the window that was
   active before ours), emoji in overlay text draw blank, scrolling capture loses track above roughly
-  3000 px/s and can keep a bar that pins itself in the very last frame, a control
-  disabled from outside still shrinks when pressed.
+  3000 px/s and can keep a bar that pins itself in the very last frame.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
 

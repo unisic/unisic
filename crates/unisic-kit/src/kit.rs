@@ -170,8 +170,9 @@ pub fn watch_tops<T: 'static, const N: usize>(
 /// A control that does not apply: it stays, dimmed, and the pointer passes it by.
 /// Its layer eats the click; where QML lets it reach what lies under the control,
 /// build the control inert instead (`icon_button_inert`, `mini_switch_inert`).
-pub fn disabled<E: ParentElement + Styled>(e: E, opacity: f32) -> E {
-    e.relative()
+pub fn disabled<E: ParentElement + Styled + Inert>(e: E, opacity: f32) -> E {
+    e.inert()
+        .relative()
         .opacity(opacity)
         .child(div().absolute().inset_0().occlude())
 }
@@ -1605,6 +1606,45 @@ mod tests {
         cx.simulate_mouse_down(at(60., 45.), MouseButton::Left, none);
         cx.simulate_mouse_up(at(60., 45.), MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |v, _| v.heard), 1.);
+    }
+
+    struct Buttons(Rc<std::cell::Cell<u32>>);
+
+    impl gpui::Render for Buttons {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(self.0.get() + 1);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(button("on", "On", "", Variant::Filled, false))
+                .child(disabled(button("off", "Off", "", Variant::Filled, false), 0.4))
+        }
+    }
+
+    // Each button is 42 high, the disabled one second. A button that reacts to the
+    // pointer asks for a new frame; a disabled one must not, for hover or for a press.
+    #[gpui::test]
+    fn disabled_button_ignores_hover_and_press(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, point};
+        let renders = Rc::new(std::cell::Cell::new(0));
+        let count = renders.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Buttons(count));
+        let at = |y: f32| point(px(20.), px(y));
+        let none = Modifiers::default();
+        cx.simulate_mouse_move(at(300.), None, none);
+        cx.run_until_parked();
+        let rest = renders.get();
+        cx.simulate_mouse_move(at(60.), None, none);
+        cx.simulate_mouse_down(at(60.), MouseButton::Left, none);
+        cx.simulate_mouse_up(at(60.), MouseButton::Left, none);
+        cx.run_until_parked();
+        assert_eq!(renders.get(), rest, "the disabled button reacted");
+        cx.simulate_mouse_down(at(20.), MouseButton::Left, none);
+        cx.simulate_mouse_up(at(20.), MouseButton::Left, none);
+        cx.run_until_parked();
+        assert!(renders.get() > rest, "the enabled button did not react");
     }
 
     #[test]

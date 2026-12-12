@@ -176,6 +176,25 @@ impl<E> Animated<E> {
     }
 }
 
+/// What `kit::disabled` asks of the control it covers.
+pub trait Inert: Sized {
+    /// Stops reacting to the pointer.
+    fn inert(self) -> Self {
+        self
+    }
+}
+
+impl Inert for gpui::Div {}
+impl Inert for gpui::Stateful<gpui::Div> {}
+
+// Its hitbox lies over the child's, and so over the layer `disabled` puts there.
+impl<E> Inert for Animated<E> {
+    fn inert(mut self) -> Self {
+        (self.hover, self.depth) = (false, 0.);
+        self
+    }
+}
+
 /// The middle of a box as it is painted: gpui puts each edge on a device pixel, and the
 /// paint scale works on those, so a box on a half pixel is scaled around its painted centre.
 fn painted_centre(lo: f32, size: f32, sf: f32) -> f32 {

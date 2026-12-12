@@ -108,6 +108,7 @@ impl Tray {
     }
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
     pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
+    pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
 #[cfg(target_os = "linux")]
@@ -142,10 +143,11 @@ mod linux {
     pub struct Tray {
         bus: Connection,
         state: Arc<Mutex<State>>,
+        icons: Arc<Mutex<Vec<Pixmap>>>,
     }
 
     struct Item_ {
-        icons: Vec<Pixmap>,
+        icons: Arc<Mutex<Vec<Pixmap>>>,
     }
 
     #[interface(name = "org.kde.StatusNotifierItem")]
@@ -176,7 +178,7 @@ mod linux {
         }
         #[zbus(property)]
         fn icon_pixmap(&self) -> Vec<Pixmap> {
-            self.icons.clone()
+            self.icons.lock().unwrap().clone()
         }
         #[zbus(property)]
         fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
@@ -331,24 +333,86 @@ mod linux {
         }
     }
 
-    /// The app logo at the sizes panels ask for, as StatusNotifierItem's ARGB32 in
-    /// network byte order.
-    fn icons() -> Vec<Pixmap> {
-        let svg = include_str!("../../../assets/unisic.svg");
-        let Ok(tree) = resvg::usvg::Tree::from_str(svg, &Default::default()) else { return Vec::new() };
+    /// The tray picture at `path` (the trayIconPath setting) at the sizes panels ask for,
+    /// as StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
+    /// is a file that does not load. One of the app's own monochrome icons is tinted to
+    /// stand out on the panel; a file of the user's is shown as it is.
+    fn icons(path: &str, dark: bool) -> Vec<Pixmap> {
+        use resvg::{tiny_skia as sk, usvg};
+        let bundled = match path.strip_prefix(":/resources/icons/tray/") {
+            Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
+            Some("logo-mark.svg") => Some(include_str!("../../../assets/icons/tray/logo-mark.svg")),
+            Some("recording-screen.svg") => Some(include_str!("../../../assets/icons/tray/recording-screen.svg")),
+            Some("recording.svg") => Some(include_str!("../../../assets/icons/tray/recording.svg")),
+            _ => None,
+        };
+        let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
+        let is_svg = path.to_lowercase().ends_with(".svg") || path.to_lowercase().ends_with(".svgz");
+        let file = || (!path.is_empty() && bundled.is_none()).then(|| std::fs::read(path).ok()).flatten();
+        let tree = match bundled {
+            Some(svg) => vector(svg.as_bytes()),
+            None if is_svg => file().and_then(|bytes| vector(&bytes)),
+            None => None,
+        };
+        let raster = (tree.is_none() && !is_svg).then(file).flatten().and_then(|bytes| image::load_from_memory(&bytes).ok());
+        let tree = match (&tree, &raster) {
+            (None, None) => vector(include_bytes!("../../../assets/unisic.svg")),
+            _ => tree,
+        };
+        // Near-white on a dark panel, near-black on a light one.
+        let tint: Option<[u8; 3]> = bundled.map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
         [22u32, 32, 48, 64]
             .into_iter()
             .filter_map(|side| {
-                let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
-                let scale = side as f32 / tree.size().width();
-                resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-                let argb = pixmap.pixels().iter().flat_map(|p| {
-                    let c = p.demultiply();
-                    [c.alpha(), c.red(), c.green(), c.blue()]
-                });
-                Some((side as i32, side as i32, argb.collect()))
+                let argb: Vec<u8> = if let Some(tree) = &tree {
+                    let mut pixmap = sk::Pixmap::new(side, side)?;
+                    // Fitted inside the square and centred, whatever the picture's shape.
+                    let (w, h) = (tree.size().width(), tree.size().height());
+                    let scale = side as f32 / w.max(h);
+                    let at = sk::Transform::from_scale(scale, scale).post_translate((side as f32 - w * scale) / 2., (side as f32 - h * scale) / 2.);
+                    resvg::render(tree, at, &mut pixmap.as_mut());
+                    pixmap
+                        .pixels()
+                        .iter()
+                        .flat_map(|p| {
+                            let c = p.demultiply();
+                            let [r, g, b] = tint.unwrap_or([c.red(), c.green(), c.blue()]);
+                            [c.alpha(), r, g, b]
+                        })
+                        .collect()
+                } else {
+                    let fitted = raster.as_ref()?.resize(side, side, image::imageops::FilterType::Triangle).into_rgba8();
+                    let (left, top) = ((side - fitted.width()) / 2, (side - fitted.height()) / 2);
+                    let mut argb = vec![0u8; (side * side * 4) as usize];
+                    for (x, y, p) in fitted.enumerate_pixels() {
+                        let at = (((y + top) * side + x + left) * 4) as usize;
+                        argb[at..at + 4].copy_from_slice(&[p.0[3], p.0[0], p.0[1], p.0[2]]);
+                    }
+                    argb
+                };
+                Some((side as i32, side as i32, argb))
             })
             .collect()
+    }
+
+    #[test]
+    fn the_tray_picture_follows_the_path_and_the_scheme() {
+        let logo = icons("", true);
+        assert_eq!(logo.iter().map(|p| (p.0, p.2.len())).collect::<Vec<_>>(), [(22, 22 * 22 * 4), (32, 32 * 32 * 4), (48, 48 * 48 * 4), (64, 64 * 64 * 4)]);
+        // A file that is not there, or not a picture, leaves the logo.
+        assert_eq!(icons("/nowhere/at/all.png", true), logo);
+        let own = ":/resources/icons/tray/logo-lens.svg";
+        let inked = |icons: &[Pixmap]| icons[3].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
+        let (dark, light) = (inked(&icons(own, true)), inked(&icons(own, false)));
+        assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
+
+        let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
+        std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();
+        let wide = icons(&file.to_string_lossy(), true);
+        let _ = std::fs::remove_file(&file);
+        // Its own colour, fitted and centred: the top rows of the square stay clear.
+        let px = |x: usize, y: usize| wide[3].2[(y * 64 + x) * 4..][..4].to_vec();
+        assert_eq!((px(32, 32), px(32, 4)), (vec![255, 255, 0, 0], vec![0, 0, 0, 0]));
     }
 
     fn listen(bus: &Connection, rule: zbus::Result<MatchRule<'static>>, mut on: impl FnMut(zbus::Message) + Send + 'static) {
@@ -377,9 +441,10 @@ mod linux {
     impl Tray {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
+            let shown = Arc::new(Mutex::new(icons("", true)));
             let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1 }));
             let bus = connection::Builder::session()
-                .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: icons() }))
+                .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
                 .and_then(|b| b.build());
             let bus = match bus {
@@ -411,7 +476,7 @@ mod linux {
             });
             let first = bus.clone();
             std::thread::spawn(move || register(&first));
-            Some(Self { bus, state })
+            Some(Self { bus, state, icons: shown })
         }
 
         pub(crate) fn set_hidden(&self, hidden: &[Action]) {
@@ -420,6 +485,19 @@ mod linux {
 
         pub(crate) fn set_dynamic(&self, now: Dynamic) {
             self.update(|state| state.now = now);
+        }
+
+        /// Shows the picture the trayIconPath setting names; `dark` is the system's scheme.
+        // shortcut: no red dot while recording (the original's trayIconBadged); add it
+        // with the recorder's tray state.
+        pub(crate) fn set_icon(&self, path: &str, dark: bool) {
+            let now = icons(path, dark);
+            let mut shown = self.icons.lock().unwrap();
+            if *shown != now {
+                *shown = now;
+                drop(shown);
+                let _ = self.bus.emit_signal(None::<&str>, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", &());
+            }
         }
 
         fn update(&self, change: impl FnOnce(&mut State)) {

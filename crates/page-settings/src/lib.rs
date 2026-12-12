@@ -4,26 +4,31 @@
 //
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
+mod audio;
+mod color;
+mod help;
+mod notif;
 mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
-    WindowAppearance, div, img, prelude::*, px, relative,
+    AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    WindowAppearance, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::Path,
-    sync::Arc,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 use unisic_kit::{
+    input::TextInput,
     kit::*,
     settings::{self, nearest, number, set, word_at},
     theme::*,
 };
-use unisic_settings::{DEFS, Kind, Settings, themes};
+use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
 const TABS: [(&str, &str); 9] = [
@@ -62,8 +67,6 @@ enum Ctl {
     Off(&'static Ctl),
     // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
-    // Bez karty: makieta podgladu; proporcja wysokosc/szerokosc albo stala wysokosc, tlo.
-    Preview(f32, f32, u32),
     // Bez karty: pole sciezki na cala szerokosc i przycisk 110 px (tekst, podpowiedz, przycisk).
     PathRow(&'static str, &'static str, &'static str),
     // Bez karty: etykieta i combo w jednym rzedzie.
@@ -83,6 +86,21 @@ enum Ctl {
     Watermark(bool),
     // A watermark's logo file (the setting of the row's Bind::Text): a button that asks for it.
     PickImage,
+    // UAppAudioPicker: a chip for each application playing audio, under the row's text.
+    AppAudio,
+    // A tool's freedesktop icon name (its id in the editorToolIcons map): the tool's
+    // icon and label, and a field whose placeholder is the stock name.
+    IconName(&'static str),
+    // A hotkey's task preset (the row's Bind::Ids) and, beside it, the destination it
+    // uploads to (this setting), which waits for a preset that uploads.
+    Task(&'static str),
+    // Like Note, in the danger colour.
+    Warn,
+    // UOverlayPreview: the capture overlay on a mock screen, in the mode the combo of
+    // the next row picked (which saves nothing).
+    OverlayPreview,
+    // UNotifPreview: the capture card, whose buttons are hidden by a click and moved by a drag.
+    NotifPreview,
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -116,6 +134,10 @@ enum Bind {
     FileName,
     // Combo: the theme list, read from the themes folder.
     Theme,
+    // Combo: "Use active destination" and the upload destinations, by name.
+    Dest(&'static str),
+    // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
+    Mic,
     // Slider over the setting's range; the number in the row's label follows it.
     Level(&'static str),
     // Field or path row: the text.
@@ -129,6 +151,8 @@ impl Bind {
         match self {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
+            Bind::Mic => Some("microphoneSource"),
+            Bind::Dest(n) => Some(n),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
@@ -192,10 +216,75 @@ fn holds(cond: &str, s: &Settings) -> bool {
             return text(s, name) == word;
         }
         let name = c.trim_start_matches('!');
-        let on = flag(s, name) || !text(s, name).trim().is_empty();
+        let on = match name.strip_prefix('?') {
+            Some(what) => probe(what, s),
+            None => flag(s, name) || !text(s, name).trim().is_empty(),
+        };
         on != c.starts_with('!')
     })
 }
+
+// What the computer can do, for a condition word that starts with "?". Asked once:
+// the answers do not change while the app runs, and two of them open devices or the bus.
+fn probe(what: &str, s: &Settings) -> bool {
+    static INPUT: OnceLock<bool> = OnceLock::new();
+    static PACKS: OnceLock<bool> = OnceLock::new();
+    static WINDOWS: OnceLock<bool> = OnceLock::new();
+    match what {
+        // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
+        "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
+        // A test sees the page as on a computer that can do everything.
+        _ if cfg!(test) => true,
+        "input" => *INPUT.get_or_init(input_readable),
+        "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
+        "mic-monitor" => audio::on_path("ffmpeg"),
+        "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        _ => false,
+    }
+}
+
+// InputPermission::probe. shortcut: any readable event device counts, the original asks
+// libinput for one with a pointer; the same answer unless only some devices are readable.
+fn input_readable() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
+        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
+    })
+}
+
+// OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
+// folders, where osd and equ are not languages.
+fn has_tesseract_packs() -> bool {
+    let dirs: Vec<PathBuf> = match std::env::var_os("TESSDATA_PREFIX").filter(|p| !p.is_empty()) {
+        Some(prefix) => vec![PathBuf::from(&prefix), Path::new(&prefix).join("tessdata")],
+        None => ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata"]
+            .into_iter()
+            .map(PathBuf::from)
+            .chain(std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share/tessdata"))))
+            .collect(),
+    };
+    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).any(|e| {
+        let path = e.path();
+        path.extension().is_some_and(|x| x == "traineddata") && path.file_stem().is_some_and(|stem| stem != "osd" && stem != "equ")
+    })
+}
+
+// AudioCapture::monitorArgs: the microphone to the default output, with small buffers
+// on both sides to keep the echo short.
+fn monitor_args(device: &str, volume: i32) -> Vec<String> {
+    let device = if device.trim().is_empty() { "default" } else { device.trim() };
+    let gain = format!("volume={:.2}", f64::from(volume) / 100.);
+    ["-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "nobuffer", "-f", "pulse", "-fragment_size", "1920", "-name", "Unisic", "-i", device, "-af", &gain, "-f", "pulse", "-buffer_duration", "40", "-name", "Unisic", "Microphone monitor"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
+const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
+// InputPermission::fixHint.
+const INPUT_FIX: &str = "sudo usermod -aG input $USER";
 
 #[derive(Clone, Copy)]
 enum ShellOpt {
@@ -215,7 +304,6 @@ struct Row {
     // Powod niedostepnosci, czerwony zamiast help.
     hint: &'static str,
     // Stopka karty pod etykieta i kontrolka (tekst objasnienia).
-    foot: &'static str,
     ctl: Ctl,
     bind: Bind,
     // The row applies only while this holds (see `holds`); otherwise it is dimmed.
@@ -232,11 +320,16 @@ struct Group {
 }
 
 const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: Ctl) -> Row {
-    Row { icon, label, help, more: false, dim: false, hint: "", foot: "", ctl, bind: Bind::None, needs: "", live: "", shown: "" }
+    Row { icon, label, help, more: false, dim: false, hint: "", ctl, bind: Bind::None, needs: "", live: "", shown: "" }
 }
 
 const fn note(text: &'static str) -> Row {
     row("", text, "", Ctl::Note(TEXT_TERTIARY))
+}
+
+// A line in the danger colour, there only while something is wrong.
+const fn warning(text: &'static str, shown: &'static str) -> Row {
+    row("", text, "", Ctl::Warn).shown(shown)
 }
 
 const fn caption(text: &'static str) -> Row {
@@ -246,10 +339,6 @@ const fn caption(text: &'static str) -> Row {
 impl Row {
     const fn more(mut self) -> Self {
         self.more = true;
-        self
-    }
-    const fn foot(mut self, text: &'static str) -> Self {
-        self.foot = text;
         self
     }
     // Why the row does not apply, shown in red while it does not.
@@ -294,14 +383,127 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // The file name template's text, kept here so the variable bar can type into it.
+    template: Entity<TextInput>,
+    // A button of the notification preview that is held down.
+    notif_drag: Option<notif::Drag>,
+    // UColorPopup, while it is open.
+    picker: Option<Picker>,
+    // helpDialog: the title and the text of the row whose "?" was pressed.
+    help: Option<(SharedString, SharedString)>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
     dev_record: bool,
     // The two watermark previews as last painted, with the settings they were painted from.
     stamps: [RefCell<Option<(String, Arc<RenderImage>)>>; 2],
+    // The microphones: ids ("" is the default input), and the labels as the combo wants them.
+    mics: (Vec<String>, &'static [&'static str]),
+    // The upload destinations: names ("" is the active one), and the labels for the combo.
+    dests: (Vec<String>, &'static [&'static str]),
+    // MicMonitor: ffmpeg playing the microphone back, with the tab, the device and the
+    // volume it was started for.
+    monitor: Option<(std::process::Child, usize, String, i32)>,
+    // Why the last playback ended, when it did on its own.
+    monitor_error: String,
+    // The applications seen playing audio while the Recording pane is open.
+    apps: Vec<audio::App>,
 }
 
 // shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
 // and once per press of Reload. Give the combo owned options if that ever adds up.
+// The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
+fn icon_overrides(json: &str) -> serde_json::Map<String, serde_json::Value> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+// The folder an empty path field stands for, named in its placeholder.
+fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedString {
+    let clips = || if s.clip_save_directory().trim().is_empty() { s.video_save_directory() } else { s.clip_save_directory() };
+    match bind.setting() {
+        Some("clipSaveDirectory") => format!("Same as recordings: {}", s.video_save_directory()).into(),
+        Some("clipSessionDirectory") => format!("Same as clips: {}", clips()).into(),
+        _ => fixed.into(),
+    }
+}
+
+// ~/.config/unisic-gpui/tray-icons: what the user drops here shows up among the tiles.
+fn tray_icons_dir() -> std::path::PathBuf {
+    unisic_settings::config_dir().join("tray-icons")
+}
+
+// The pictures in the icons folder, by name.
+// shortcut: read on every paint of the Appearance pane instead of watched; a folder of
+// thousands of files would want the original's file watcher.
+fn tray_icon_presets() -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(tray_icons_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| TRAY_ICON_TYPES.contains(&e.to_lowercase().as_str())))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    out.sort_by_key(|p| p.to_lowercase());
+    out
+}
+
+// SettingsPage.iconLabel: the file's name without its extension.
+fn icon_label(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if TRAY_ICON_TYPES.contains(&ext.to_lowercase().as_str()) => stem.to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+// The picture at `path` put into `dir` under a name that overwrites nothing: where it
+// is now, and whether it was copied (one already in `dir` is not).
+fn added_tray_icon(path: &Path, dir: &Path) -> Result<(String, bool), String> {
+    if watermark::load_logo(path).is_none() {
+        return Err("Could not load that image as an icon".into());
+    }
+    let failed = || format!("Could not copy the icon into {}", dir.display());
+    std::fs::create_dir_all(dir).map_err(|_| failed())?;
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    if path.parent().is_some_and(|p| same(p, dir)) {
+        return Ok((path.to_string_lossy().into_owned(), false));
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut dest = dir.join(format!("{stem}{ext}"));
+    let mut n = 1;
+    while dest.exists() {
+        dest = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    std::fs::copy(path, &dest).map_err(|_| failed())?;
+    Ok((dest.to_string_lossy().into_owned(), true))
+}
+
+// App.uploads.destinations, by name. A test keeps off the user's servers file, which
+// opening the list may write its built-in servers into.
+fn destination_names() -> Vec<String> {
+    if cfg!(test) {
+        return vec!["Imgur".into()];
+    }
+    unisic_upload::Uploads::open_default().map(|u| u.names()).unwrap_or_default()
+}
+
+fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
+    name_list("Default input", mics)
+}
+
+// A combo's list that starts with `first`, which stands for no choice (an empty id).
+fn name_list(first: &'static str, rest: impl IntoIterator<Item = (String, String)>) -> (Vec<String>, &'static [&'static str]) {
+    let (mut ids, mut names) = (vec![String::new()], vec![first]);
+    for (id, label) in rest {
+        ids.push(id);
+        // shortcut: leaked on every Refresh, since the kit's combo wants static labels;
+        // give the combo owned labels if a list is ever refreshed without a click.
+        names.push(&*label.leak());
+    }
+    (ids, names.leak())
+}
+
 fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     let (ids, names): (Vec<String>, Vec<&'static str>) =
         themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
@@ -317,7 +519,7 @@ fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
             for (i, r) in grp.rows.iter().enumerate() {
                 let card = !matches!(
                     r.ctl,
-                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
+                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
                 if card && !r.label.is_empty() && r.label.to_lowercase().contains(&q) {
                     out.push((t, g, key(t, g, i), r.label));
@@ -339,7 +541,7 @@ fn mark(d: Div, _: String) -> Div {
 }
 
 impl SettingsPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
         // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,
         // for a screenshot of what is down there.
@@ -355,7 +557,7 @@ impl SettingsPage {
         if let Some(card) = card {
             scroll[tab].scroll_to_top_of_item(card);
         }
-        Self {
+        let mut page = Self {
             tab,
             scroll,
             pick: None,
@@ -366,10 +568,198 @@ impl SettingsPage {
             searches: 0,
             found: None,
             notice: None,
+            help: None,
+            picker: None,
+            template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
+            notif_drag: None,
             dev_record: true,
             stamps: Default::default(),
+            mics: mic_list(vec![]),
+            dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
+            apps: vec![],
+            monitor: None,
+            monitor_error: String::new(),
+        };
+        // Loaded once on open, so the combo is ready before its pane is visited.
+        page.refresh_mics(cx);
+        page.watch_apps(cx);
+        page
+    }
+
+    // App.requestAudioInputDevices: pw-dump can stall, so it runs off the main thread.
+    fn refresh_mics(&mut self, cx: &mut Context<Self>) {
+        if !audio::input_list_available() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mics = cx.background_spawn(async { audio::input_devices(&audio::nodes()) }).await;
+            this.update(cx, |this, cx| {
+                this.mics = mic_list(mics);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // MicMonitor::start, and the watch over it: the playback stops when the pane is left
+    // or a search starts, starts again for another microphone or volume, and says why
+    // when ffmpeg ends on its own.
+    fn monitor_start(&mut self, cx: &mut Context<Self>) {
+        let s = settings::get(cx);
+        let (device, volume) = (s.microphone_source(), s.clip_microphone_volume());
+        let child = std::process::Command::new("ffmpeg")
+            .args(monitor_args(&device, volume))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        self.monitor_error.clear();
+        match child {
+            Ok(child) => self.monitor = Some((child, self.tab, device, volume)),
+            Err(_) => self.monitor_error = "ffmpeg could not be started".into(),
+        }
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            loop {
+                // MicMonitor's restart timer: a dragged volume slider starts ffmpeg once.
+                cx.background_executor().timer(Duration::from_millis(300)).await;
+                let go_on = this.update(cx, |this, cx| {
+                    let s = settings::get(cx);
+                    let now = (s.microphone_source(), s.clip_microphone_volume());
+                    let Some((child, tab, device, volume)) = &mut this.monitor else { return false };
+                    if *tab != this.tab || !this.query.is_empty() {
+                        this.monitor_stop(cx);
+                    } else if (&now.0, now.1) != (&*device, *volume) {
+                        this.monitor_stop(cx);
+                        this.monitor_start(cx);
+                    } else if child.try_wait().ok().flatten().is_some() {
+                        let mut said = String::new();
+                        if let Some(mut err) = child.stderr.take() {
+                            std::io::Read::read_to_string(&mut err, &mut said).ok();
+                        }
+                        this.monitor_error = monitor_failure(&said);
+                        this.monitor = None;
+                        cx.notify();
+                    } else {
+                        return true;
+                    }
+                    false
+                });
+                if !go_on.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn monitor_stop(&mut self, cx: &mut Context<Self>) {
+        if let Some((mut child, ..)) = self.monitor.take() {
+            child.kill().ok();
+            child.wait().ok();
+            cx.notify();
         }
     }
+
+    // UAppAudioPicker's timer: every three seconds while the Recording pane is the open
+    // one, at once when it opens, and the list forgotten when it is left.
+    fn watch_apps(&mut self, cx: &mut Context<Self>) {
+        if !audio::application_list_available() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut asked: Option<std::time::Instant> = None;
+            loop {
+                let Ok(open) = this.update(cx, |this, _| {
+                    let open = TABS[this.tab].0 == "Recording";
+                    if !open {
+                        this.apps.clear();
+                    }
+                    open
+                }) else {
+                    return;
+                };
+                if !open {
+                    asked = None;
+                } else if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
+                    asked = Some(std::time::Instant::now());
+                    let live = cx.background_spawn(async { audio::applications(&audio::nodes()) }).await;
+                    let merged = this.update(cx, |this, cx| {
+                        if TABS[this.tab].0 == "Recording" {
+                            audio::merge(&mut this.apps, live);
+                            cx.notify();
+                        }
+                    });
+                    if merged.is_err() {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+            }
+        })
+        .detach();
+    }
+
+    // The chips of "Application audio only": the applications seen, then the ticked
+    // ones that are not running, so a remembered choice can still be unticked.
+    fn app_audio(&self, key: usize, cx: &mut Context<Self>) -> Div {
+        let can = audio::application_list_available();
+        let selected = settings::get(cx).record_app_audio_apps();
+        let mut entries = self.apps.clone();
+        for id in &selected {
+            if !entries.iter().any(|e| e.id == *id) {
+                entries.push(audio::App { id: id.clone(), label: id.clone(), streams: 0 });
+            }
+        }
+        if entries.is_empty() {
+            return small_text(
+                if can { "No application is playing audio. Start playback and it appears here." } else { "Requires the pw-dump and pw-record helpers." },
+                TEXT_TERTIARY.rgba(),
+            );
+        }
+        div().w_full().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().enumerate().map(|(i, app)| {
+            let checked = selected.contains(&app.id);
+            let text = if app.streams > 1 { format!("{} ({} streams)", app.label, app.streams) } else { app.label.clone() };
+            let ink = if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() };
+            // UFilterChip.
+            let chip = div()
+                .id(("app-audio", key * 1000 + i))
+                .h(px(28.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
+                .bg(rgb(if checked { ACCENT } else { SURFACE }))
+                .text_size(px(FONT_S))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                // Not playing audio right now.
+                .when(app.streams == 0, |d| d.opacity(0.6))
+                .child(text);
+            if !can {
+                return disabled(chip, 0.5).into_any_element();
+            }
+            let id = app.id;
+            chip.cursor_pointer()
+                .when(!checked, |d| d.hover(|d| d.bg(rgb(SURFACE_HI))))
+                .on_click(move |_, _, cx| {
+                    settings::update(cx, |s| {
+                        let mut apps = s.record_app_audio_apps();
+                        match apps.iter().position(|a| *a == id) {
+                            Some(at) => drop(apps.remove(at)),
+                            None => apps.push(id.clone()),
+                        }
+                        s.set_record_app_audio_apps(apps)
+                    });
+                })
+                .into_any_element()
+        }))
+    }
+
+
 
     // App.exportSettingsDialog: ask where, then write.
     fn export(&mut self, cx: &mut Context<Self>) {
@@ -724,6 +1114,22 @@ impl SettingsPage {
     fn row(&self, key: usize, r: &'static Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
             Ctl::Watermark(replay) => return self.watermark_preview(replay, r.label, window, cx).into_any_element(),
+            Ctl::OverlayPreview => {
+                let s = settings::get(cx);
+                let look = previews::Overlay {
+                    // The combo is the next row of the card.
+                    mode: self.picked.get(&(key + 1)).copied().unwrap_or(0),
+                    badge: s.overlay_mode_badge(),
+                    style: s.overlay_mode_style(),
+                    guides: s.selection_guides(),
+                    loupe: s.pixel_loupe(),
+                    toolbar: s.overlay_toolbar_position(),
+                    icon_size: s.overlay_icon_size(),
+                    custom_icons: s.editor_icon_style() == "custom",
+                };
+                return previews::overlay(&look, window).into_any_element();
+            }
+            Ctl::NotifPreview => return self.notif_preview(window, cx),
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -736,14 +1142,56 @@ impl SettingsPage {
                 return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
-            Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
+            Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(self.field(("path", key), shown, placeholder, r.bind, cx).w_full().flex_1())
-                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
+                    .child(self.field(("path", key), shown, path_placeholder(r.bind, placeholder, settings::get(cx)), r.bind, cx).w_full().flex_1())
+                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
+                        let s = settings::get(cx);
+                        let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };
+                        // App.openDirectory: the folder a save would go to, made if nothing was saved yet.
+                        let dir = match r.bind.setting() {
+                            Some("steamGridDbKey") => return cx.open_url("https://www.steamgriddb.com/profile/preferences/api"),
+                            Some("videoSaveDirectory") => s.video_save_directory(),
+                            Some("clipSaveDirectory") => or(s.clip_save_directory(), s.video_save_directory()),
+                            Some("clipSessionDirectory") => or(s.clip_session_directory(), or(s.clip_save_directory(), s.video_save_directory())),
+                            _ => s.save_directory(),
+                        };
+                        match std::fs::create_dir_all(&dir) {
+                            Ok(()) => cx.open_with_system(Path::new(&dir)),
+                            Err(why) => eprintln!("unisic-gpui: {dir}: {why}"),
+                        }
+                    }))
+                    .into_any_element();
+            }
+            Ctl::IconName(id) => {
+                let name = icon_overrides(&settings::get(cx).editor_tool_icons()).get(id).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+                // shortcut: the tool's bundled icon, not the desktop theme's one the
+                // name stands for; draw that once the editor has a system icon style.
+                return div()
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(icon(r.icon, 18.).text_color(TEXT_SECONDARY))
+                    .child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                    .child(mark(
+                        div().child(text_field(("icon-name", key), name, r.icon, "").w(px(200.)).on_change(move |t, _, cx| {
+                            // SettingsPage.setIconOverride: an empty name drops the tool from the map.
+                            settings::update(cx, |s| {
+                                let mut map = icon_overrides(&s.editor_tool_icons());
+                                match t.trim() {
+                                    "" => drop(map.remove(id)),
+                                    name => drop(map.insert(id.to_owned(), name.into())),
+                                }
+                                s.set_editor_tool_icons(&serde_json::Value::Object(map).to_string())
+                            });
+                        })),
+                        format!("editorToolIcons.{id}"),
+                    ))
                     .into_any_element();
             }
             Ctl::Bare(c) => {
@@ -757,7 +1205,7 @@ impl SettingsPage {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
                     .children(
-                        self.control(key, *c, r.bind, true, cx)
+                        self.control(key, *c, r.bind, true, window, cx)
                             .map(|c| mark(div().child(c), r.bind.setting().unwrap_or(r.label).to_owned())),
                     )
                     .into_any_element();
@@ -791,17 +1239,31 @@ impl SettingsPage {
         }
         let s = settings::get(cx);
         let on = !r.dim && holds(r.needs, s);
-        let live = on && holds(r.live, s);
+        let live = on && holds(r.live, s) && !(matches!(r.bind, Bind::Mic) && !audio::input_list_available());
         let warn = !on && !r.hint.is_empty();
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
             _ => r.label.into(),
         };
         let found = self.found == Some(key);
+        let more = help::detail(r.label);
+        // showHelp: the summary, the explanation, and why the row is grayed out.
+        let help_text: SharedString = [r.help, more]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .chain(warn.then(|| format!("⚠ Grayed out: {}", r.hint)))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+            .into();
+        let help_title = name.clone();
         let detail: SharedString = match (r.ctl, r.bind) {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
+            (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
+            (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
         let label = div()
@@ -825,7 +1287,13 @@ impl SettingsPage {
                             .when(!on, |d| d.opacity(0.5))
                             .child(name),
                     )
-                    .when(r.more || warn, |d| d.child(help_badge(("help", key)))),
+                    .when(!more.is_empty() || warn, |d| {
+                        let badge = help_badge(("help", key)).on_click(cx.listener(move |this, _, _, cx| {
+                            this.help = Some((help_title.clone(), help_text.clone()));
+                            cx.notify();
+                        }));
+                        d.child(mark(div().flex_none().child(badge), format!("help.{}", r.label)))
+                    }),
             )
             .when(!detail.is_empty(), |d| {
                 d.child(
@@ -847,7 +1315,7 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
-        let ctl = self.control(key, r.ctl, r.bind, live, cx).map(|c| {
+        let ctl = self.control(key, r.ctl, r.bind, live, window, cx).map(|c| {
             let d = mark(div().flex_none().child(c), r.bind.setting().unwrap_or(r.label).to_owned());
             if !on {
                 disabled(d, 0.5)
@@ -887,7 +1355,14 @@ impl SettingsPage {
             .border_1()
             .border_color(ACCENT_10)
             .child(head)
-            .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY.rgba())))
+            // InputFixFooter: the command that lets the account read input devices.
+            .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED), |d| {
+                d.child(div().flex().child(button(("fix", key), "Copy the command", "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(INPUT_FIX.into()));
+                    unisic_shell::toast(format!("Copied “{INPUT_FIX}”. Run it in a terminal, then log out and back in."), cx);
+                })))
+            })
+            .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
             .when_some(
                 match r.ctl {
                     Ctl::Keys(action) => Some(action),
@@ -918,6 +1393,267 @@ impl SettingsPage {
                 },
             )
             .into_any_element()
+    }
+
+    // haloColorPopup.open(): the popup starts from the colour it last showed, white the first time.
+    fn open_picker(&mut self, setting: &'static str, cx: &mut Context<Self>) {
+        self.picker = Some(Picker { setting, hsv: [0., 0., 1.], drag: None, moved: 0 });
+        cx.notify();
+    }
+
+    // onColChanged: every change is written at once; Done only closes.
+    fn pick(&mut self, hsv: [f32; 3], typed: bool, cx: &mut Context<Self>) {
+        let Some(p) = &mut self.picker else { return };
+        p.hsv = hsv;
+        if !typed {
+            p.moved += 1;
+        }
+        let (setting, hex) = (p.setting, format!("#{:06X}", color::rgb_of(hsv)));
+        set(cx, setting, hex);
+        cx.notify();
+    }
+
+    // The square (saturation across, value up) or the hue strip: a press inside starts
+    // a drag that goes on outside it, as a MouseArea keeps its grab.
+    fn picker_area(&self, hue: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let page = cx.entity().downgrade();
+        canvas(
+            |_, _, _| {},
+            move |bounds: Bounds<Pixels>, _, window, _| {
+                let at = move |p: gpui::Point<Pixels>| {
+                    let x = (f32::from(p.x - bounds.origin.x) / f32::from(bounds.size.width)).clamp(0., 1.);
+                    let y = (f32::from(p.y - bounds.origin.y) / f32::from(bounds.size.height)).clamp(0., 1.);
+                    (x, y)
+                };
+                let moved = move |this: &mut SettingsPage, p, cx: &mut Context<SettingsPage>| {
+                    let Some(picker) = &this.picker else { return };
+                    let ((x, y), [h, s, v]) = (at(p), picker.hsv);
+                    this.pick(if hue { [x, s, v] } else { [h, x, 1. - y] }, false, cx);
+                };
+                let down = page.clone();
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && e.button == MouseButton::Left && bounds.contains(&e.position) {
+                        cx.stop_propagation();
+                        down.update(cx, |this, cx| {
+                            if let Some(p) = &mut this.picker {
+                                p.drag = Some(hue);
+                            }
+                            moved(this, e.position, cx);
+                        })
+                        .ok();
+                    }
+                });
+                let drag = page.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && e.pressed_button == Some(MouseButton::Left) {
+                        drag.update(cx, |this, cx| {
+                            if this.picker.as_ref().is_some_and(|p| p.drag == Some(hue)) {
+                                moved(this, e.position, cx);
+                            }
+                        })
+                        .ok();
+                    }
+                });
+                let up = page.clone();
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        up.update(cx, |this, _| {
+                            if let Some(p) = &mut this.picker {
+                                p.drag = None;
+                            }
+                        })
+                        .ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    // UColorPopup: the square, the hue strip, the theme's swatches, the colour as hex,
+    // Done. shortcut: the arrow keys do not nudge the square and the strip, the page has
+    // no focus order; add them with it. The hex field applies while typed, not on Enter.
+    fn color_popup(&self, p: &Picker, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let vp = window.viewport_size();
+        let [h, s, v] = p.hsv;
+        let col = color::rgb_of(p.hsv);
+        fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
+            this.picker = None;
+            cx.notify();
+        }
+        let ring = |d: Div| d.absolute().border_2().border_color(rgb(MEDIA_TEXT));
+        let stops = [0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF, 0xFF0000].map(rgb);
+        let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
+        let square = div()
+            .relative()
+            .w(px(PICKER_W))
+            .h(px(150.))
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(RADIUS_S))
+                    .overflow_hidden()
+                    .bg(linear_gradient(90., linear_color_stop(rgb(0xFFFFFF), 0.), linear_color_stop(rgb(color::rgb_of([h, 1., 1.])), 1.)))
+                    .child(div().size_full().bg(linear_gradient(180., linear_color_stop(gpui::transparent_black(), 0.), linear_color_stop(rgb(0x000000), 1.)))),
+            )
+            .child(
+                ring(div())
+                    .left(px(s * PICKER_W - 7.))
+                    .top(px((1. - v) * 150. - 7.))
+                    .size(px(14.))
+                    .rounded_full()
+                    .child(div().size_full().rounded_full().border_1().border_color(gpui::Rgba { a: 0.5, ..rgb(MEDIA_BASE) })),
+            )
+            .child(self.picker_area(false, cx));
+        let strip = div()
+            .relative()
+            .w(px(PICKER_W))
+            .h(px(18.))
+            .child(div().size_full().rounded(px(9.)).overflow_hidden().flex().children(runs))
+            .child(ring(div()).left(px(h * PICKER_W - 3.)).top(px(-2.)).w(px(6.)).h(px(22.)).rounded(px(3.)))
+            .child(self.picker_area(true, cx));
+        let swatches = div().flex().gap(px(6.)).children(SWATCHES.iter().enumerate().map(|(i, &c)| {
+            let on = c == col;
+            mark(
+                div().child(
+                    div()
+                        .id(("picker-swatch", i))
+                        .size(px(22.))
+                        .rounded(px(RADIUS_S))
+                        .bg(rgb(c))
+                        .map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let hue = this.picker.as_ref().map_or(0., |p| p.hsv[0]);
+                            this.pick(color::hsv_of(c, hue), false, cx);
+                        })),
+                ),
+                format!("picker.swatch.{i}"),
+            )
+        }));
+        let hex = text_field(("picker-hex", p.moved), format!("#{col:06X}"), "#RRGGBB", "")
+            .w(px(PICKER_W - 34. * 2. - SPACING_S * 2.))
+            .h(px(34.))
+            .on_change({
+                let page = cx.entity().downgrade();
+                move |t, _, cx| {
+                    if let Some(rgb) = color::parse(t) {
+                        page.update(cx, |this, cx| {
+                            let hue = this.picker.as_ref().map_or(0., |p| p.hsv[0]);
+                            this.pick(color::hsv_of(rgb, hue), true, cx);
+                        })
+                        .ok();
+                    }
+                }
+            });
+        let hex_row = div()
+            .flex()
+            .items_center()
+            .gap(px(SPACING_S))
+            // requestScreenPick has no listener on this page: the button only closes.
+            .child(icon_button("picker-screen", "color-picker", 16., false).size(px(34.)).on_click(cx.listener(close)))
+            .child(div().size(px(34.)).flex_none().rounded(px(RADIUS_S)).bg(rgb(col)).border_1().border_color(DIVIDER))
+            .child(mark(div().child(hex), "picker.hex".to_owned()));
+        deferred(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+                div()
+                    .id("picker-scrim")
+                    .w(vp.width)
+                    .h(vp.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::Rgba { a: 0.25, ..rgb(MEDIA_BASE) })
+                    .occlude()
+                    .on_click(cx.listener(close))
+                    .child(
+                        div()
+                            .id("picker")
+                            .occlude()
+                            // A press on the popup is not a press beside it.
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .p(px(SPACING_L - 1.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(SPACING_M))
+                            .rounded(px(RADIUS_L))
+                            .bg(rgb(SURFACE))
+                            .border_1()
+                            .border_color(DIVIDER)
+                            .child(square)
+                            .child(strip)
+                            .child(swatches)
+                            .child(hex_row)
+                            .child(div().flex().justify_end().child(mark(
+                                div().child(button("picker-done", "Done", "", Variant::Filled, true).on_click(cx.listener(close))),
+                                "picker.done".to_owned(),
+                            ))),
+                    ),
+            ),
+        )
+        .into_any_element()
+    }
+
+    // UConfirmDialog with showCancel off: the "?" of a row, closed by its button or a
+    // press beside it. shortcut: Escape does not close it, the page holds no key focus.
+    fn help_dialog(&self, title: SharedString, text: SharedString, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let vp = window.viewport_size();
+        fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
+            this.help = None;
+            cx.notify();
+        }
+        // A Popup on the window overlay in QML, so it dims the header and rail too.
+        deferred(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+                div()
+                    .id("help-scrim")
+                    .w(vp.width)
+                    .h(vp.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(MODAL_SCRIM)
+                    .line_height(relative(1.36))
+                    .occlude()
+                    .on_click(cx.listener(close))
+                    .child(
+                        div()
+                            .id("help")
+                            .occlude()
+                            .w(px(440f32.min(f32::from(vp.width) - 2. * SPACING_XL)))
+                            .max_h(vp.height - px(2. * SPACING_XL))
+                            .p(px(SPACING_XL - 1.))
+                            .flex()
+                            .flex_col()
+                            .rounded(px(RADIUS_L))
+                            .bg(rgb(SURFACE))
+                            .border_1()
+                            .border_color(DIVIDER)
+                            .child(
+                                div()
+                                    .id("help-body")
+                                    .min_h(px(0.))
+                                    .overflow_y_scroll()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(SPACING_M))
+                                    .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(title))
+                                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text)),
+                            )
+                            .child(
+                                div()
+                                    // Column spacing, the 6 px footer gap, column spacing.
+                                    .mt(px(SPACING_M + SPACING_S + SPACING_M))
+                                    .flex()
+                                    .flex_none()
+                                    .justify_end()
+                                    .child(mark(div().child(button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))), "help.close".to_owned())),
+                            ),
+                    ),
+            ),
+        )
+        .into_any_element()
     }
 
     fn tray_menu(&self, key: usize, cx: &mut Context<Self>) -> Div {
@@ -974,13 +1710,17 @@ impl SettingsPage {
             }))
     }
 
-    // Kafle z Flow w "System tray icon": ikona 38 px, zaznaczony ma tlo akcentu i ramke 2 px.
+    // The tiles of "System tray icon": the default, the app's own, the files in the icons
+    // folder, a file chosen from elsewhere, and "+". 38 px pictures; the chosen one has
+    // the accent ground and a 2 px frame.
     fn tray_tiles(&self, key: usize, cx: &mut Context<Self>) -> Div {
         let dark = matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark);
         let chosen = settings::get(cx).tray_icon_path();
-        let tile = |i: usize, sel: bool| {
+        let presets = tray_icon_presets();
+        let tile = |i: usize, sel: bool, tip: SharedString| {
             div()
-                .id(("tile", key * 16 + i))
+                .id(("tile", key * 4096 + i))
+                .relative()
                 .size(px(62.))
                 .flex()
                 .items_center()
@@ -990,25 +1730,71 @@ impl SettingsPage {
                 .border(px(if sel { 2. } else { 1. }))
                 .border_color(if sel { rgb(ACCENT) } else { DIVIDER.rgba() })
                 .cursor_pointer()
+                .fade(("tile-tip", key * 4096 + i), 0., ANIM_FAST, move |d, _, h| d.when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h))))
         };
+        // App.selectTrayIcon: a file is taken only if it loads as a picture.
         let choose = |path: String| {
-            cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
-                settings::update(cx, |s| s.set_tray_icon_path(&path));
+            cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                if path.is_empty() || path.starts_with(":/") || watermark::load_logo(Path::new(&path)).is_some() {
+                    settings::update(cx, |s| s.set_tray_icon_path(&path));
+                } else {
+                    this.notice = Some(("Could not load that image as an icon".into(), true));
+                    cx.notify();
+                }
             })
         };
+        let file_tile = |i: usize, path: &str| {
+            tile(i, chosen == path, icon_label(path).into())
+                .child(img(std::path::PathBuf::from(path)).size(px(38.)).object_fit(gpui::ObjectFit::Contain))
+                .on_click(choose(path.to_owned()))
+        };
+        let own = TRAY_ICONS.len() + 1;
+        // A file picked from elsewhere still gets a tile, so the choice is always in view.
+        let outside = (!chosen.is_empty() && !chosen.starts_with(":/") && !presets.contains(&chosen)).then(|| file_tile(own + presets.len(), &chosen));
         div()
             .flex()
             .flex_wrap()
             .gap(px(SPACING_S))
-            .child(tile(0, chosen.is_empty()).child(img("unisic.svg").size(px(38.))).on_click(choose(String::new())))
+            .child(tile(0, chosen.is_empty(), "".into()).child(img("unisic.svg").size(px(38.))).on_click(choose(String::new())))
             .children(TRAY_ICONS.iter().enumerate().map(|(i, name)| {
                 // The path the original stores for a bundled icon, so an export reads the same there.
                 let path = format!(":/resources/icons/{name}.svg");
-                tile(i + 1, chosen == path)
+                tile(i + 1, chosen == path, icon_label(&path).into())
                     .child(icon(name, 38.).text_color(rgb(if dark { TRAY_ON_DARK } else { TRAY_ON_LIGHT })))
                     .on_click(choose(path))
             }))
-            .child(tile(TRAY_ICONS.len() + 1, false).text_size(px(30.)).text_color(TEXT_SECONDARY).child("+"))
+            .children(presets.iter().enumerate().map(|(i, path)| file_tile(own + i, path)))
+            .children(outside)
+            .child(
+                tile(own + presets.len() + 1, false, "Add an icon (copies it here)".into())
+                    .text_size(px(30.))
+                    .text_color(TEXT_SECONDARY)
+                    .child("+")
+                    .on_click(cx.listener(|this, _, _, cx| this.add_tray_icon(cx))),
+            )
+    }
+
+    // App.addTrayIcon: ask for a picture, copy it into the icons folder and choose it.
+    fn add_tray_icon(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add a tray icon".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            this.update(cx, |this, cx| {
+                this.notice = Some(match added_tray_icon(path, &tray_icons_dir()) {
+                    Ok((kept, copied)) => {
+                        settings::update(cx, |s| s.set_tray_icon_path(&kept));
+                        // One that already lives in the folder is only chosen.
+                        if copied { ("Icon added to your tray icons".into(), false) } else { (String::new(), false) }
+                    }
+                    Err(why) => (why, true),
+                })
+                .filter(|n| !n.0.is_empty());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn combo(&self, key: usize, options: &'static [&'static str], at: usize, bind: Bind, cx: &Context<Self>) -> ComboBox {
@@ -1022,12 +1808,19 @@ impl SettingsPage {
             };
         }
         let s = settings::get(cx);
-        let options = if let Bind::Theme = bind { self.themes.1 } else { options };
+        let options = match bind {
+            Bind::Theme => self.themes.1,
+            Bind::Mic => self.mics.1,
+            Bind::Dest(_) => self.dests.1,
+            _ => options,
+        };
         let at = match bind {
             Bind::Ids(n, ids) => word_at(ids, &text(s, n)),
             Bind::Num(n) => nearest(options, int(s, n)),
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
+            Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
+            Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -1035,6 +1828,11 @@ impl SettingsPage {
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
+                Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
+                Bind::Mic => {
+                    let id = this.mics.0.get(ix).cloned().unwrap_or_default();
+                    settings::update(cx, |s| s.set_microphone_source(&id));
+                }
                 Bind::Theme => {
                     let id = this.themes.0.get(ix).cloned().unwrap_or_default();
                     settings::update(cx, |s| s.set_theme_name(&id));
@@ -1049,18 +1847,72 @@ impl SettingsPage {
         &self,
         id: (&'static str, usize),
         shown: &'static str,
-        placeholder: &'static str,
+        placeholder: impl Into<SharedString>,
         bind: Bind,
         cx: &Context<Self>,
     ) -> TextField {
         let Bind::Text(n) = bind else { return text_field(id, shown, placeholder, "") };
+        if n == "filenameTemplate" {
+            return token_field(id, text(settings::get(cx), n), filename::pills, placeholder, "").over(&self.template).on_change(move |t, _, cx| set(cx, n, t));
+        }
         text_field(id, text(settings::get(cx), n), placeholder, "").on_change(move |t, _, cx| set(cx, n, t))
     }
 
-    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    // UVarBar: the template's variables as chips, floating under the field while it has
+    // the keyboard, so nothing below moves. A chip types its token at the caret.
+    // shortcut: always under the field, not pulled back into the pane when the field is at its bottom edge; clamp it if the field ever moves to the end of a pane.
+    fn var_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.template.read(cx).focused(window) {
+            return None;
+        }
+        let chips = filename::VARS.iter().enumerate().map(|(i, (token, label))| {
+            let input = self.template.clone();
+            mark(
+                div().child(
+                    div()
+                        .id(("var-chip", i))
+                        .h(px(28.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(14.))
+                        .border_1()
+                        .border_color(DIVIDER)
+                        .bg(rgb(SURFACE))
+                        .hover(|d| d.bg(rgb(SURFACE_HI)))
+                        .text_size(px(FONT_S))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(TEXT_SECONDARY)
+                        .cursor_pointer()
+                        .child(*label)
+                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, window, cx))),
+                ),
+                format!("var.{token}"),
+            )
+        });
+        Some(deferred(
+            div()
+                .absolute()
+                .top(px(40. + SPACING_XS))
+                .left_0()
+                .w_full()
+                .p(px(SPACING_S))
+                .flex()
+                .flex_wrap()
+                .gap(px(SPACING_XS))
+                .rounded(px(RADIUS_M))
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(DIVIDER)
+                .occlude()
+                .children(chips),
+        ))
+    }
+
+    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
-            Ctl::None | Ctl::Watermark(_) => return None,
+            Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio | Ctl::IconName(_) => return None,
             Ctl::PickImage => {
                 let Bind::Text(name) = bind else { return None };
                 let label = if text(s, name).is_empty() { "Choose image…" } else { "Change image…" };
@@ -1115,20 +1967,21 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).w(px(w)).into_any_element(),
-            Ctl::Value(text) => div()
-                .id(("value", key))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .text_size(px(FONT_M))
-                .text_color(TEXT_SECONDARY)
-                .hover(|d| d.text_color(rgb(ACCENT)))
-                .cursor_pointer()
-                .child(text)
-                .into_any_element(),
+            // Not a link as in the original: there are no patch notes to open yet.
+            Ctl::Value(text) => div().h(px(44.)).flex().items_center().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text).into_any_element(),
+            // Nothing to reset while the default icon is the chosen one.
+            Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
+            Ctl::Button("Listen", ..) => {
+                let running = self.monitor.is_some();
+                let (text, icon_name, variant) = if running { ("Stop", "stop", Variant::Filled) } else { ("Listen", "play", Variant::Tonal) };
+                button(("button", key), text, icon_name, variant, true)
+                    .on_click(cx.listener(move |this, _, _, cx| if running { this.monitor_stop(cx) } else { this.monitor_start(cx) }))
+                    .into_any_element()
+            }
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
+                .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
                 .when(text == "Reload", |b| {
                     b.on_click(cx.listener(|this, _, _, cx| {
                         this.themes = theme_list();
@@ -1136,6 +1989,19 @@ impl SettingsPage {
                         cx.notify();
                     }))
                 })
+                .when(text == "Open folder with icons", |b| {
+                    b.on_click(|_, _, cx| {
+                        let dir = tray_icons_dir();
+                        match std::fs::create_dir_all(&dir) {
+                            Ok(()) => cx.open_with_system(&dir),
+                            Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
+                        }
+                    })
+                })
+                // App.clearTrayIcon.
+                .when(text == "Reset", |b| b.on_click(|_, _, cx| {
+                    settings::update(cx, |s| s.set_tray_icon_path(""));
+                }))
                 .when(text == "Open themes folder", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = themes::themes_dir();
@@ -1146,13 +2012,20 @@ impl SettingsPage {
                     })
                 })
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
+                .when(text == "Copy diagnostics", |b| {
+                    b.on_click(|_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text()));
+                        unisic_shell::toast("Diagnostics copied", cx);
+                    })
+                })
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                .children(names.iter().enumerate().map(|(i, n)| icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.))))
+                // Disabled: the activity log and the sounds they act on are not in this build yet.
+                .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {
                 let Bind::Level(n) = bind else { return Some(slider(("slider", key), ratio).w(px(w)).into_any_element()) };
@@ -1162,19 +2035,35 @@ impl SettingsPage {
                     .on_change(move |r, _, cx| set(cx, n, lo + (r * (hi - lo) as f32).round() as i32))
                     .into_any_element()
             }
-            Ctl::Field(shown, placeholder, w) => self
-                .field(("field", key), shown, placeholder, bind, cx)
-                .map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() })
-                .into_any_element(),
+            Ctl::Field(shown, placeholder, w) => {
+                let field = self.field(("field", key), shown, placeholder, bind, cx).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
+                if !matches!(bind, Bind::Text("filenameTemplate")) {
+                    return Some(field.into_any_element());
+                }
+                div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
+            }
             // The setting belongs to the first of the two.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
-                .children(self.control(key, *a, bind, live, cx))
-                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, cx))
+                .children(self.control(key, *a, bind, live, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, window, cx))
                 .into_any_element(),
-            Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, cx)), 0.4).into_any_element(),
+            Ctl::Task(dest) => {
+                // taskPresetCard.usesUpload.
+                let task = bind.setting().map(|n| text(s, n)).unwrap_or_default();
+                let uploads = task == "default" || task == "all" || task.contains("upload");
+                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).w(px(150.))), dest.to_owned());
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_S))
+                    .child(self.combo(key, TASK, 0, bind, cx).w(px(150.)))
+                    .child(if uploads && live { to } else { disabled(to, 0.5) })
+                    .into_any_element()
+            }
+            Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, window, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => {
                 let chosen = match bind {
                     Bind::Color(n) => text(s, n),
@@ -1193,6 +2082,14 @@ impl SettingsPage {
                             |d, n| d.on_click(move |_, _, cx| set(cx, n, hex.clone())),
                         )
                     }))
+                    // Any colour, not just the five: only the recording halo has it,
+                    // which must contrast with whatever is recorded.
+                    .when(matches!(bind, Bind::Color("cursorHighlightColor")), |d| {
+                        let more = icon_button(("more-colors", key), "color-picker", 16., false)
+                            .size(px(30.))
+                            .on_click(cx.listener(|this, _, _, cx| this.open_picker("cursorHighlightColor", cx)));
+                        d.items_center().child(mark(div().child(more), "moreColors".to_owned()))
+                    })
                     .into_any_element()
             }
             _ => return None,
@@ -1268,8 +2165,9 @@ impl SettingsPage {
                 true,
             ));
         }
+        // Under the banner, which says what to do: what exactly went wrong.
         if let Some(why) = s.problem() {
-            out.push((format!("Changes will not be kept: {why}"), true));
+            out.push((why.to_owned(), true));
         }
         out.extend(self.notice.clone());
         out
@@ -1291,6 +2189,22 @@ impl Render for SettingsPage {
             .pb(px(SPACING_L))
             .line_height(relative(1.3))
             .child(self.header(cx))
+            // persistWarn: nothing sticks across launches, and where to fix it.
+            .when(settings::get(cx).problem().is_some(), |d| {
+                let dir = unisic_settings::config_dir();
+                d.child(
+                    div()
+                        .mt(px(if compact { 18. } else { 24. }))
+                        .p(px(SPACING_M))
+                        .rounded(px(RADIUS_M))
+                        .bg(gpui::Rgba { a: 0.15, ..rgb(DANGER) })
+                        .border_1()
+                        .border_color(rgb(DANGER))
+                        .text_size(px(FONT_S + 1.))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(format!("⚠ Settings can't be saved. Your config file is not writable, so changes reset every launch. Fix its permissions:\n    sudo chown -R $USER {}", dir.display())),
+                )
+            })
             .children(self.notices(cx).into_iter().map(|(text, bad)| {
                 div()
                     .mt(px(SPACING_S))
@@ -1307,6 +2221,39 @@ impl Render for SettingsPage {
                     .child(self.rail(cx))
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
+            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
+            .children(self.picker.as_ref().map(|p| self.color_popup(p, window, cx)))
+    }
+}
+
+// UColorPopup's state: the setting it writes, hue, saturation and value from 0 to 1,
+// the part a held press is moving (the hue strip, or the square), and a count of the
+// changes that did not come from the hex field, which then shows the new colour.
+struct Picker {
+    setting: &'static str,
+    hsv: [f32; 3],
+    drag: Option<bool>,
+    moved: usize,
+}
+
+const PICKER_W: f32 = 240.;
+
+// What ffmpeg said last: its first line without the "[pulse @ 0x..]" head, 200 characters at most.
+fn monitor_failure(stderr: &str) -> String {
+    let first = stderr.trim().lines().next().unwrap_or("");
+    let first = match first.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+        Some((_, said)) => said.trim_start(),
+        None => first,
+    };
+    if first.is_empty() { "The microphone stopped".into() } else { first.chars().take(200).collect() }
+}
+
+impl Drop for SettingsPage {
+    fn drop(&mut self) {
+        if let Some((mut child, ..)) = self.monitor.take() {
+            child.kill().ok();
+            child.wait().ok();
+        }
     }
 }
 
@@ -1346,7 +2293,7 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                 .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(r.help)),
         )
-        .child(button(("button", key), text, icon_name, Variant::Filled, false))
+        .child(button(("button", key), text, icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://ko-fi.com/unisic")))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -1360,29 +2307,22 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Off(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
-        Ctl::Dots(c, _) => c.len() as f32 * 32. - 6.,
+        // The halo's row has "More colors" after the dots; the width is only compared with half a card.
+        Ctl::Dots(c, _) => c.len() as f32 * 32. - 6. + 36.,
         Ctl::Pair(a, b) => ctl_width(*a) + SPACING_S + ctl_width(*b),
+        Ctl::Task(_) => 150. + SPACING_S + 150.,
         _ => 0.,
     }
 }
 
 // Ikony z resources/icons/tray w kolejnosci QDir (po nazwie); App.trayIconThumb barwi je jednym kolorem.
+// shortcut: .xpm and .ico are listed as in the original but do not decode here, so
+// such a tile is empty and choosing it is refused; add decoders if anyone uses them.
+const TRAY_ICON_TYPES: [&str; 8] = ["png", "svg", "svgz", "xpm", "ico", "jpg", "jpeg", "webp"];
 const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
 
 fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(color).child(text.into())
-}
-
-// Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
-fn preview(ratio: f32, h: f32, bg: u32) -> Div {
-    div()
-        .w_full()
-        .when(ratio > 0., |d| d.aspect_ratio(1. / ratio))
-        .when(ratio == 0., |d| d.h(px(h)))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(DIVIDER)
 }
 
 const CAPTURE: &[Group] = &[
@@ -1438,7 +2378,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture overlay",
         rows: &[
-            row("", "", "", Ctl::Preview(0.5, 0., MEDIA_BASE)),
+            row("", "", "", Ctl::OverlayPreview),
             row("", "Preview mode", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
             note(
                 "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",
@@ -1556,6 +2496,7 @@ const CAPTURE: &[Group] = &[
                 Ctl::Field("eng", "eng", 150.),
             )
             .more().set(Bind::Text("ocrLanguages")).needs("ocrEngine=tesseract,!ocrAutoLanguage"),
+            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "ocrEngine=tesseract,!?tesseract-packs"),
         ],
     },
 ];
@@ -1596,7 +2537,7 @@ const GENERAL: &[Group] = &[
                 "line-tag",
                 "Current version",
                 "The Unisic version you are running. Click it to see what's new.",
-                Ctl::Value("v0.8.10 · build 1"),
+                Ctl::Value(if cfg!(debug_assertions) { concat!("v", env!("CARGO_PKG_VERSION"), " · dev") } else { concat!("v", env!("CARGO_PKG_VERSION")) }),
             ),
             row(
                 "line-refresh",
@@ -1616,20 +2557,12 @@ const GENERAL: &[Group] = &[
                 "line-search",
                 "Check now",
                 "Ask GitHub for the latest release immediately.",
-                Ctl::Button("Check now", "", Variant::Tonal, 0.),
+                // No updater in this build yet.
+                Ctl::Off(&Ctl::Button("Check now", "", Variant::Tonal, 0.)),
             ),
         ],
     },
-    Group {
-        title: "Statistics",
-        rows: &[row(
-            "line-chart",
-            "Screenshots taken",
-            "0 today, 0 this month, 0 this year, 0 in all.",
-            Ctl::Icons(&["folder-open", "globe"]),
-        )
-        .more()],
-    },
+    // No "Statistics" group: nothing counts screenshots into unisic.stats in this build yet.
     Group {
         title: "Diagnostics",
         rows: &[
@@ -1700,7 +2633,7 @@ const RECORDING: &[Group] = &[
                 "VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 on the Record page for fast, hardware-accelerated saves.",
                 Ctl::None,
             )
-            .needs("videoFormat=webm"),
+            .shown("videoFormat=webm"),
         ],
     },
     Group {
@@ -1740,15 +2673,14 @@ const RECORDING: &[Group] = &[
                 "Which input device the microphone track records from.",
                 Ctl::Pair(&Ctl::Combo(MIC, 0, 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
             )
-            .more(),
+            .more().set(Bind::Mic),
             row(
                 "line-window",
                 "Application audio only",
                 "Record only the applications you tick, one or several.",
-                Ctl::None,
+                Ctl::AppAudio,
             )
-            .more()
-            .foot("No application is playing audio. Start playback and it appears here."),
+            .more(),
             row(
                 "line-layers",
                 "Separate audio tracks",
@@ -1770,18 +2702,18 @@ const RECORDING: &[Group] = &[
             )
             .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
             row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
-                .set(Bind::Flag("cursorHighlightHalo")).needs("cursorHighlight"),
+                .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
-                .set(Bind::Color("cursorHighlightColor")).needs("cursorHighlight,cursorHighlightHalo"),
+                .set(Bind::Color("cursorHighlightColor")).shown("cursorHighlight,cursorHighlightHalo"),
             row("line-click", "Show a ripple on click", "Draws an expanding ring wherever you click.", Ctl::Switch(true))
-                .set(Bind::Flag("cursorClickRipple")).needs("cursorHighlight"),
+                .set(Bind::Flag("cursorClickRipple")).shown("cursorHighlight").needs("?input").hint(CLICKS_BLOCKED),
             row(
                 "line-keyboard",
                 "Show pressed keys",
                 "Draws a badge with each key press (“Ctrl+Shift+T”) into recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("recordKeystrokes")),
+            .more().set(Bind::Flag("recordKeystrokes")).needs("?input").hint(KEYS_BLOCKED),
         ],
     },
     Group {
@@ -1819,7 +2751,8 @@ const CLIPS: &[Group] = &[
                 "Instant replay status",
                 "Off: nothing is being kept.",
                 Ctl::Pair(
-                    &Ctl::Button("Start", "", Variant::Tonal, 110.),
+                    // Instant replay is started from the Clips page; this row waits for its status.
+                    &Ctl::Off(&Ctl::Button("Start", "", Variant::Tonal, 110.)),
                     &Ctl::Off(&Ctl::Button("Save clip", "", Variant::Filled, 110.)),
                 ),
             ),
@@ -1858,7 +2791,7 @@ const CLIPS: &[Group] = &[
                 "System audio volume: 100 %",
                 "How loud the game's sound is in a clip. Applies when instant replay next starts.",
                 Ctl::Slider(0.5, 200.),
-            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio"),
+            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio").hint("Turn on Record system audio first."),
             row(
                 "line-mic",
                 "Microphone volume: 100 %",
@@ -1872,20 +2805,20 @@ const CLIPS: &[Group] = &[
                 "Plays your microphone back at the volume above, so you hear what a clip will record. Use headphones.",
                 Ctl::Button("Listen", "play", Variant::Tonal, 0.),
             )
-            .more(),
+            .more().needs("?mic-monitor").hint("Not available on this system."),
             row(
                 "line-keyboard",
                 "Show pressed keys",
                 "The key badge, as in recordings. Off by default: a game clip rarely needs it.",
                 Ctl::Switch(false),
-            ).set(Bind::Flag("clipKeystrokes")),
+            ).set(Bind::Flag("clipKeystrokes")).needs("?input").hint(KEYS_BLOCKED),
         ],
     },
     Group {
         title: "Saving",
         rows: &[
             caption("Clips folder"),
-            row("", "", "", Ctl::PathRow("", "Same as recordings: ~/Videos/Unisic", "Open")).set(Bind::Text("clipSaveDirectory")),
+            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSaveDirectory")),
             row(
                 "line-upload",
                 "Upload clips right away",
@@ -1900,6 +2833,9 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("clipKeepSession")),
+            caption("Session recordings folder").shown("clipKeepSession"),
+            note("Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.").shown("clipKeepSession"),
+            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession"),
             caption("Game pictures from SteamGridDB"),
             note(
                 "With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.",
@@ -1929,7 +2865,7 @@ const CLIPS: &[Group] = &[
                 "Indicator style",
                 "Pill: icon, title and the file name. Compact: icon and title. Dot: the icon alone. Tinted: the pill with its edge and title in the colour of what happened.",
                 Ctl::Combo(INDICATOR, 0, 220.),
-            ).set(Bind::Ids("clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])),
+            ).set(Bind::Ids("clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])).shown("clipIndicator"),
             row(
                 "line-record",
                 "Recording dot",
@@ -1938,7 +2874,7 @@ const CLIPS: &[Group] = &[
             )
             .more().set(Bind::Flag("clipStatusDot")),
             row("line-position", "Dot corner", "", Ctl::Combo(CORNER, 1, 220.))
-                .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).needs("clipStatusDot"),
+                .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).shown("clipStatusDot"),
             row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
         ],
     },
@@ -2023,24 +2959,42 @@ const EDITOR: &[Group] = &[
             tool("sticker", "Sticker", "sticker"),
         ],
     },
-    Group {
-        title: "Background removal",
-        rows: &[
-            note(
-                "\"Remove background\" in the editor's More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory.",
-            ),
-            caption("ONNX Runtime: not installed, it is downloaded with the model\nModel: not downloaded"),
-            row("", "", "", Ctl::Bare(&Ctl::Button("Download (183 MB)", "folder-cloud", Variant::Tonal, 0.))),
-        ],
-    },
+    // No "Background removal" group: it shows only where App.backgroundRemover.available,
+    // and this build has no remover.
     Group {
         title: "Editor tool icons",
         rows: &[
             note("Choose the icon set for the drawing tools only; the main app icons stay fixed."),
             row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])),
+            note("Optional: override individual tools with a freedesktop icon name.").shown("editorIconStyle=system"),
+            icon_name("select-rectangular", "Select", "select"),
+            icon_name("hand-pointing", "Edit shapes", "edit"),
+            icon_name("draw-freehand", "Pen", "pen"),
+            icon_name("draw-line", "Line", "line"),
+            icon_name("draw-arrow", "Arrow", "arrow"),
+            icon_name("measure", "Measure", "measure"),
+            icon_name("draw-rectangle", "Rectangle", "rect"),
+            icon_name("draw-ellipse", "Ellipse", "ellipse"),
+            icon_name("callout", "Callout", "callout"),
+            icon_name("draw-text", "Text", "text"),
+            icon_name("draw-highlight", "Highlight", "highlight"),
+            icon_name("blur", "Blur", "blur"),
+            icon_name("pixelate", "Pixelate", "pixelate"),
+            icon_name("draw-eraser", "Smart eraser", "smarterase"),
+            icon_name("magnify", "Magnifier", "magnify"),
+            icon_name("spotlight", "Spotlight", "spotlight"),
+            icon_name("color-picker", "Eyedropper", "eyedropper"),
+            icon_name("number", "Step marker", "step"),
+            icon_name("transform-crop", "Crop", "crop"),
+            icon_name("cut", "Cut out", "cutout"),
+            icon_name("sticker", "Sticker", "sticker"),
         ],
     },
 ];
+
+const fn icon_name(icon: &'static str, label: &'static str, id: &'static str) -> Row {
+    row(icon, label, "", Ctl::IconName(id)).shown("editorIconStyle=system")
+}
 
 const fn tool(icon: &'static str, label: &'static str, id: &'static str) -> Row {
     row(icon, label, "", Ctl::Bare(&Ctl::Switch(true))).set(Bind::Shown("hiddenTools", id))
@@ -2209,7 +3163,7 @@ const AFTER_CAPTURE: &[Group] = &[
             "Uploads every new file that lands in this folder. Empty is off.",
             Ctl::Field("", "No folder", 420.),
         )
-        .more().set(Bind::Text("watchFolder"))],
+        .more().set(Bind::Text("watchFolder")), warning("This is not a folder, so nothing is watched.", "watchFolder,!?watch-folder")],
     },
     Group {
         title: "Image conversion",
@@ -2254,10 +3208,10 @@ const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Notifications",
         rows: &[
-            row("", "", "", Ctl::Preview(0., 196., BACKGROUND_DEEP)),
+            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup"),
             note(
                 "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
-            ),
+            ).shown("showCapturePopup"),
             row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true)).more().set(Bind::Flag("showNotifications")),
             row(
                 "line-card",
@@ -2272,35 +3226,35 @@ const NOTIFICATIONS: &[Group] = &[
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup"),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup"),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
                 "Gap between the capture card and the edge of the screen.",
                 Ctl::Combo(EDGE, 1, 120.),
             )
-            .more().set(Bind::Value("capturePopupMargin")),
+            .more().set(Bind::Value("capturePopupMargin")).shown("showCapturePopup"),
             row(
                 "line-timer",
                 "Hide after",
                 "How long the capture card stays on screen. 0 keeps it open.",
                 Ctl::Combo(HIDE_AFTER, 3, 120.),
             )
-            .more().set(Bind::Value("capturePopupDurationSec")),
+            .more().set(Bind::Value("capturePopupDurationSec")).shown("showCapturePopup"),
             row(
                 "line-moon",
                 "Hide during fullscreen and Do Not Disturb",
                 "Mutes capture cards while a fullscreen app or DND is active.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("muteOnFullscreen")),
+            .more().set(Bind::Flag("muteOnFullscreen")).shown("showCapturePopup"),
         ],
     },
     Group {
@@ -2383,7 +3337,7 @@ const APPEARANCE: &[Group] = &[
                         "Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.",
                     ),
                     row("", "", "", Ctl::Tiles),
-                    row("", "", "", Ctl::Bare(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.))),
+                    row("", "", "", Ctl::Bare(&Ctl::Pair(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.), &Ctl::Button("Reset", "", Variant::Ghost, 0.)))),
                 ],
                 SPACING_M,
             ),
@@ -2462,7 +3416,8 @@ const HOTKEYS: &[Group] = &[
                 "Video of a window",
                 "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
                 Ctl::Keys(Action::RecordWindow),
-            ),
+            )
+            .needs("?window-source").hint("Recording one window needs the desktop's window picker, which this session does not have."),
             row(
                 "line-pause",
                 "Pause or resume recording",
@@ -2520,9 +3475,9 @@ const HOTKEYS: &[Group] = &[
             note(
                 "Each screenshot hotkey can run its own action profile without changing the global After capture switches.",
             ),
-            row("line-monitor", "Full screen hotkey", "", TASK_PAIR).set(Bind::Ids("fullScreenTask", TASK_IDS)),
-            row("line-rect", "Region hotkey", "", TASK_PAIR).set(Bind::Ids("regionTask", TASK_IDS)),
-            row("line-window", "Window hotkey", "", TASK_PAIR).set(Bind::Ids("windowTask", TASK_IDS)),
+            row("line-monitor", "Full screen hotkey", "", Ctl::Task("fullScreenTaskDestination")).set(Bind::Ids("fullScreenTask", TASK_IDS)),
+            row("line-rect", "Region hotkey", "", Ctl::Task("regionTaskDestination")).set(Bind::Ids("regionTask", TASK_IDS)),
+            row("line-window", "Window hotkey", "", Ctl::Task("windowTaskDestination")).set(Bind::Ids("windowTask", TASK_IDS)),
         ],
     },
     Group { title: NO_HOTKEYS, rows: &[row("", "", "", Ctl::Binder)] },
@@ -2587,7 +3542,6 @@ const TASK_IDS: &[&str] = &[
     "default", "copy", "edit", "save", "upload", "copy-save", "copy-edit", "copy-upload", "save-upload", "copy-save-upload",
     "all",
 ];
-const TASK_PAIR: Ctl = Ctl::Pair(&Ctl::Combo(TASK, 0, 150.), &Ctl::Combo(TASK_DEST, 0, 150.));
 
 #[cfg(test)]
 mod tests {
@@ -2612,6 +3566,10 @@ mod tests {
             let kind = |n: &str| &DEFS.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{}: no setting {n}", r.label)).kind;
             let combo = match r.ctl {
                 Ctl::Combo(o, ..) | Ctl::Labeled(o, ..) | Ctl::Pair(&Ctl::Combo(o, ..), _) => Some(o),
+                Ctl::Task(dest) => {
+                    assert!(matches!(kind(dest), Kind::Str(_)));
+                    Some(TASK)
+                }
                 _ => None,
             };
             let ok = match r.bind {
@@ -2622,7 +3580,7 @@ mod tests {
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme | Bind::FileName => true,
+                Bind::Theme | Bind::FileName | Bind::Mic | Bind::Dest(_) => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;
@@ -2638,7 +3596,7 @@ mod tests {
         }
         assert!(bound > 130, "{bound}");
         for r in rows() {
-            for c in r.needs.split(',').chain(r.live.split(',')).filter(|c| !c.is_empty()) {
+            for c in r.needs.split(',').chain(r.live.split(',')).filter(|c| !c.is_empty() && !c.contains('?')) {
                 let name = c.trim_start_matches('!').split('=').next().unwrap();
                 assert!(DEFS.iter().any(|d| d.name == name), "{}: {c}", r.label);
             }
@@ -2709,6 +3667,34 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         Settings::open(file)
+    }
+
+    #[test]
+    fn a_tray_icon_is_copied_under_a_free_name_and_listed_by_its_stem() {
+        let dir = std::env::temp_dir().join(format!("unisic-tray-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (from, icons) = (dir.join("from"), dir.join("tray-icons"));
+        std::fs::create_dir_all(&from).unwrap();
+        let logo = from.join("logo.svg");
+        std::fs::write(&logo, r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>"#).unwrap();
+        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
+
+        let (first, copied) = added_tray_icon(&logo, &icons).unwrap();
+        assert!(copied && name(&first) == "logo.svg");
+        // The same name again: the first one is not written over.
+        let (second, _) = added_tray_icon(&logo, &icons).unwrap();
+        assert_eq!(name(&second), "logo-1.svg");
+        // One that already lives in the folder is only chosen.
+        assert_eq!(added_tray_icon(Path::new(&first), &icons), Ok((first.clone(), false)));
+        std::fs::write(from.join("not.png"), "text").unwrap();
+        assert_eq!(added_tray_icon(&from.join("not.png"), &icons), Err("Could not load that image as an icon".into()));
+        assert_eq!(std::fs::read_dir(&icons).unwrap().count(), 2);
+
+        assert_eq!(icon_label(&second), "logo-1");
+        assert_eq!(icon_label(":/resources/icons/tray/logo-lens.svg"), "logo-lens");
+        assert_eq!(icon_label("/a/b/my.icon.PNG"), "my.icon");
+        assert_eq!(icon_label("/a/b/readme.txt"), "readme.txt");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[gpui::test]
@@ -2787,6 +3773,151 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| v.found.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_task_destination_waits_for_a_preset_that_uploads(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("tasks", cx);
+        show(&view, "Hotkeys", cx);
+        // "Use global actions" may upload, so the destination can be picked: the list
+        // opens under the combo and its second entry is the one server of the test.
+        let pick = |cx: &mut VisualTestContext| {
+            let b = at("regionTaskDestination", cx);
+            cx.simulate_click(b.center(), Modifiers::default());
+            cx.run_until_parked();
+            cx.simulate_click(point(b.center().x, b.bottom() + px(60.)), Modifiers::default());
+            cx.run_until_parked();
+        };
+        pick(cx);
+        assert_eq!(saved(&file, cx).region_task_destination(), "Imgur");
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_region_task_destination("") | s.set_region_task("copy"));
+        });
+        cx.run_until_parked();
+        pick(cx);
+        assert_eq!(saved(&file, cx).region_task_destination(), "");
+    }
+
+    #[gpui::test]
+    fn a_tool_icon_name_is_kept_in_the_map_and_dropped_when_emptied(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("icons", cx);
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_editor_icon_style("system") | s.set_editor_tool_icons(r#"{"pen":"x","line":"draw-line-symbolic"}"#));
+        });
+        show(&view, "Editor", cx);
+        click("editorToolIcons.arrow", cx);
+        cx.simulate_input("go-next");
+        cx.run_until_parked();
+        let map = |s: Settings| icon_overrides(&s.editor_tool_icons());
+        assert_eq!(serde_json::Value::Object(map(saved(&file, cx))), serde_json::json!({"pen": "x", "line": "draw-line-symbolic", "arrow": "go-next"}));
+        click("editorToolIcons.pen", cx);
+        cx.simulate_keystrokes("backspace");
+        cx.run_until_parked();
+        assert!(!map(saved(&file, cx)).contains_key("pen"));
+        assert!(icon_overrides("not json").is_empty() && icon_overrides("[1]").is_empty());
+    }
+
+    #[test]
+    fn the_rows_with_a_question_mark_are_the_ones_the_original_explains() {
+        let labels: Vec<&str> = rows().iter().filter(|r| r.more).map(|r| r.label).collect();
+        for l in &labels {
+            assert!(!help::detail(l).is_empty(), "no explanation for {l}");
+        }
+        // The seven rows of the Developer pane, which only a dev build has, and the statistics row.
+        let unused: Vec<&str> = help::DETAILS.iter().map(|d| d.0).filter(|l| !rows().iter().any(|r| !help::detail(r.label).is_empty() && r.label.starts_with(l))).collect();
+        assert_eq!(unused.len(), 8, "{unused:?}");
+        assert!(help::DETAILS.iter().all(|d| !d.1.contains('\u{2014}') && !d.2.contains('\u{2014}')));
+    }
+
+    #[gpui::test]
+    fn the_question_mark_opens_the_explanation_and_close_shuts_it(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("help", cx);
+        show(&view, "Recording", cx);
+        click("help.Record microphone", cx);
+        let (title, text) = view.read_with(cx, |v, _| v.help.clone()).unwrap();
+        assert_eq!(title.as_ref(), "Record microphone");
+        assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
+        click("help.close", cx);
+        assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    #[test]
+    fn the_probes_and_the_monitor_follow_the_original() {
+        let mut s = Settings::defaults();
+        assert!(holds("?watch-folder", &s) && !holds("watchFolder,!?watch-folder", &s));
+        s.set_watch_folder("/no/such/folder");
+        assert!(holds("watchFolder,!?watch-folder", &s));
+        s.set_watch_folder(&std::env::temp_dir().to_string_lossy());
+        assert!(holds("?watch-folder", &s));
+        let args = monitor_args(" ", 150).join(" ");
+        assert!(args.contains("-i default -af volume=1.50 -f pulse -buffer_duration 40") && args.ends_with("Microphone monitor"), "{args}");
+        assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
+        assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
+        assert_eq!(monitor_failure("  \n"), "The microphone stopped");
+    }
+
+    #[gpui::test]
+    fn more_colors_picks_any_colour_for_the_halo(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("picker", cx);
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_include_cursor(true) | s.set_cursor_highlight(true));
+        });
+        show(&view, "Recording", cx);
+        click("moreColors", cx);
+        assert!(view.read_with(cx, |v, _| v.picker.is_some()));
+        click("picker.swatch.6", cx);
+        assert_eq!(saved(&file, cx).cursor_highlight_color(), "#17153B");
+        // A press in the middle of the hue strip turns the hue to cyan and keeps the rest.
+        let before = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
+        let swatch = at("picker.swatch.0", cx);
+        cx.simulate_click(point(swatch.left() + px(PICKER_W / 2.), swatch.top() - px(SPACING_M + 9.)), Modifiers::default());
+        cx.run_until_parked();
+        let after = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
+        assert!((after[0] - 0.5).abs() < 0.01 && after[1..] == before[1..], "{after:?}");
+        click("picker.hex", cx);
+        cx.simulate_keystrokes("ctrl-a");
+        cx.simulate_input("#2ED573");
+        cx.run_until_parked();
+        assert_eq!(saved(&file, cx).cursor_highlight_color(), "#2ED573");
+        click("picker.done", cx);
+        assert!(view.read_with(cx, |v, _| v.picker.is_none()));
+    }
+
+    #[gpui::test]
+    fn the_card_preview_hides_a_button_on_a_click_and_moves_it_on_a_drag(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("notif", cx);
+        show(&view, "Notifications", cx);
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "");
+        // Edit, dragged two buttons to the right, lands after "link".
+        let (from, to) = (at("notif.edit", cx).center(), at("notif.link", cx).center());
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(at("notif.edit", cx).center().x, to.x, "it follows the pointer before the release");
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        let s = saved(&file, cx);
+        assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
+        assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
+    }
+
+    #[gpui::test]
+    fn the_variable_bar_types_a_token_into_the_focused_template(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("varbar", cx);
+        show(&view, "After capture", cx);
+        assert!(cx.debug_bounds("var.%rand%").is_none(), "no bar until the field has the keyboard");
+        view.update_in(cx, |p, window, cx| {
+            window.activate_window();
+            p.template.update(cx, |i, cx| i.focus_all(window, cx))
+        });
+        cx.run_until_parked();
+        // The whole text is selected, so the first token replaces it and the second follows.
+        click("var.%date%", cx);
+        click("var.%i%", cx);
+        assert_eq!(saved(&file, cx).filename_template(), "%date%%i%");
     }
 
     #[gpui::test]

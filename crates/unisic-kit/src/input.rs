@@ -305,6 +305,17 @@ impl TextInput {
         self.moved(window, cx);
     }
 
+    /// Whether the field has the keyboard, as UTextField's inputActiveFocus.
+    pub fn focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.is_window_active()
+    }
+
+    /// UTextField.insertToken: `token` over the selection, or at the caret, as if typed.
+    pub fn insert_token(&mut self, token: &str, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.replace_text_in_range(None, token, window, cx);
+    }
+
     fn moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.blink(window, cx);
         window.notify_text_selection_changed(&self.focus);
@@ -707,6 +718,12 @@ impl TextField {
     /// and always is `value`.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
+        self
+    }
+
+    /// Keeps the text in `input`, which the owner holds, so it can ask about and edit it.
+    pub fn over(mut self, input: &Entity<TextInput>) -> Self {
+        self.input = Some(input.clone());
         self
     }
 

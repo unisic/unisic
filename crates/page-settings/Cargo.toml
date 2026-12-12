@@ -8,10 +8,13 @@ gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-settings = { path = "../unisic-settings" }
 unisic-shell = { path = "../unisic-shell" }
+# Read only: the destination names for the per-hotkey task presets.
+unisic-upload = { path = "../unisic-upload" }
 # Both are in the tree already (gpui, unisic-annotate, page-edit): the watermark preview
 # paints its stamp with tiny-skia and usvg text, and decodes a logo file.
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 jiff = "0.2"
+serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]

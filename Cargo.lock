@@ -3909,9 +3909,11 @@ dependencies = [
  "image",
  "jiff 0.2.46",
  "resvg",
+ "serde_json",
  "unisic-kit",
  "unisic-settings",
  "unisic-shell",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -5826,6 +5828,7 @@ dependencies = [
  "async-channel",
  "dirs",
  "gpui",
+ "image",
  "libc",
  "regex",
  "resvg",

@@ -84,6 +84,11 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
 }
 
 /// Opens a dialog on request (Settings): closing it latches nothing.
+/// What "Copy diagnostics" puts on the clipboard.
+pub fn diagnostics_text() -> String {
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default())
+}
+
 pub fn show(dialog: Dialog, cx: &mut App) {
     open(dialog, false, cx);
 }
@@ -151,7 +156,7 @@ fn has_warnings() -> bool {
 
 /// App.recordingAvailable: the ScreenCast portal is there.
 #[cfg(target_os = "linux")]
-fn recording_available() -> bool {
+pub fn recording_available() -> bool {
     let version = zbus::blocking::Connection::session().and_then(|bus| {
         let portal = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
         let args = ("org.freedesktop.portal.ScreenCast", "version");
@@ -162,7 +167,7 @@ fn recording_available() -> bool {
 
 // shortcut: no recording backend off Linux to ask; the note about the portal stays hidden.
 #[cfg(not(target_os = "linux"))]
-fn recording_available() -> bool {
+pub fn recording_available() -> bool {
     true
 }
 

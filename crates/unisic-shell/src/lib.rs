@@ -319,6 +319,17 @@ fn follow_settings(cx: &mut App) {
         set_options(now.options, cx);
     }
     hotkeys::sync(cx);
+    show_tray_icon(cx);
+}
+
+// The tray shows the picture Settings chose, tinted for the system's scheme.
+// shortcut: follows the scheme only when the settings change, not when the desktop
+// flips light and dark; observe the window appearance if that is missed.
+fn show_tray_icon(cx: &App) {
+    let dark = matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark);
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.set_icon(&settings::get(cx).tray_icon_path(), dark);
+    }
 }
 
 /// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
@@ -350,6 +361,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         handler: Rc::new(handler),
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
+    show_tray_icon(cx);
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
@@ -388,7 +400,7 @@ pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
     cx.global_mut::<Shell>().toast = Some(Rc::new(show));
 }
 
-pub(crate) fn toast(text: impl Into<String>, cx: &mut App) {
+pub fn toast(text: impl Into<String>, cx: &mut App) {
     let text = text.into();
     match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
         Some(show) => show(text, cx),

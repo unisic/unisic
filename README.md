@@ -65,6 +65,8 @@ crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui 
 crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
                         dependency; the same rasterizer draws the preview and the file
 crates/unisic-history   history list + thumbnails, no gpui dependency
+crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
+                        one `dispatch` that tiles, tray, hotkeys and a second launch share
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
 ```
@@ -91,7 +93,10 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; servers are reordered with a star button, not by dragging; no Imgur Client-ID is shipped |
-| Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
+| Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
+| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run); no X11 or Windows grabs. No default bindings: the C++ app owns those chords. Only the bindings are persisted (`hotkeys.json`) |
+| Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu; autostart file `app.unisic.UnisicGpui.desktop`. Linux only; close-to-tray, autostart and the hidden tray entries are not persisted |
+| Welcome, System check | yes | System check only (tool rows; no OCR rows) |
 | Translations | eight languages | English only |
 | Themes | nine palettes, system bridge, community themes | the default palette only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
@@ -132,7 +137,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   all unverified. The C++ app has years of bug reports behind each of those.
 - **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
   missing: no four-way move cursor, a window cannot hide itself on Wayland, colour
-  emoji draw blank, no native file dialogs or tray, no input-method support checked,
+  emoji draw blank, no native file dialogs, a hand-written tray, no input-method support checked,
   no accessibility tree comparable to Qt's AT-SPI bridge.
 - **Size and memory are not measured against the C++ app.** Only a debug build exists
   (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
@@ -168,6 +173,14 @@ does not go to this machine's loopback),
 (the Record page starts that recording when it opens; with `region`, set
 `UNISIC_GPUI_REGION` too) and `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
 records that process's biggest window, not the active one).
+
+A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
+instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray` overrides
+that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
+`UNISIC_GPUI_HOTKEYS=portal` forces the portal backend,
+`UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
+(an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check`
+opens the System check.
 
 ## License
 

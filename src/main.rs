@@ -4,15 +4,16 @@ mod pages;
 
 use gpui::{
     AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
-    FontWeight, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
-    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions, actions, div, img,
+    FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
+    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, rgb, size,
 };
 use gpui_platform::application;
 use pages::Page;
-use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc};
+use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
 use unisic_capture::Target;
 use unisic_kit::{kit, theme::*};
+use unisic_shell::{Action, instance::{Command, Start}};
 
 actions!(
     unisic,
@@ -316,13 +317,16 @@ impl Render for Unisic {
                     .map(resize_zone),
                 )
             })
+            .children(unisic_shell::dialogs::overlay(cx))
     }
 }
 
 const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region | --scroll] --output <path>
        unisic-gpui --upload <file>
   exits 0 when saved or uploaded, 1 when the capture, the save or the upload failed,
-  2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled";
+  2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled
+usage: unisic-gpui [--fullscreen | --window | --region | --scroll | --hotkey <id> | --tray-only]
+  no --output: the running instance does it, or this one starts and stays";
 
 /// `--upload <file>`: to the active server, the link on stdout. No clipboard: there is
 /// no window to own it once this process exits.
@@ -461,6 +465,97 @@ fn install_desktop_file() {
     }
 }
 
+/// What the shell's actions work on: the history, and the main window while it is open.
+struct Main {
+    history: Entity<Vec<unisic_history::Entry>>,
+    window: Option<WindowHandle<Unisic>>,
+    // Asked for and not up yet: a second Show must not open a second window.
+    opening: bool,
+}
+
+impl Global for Main {}
+
+fn open_window(start: Page, cx: &mut App) {
+    if cx.global::<Main>().opening {
+        return;
+    }
+    let history = cx.global::<Main>().history.clone();
+    let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    let window = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(880.), px(560.))),
+            window_decorations: Some(WindowDecorations::Client),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Unisic".into()),
+                ..Default::default()
+            }),
+            app_id: Some("app.unisic.UnisicGpui".into()),
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                Unisic {
+                    page: start,
+                    page_view: start.view(&history, cx),
+                    history,
+                    focus,
+                    search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
+                    press: None,
+                    recording: false,
+                }
+            })
+        },
+    );
+    cx.global_mut::<Main>().opening = true;
+    cx.spawn(async move |cx| {
+        let window = window.await;
+        cx.update(|cx| {
+            let main = cx.global_mut::<Main>();
+            main.opening = false;
+            match window {
+                Ok(window) => main.window = Some(window),
+                Err(e) => eprintln!("unisic-gpui: main window: {e}"),
+            }
+            cx.activate(true);
+        });
+    })
+    .detach();
+}
+
+/// Where `unisic_shell::dispatch` ends: tiles, tray, hotkeys and second launches.
+fn run_action(action: Action, cx: &mut App) {
+    let main = cx.global::<Main>();
+    let (history, window) = (main.history.clone(), main.window);
+    match action {
+        Action::Quit => cx.quit(),
+        Action::Show => match window {
+            Some(window) => {
+                let _ = window.update(cx, |_, window, _| window.activate_window());
+            }
+            None => open_window(Page::Capture, cx),
+        },
+        action if page_capture::ACTIONS.contains(&action) => {
+            // The Capture page, when it is up, gets the window out of the shot and shows
+            // a failure; closed to the tray or on another page the capture runs alone.
+            let on_page = window.and_then(|window| {
+                let run = window.update(cx, |this, window, cx| {
+                    let Ok(page) = this.page_view.clone().downcast::<page_capture::CapturePage>() else { return false };
+                    page.update(cx, |page, cx| page.run(action, window, cx));
+                    true
+                });
+                run.ok()
+            });
+            if on_page != Some(true) {
+                page_capture::headless(action, history, cx);
+            }
+        }
+        other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--upload") {
@@ -478,10 +573,19 @@ fn main() {
         install_desktop_file();
         std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
     }
-    let cli = parse_cli(&args).unwrap_or_else(|e| {
+    // Before any thread starts: they inherit the signal mask this sets. After the
+    // recording CLI, which handles the signals itself.
+    unisic_shell::instance::quit_on_signals();
+    // The shell's own launches: the window, --tray-only, a capture flag with no
+    // --output, --hotkey <id>. A running instance takes those over, see below.
+    let command = Command::parse(&args).unwrap_or_else(|e| {
         eprintln!("unisic-gpui: {e}\n{USAGE}\n{}", page_record::cli::USAGE);
         std::process::exit(2)
     });
+    let cli = if command.is_some() { None } else { parse_cli(&args).unwrap_or_else(|e| {
+        eprintln!("unisic-gpui: {e}\n{USAGE}");
+        std::process::exit(2)
+    }) };
     if let Some((shot, output)) = cli {
         install_desktop_file();
         std::process::exit(match shot {
@@ -509,9 +613,15 @@ fn main() {
         });
         return;
     }
+    let command = command.unwrap_or(Command::Show);
+    // Held until exit: dropping it removes the instance socket.
+    let _instance = match unisic_shell::instance::start(command) {
+        Start::Forwarded(code) => std::process::exit(code),
+        Start::Primary(guard) => guard,
+    };
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
-    application().with_assets(Assets).run(|cx: &mut App| {
+    application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         cx.bind_keys([
             KeyBinding::new("ctrl-1", ShowCapture, None),
             KeyBinding::new("ctrl-2", ShowRecord, None),
@@ -524,8 +634,15 @@ fn main() {
             KeyBinding::new("ctrl-k", FocusSearch, None),
         ]);
         kit::bind_text_keys(cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+        cx.on_window_closed(|cx, closed| {
+            let main = cx.global_mut::<Main>();
+            if main.window.is_some_and(|w| w.window_id() == closed) {
+                main.window = None;
+            }
+            // Close to tray only while a tray host shows our icon: with none, a closed
+            // window would leave a program nobody can reach.
+            let shell = cx.global::<unisic_shell::Shell>();
+            if cx.windows().is_empty() && !(shell.options.close_to_tray && shell.tray_shown) {
                 cx.quit();
             }
         })
@@ -555,37 +672,29 @@ fn main() {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(880.), px(560.))),
-                window_decorations: Some(WindowDecorations::Client),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Unisic".into()),
-                    ..Default::default()
-                }),
-                app_id: Some("app.unisic.UnisicGpui".into()),
-                ..Default::default()
-            },
-            move |window, cx| {
-                cx.new(|cx| {
-                    let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
-                    Unisic {
-                        page: start,
-                        page_view: start.view(&history, cx),
-                        history,
-                        focus,
-                        search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
-                        press: None,
-                        recording: false,
-                    }
+        cx.set_global(Main { history, window: None, opening: false });
+        unisic_shell::run(cx, page_capture::ACTIONS, run_action);
+        match command {
+            Command::Show => open_window(start, cx),
+            // In the tray, or straight into the capture a flag asked for.
+            Command::Tray | Command::Run(_) => {
+                if let Command::Run(action) = command {
+                    unisic_shell::dispatch(action, cx);
+                }
+                // A desktop with no tray host would leave this start unreachable, so the
+                // window comes up after all. Late, because at login the panel can take
+                // many seconds to register its host.
+                cx.spawn(async |cx| {
+                    cx.background_executor().timer(Duration::from_secs(30)).await;
+                    cx.update(|cx| {
+                        if !cx.global::<unisic_shell::Shell>().tray_shown && cx.global::<Main>().window.is_none() {
+                            open_window(Page::Capture, cx);
+                        }
+                    });
                 })
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.activate(true);
+                .detach();
+            }
+        }
     });
 }
 

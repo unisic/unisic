@@ -1,0 +1,290 @@
+// The application shell around the window: one instance per user, global hotkeys, the
+// tray icon, autostart and the welcome and system check dialogs. After unisic/src/main.cpp,
+// src/hotkeys and the tray half of AppContext.
+//
+// Every way to start something (a tile, a hotkey, the tray menu, a second launch) ends
+// in `dispatch`, which hands the action to the one handler `run` was given.
+
+pub mod autostart;
+pub mod hotkeys;
+pub mod instance;
+pub mod keys;
+pub mod tray;
+
+use gpui::{App, Global};
+use std::{collections::HashMap, rc::Rc, sync::OnceLock};
+
+/// Our own name everywhere the desktop sees us: socket, KGlobalAccel component, tray id,
+/// autostart file. Never the original's `app.unisic.Unisic`.
+pub const APP_ID: &str = "app.unisic.UnisicGpui";
+
+/// Everything the shell can start. The ids are the original's hotkeyActions() ids and
+/// its tray entry ids, so bindings and scripts read the same in both programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Action {
+    CaptureFullscreen,
+    CaptureRegion,
+    CaptureScroll,
+    CaptureWindow,
+    OcrRegion,
+    CopyLast,
+    Measure,
+    RecordVideo,
+    RecordGif,
+    RecordScreen,
+    GifScreen,
+    RecordWindow,
+    PauseRecording,
+    StopRecording,
+    InstantReplay,
+    ReplayToggle,
+    TrimVideo,
+    EditImage,
+    UploadFile,
+    UploadClipboard,
+    QrClipboard,
+    // Tray and command line only: no hotkey row.
+    CaptureScreen,
+    CaptureMonitor,
+    Recapture,
+    Show,
+    Quit,
+}
+
+impl Action {
+    /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
+    /// original's fixed emergency stop: it has no row and stays unbound here, since the
+    /// real Unisic owns Ctrl+Escape on the same desktop.
+    pub const HOTKEYS: [Action; 20] = [
+        Action::CaptureFullscreen,
+        Action::CaptureRegion,
+        Action::CaptureScroll,
+        Action::CaptureWindow,
+        Action::OcrRegion,
+        Action::CopyLast,
+        Action::Measure,
+        Action::RecordVideo,
+        Action::RecordGif,
+        Action::RecordScreen,
+        Action::GifScreen,
+        Action::RecordWindow,
+        Action::PauseRecording,
+        Action::InstantReplay,
+        Action::ReplayToggle,
+        Action::TrimVideo,
+        Action::EditImage,
+        Action::UploadFile,
+        Action::UploadClipboard,
+        Action::QrClipboard,
+    ];
+
+    const ALL: [Action; 26] = {
+        let mut all = [Action::Show; 26];
+        let mut i = 0;
+        while i < 20 {
+            all[i] = Action::HOTKEYS[i];
+            i += 1;
+        }
+        all[20] = Action::StopRecording;
+        all[21] = Action::CaptureScreen;
+        all[22] = Action::CaptureMonitor;
+        all[23] = Action::Recapture;
+        all[24] = Action::Show;
+        all[25] = Action::Quit;
+        all
+    };
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::CaptureFullscreen => "capture-fullscreen",
+            Action::CaptureRegion => "capture-region",
+            Action::CaptureScroll => "capture-scroll",
+            Action::CaptureWindow => "capture-window",
+            Action::OcrRegion => "ocr-region",
+            Action::CopyLast => "copy-last",
+            Action::Measure => "measure",
+            Action::RecordVideo => "record-video",
+            Action::RecordGif => "record-gif",
+            Action::RecordScreen => "record-screen",
+            Action::GifScreen => "gif-screen",
+            Action::RecordWindow => "record-window",
+            Action::PauseRecording => "pause-recording",
+            Action::StopRecording => "stop-recording",
+            Action::InstantReplay => "instant-replay",
+            Action::ReplayToggle => "replay-toggle",
+            Action::TrimVideo => "trim-video",
+            Action::EditImage => "edit-image",
+            Action::UploadFile => "upload-file",
+            Action::UploadClipboard => "upload-clipboard",
+            Action::QrClipboard => "qr-clipboard",
+            Action::CaptureScreen => "capture-screen",
+            Action::CaptureMonitor => "capture-monitor",
+            Action::Recapture => "recapture",
+            Action::Show => "show",
+            Action::Quit => "quit",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Action> {
+        Action::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    /// The name the desktop's shortcut settings show (hotkeyActions() friendly names).
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::CaptureFullscreen => "Capture full screen",
+            Action::CaptureRegion => "Capture region",
+            Action::CaptureScroll => "Capture scrolling region",
+            Action::CaptureWindow => "Capture active window",
+            Action::OcrRegion => "OCR region (copy text)",
+            Action::CopyLast => "Copy last capture",
+            Action::Measure => "Measure",
+            Action::RecordVideo => "Record video (start/stop)",
+            Action::RecordGif => "Record GIF (start/stop)",
+            Action::RecordScreen => "Record video (full screen)",
+            Action::GifScreen => "Record GIF (full screen)",
+            Action::RecordWindow => "Record video (window)",
+            Action::PauseRecording => "Pause/resume recording",
+            Action::StopRecording => "Stop recording (emergency)",
+            Action::InstantReplay => "Save clip (instant replay)",
+            Action::ReplayToggle => "Instant replay on/off",
+            Action::TrimVideo => "Trim a video",
+            Action::EditImage => "Edit an image",
+            Action::UploadFile => "Upload a file…",
+            Action::UploadClipboard => "Upload clipboard",
+            Action::QrClipboard => "QR code of copied text",
+            Action::CaptureScreen => "Capture screen under cursor",
+            Action::CaptureMonitor => "Capture monitor",
+            Action::Recapture => "Re-capture last region",
+            Action::Show => "Open Unisic",
+            Action::Quit => "Quit",
+        }
+    }
+}
+
+/// What the helper threads (socket, signals, hotkey and tray connections) send to the
+/// app thread.
+#[derive(Debug)]
+pub enum Event {
+    Action(Action),
+    Hotkeys(hotkeys::Update),
+    /// A tray host took the icon, or the last one went away.
+    Tray(bool),
+}
+
+fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
+    static EVENTS: OnceLock<(async_channel::Sender<Event>, async_channel::Receiver<Event>)> = OnceLock::new();
+    EVENTS.get_or_init(async_channel::unbounded)
+}
+
+/// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
+/// (the registrations) or "tray" (the icon). A dev run (UNISIC_GPUI_DATA or
+/// UNISIC_GPUI_PAGE set) does not, so test runs neither reach the instance the user has
+/// open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
+/// outright: on, off, or the parts to turn on ("instance,tray").
+pub fn desktop_enabled(part: &str) -> bool {
+    match std::env::var("UNISIC_GPUI_SHELL").as_deref() {
+        Ok("on") => true,
+        Ok(parts) => parts.split(',').any(|p| p == part),
+        Err(_) => ["UNISIC_GPUI_DATA", "UNISIC_GPUI_PAGE"].iter().all(|name| std::env::var_os(name).is_none()),
+    }
+}
+
+/// From any thread; handled on the app thread once `run` is up, queued until then.
+pub fn send(event: Event) {
+    let _ = events().0.try_send(event);
+}
+
+/// The shell's own options. The settings crate, once there is one, loads and saves
+/// these: `Shell::options` is the single place they live, `set_options` applies them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Closing the window keeps the program in the tray (while a tray host has our icon).
+    pub close_to_tray: bool,
+    /// Start at login, minimized to tray.
+    pub autostart: bool,
+    /// The tray entries the user switched off; Open Unisic and Quit always stay.
+    pub tray_hidden: Vec<Action>,
+}
+
+pub struct Shell {
+    pub options: Options,
+    pub hotkeys: hotkeys::Hotkeys,
+    /// A tray host shows our icon; without one, closing the window must quit.
+    pub tray_shown: bool,
+    tray: Option<tray::Tray>,
+    handler: Rc<dyn Fn(Action, &mut App)>,
+}
+
+impl Global for Shell {}
+
+/// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
+/// brings every action to `handler` on the app thread.
+/// `supported` is what `handler` can really do: the tray menu disables the rest.
+pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
+    let options = Options { close_to_tray: true, autostart: autostart::enabled(), tray_hidden: Vec::new() };
+    let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
+    let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
+    cx.set_global(Shell { options, hotkeys, tray_shown: false, tray, handler: Rc::new(handler) });
+    hotkeys::observe_recording(cx);
+    cx.spawn(async move |cx| {
+        while let Ok(event) = events().1.recv().await {
+            cx.update(|cx| match event {
+                // A press while a recorder listens is that recorder's chord, not a command.
+                Event::Action(action) if action != Action::Quit && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                Event::Action(action) => dispatch(action, cx),
+                Event::Hotkeys(update) => {
+                    cx.global_mut::<Shell>().hotkeys.apply(update);
+                    cx.refresh_windows();
+                }
+                Event::Tray(shown) => cx.global_mut::<Shell>().tray_shown = shown,
+            });
+        }
+    })
+    .detach();
+}
+
+/// The one way anything starts: Capture tiles, hotkeys, the tray menu, a second launch.
+pub fn dispatch(action: Action, cx: &mut App) {
+    let Some(shell) = cx.try_global::<Shell>() else { return };
+    let handler = shell.handler.clone();
+    // Deferred: a tile's click arrives inside its window's update, where the handler
+    // could not reach that window.
+    cx.defer(move |cx| handler(action, cx));
+}
+
+/// Applies changed options: writes or removes the autostart file, rebuilds the tray menu.
+pub fn set_options(options: Options, cx: &mut App) {
+    let shell = cx.global_mut::<Shell>();
+    if options.autostart != shell.options.autostart
+        && let Err(e) = autostart::set(options.autostart)
+    {
+        eprintln!("unisic-gpui: autostart: {e}");
+    }
+    if let Some(tray) = &shell.tray {
+        tray.set_hidden(&options.tray_hidden);
+    }
+    shell.options = options;
+    cx.refresh_windows();
+}
+
+/// Bindings by action, for callers that only show them.
+pub fn bindings(cx: &App) -> HashMap<Action, String> {
+    cx.try_global::<Shell>().map(|s| s.hotkeys.bindings.clone()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_ids_round_trip() {
+        for a in Action::ALL {
+            assert_eq!(Action::from_id(a.id()), Some(a));
+        }
+        // Each action once: a copy-paste slip in ALL would shadow one.
+        let ids: std::collections::HashSet<_> = Action::ALL.iter().map(|a| a.id()).collect();
+        assert_eq!(ids.len(), Action::ALL.len());
+        assert_eq!(Action::from_id("bogus"), None);
+    }
+}

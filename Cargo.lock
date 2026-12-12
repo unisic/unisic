@@ -3430,6 +3430,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-shell",
  "uuid",
 ]
 
@@ -3481,6 +3482,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "unisic-kit",
+ "unisic-shell",
 ]
 
 [[package]]
@@ -5065,6 +5067,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-shell",
 ]
 
 [[package]]
@@ -5083,6 +5086,20 @@ name = "unisic-kit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+]
+
+[[package]]
+name = "unisic-shell"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dirs",
+ "gpui",
+ "libc",
+ "resvg",
+ "serde",
+ "serde_json",
+ "zbus 5.19.0",
 ]
 
 [[package]]

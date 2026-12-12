@@ -320,8 +320,37 @@ impl Render for Unisic {
 }
 
 const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region | --scroll] --output <path>
-  exits 0 when saved, 1 when the capture or the save failed, 2 on bad arguments,
-  3 when the region selection or the scrolling capture was cancelled";
+       unisic-gpui --upload <file>
+  exits 0 when saved or uploaded, 1 when the capture, the save or the upload failed,
+  2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled";
+
+/// `--upload <file>`: to the active server, the link on stdout. No clipboard: there is
+/// no window to own it once this process exits.
+fn cli_upload(file: &Path) -> i32 {
+    match unisic_upload::upload_file(file, &unisic_upload::Job::default()) {
+        Ok(links) => {
+            if !links.note.is_empty() {
+                eprintln!("unisic-gpui: {}", links.note);
+            }
+            if links.url.is_empty() {
+                eprintln!("unisic-gpui: uploaded to {}, which gives no link", links.server);
+            } else {
+                println!("{}", links.link());
+                // A file that is in the history gets its link there.
+                let stored = unisic_history::Store::default_location()
+                    .and_then(|store| store.set_links(file, links.link(), &links.delete_url));
+                if let Err(e) = stored {
+                    eprintln!("unisic-gpui: capture history: {e}");
+                }
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("unisic-gpui: upload failed: {e}");
+            1
+        }
+    }
+}
 
 /// Exit code of `--region` and `--scroll` when cancelled (Escape).
 const CANCELLED: i32 = 3;
@@ -434,6 +463,13 @@ fn install_desktop_file() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--upload") {
+        let [_, file] = args.as_slice() else {
+            eprintln!("unisic-gpui: --upload needs one file\n{USAGE}");
+            std::process::exit(2)
+        };
+        std::process::exit(cli_upload(Path::new(file)));
+    }
     let cli = parse_cli(&args).unwrap_or_else(|e| {
         eprintln!("unisic-gpui: {e}\n{USAGE}");
         std::process::exit(2)

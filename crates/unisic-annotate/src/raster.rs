@@ -1,22 +1,27 @@
 //! drawAnnot's paint rules on tiny-skia, in image pixels at DPR 1.
 
-use crate::{Color, Item, Point, Shape, arrow_parts, step_radius};
+mod effects;
+
+use crate::{Color, FILL_ALPHA, Head, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
-use resvg::usvg;
-use std::sync::{Arc, OnceLock};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
 /// top-left pixel is at `origin` in item coordinates.
 pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, items: impl IntoIterator<Item = &'a Item>) {
-    let mut items = items.into_iter().peekable();
-    if items.peek().is_none() {
+    let items: Vec<&Item> = items.into_iter().collect();
+    if items.is_empty() {
         return;
     }
     premultiply(rgba);
+    // The picture before any mark, for the marks that sample it.
+    let base = items.iter().any(|i| effects::samples_base(&i.shape)).then(|| rgba.to_vec());
+    let base = base.as_deref().and_then(|b| sk::PixmapRef::from_bytes(b, width, height));
     if let Some(mut pixmap) = PixmapMut::from_bytes(rgba, width, height) {
         let at = Transform::from_translate(-origin[0], -origin[1]);
+        effects::spotlights(&mut pixmap, &items, at);
         for item in items {
             draw(&mut pixmap, item, at);
+            effects::draw(&mut pixmap, item, at, base, origin);
         }
     }
     demultiply(rgba);
@@ -35,37 +40,88 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
         }
         Shape::Line(a, b) => stroke(pixmap, polyline(&[*a, *b]), &paint, &round, at),
         Shape::Arrow(tail, tip) => {
+            let both = item.head == Head::Both;
             let (shaft, head) = arrow_parts(*tail, *tip, w);
+            let (back_shaft, back) = if both { arrow_parts(*tip, *tail, w) } else { (None, None) };
+            // With a head at each end the shaft stops short of both, and needs room for the two.
+            let shaft = match (shaft, back_shaft) {
+                (Some((_, end)), Some((_, start))) if crate::dist(*tail, *tip) > arrow_head_len(w) * 1.8 => Some((start, end)),
+                (shaft, _) if !both => shaft,
+                _ => None,
+            };
             if let Some((a, b)) = shaft {
                 let flat = Stroke { line_cap: LineCap::Butt, ..round.clone() };
                 stroke(pixmap, polyline(&[a, b]), &paint, &flat, at);
             }
-            if let Some(head) = head {
-                let mut path = PathBuilder::new();
-                path.move_to(head[0][0], head[0][1]);
-                path.line_to(head[1][0], head[1][1]);
-                path.line_to(head[2][0], head[2][1]);
-                path.close();
-                fill(pixmap, path.finish(), &paint, at);
+            for h in [head, back].into_iter().flatten() {
+                match item.head {
+                    Head::Open => stroke(pixmap, polyline(&[h[1], h[0], h[2]]), &paint, &round, at),
+                    _ => fill(pixmap, polygon(&h), &paint, at),
+                }
             }
         }
-        Shape::Rect(a, b) | Shape::Ellipse(a, b) => {
+        Shape::Rect(a, b) | Shape::Ellipse(a, b) | Shape::Callout { a, b, .. } => {
             let path = match (box_of(*a, *b), &item.shape) {
-                (Some(r), Shape::Rect(..)) => rounded_rect(r, 2.),
+                (Some(r), Shape::Rect(..)) => rounded_rect(r, 2., None),
+                (Some(r), Shape::Callout { .. }) => callout_path(r),
                 (Some(r), _) => PathBuilder::from_oval(r),
                 // Flat: Qt still draws the line it collapses to.
                 (None, _) => polyline(&[*a, *b]),
             };
+            if item.fill {
+                fill(pixmap, path.clone(), &self::paint([item.color[0], item.color[1], item.color[2], FILL_ALPHA]), at);
+            }
             stroke(pixmap, path, &paint, &round, at);
+            text::draw_callout_text(pixmap, at, item);
         }
-        Shape::Step(c, n) => {
-            let r = step_radius();
+        Shape::Measure { a, b, boxed } => {
+            let font = (w * 4.).floor().max(12.);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let mid = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
+            let len = dx.hypot(dy);
+            if len < 1. {
+                return;
+            }
+            if *boxed {
+                let frame = box_of(*a, *b).map(PathBuilder::from_rect).or_else(|| polyline(&[*a, *b]));
+                stroke(pixmap, frame, &paint, &round, at);
+                return label(pixmap, at, &format!("{} × {}", dx.abs().round(), dy.abs().round()), mid, font);
+            }
+            // A tick across each end, and the label beside the line, off its middle.
+            let tick = (w * 2.5).max(8.) / 2.;
+            let half = [dy / len * tick, -dx / len * tick];
+            let across = |p: Point| [[p[0] - half[0], p[1] - half[1]], [p[0] + half[0], p[1] + half[1]]];
+            for ends in [[*a, *b], across(*a), across(*b)] {
+                stroke(pixmap, polyline(&ends), &paint, &round, at);
+            }
+            // Counter-clockwise, -180 to 180: rising to the right is positive.
+            let angle = (-dy).atan2(dx).to_degrees().round() + 0.;
+            label(pixmap, at, &format!("{} px · {angle}°", len.round()), [mid[0] - half[0] * 1.8, mid[1] - half[1] * 1.8], font);
+        }
+        Shape::Text { at: origin, text } => text::draw_text(pixmap, at, *origin, text, item.size, item.color),
+        Shape::Step { at: c, n, source } => {
+            let r = step_radius(item.size);
+            if let Some(leader) = source.and_then(|s| step_leader(*c, s, r)) {
+                fill(pixmap, polygon(&leader), &paint, at);
+            }
             let circle = PathBuilder::from_circle(c[0], c[1], r);
             fill(pixmap, circle.clone(), &paint, at);
             stroke(pixmap, circle, &self::paint([255, 255, 255, 230]), &Stroke { width: 2., ..Default::default() }, at);
-            draw_number(pixmap, *c, r, *n, at);
+            // Qt sets the pixel size to int(r); the baseline sits about half a digit height
+            // below the centre.
+            let size = r.floor();
+            text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
         }
+        Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Erase(..) => {}
     }
+}
+
+/// Measure's label: white bold text on a dark rounded plate, centred on `center`.
+fn label(pixmap: &mut PixmapMut, at: Transform, text: &str, center: Point, size: f32) {
+    let [w, ascent, h] = text::measure(text, size);
+    let plate = sk::Rect::from_xywh(center[0] - w / 2. - 5., center[1] - h / 2. - 3., w + 10., h + 6.);
+    fill(pixmap, plate.and_then(|r| rounded_rect(r, 4., None)), &paint([23, 21, 59, 220]), at);
+    text::draw(pixmap, at, &[([center[0], center[1] - h / 2. + ascent], text)], size, [255; 4], true, false);
 }
 
 fn paint(c: Color) -> Paint<'static> {
@@ -107,12 +163,41 @@ fn polyline(points: &[Point]) -> Option<sk::Path> {
     path.finish()
 }
 
+fn polygon(points: &[Point]) -> Option<sk::Path> {
+    let mut path = PathBuilder::new();
+    path.move_to(points[0][0], points[0][1]);
+    for p in &points[1..] {
+        path.line_to(p[0], p[1]);
+    }
+    path.close();
+    path.finish()
+}
+
 fn box_of(a: Point, b: Point) -> Option<sk::Rect> {
     let r = sk::Rect::from_ltrb(a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1]))?;
     (r.width() > 0. && r.height() > 0.).then_some(r)
 }
 
-fn rounded_rect(r: sk::Rect, radius: f32) -> Option<sk::Path> {
+/// calloutPath: the bubble and the tail hanging off its bottom left, as one outline.
+fn callout_path(r: sk::Rect) -> Option<sk::Path> {
+    if r.width() < 2. || r.height() < 2. {
+        return None;
+    }
+    let radius = (r.width().min(r.height()) / 4.).min(12.);
+    if r.width() < 12. || r.height() < 12. {
+        return rounded_rect(r, radius, None);
+    }
+    let tail_w = (r.width() * 0.24).clamp(12., 42.);
+    let left = r.left() + radius.max(tail_w * 0.35);
+    let right = (r.right() - radius).min(left + tail_w);
+    let tip = [left - tail_w * 0.42, r.bottom() + callout_tail_height(r.height())];
+    // The tail's base sits 1 px inside the bubble; this is where its sides cross the edge.
+    let cross = |x: f32| (x + (tip[0] - x) / (tip[1] - r.bottom() + 1.)).max(r.left() + radius);
+    rounded_rect(r, radius, Some([[cross(right), r.bottom()], tip, [cross(left), r.bottom()]]))
+}
+
+/// Clockwise from the top left; `tail` is a detour on the way back along the bottom edge.
+fn rounded_rect(r: sk::Rect, radius: f32, tail: Option<[Point; 3]>) -> Option<sk::Path> {
     let (l, t, rt, b) = (r.left(), r.top(), r.right(), r.bottom());
     let q = radius.min(r.width() / 2.).min(r.height() / 2.);
     // Cubic handle length for a quarter circle.
@@ -123,39 +208,15 @@ fn rounded_rect(r: sk::Rect, radius: f32) -> Option<sk::Path> {
     p.cubic_to(rt - k, t, rt, t + k, rt, t + q);
     p.line_to(rt, b - q);
     p.cubic_to(rt, b - k, rt - k, b, rt - q, b);
+    for t in tail.into_iter().flatten() {
+        p.line_to(t[0], t[1]);
+    }
     p.line_to(l + q, b);
     p.cubic_to(l + k, b, l, b - k, l, b - q);
     p.line_to(l, t + q);
     p.cubic_to(l, t + k, l + k, t, l + q, t);
     p.close();
     p.finish()
-}
-
-/// The marker's number in a bold system sans, white, centred in the circle. Qt sets the
-/// pixel size to int(r); the baseline sits about half a digit height below the centre.
-fn draw_number(pixmap: &mut PixmapMut, c: Point, r: f32, n: u32, at: Transform) {
-    let size = r.floor();
-    let d = 2. * r;
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{d}" height="{d}"><text x="{r}" y="{y}" font-family="Noto Sans, DejaVu Sans, Segoe UI, Arial, sans-serif" font-weight="bold" font-size="{size}" text-anchor="middle" fill="white">{n}</text></svg>"#,
-        y = r + 0.36 * size,
-    );
-    let options = usvg::Options { fontdb: fonts(), ..Default::default() };
-    if let Ok(tree) = usvg::Tree::from_str(&svg, &options) {
-        resvg::render(&tree, at.pre_translate(c[0] - r, c[1] - r), pixmap);
-    }
-}
-
-/// System fonts load once, on the first step marker.
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        })
-        .clone()
 }
 
 fn premultiply(rgba: &mut [u8]) {
@@ -191,7 +252,7 @@ mod tests {
     }
 
     fn item(shape: Shape, width: f32) -> Item {
-        Item { shape, color: DEFAULT_COLOR, width }
+        Item::new(shape, DEFAULT_COLOR, width)
     }
 
     fn drawn(items: &[Item], origin: Point) -> Vec<u8> {
@@ -257,6 +318,27 @@ mod tests {
     }
 
     #[test]
+    fn arrow_heads_open_and_at_both_ends() {
+        let arrow = |head| {
+            let mut a = item(Shape::Arrow([10., 60.], [110., 60.]), 4.);
+            a.head = head;
+            drawn(&[a], [0., 0.])
+        };
+        let (filled, open, both) = (arrow(Head::Filled), arrow(Head::Open), arrow(Head::Both));
+        // Inside the head, past the shaft's end: only a filled head has ink there.
+        assert_eq!((px(&filled, 100, 61), px(&open, 100, 61), px(&both, 100, 61)), (DEFAULT_COLOR, [255; 4], DEFAULT_COLOR));
+        assert_eq!((px(&open, 100, 55), px(&open, 100, 65), px(&open, 50, 60)), (DEFAULT_COLOR, DEFAULT_COLOR, DEFAULT_COLOR), "its two strokes and the shaft");
+        // The tail: a head there only with both, and then the shaft starts after it.
+        assert_eq!((px(&filled, 20, 64), px(&open, 20, 64), px(&both, 20, 64)), ([255; 4], [255; 4], DEFAULT_COLOR));
+        assert_eq!((px(&both, 12, 60), px(&both, 60, 60), px(&both, 8, 60)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
+        // Too short for two heads and a shaft: the heads alone.
+        let mut short = item(Shape::Arrow([40., 60.], [70., 60.]), 4.);
+        short.head = Head::Both;
+        let short = drawn(&[short], [0., 0.]);
+        assert_eq!((px(&short, 43, 60), px(&short, 67, 60), px(&short, 55, 70)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
+    }
+
+    #[test]
     fn pen_tap_is_a_dot() {
         let img = drawn(&[item(Shape::Pen(vec![[60., 60.]]), 8.)], [0., 0.]);
         assert_eq!(px(&img, 60, 60), DEFAULT_COLOR);
@@ -277,7 +359,7 @@ mod tests {
         let mut a = Annotations::default();
         a.add_step([60., 60.], DEFAULT_COLOR);
         let img = drawn(a.items(), [0., 0.]);
-        let r = step_radius();
+        let r = step_radius(crate::SIZE);
         assert_eq!(px(&img, 60, (60. - r + 6.) as u32), DEFAULT_COLOR);
         // The outline straddles the edge, whiter than the fill.
         let ring = px(&img, 60, (60. + r) as u32);
@@ -287,6 +369,177 @@ mod tests {
             (x as f32 - 60.).hypot(y as f32 - 60.) < r - 3. && p[1] > 200
         });
         assert!(digit.count() > 20, "no white digit inside the marker");
+    }
+
+    #[test]
+    fn dragged_step_marker_has_a_leader_to_its_source() {
+        let step = |source| item(Shape::Step { at: [80., 60.], n: 1, source }, 2.);
+        let img = drawn(&[step(Some([10., 60.]))], [0., 0.]);
+        assert_eq!(px(&img, 22, 60), DEFAULT_COLOR, "the tip reaches the source");
+        assert_eq!(px(&img, 50, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 14, 64), [255; 4], "and tapers towards it");
+        assert_eq!(px(&img, 55, 64), DEFAULT_COLOR);
+        assert_eq!(px(&img, 6, 60), [255; 4]);
+        assert_eq!(drawn(&[step(None)], [0., 0.]), drawn(&[step(Some([82., 61.]))], [0., 0.]), "no leader under the circle");
+    }
+
+    fn painted(f: impl Fn(u32, u32) -> u8, items: &[Item]) -> Vec<u8> {
+        let mut img: Vec<u8> = (0..W * W).flat_map(|i| [f(i % W, i / W), 0, 0, 255]).collect();
+        composite(&mut img, W, W, [0., 0.], items);
+        img
+    }
+
+    #[test]
+    fn blur_smooths_the_picture_and_not_the_marks() {
+        let halves = |x, _| if x < 60 { 0 } else { 250 };
+        let blur = item(Shape::Blur([20., 20.], [100., 100.]), 4.);
+        let img = painted(halves, &[item(Shape::Line([0., 60.], [120., 60.]), 6.), blur.clone()]);
+        let mid = px(&img, 60, 50)[0];
+        assert!((90..160).contains(&mid), "the edge is smeared: {mid}");
+        assert!(px(&img, 22, 50)[0] < 40 && px(&img, 98, 50)[0] > 210);
+        assert_eq!(px(&img, 10, 30), [0, 0, 0, 255]);
+        assert_eq!(px(&img, 10, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 30, 60)[1], 0, "the line under the blur is covered by blurred picture");
+        let small = painted(halves, &[item(Shape::Blur([58., 20.], [62., 100.]), 4.)]);
+        assert_eq!(px(&small, 60, 50)[0], 250, "4 px or less is left alone");
+        let moved = { let mut i = painted(halves, &[]); composite(&mut i, W, W, [0., 0.], &[blur]); i };
+        assert_eq!(px(&moved, 60, 50)[0], mid);
+    }
+
+    #[test]
+    fn pixelate_cells_follow_the_width() {
+        let ramp = |x, _| (x * 2) as u8;
+        let img = painted(ramp, &[item(Shape::Pixelate([0., 0.], [120., 120.]), 4.)]);
+        // Width 4 gives 12 px cells, each the colour of its middle pixel.
+        assert_eq!(px(&img, 0, 5)[0], px(&img, 11, 90)[0]);
+        assert_eq!(px(&img, 12, 5)[0], px(&img, 23, 5)[0]);
+        assert_eq!((px(&img, 3, 3)[0], px(&img, 14, 3)[0]), (12, 36));
+        let fine = painted(ramp, &[item(Shape::Pixelate([0., 0.], [120., 120.]), 1.)]);
+        assert_eq!((px(&fine, 7, 3)[0], px(&fine, 8, 3)[0]), (8, 24), "never under 8 px");
+    }
+
+    #[test]
+    fn spotlights_share_one_dim() {
+        let spot = |a, b, round| item(Shape::Spotlight { a, b, round }, 4.);
+        let img = drawn(&[spot([20., 20.], [70., 70.], false), spot([50., 50.], [100., 100.], true)], [0., 0.]);
+        let dim = [105, 105, 105, 255];
+        assert_eq!(px(&img, 10, 10), dim);
+        assert_eq!(px(&img, 30, 30), [255; 4]);
+        assert_eq!(px(&img, 60, 60), [255; 4], "where two overlap the picture is not dimmed again");
+        assert_eq!(px(&img, 80, 80), [255; 4]);
+        assert_eq!(px(&img, 97, 97), dim, "the corner of a round one");
+        // The dim lies under the other marks, whatever the order.
+        let under = drawn(&[item(Shape::Line([0., 5.], [120., 5.]), 4.), spot([20., 20.], [70., 70.], false)], [0., 0.]);
+        assert_eq!(px(&under, 100, 5), DEFAULT_COLOR);
+    }
+
+    #[test]
+    fn magnifier_blows_its_source_up() {
+        let dot = |x: u32, y: u32| if (58..62).contains(&x) && (58..62).contains(&y) { 200 } else { 0 };
+        let mut loupe = item(Shape::Magnify { a: [50., 50.], b: [70., 70.], src: None }, 2.);
+        let dragging = painted(dot, &[loupe.clone()]);
+        assert_eq!(px(&dragging, 52, 50), DEFAULT_COLOR);
+        assert_eq!(px(&dragging, 57, 57), [0, 0, 0, 255], "only a frame while the source is picked");
+        let edge = (50..70).filter(|&x| px(&dragging, x, 50) == DEFAULT_COLOR).count();
+        assert!((6..18).contains(&edge), "dashed: {edge} of 20");
+        loupe.place([0., 0., 120., 120.]);
+        let img = painted(dot, &[loupe]);
+        // The 4 px dot is 8 px in the loupe, hard-edged.
+        assert_eq!((px(&img, 55, 60)[0], px(&img, 56, 60)[0], px(&img, 63, 60)[0], px(&img, 64, 60)[0]), (0, 200, 200, 0));
+        assert_eq!(px(&img, 40, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 30, 60), [0, 0, 0, 255]);
+    }
+
+    fn ink(img: &[u8], [l, t, r, b]: [u32; 4], is: impl Fn([u8; 4]) -> bool) -> usize {
+        (t..b).flat_map(|y| (l..r).map(move |x| (x, y))).filter(|&(x, y)| is(px(img, x, y))).count()
+    }
+
+    #[test]
+    fn text_sits_below_its_origin_with_a_shadow() {
+        let text = |s: &str| item(Shape::Text { at: [10., 20.], text: s.into() }, 4.);
+        let img = drawn(&[text("Hi <&>\nyo")], [0., 0.]);
+        let red = |p: [u8; 4]| p == DEFAULT_COLOR;
+        let line = crate::measure("", crate::SIZE)[2];
+        assert!(line > 22. && line < 40., "line height {line}");
+        // The first baseline is 22 px under the origin, the second a line further.
+        assert!(ink(&img, [10, 22, 110, 42], red) > 60);
+        assert_eq!(ink(&img, [0, 0, 120, 20], red) + ink(&img, [0, 0, 9, 120], red), 0);
+        assert!(ink(&img, [10, 44 + (line - 22.) as u32, 60, 46 + line as u32], red) > 30, "the second line");
+        assert!(ink(&img, [0, 0, 120, 120], |p| p[0] < 120 && p[0] == p[1]) > 20, "the contrast shadow");
+        let [l, t, r, b] = crate::text_bounds([10., 20.], "Hi <&>\nyo", crate::SIZE);
+        assert!(l == 10. && t < 26. && t > 12. && r > 60. && r < 110. && (b - t - 2. * line).abs() < 0.01, "{:?}", [l, t, r, b]);
+        assert!(crate::measure("a b", 22.)[0] > crate::measure("ab", 22.)[0] + 3., "spaces have a width");
+        assert!(text("  ").is_tiny() && !text("a").is_tiny());
+    }
+
+    #[test]
+    fn callout_is_a_bubble_with_a_tail_and_centred_words() {
+        let bubble = |text: &str| item(Shape::Callout { a: [20., 20.], b: [110., 80.], text: text.into() }, 2.);
+        let red = |p: [u8; 4]| p == DEFAULT_COLOR;
+        let img = drawn(&[bubble("")], [0., 0.]);
+        assert_eq!(px(&img, 65, 20), DEFAULT_COLOR);
+        assert_eq!(px(&img, 20, 50), DEFAULT_COLOR);
+        assert_eq!(px(&img, 21, 21), [255; 4], "rounded corners");
+        // The tail: 15 px below the bubble at its tip, and open into the bubble above it.
+        assert!(ink(&img, [15, 82, 50, 96], red) > 20);
+        assert_eq!(ink(&img, [15, 97, 120, 120], red), 0);
+        assert_eq!(px(&img, 38, 80), [255; 4], "no edge across the tail's base");
+        assert_eq!(px(&img, 80, 80), DEFAULT_COLOR);
+        assert_eq!(ink(&img, [24, 24, 106, 76], red), 0);
+        let words = drawn(&[bubble("Hi")], [0., 0.]);
+        let (left, right) = (ink(&words, [24, 24, 65, 76], red), ink(&words, [65, 24, 106, 76], red));
+        assert!(left > 20 && right > 20 && left.abs_diff(right) < left, "centred: {left} and {right}");
+        // Too many words for the bubble: the font shrinks, nothing leaves it.
+        let full = drawn(&[bubble("one two three four five six seven eight nine ten")], [0., 0.]);
+        let inked = |p: [u8; 4]| p[1] < 230;
+        assert!(ink(&full, [24, 24, 106, 76], inked) > 100);
+        assert_eq!(ink(&full, [0, 0, 120, 18], inked) + ink(&full, [112, 0, 120, 120], inked), 0);
+        let mut filled = bubble("");
+        filled.fill = true;
+        assert_eq!(px(&drawn(&[filled], [0., 0.]), 65, 50), [255, 212, 215, 255]);
+    }
+
+    #[test]
+    fn callout_grows_around_its_words_and_a_click_places_one() {
+        let (a, b) = crate::callout_at([100., 200.], 4., 22., [0., 0., 400., 300.]);
+        assert_eq!((a, b), ([100., 120.], [274., 184.]), "the tail's tip on the click");
+        assert_eq!(crate::callout_at([390., 10.], 4., 22., [0., 0., 400., 300.]).0, [226., 0.]);
+        let mut c = item(Shape::Callout { a: [100., 120.], b: [274., 184.], text: "ok".into() }, 4.);
+        let before = c.clone();
+        crate::fit_callout(&mut c, [0., 0., 400., 300.]);
+        assert_eq!(c, before, "what fits is left alone");
+        c.shape.text_mut().unwrap().push_str(" this is a rather long remark about the thing the tail points at");
+        crate::fit_callout(&mut c, [0., 0., 400., 300.]);
+        let Shape::Callout { a, b, .. } = c.shape else { unreachable!() };
+        assert!(a[0] == 100. && b[1] == 184. && a[1] < 120. && b[0] >= 274. && b[0] <= 400. && a[1] >= 0., "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn measure_has_ticks_and_a_label() {
+        let plate = |p: [u8; 4]| p[2] > 40 && p[0] < 60;
+        let white = |p: [u8; 4]| p[1] > 180;
+        let img = painted(|_, _| 128, &[item(Shape::Measure { a: [10., 90.], b: [110., 90.], boxed: false }, 2.)]);
+        assert_eq!(px(&img, 13, 90), DEFAULT_COLOR);
+        assert_eq!((px(&img, 10, 87), px(&img, 110, 93)), (DEFAULT_COLOR, DEFAULT_COLOR), "the ticks");
+        // "100 px, 0 degrees" on its plate, 1.8 half ticks under a line drawn left to right.
+        assert!(ink(&img, [20, 88, 100, 108], plate) > 300 && ink(&img, [20, 88, 100, 108], white) > 40);
+        assert_eq!(ink(&img, [0, 0, 120, 80], plate), 0);
+        let boxed = painted(|_, _| 128, &[item(Shape::Measure { a: [10., 10.], b: [110., 100.], boxed: true }, 2.)]);
+        assert_eq!((px(&boxed, 10, 50), px(&boxed, 60, 100)), (DEFAULT_COLOR, DEFAULT_COLOR));
+        assert!(plate(px(&boxed, 40, 50)) && ink(&boxed, [30, 45, 90, 65], white) > 40, "the size in the middle");
+    }
+
+    #[test]
+    fn eraser_fills_with_the_background_around_it() {
+        // A ramp left to right with a dark blot in the middle, and one that pokes out of the box.
+        let blot = |x: u32, y: u32| if (50..70).contains(&x) && (50..110).contains(&y) { 10 } else { (60 + x) as u8 };
+        let img = painted(blot, &[item(Shape::Erase([40., 40.], [80., 80.]), 4.)]);
+        for (x, y) in [(41, 41), (60, 60), (60, 78), (78, 60)] {
+            let got = px(&img, x, y)[0];
+            assert!(got.abs_diff((60 + x) as u8) <= 3, "({x}, {y}) is {got}: the ramp goes on and the blot leaves no streak");
+        }
+        assert_eq!(px(&img, 60, 90)[0], 10, "outside the box nothing changes");
+        assert_eq!(px(&img, 30, 60)[0], 90);
     }
 
     #[test]

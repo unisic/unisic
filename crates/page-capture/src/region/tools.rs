@@ -1,5 +1,5 @@
 //! The overlay's tools after ToolCatalog.qml: their order, the custom-style icons, the
-//! letter shortcuts, the Shapes group, and which of them draw in this port yet.
+//! letter shortcuts and the Shapes group.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -65,21 +65,17 @@ impl Tool {
         TOOLS.iter().find(|s| s.tool == self).expect("every tool is in TOOLS")
     }
 
-    /// Whether this port draws with it; the others show, disabled.
-    pub fn works(self) -> bool {
-        matches!(
-            self,
-            Tool::Select | Tool::Pen | Tool::Line | Tool::Arrow | Tool::Rect | Tool::Ellipse | Tool::Highlight | Tool::Step
-        )
-    }
-
     /// Whether ToolPropsBar shows it a stroke colour, and a width (ToolCatalog's props).
     pub fn has_stroke(self) -> bool {
-        self.works() && self != Tool::Select
+        !matches!(self, Tool::Select | Tool::Edit | Tool::Blur | Tool::Pixelate | Tool::Spotlight | Tool::SmartErase)
     }
 
     pub fn has_width(self) -> bool {
-        self.has_stroke() && self != Tool::Step
+        !matches!(self, Tool::Select | Tool::Edit | Tool::Step | Tool::Blur | Tool::Spotlight | Tool::Text | Tool::Eyedropper | Tool::SmartErase)
+    }
+
+    pub fn has_fill(self) -> bool {
+        matches!(self, Tool::Rect | Tool::Ellipse | Tool::Callout)
     }
 
     pub fn for_key(key: &str) -> Option<Tool> {
@@ -103,9 +99,6 @@ impl Default for Tools {
 
 impl Tools {
     pub fn pick(&mut self, tool: Tool) {
-        if !tool.works() {
-            return;
-        }
         self.active = tool;
         if tool.spec().shape {
             self.shape = tool;
@@ -178,14 +171,13 @@ mod tests {
         t.pick(Tool::Pen);
         t.toggle_shapes();
         assert_eq!(t.active, Tool::Arrow);
-        t.pick(Tool::Blur);
-        assert_eq!(t.active, Tool::Arrow, "a tool this port lacks stays unpicked");
     }
 
     #[test]
     fn props_follow_the_catalog() {
         assert!(Tool::Pen.has_width() && Tool::Highlight.has_width() && Tool::Ellipse.has_width());
         assert!(Tool::Step.has_stroke() && !Tool::Step.has_width());
-        assert!(!Tool::Select.has_stroke() && !Tool::Blur.has_stroke());
+        assert!(!Tool::Select.has_stroke() && !Tool::Blur.has_stroke() && !Tool::Blur.has_width());
+        assert!(Tool::Pixelate.has_width() && !Tool::Pixelate.has_stroke() && Tool::Magnify.has_stroke());
     }
 }

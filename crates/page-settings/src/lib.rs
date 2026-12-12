@@ -5,12 +5,13 @@
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
 mod audio;
+mod help;
 mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
-    WindowAppearance, div, img, prelude::*, px, relative,
+    AnyElement, AnchoredPositionMode, ClickEvent, Context, Div, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    WindowAppearance, anchored, deferred, div, img, point, prelude::*, px, relative,
 };
 use std::{
     cell::RefCell,
@@ -304,6 +305,8 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // helpDialog: the title and the text of the row whose "?" was pressed.
+    help: Option<(SharedString, SharedString)>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
     dev_record: bool,
     // The two watermark previews as last painted, with the settings they were painted from.
@@ -476,6 +479,7 @@ impl SettingsPage {
             searches: 0,
             found: None,
             notice: None,
+            help: None,
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
@@ -1072,6 +1076,17 @@ impl SettingsPage {
             _ => r.label.into(),
         };
         let found = self.found == Some(key);
+        let more = help::detail(r.label);
+        // showHelp: the summary, the explanation, and why the row is grayed out.
+        let help_text: SharedString = [r.help, more]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .chain(warn.then(|| format!("⚠ Grayed out: {}", r.hint)))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+            .into();
+        let help_title = name.clone();
         let detail: SharedString = match (r.ctl, r.bind) {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
@@ -1101,7 +1116,13 @@ impl SettingsPage {
                             .when(!on, |d| d.opacity(0.5))
                             .child(name),
                     )
-                    .when(r.more || warn, |d| d.child(help_badge(("help", key)))),
+                    .when(!more.is_empty() || warn, |d| {
+                        let badge = help_badge(("help", key)).on_click(cx.listener(move |this, _, _, cx| {
+                            this.help = Some((help_title.clone(), help_text.clone()));
+                            cx.notify();
+                        }));
+                        d.child(mark(div().flex_none().child(badge), format!("help.{}", r.label)))
+                    }),
             )
             .when(!detail.is_empty(), |d| {
                 d.child(
@@ -1194,6 +1215,67 @@ impl SettingsPage {
                 },
             )
             .into_any_element()
+    }
+
+    // UConfirmDialog with showCancel off: the "?" of a row, closed by its button or a
+    // press beside it. shortcut: Escape does not close it, the page holds no key focus.
+    fn help_dialog(&self, title: SharedString, text: SharedString, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let vp = window.viewport_size();
+        fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
+            this.help = None;
+            cx.notify();
+        }
+        // A Popup on the window overlay in QML, so it dims the header and rail too.
+        deferred(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+                div()
+                    .id("help-scrim")
+                    .w(vp.width)
+                    .h(vp.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(MODAL_SCRIM)
+                    .line_height(relative(1.36))
+                    .occlude()
+                    .on_click(cx.listener(close))
+                    .child(
+                        div()
+                            .id("help")
+                            .occlude()
+                            .w(px(440f32.min(f32::from(vp.width) - 2. * SPACING_XL)))
+                            .max_h(vp.height - px(2. * SPACING_XL))
+                            .p(px(SPACING_XL - 1.))
+                            .flex()
+                            .flex_col()
+                            .rounded(px(RADIUS_L))
+                            .bg(rgb(SURFACE))
+                            .border_1()
+                            .border_color(DIVIDER)
+                            .child(
+                                div()
+                                    .id("help-body")
+                                    .min_h(px(0.))
+                                    .overflow_y_scroll()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(SPACING_M))
+                                    .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(title))
+                                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text)),
+                            )
+                            .child(
+                                div()
+                                    // Column spacing, the 6 px footer gap, column spacing.
+                                    .mt(px(SPACING_M + SPACING_S + SPACING_M))
+                                    .flex()
+                                    .flex_none()
+                                    .justify_end()
+                                    .child(mark(div().child(button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))), "help.close".to_owned())),
+                            ),
+                    ),
+            ),
+        )
+        .into_any_element()
     }
 
     fn tray_menu(&self, key: usize, cx: &mut Context<Self>) -> Div {
@@ -1674,6 +1756,7 @@ impl Render for SettingsPage {
                     .child(self.rail(cx))
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
+            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
     }
 }
 
@@ -3259,6 +3342,30 @@ mod tests {
         cx.run_until_parked();
         assert!(!map(saved(&file, cx)).contains_key("pen"));
         assert!(icon_overrides("not json").is_empty() && icon_overrides("[1]").is_empty());
+    }
+
+    #[test]
+    fn the_rows_with_a_question_mark_are_the_ones_the_original_explains() {
+        let labels: Vec<&str> = rows().iter().filter(|r| r.more).map(|r| r.label).collect();
+        for l in &labels {
+            assert!(!help::detail(l).is_empty(), "no explanation for {l}");
+        }
+        // The seven rows of the Developer pane, which only a dev build has.
+        let unused: Vec<&str> = help::DETAILS.iter().map(|d| d.0).filter(|l| !rows().iter().any(|r| !help::detail(r.label).is_empty() && r.label.starts_with(l))).collect();
+        assert_eq!(unused.len(), 7, "{unused:?}");
+        assert!(help::DETAILS.iter().all(|d| !d.1.contains('\u{2014}') && !d.2.contains('\u{2014}')));
+    }
+
+    #[gpui::test]
+    fn the_question_mark_opens_the_explanation_and_close_shuts_it(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("help", cx);
+        show(&view, "Recording", cx);
+        click("help.Record microphone", cx);
+        let (title, text) = view.read_with(cx, |v, _| v.help.clone()).unwrap();
+        assert_eq!(title.as_ref(), "Record microphone");
+        assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
+        click("help.close", cx);
+        assert!(view.read_with(cx, |v, _| v.help.is_none()));
     }
 
     #[gpui::test]

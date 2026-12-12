@@ -1,7 +1,7 @@
 // The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
 // The Welcome tour's body is in welcome.rs; both share the overlay and its keys.
 
-use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
 use unisic_kit::kit::{Variant, button};
 use unisic_kit::theme::*;
 

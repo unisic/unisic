@@ -10,7 +10,7 @@ use crate::{region, selection::Rect};
 use gpui::{
     App, AppContext, AsyncApp, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ObjectFit,
     Pixels, Render, RenderImage, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowId,
-    WindowOptions, canvas, div, img, point, prelude::*, px, rgb, size,
+    WindowOptions, canvas, div, img, point, prelude::*, px, size,
 };
 use std::{
     cell::{Cell, RefCell},

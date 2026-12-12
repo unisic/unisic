@@ -6,7 +6,7 @@ use draft::Draft;
 use gpui::{
     AnyElement, App, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
     MouseMoveEvent, MouseUpEvent, PathPromptOptions, Role, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
-    relative, rgb,
+    relative,
 };
 use std::{io, path::Path, sync::Arc, time::Duration};
 use unisic_kit::{
@@ -412,7 +412,7 @@ impl ServersPage {
     fn test_banner(&self) -> Option<Div> {
         let (color, title, detail, link) = match &self.test {
             Test::Idle => return None,
-            Test::Running(_) => (TEXT_SECONDARY, "Testing the upload…", "", ""),
+            Test::Running(_) => (TEXT_SECONDARY.rgba(), "Testing the upload…", "", ""),
             Test::Done(Ok(url)) if url.is_empty() => (
                 rgb(SUCCESS),
                 "Upload worked, but no link came back. Set a public URL base so the copied link points at the uploaded file.",
@@ -429,7 +429,7 @@ impl ServersPage {
                 .rounded(px(RADIUS_M))
                 .bg(rgb(SURFACE))
                 .border_1()
-                .border_color(if running { DIVIDER } else { color })
+                .border_color(if running { DIVIDER.rgba() } else { color })
                 .flex()
                 .flex_col()
                 .gap(px(SPACING_XS))

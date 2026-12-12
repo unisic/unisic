@@ -6,7 +6,7 @@ use gpui::{
     AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
     FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
-    prelude::*, px, relative, rgb, size,
+    prelude::*, px, relative, size,
 };
 use gpui_platform::application;
 use pages::Page;
@@ -330,6 +330,7 @@ impl Render for Unisic {
 }
 
 const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region | --scroll] --output <path>
+       unisic-gpui --export-settings <file> | --import-settings <file>
        unisic-gpui --upload <file>
   exits 0 when saved or uploaded, 1 when the capture, the save or the upload failed,
   2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled
@@ -410,6 +411,7 @@ fn cli_region(output: PathBuf, scroll: bool) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        unisic_kit::settings::init(cx);
         cx.spawn(async move |cx| {
             let frozen = cx.background_spawn(async { page_capture::region::freeze() }).await;
             cx.update(|cx| {
@@ -502,6 +504,7 @@ fn open_window(start: Page, cx: &mut App) {
             ..Default::default()
         },
         move |window, cx| {
+            unisic_kit::settings::follow_system(window);
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -567,6 +570,10 @@ fn run_action(action: Action, cx: &mut App) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // --export-settings and --import-settings: batch modes, no window.
+    if let Some(code) = unisic_settings::cli(&args) {
+        std::process::exit(code);
+    }
     if args.first().is_some_and(|a| a == "--upload") {
         let [_, file] = args.as_slice() else {
             eprintln!("unisic-gpui: --upload needs one file\n{USAGE}");
@@ -615,6 +622,7 @@ fn main() {
     }
     if let Ok(state) = std::env::var(page_capture::scroll::DEV_LOOK) {
         application().with_assets(Assets).run(move |cx: &mut App| {
+            unisic_kit::settings::init(cx);
             if let Err(e) = page_capture::scroll::look(&state, cx) {
                 eprintln!("{}: {e}", page_capture::scroll::DEV_LOOK);
                 cx.quit();
@@ -625,6 +633,7 @@ fn main() {
     // UNISIC_GPUI_EDITOR: only an editor window, see page_edit::editor::dev.
     if let Ok(spec) = std::env::var(page_edit::editor::dev::DEV_EDITOR) {
         application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+            unisic_kit::settings::init(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             if let Err(e) = page_edit::editor::dev::run(&spec, cx) {
                 eprintln!("{}: {e}", page_edit::editor::dev::DEV_EDITOR);
@@ -642,6 +651,7 @@ fn main() {
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        unisic_kit::settings::init(cx);
         cx.bind_keys([
             KeyBinding::new("ctrl-1", ShowCapture, None),
             KeyBinding::new("ctrl-2", ShowRecord, None),

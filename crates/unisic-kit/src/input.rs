@@ -12,7 +12,7 @@ use gpui::{
     InteractiveElement, Interactivity, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, RenderOnce, ShapedLine, SharedString, Stateful, StatefulInteractiveElement, Style,
     StyleRefinement, Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
-    prelude::*, px, quad, relative, rgb, size,
+    prelude::*, px, quad, relative, size,
 };
 use std::{ops::Range, rc::Rc, time::Instant};
 

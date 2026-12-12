@@ -4,8 +4,8 @@
 //! edge when neither fits.
 
 use gpui::{
-    AnyElement, App, CursorStyle, DispatchPhase, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*,
-    px, rgb,
+    AnyElement, App, CursorStyle, DispatchPhase, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient,
+    prelude::*, px,
 };
 use std::rc::Rc;
 use unisic_kit::{kit::*, theme::*};
@@ -150,7 +150,8 @@ pub fn toolbar(
 
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
     let (x, y) = place(sel, bar, screen);
-    let shadow = Rgba { a: SHADOW.a * 0.6, ..SHADOW };
+    let shadow = SHADOW.rgba();
+    let shadow = Rgba { a: shadow.a * 0.6, ..shadow };
     // The colour popup hangs under the pill, or sits over it where the screen ends.
     let popup = (!state.scroll).then(|| props::color_popup(state.drawing, &draw)).flatten().map(|p| {
         let (w, h) = props::POPUP;

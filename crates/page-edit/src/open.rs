@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor::{self, ops};
-use gpui::{App, ClipboardEntry, FontWeight, Global, PathPromptOptions, div, prelude::*, px, rgb};
+use gpui::{App, ClipboardEntry, FontWeight, Global, PathPromptOptions, div, prelude::*, px};
 use std::{
     path::{Path, PathBuf},
     time::Duration,

@@ -3600,6 +3600,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "page-capture",
+ "page-edit",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",

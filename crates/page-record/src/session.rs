@@ -66,7 +66,11 @@ pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
 
 /// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
 async fn remember(done: &Finished, cx: &mut AsyncApp) {
-    let (file, kind, width, height) = (done.path.clone(), done.kind(), done.width, done.height);
+    remember_file(done.path.clone(), done.kind(), done.width, done.height, cx).await;
+}
+
+/// The same for any finished file of ours: a trimmed copy is a recording too.
+pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, width: u32, height: u32, cx: &mut AsyncApp) {
     let entry = cx
         .background_spawn(async move {
             let poster = unisic_record::poster(&file);

@@ -5,6 +5,7 @@ const COMPACT: bool = true;
 mod border;
 pub mod cli;
 pub mod session;
+pub mod trim;
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, theme::*};
@@ -26,6 +27,14 @@ fn leading_number(entry: &str) -> u32 {
 
 /// UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
 /// recording when the page opens; the seconds replace the page's duration limit.
+/// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
+/// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
+pub fn dev_trim(cx: &mut gpui::App) {
+    if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
+        trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
+    }
+}
+
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
     let spec = std::env::var("UNISIC_GPUI_RECORD").ok()?;
     let parsed = (|| {

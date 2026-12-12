@@ -59,19 +59,28 @@ impl Child {
     /// Runs ffmpeg with `args`; its stderr goes to `log`, read back when it fails.
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
-        command.args(["-y", "-nostats", "-loglevel", "error"]).args(args);
+        command.args(["-y", "-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::null());
         Self::guard(command, "ffmpeg", stdin, log)
+    }
+
+    /// ffmpeg writing to a pipe: the decoded frames of a preview.
+    pub fn reader(args: &[String], log: &Path) -> Result<(Self, process::ChildStdout), String> {
+        let mut command = Command::new(find()?);
+        command.args(["-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::piped());
+        let mut child = Self::guard(command, "ffmpeg", Stdio::null(), log)?;
+        let out = child.child.stdout.take().ok_or("ffmpeg has no output pipe")?;
+        Ok((child, out))
     }
 
     /// Another helper from PATH (pw-record), under the same guard.
     pub fn helper(program: &'static str, args: &[String], log: &Path) -> Result<Self, String> {
         let mut command = Command::new(program);
-        command.args(args);
+        command.args(args).stdout(Stdio::null());
         Self::guard(command, program, Stdio::null(), log)
     }
 
     fn guard(mut command: Command, name: &'static str, stdin: Stdio, log: &Path) -> Result<Self, String> {
-        command.stdin(stdin).stdout(Stdio::null());
+        command.stdin(stdin);
         command.stderr(fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?);
         #[cfg(unix)]
         {

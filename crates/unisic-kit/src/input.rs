@@ -257,13 +257,15 @@ pub struct TextInput {
     header: bool,
     on_change: Option<OnChange>,
     dev_focus: bool,
+    // Selects and copies, never changes: a result shown in a field.
+    read_only: bool,
 }
 
 impl TextInput {
     pub fn new(id: &ElementId, text: &str, cx: &mut Context<Self>) -> Self {
         Self {
             edit: Edit::new(text),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             marked: None,
             line: None,
             bounds: None,
@@ -278,6 +280,7 @@ impl TextInput {
             on_change: None,
             // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
             dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
+            read_only: false,
         }
     }
 
@@ -404,6 +407,9 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only {
+            return;
+        }
         let r = range.map(|r| self.range8(&r)).or(self.marked.take()).unwrap_or(self.edit.sel.clone());
         self.edit.replace(r, &one_line(text));
         self.marked = None;
@@ -418,6 +424,9 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only {
+            return;
+        }
         let r = range.map(|r| self.range8(&r)).or(self.marked.clone()).unwrap_or(self.edit.sel.clone());
         let text = one_line(text);
         let at = floor(&self.edit.text, r.start);
@@ -615,6 +624,7 @@ pub struct TextField {
     input: Option<Entity<TextInput>>,
     header: bool,
     autofocus: bool,
+    read_only: bool,
     on_change: Option<OnChange>,
 }
 
@@ -637,6 +647,7 @@ pub fn text_field(
         input: None,
         header: false,
         autofocus: false,
+        read_only: false,
         on_change: None,
     }
 }
@@ -665,6 +676,13 @@ impl TextField {
     /// QML's forceFocus on open: the field takes the keyboard when it is first drawn.
     pub fn autofocus(mut self) -> Self {
         self.autofocus = true;
+        self
+    }
+
+    /// QML's readOnly TextEdit: the text can be selected and copied, not changed,
+    /// and always is `value`.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
         self
     }
 
@@ -699,7 +717,7 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, autofocus, on_change } = self;
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, autofocus, read_only, on_change } = self;
         let input = input.unwrap_or_else(|| {
             window.use_keyed_state(id.clone(), cx, |_, cx| {
                 let mut input = TextInput::new(&id, &value, cx);
@@ -716,6 +734,10 @@ impl RenderOnce for TextField {
         let (empty, border, caret) = input.update(cx, |i, cx| {
             i.on_change = on_change;
             i.header = header;
+            i.read_only = read_only;
+            if read_only && i.edit.text != value.as_ref() {
+                i.edit = Edit::new(&value);
+            }
             if std::mem::take(&mut i.dev_focus) {
                 let input = cx.entity();
                 window.defer(cx, move |window, cx| {
@@ -774,8 +796,8 @@ impl RenderOnce for TextField {
             .track_focus(&focus)
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(MouseButton::Left, window.listener_for(&input, TextInput::mouse_down))
-            .on_action(act::<Backspace>(&input, window, |i, w, cx| if i.edit.backspace() { i.edited(w, cx) }))
-            .on_action(act::<Delete>(&input, window, |i, w, cx| if i.edit.delete() { i.edited(w, cx) }))
+            .on_action(act::<Backspace>(&input, window, |i, w, cx| if !i.read_only && i.edit.backspace() { i.edited(w, cx) }))
+            .on_action(act::<Delete>(&input, window, |i, w, cx| if !i.read_only && i.edit.delete() { i.edited(w, cx) }))
             .on_action(act::<Left>(&input, window, |i, w, cx| { i.edit.left(false); i.moved(w, cx) }))
             .on_action(act::<Right>(&input, window, |i, w, cx| { i.edit.right(false); i.moved(w, cx) }))
             .on_action(act::<SelectLeft>(&input, window, |i, w, cx| { i.edit.left(true); i.moved(w, cx) }))
@@ -788,7 +810,7 @@ impl RenderOnce for TextField {
             .on_action(act::<CopyText>(&input, window, |i, _, cx| i.copy(cx)))
             .on_action(act::<CutText>(&input, window, |i, w, cx| {
                 i.copy(cx);
-                if i.edit.cut() {
+                if !i.read_only && i.edit.cut() {
                     i.edited(w, cx);
                 }
             }))

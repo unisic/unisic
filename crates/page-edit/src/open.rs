@@ -114,10 +114,16 @@ pub fn editable_kind(path: &Path) -> Option<Kind> {
     if gif && one_frame() == Some(true) { Some(Kind::Image) } else { Some(kind) }
 }
 
-/// Reads an image file by its content.
+/// Reads an image file the way QImage(path) does: by content, turned as its EXIF
+/// orientation says.
 pub fn load(path: &Path) -> Result<RgbaImage, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    image::load_from_memory(&bytes).map(|i| i.into_rgba8()).map_err(|e| e.to_string())
+    use image::ImageDecoder;
+    let reader = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
+    let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+    let turn = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    image.apply_orientation(turn);
+    Ok(image.into_rgba8())
 }
 
 // The original opens its trim window here. There is none in this port yet, and saying
@@ -330,6 +336,31 @@ mod tests {
         assert_eq!(drop(&["notes.txt", "a.png"], false), (note("Opened a.png. Nothing else in that drop is a file Unisic can open."), Some(p("a.png"))));
         // The chosen file is gone: open_path says so, and no note runs ahead of it.
         assert_eq!(drop(&["gone.png", "a.png"], false), (None, Some(p("gone.png"))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_jpeg_opens_turned_as_its_exif_orientation_says() {
+        let dir = scratch("exif");
+        // Red on the left, blue on the right, in whole 8 px blocks so JPEG keeps them apart.
+        let wide = image::RgbImage::from_fn(16, 8, |x, _| if x < 8 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) });
+        let mut jpeg = Vec::new();
+        wide.write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        // An APP1 segment right after SOI: a little-endian TIFF with one IFD entry,
+        // Orientation (0x0112) = 6, "turn a quarter clockwise to show".
+        let tiff = [b"II*\0".as_slice(), &[8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]].concat();
+        let mut app1 = vec![0xFF, 0xE1];
+        app1.extend(((2 + 6 + tiff.len()) as u16).to_be_bytes());
+        app1.extend(b"Exif\0\0");
+        app1.extend(tiff);
+        jpeg.splice(2..2, app1);
+        std::fs::write(dir.join("turned.jpg"), &jpeg).unwrap();
+
+        let image = load(&dir.join("turned.jpg")).unwrap();
+        assert_eq!(image.dimensions(), (8, 16));
+        let (top, bottom) = (image.get_pixel(4, 3), image.get_pixel(4, 12));
+        assert!(top[0] > 200 && top[2] < 60, "the left half ends on top: {top:?}");
+        assert!(bottom[2] > 200 && bottom[0] < 60, "the right half ends below: {bottom:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

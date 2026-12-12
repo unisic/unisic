@@ -1,17 +1,23 @@
-// Screenshots after unisic/src/capture: KWin ScreenShot2 first, the portal after it.
-// Everything here blocks; call it off the UI thread.
+// Screenshots after unisic/src/capture. Each platform module tries its backends in
+// the original's order. Everything here blocks; call it off the UI thread.
 
-mod kwin;
-mod portal;
+mod pixels;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as platform;
 
 use std::{
     fmt, fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
-pub use kwin::ensure_desktop_file;
+pub use platform::ensure_desktop_file;
 
 /// Straight-alpha RGBA, rows tightly packed.
 pub type Image = image::RgbaImage;
@@ -22,7 +28,8 @@ pub enum Target {
     FullScreen,
     /// The focused window, frame included.
     ActiveWindow,
-    /// One monitor by its connector name, e.g. "DP-1".
+    /// One monitor by its connector name, e.g. "DP-1"; on Windows its GDI device
+    /// name, e.g. "\\.\DISPLAY1".
     Screen(String),
 }
 
@@ -44,24 +51,8 @@ impl fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
-type Backend = fn(&zbus::blocking::Connection, &Target) -> Result<Image, String>;
-
-const BACKENDS: [(&str, Backend); 2] =
-    [("KWin ScreenShot2", kwin::capture), ("xdg-desktop-portal Screenshot", portal::capture)];
-
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
-    let bus = zbus::blocking::connection::Builder::session()
-        .map(|b| b.method_timeout(Duration::from_secs(30)))
-        .and_then(|b| b.build())
-        .map_err(|e| CaptureError { tried: vec![("D-Bus session bus", e.to_string())] })?;
-    let mut tried = Vec::new();
-    for (name, backend) in BACKENDS {
-        match backend(&bus, &target) {
-            Ok(image) => return Ok(image),
-            Err(why) => tried.push((name, why)),
-        }
-    }
-    Err(CaptureError { tried })
+    platform::capture(&target)
 }
 
 /// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic.

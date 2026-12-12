@@ -30,7 +30,7 @@ pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
     // Without an id a terminal-launched app lands in the portal's "" bucket, whose
     // permission every other unidentified host app shares. Older portals lack it.
     let no_options = HashMap::<&str, Value>::new();
-    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::kwin::APP_ID, no_options));
+    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(super::kwin::APP_ID, no_options));
     match request(bus, interactive) {
         Err(silent) if !interactive && silent != "cancelled" => {
             request(bus, true).map_err(|e| format!("{silent}; with a dialog: {e}"))

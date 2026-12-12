@@ -1,0 +1,17 @@
+[package]
+name = "unisic-ocr"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# load-dynamic: ONNX Runtime is dlopen()ed at run time, so ort-sys's build script links and downloads nothing.
+# api-20: the oldest runtime the original accepts for PP-OCRv6 (1.20, Fedora 43).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
+image = { version = "0.25.10", default-features = false }
+fancy-regex = "0.16"
+# zxing in Rust. No image/svg/rayon extras: the luma buffer is passed in directly.
+rxing = { version = "0.9", default-features = false, features = ["decoders", "full_barcode_format_support", "encoding_rs"] }
+
+[dev-dependencies]
+ab_glyph = "0.2"
+rxing = { version = "0.9", default-features = false, features = ["encoders"] }

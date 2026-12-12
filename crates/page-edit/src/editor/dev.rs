@@ -10,15 +10,31 @@
 //! `resize WxH`, `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
 //! edited then asks, and `key enter` answers), `saveas <file>`, `copy`, `paste`,
-//! `colors` (opens the colour popup), `hsv h,s,v`, `key <keystroke>` (`ctrl-shift-s`,
-//! `escape`, `a`), `close`, and `state <file>` (writes the zoom, the picture's size, the
-//! layout, the status line and the open dialog as one line of text).
+//! `colors [fill]` (opens the colour popup), `hsv h,s,v`, `alpha 0..1`, `key <keystroke>` (`ctrl-shift-s`,
+//! `escape`, `a`), `menu save|more|arrange|shape` (opens that menu), `close`, `back`,
+//! `pastetext <words>` (as Ctrl+V with that text on the clipboard), `quick <name>` (the
+//! quick row's chip, `pointer` or an emoji) and `library [pick <n>|group <n>|query <words>]`
+//! (opens the sticker library, or acts in it).
+//!
+//! The session: `ocr on|off` (the text selection mode), `ocr all|copy|highlight|redact`,
+//! `ocr line|word x,y` (a click, a double click), `ocr drag x,y x,y`, `copytext`,
+//! `upload`, `redact` (the Auto-redact button), `review <kind> on|off`,
+//! `review finding <group> on|off`, `review close`. What they start runs on: `settle`
+//! waits for the recognition and the upload to end, `wait <ms>` just waits.
+//!
+//! `state <file>` writes the zoom, the picture's size, the layout, the open dialog and
+//! menu, the tool, the selection, the stage's box and pads, the marks, the session
+//! (busy, text mode, lines, selected text, findings, glyph boxes), the open list and
+//! library, the quick row, the last toast and the status as one line.
 //!
 //! UNISIC_GPUI_EDITOR_QUIT=<ms> quits that long after the script.
 
 use super::{
     Editor, Layout, ops,
-    window::{Command, Dialog},
+    menus::{Dialog, MenuKind},
+    review::{self, ReviewEvent},
+    stickers::StickerEvent,
+    window::{Command, SessionCommand},
 };
 use gpui::{App, AsyncApp, Context, Keystroke, Modifiers, Window};
 use image::{Rgba, RgbaImage};
@@ -57,14 +73,28 @@ pub fn run(spec: &str, cx: &mut App) -> Result<(), String> {
         // After the first frames, so the stage has its size for the zoom entries.
         cx.background_executor().timer(Duration::from_millis(300)).await;
         if let Ok(script) = std::env::var(DEV_DRAW) {
-            let _ = window.update(cx, |editor, window, cx| {
-                for entry in script.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+            for entry in script.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+                if let Some(ms) = entry.strip_prefix("wait ").and_then(|ms| ms.trim().parse().ok()) {
+                    cx.background_executor().timer(Duration::from_millis(ms)).await;
+                    continue;
+                }
+                if entry == "settle" {
+                    // Recognition takes seconds; two minutes is a hung model.
+                    for _ in 0..2400 {
+                        cx.background_executor().timer(Duration::from_millis(50)).await;
+                        if !window.update(cx, |editor, _, _| editor.session.ocr_busy || editor.session.uploading()).unwrap_or(false) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                let _ = window.update(cx, |editor, window, cx| {
                     if let Err(e) = editor.dev_entry(entry, window, cx) {
                         eprintln!("{DEV_DRAW}: {entry:?}: {e}");
                     }
-                }
-                cx.notify();
-            });
+                    cx.notify();
+                });
+            }
         }
         if let Some(ms) = std::env::var(DEV_QUIT).ok().and_then(|ms| ms.parse().ok()) {
             cx.background_executor().timer(Duration::from_millis(ms)).await;
@@ -95,7 +125,7 @@ impl Editor {
     fn dev_entry(&mut self, entry: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let (verb, rest) = entry.split_once(char::is_whitespace).map_or((entry, ""), |(v, r)| (v, r.trim()));
         let words: Vec<&str> = rest.split_whitespace().collect();
-        let stage = self.stage_now();
+        let stage = self.stage();
         match (verb, &words[..]) {
             ("crop", [a, b]) => {
                 self.act(Action::Pick(Tool::Crop), cx);
@@ -118,6 +148,7 @@ impl Editor {
                     return Err("past the limits".into());
                 }
             }
+            ("insert", [file]) => self.insert_file(file.as_ref(), cx),
             ("insert", [file, at @ ..]) => {
                 let at = at.first().map(|p| point(p)).transpose()?;
                 self.insert(ops::load(file.as_ref())?, at);
@@ -141,24 +172,83 @@ impl Editor {
             ("copy", []) => self.command(Command::Copy, window, cx),
             ("paste", []) => self.command(Command::Paste, window, cx),
             ("colors", []) => self.act(Action::MoreColors, cx),
+            ("colors", ["fill"]) => self.act(Action::Colors(unisic_tools::draw::Target::Fill), cx),
+            ("alpha", [a]) => self.act(Action::Alpha(a.parse().map_err(|_| "0 to 1")?), cx),
             ("hsv", [hsv]) => {
                 let v: Vec<f32> = hsv.split(',').filter_map(|v| v.parse().ok()).collect();
                 let [h, s, v] = v[..] else { return Err("h,s,v".into()) };
                 self.act(Action::Hsv(h, s, v), cx);
             }
             ("key", [key]) => self.key(&keystroke(key), window, cx),
+            ("menu", [kind]) => {
+                let kind = match *kind {
+                    "save" => MenuKind::Save,
+                    "more" => MenuKind::More,
+                    "arrange" => MenuKind::Arrange,
+                    "shape" => MenuKind::Shape,
+                    _ => return Err("save, more, arrange or shape".into()),
+                };
+                self.command(Command::Menu(kind), window, cx);
+            }
+            ("ocr", [what]) => {
+                let what = match *what {
+                    "on" => SessionCommand::StartOcrPick,
+                    "off" => SessionCommand::ClearOcrMode,
+                    "all" => SessionCommand::OcrSelectAll,
+                    "copy" => SessionCommand::CopyOcrSelection,
+                    "highlight" => SessionCommand::HighlightOcrSelection,
+                    "redact" => SessionCommand::RedactOcrSelection,
+                    _ => return Err("on, off, all, copy, highlight or redact".into()),
+                };
+                self.session(what, window, cx);
+            }
+            ("ocr", ["line", at]) => {
+                let p = point(at)?;
+                self.session.ocr.press(p);
+                self.session.ocr.release(p);
+            }
+            ("ocr", ["word", at]) => self.session.ocr.double_click(point(at)?),
+            ("ocr", ["drag", a, b]) => {
+                self.session.ocr.press(point(a)?);
+                self.session.ocr.drag_to(point(b)?, 5.);
+                self.session.ocr.release(point(b)?);
+            }
+            ("copytext", []) => self.session(SessionCommand::OcrCopyText, window, cx),
+            ("upload", []) => self.session(SessionCommand::Upload, window, cx),
+            ("redact", []) => {
+                let from = if self.layout.floating() { "editorWholeRedact" } else { "editorPanelRedact" };
+                self.session(SessionCommand::AutoRedact(from), window, cx);
+            }
+            ("review", ["close"]) => self.review_event(ReviewEvent::Close, cx),
+            ("review", ["finding", group, on]) => self.review_event(ReviewEvent::Finding(group.parse().map_err(|_| "a group number")?, *on == "on"), cx),
+            ("review", [kind, on]) => {
+                let kind = review::KINDS.into_iter().find(|k| k == kind).ok_or("not a kind")?;
+                self.review_event(ReviewEvent::Kind(kind, *on == "on"), cx);
+            }
+            ("pastetext", _) => self.paste_text(rest.to_owned()),
+            ("quick", [name]) => {
+                let row = unisic_tools::presets::quick_stickers();
+                let i = unisic_tools::props::sticker_choices(&row).position(|s| s == *name).ok_or("not in the quick row")?;
+                self.act(Action::Pick(Tool::Sticker), cx);
+                self.act(Action::Sticker(i), cx);
+            }
+            ("library", []) => self.act(Action::AllStickers, cx),
+            ("library", ["pick", n]) => self.sticker_event(StickerEvent::Pick(Some(n.parse().map_err(|_| "a cell number")?)), cx),
+            ("library", ["group", n]) => self.sticker_event(StickerEvent::Group(n.parse().map_err(|_| "a group number")?), cx),
+            ("library", ["query", ..]) => self.sticker_event(StickerEvent::Query(rest["query".len()..].trim().to_owned()), cx),
+            ("back", []) => self.command(Command::Back, window, cx),
             ("close", []) => self.command(Command::Close, window, cx),
             ("state", [file]) => {
                 let (w, h) = ops::size(&self.marks);
-                let dialog = match &self.dialog {
-                    None => "none",
-                    Some(Dialog::Overwrite) => "overwrite",
-                    Some(Dialog::Discard) => "discard",
-                    Some(Dialog::Resize(_)) => "resize",
-                };
+                let dialog = self.dialog.as_ref().map_or("none", Dialog::id);
+                let menu = self.menu.map_or("none".into(), |m| format!("{:?}:{}", m.kind, self.menu_items(m.kind).len()).to_lowercase());
+                let f = &self.frame;
                 let placed = stage.place(&self.view);
+                let counts = unisic_annotate::ocr::sensitive_counts(&self.session.findings);
+                let found = counts.iter().map(|(kind, n)| format!("{kind}:{n}")).collect::<Vec<_>>().join(",");
+                let covered = self.marks.redactions().iter().map(|r| format!("{}:{}:{}", r.kind, r.group, r.covered)).collect::<Vec<_>>().join(",");
                 let line = format!(
-                    "zoom={:.4} max={:.4} min={:.4} origin={:.1},{:.1} size={w}x{h} layout={} edited={} dialog={dialog} marks={} status={}\n",
+                    "zoom={:.4} max={:.4} min={:.4} origin={:.1},{:.1} size={w}x{h} layout={} edited={} dialog={dialog} menu={menu} tool={} selected={} ocr={} busy={} uploading={} lines={} glyphs={} review={} library={} stage={:.0},{:.0},{:.0},{:.0} pad={:.0},{:.0},{:.0} options={} marks={} kinds={} found={found} covered={covered} quick={} sticker={:?} text={:?} toast={:?} status={}\n",
                     stage.scale_of(&self.view),
                     stage.max_zoom(),
                     stage.min_zoom(),
@@ -166,8 +256,30 @@ impl Editor {
                     placed.origin.1,
                     self.layout.id(),
                     self.edited(),
+                    self.drawing.tools.active.spec().id,
+                    self.drawing.selection().len(),
+                    self.session.ocr_mode,
+                    self.session.ocr_busy,
+                    self.session.uploading(),
+                    self.session.ocr.segments().len(),
+                    self.drawing.glyphs.as_ref().map_or(-1, |g| g.len() as i64),
+                    self.review.is_some(),
+                    self.library.is_some(),
+                    f.stage.x,
+                    f.stage.y,
+                    f.stage.w,
+                    f.stage.h,
+                    f.pad.0,
+                    f.pad.1,
+                    f.pad.2,
+                    f.options.map_or("none".into(), |(o, _)| format!("{:.0},{:.0},{:.0},{:.0}", o.x, o.y, o.w, o.h)),
                     self.marks.items().len(),
-                    self.status
+                    self.marks.items().iter().map(|i| format!("{:?}", i.shape).split(['(', ' ', '{']).next().unwrap_or_default().to_owned()).collect::<Vec<_>>().join(","),
+                    unisic_tools::presets::quick_stickers().concat(),
+                    self.drawing.sticker_name,
+                    self.session.ocr.selected_text(),
+                    self.toast,
+                    self.session.status
                 );
                 std::fs::write(file, line).map_err(|e| e.to_string())?;
             }

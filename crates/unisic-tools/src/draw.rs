@@ -8,11 +8,15 @@ use std::{
     time::{Duration, Instant},
 };
 use unicode_segmentation::UnicodeSegmentation;
-use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Mods, Point, SIZE, Shape};
+use unisic_annotate::{
+    Annotations, Arrange, Color, DEFAULT_COLOR, DEFAULT_WIDTH, FILL_COLOR, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Mods, Picture, Point, SIZE, Shape, TextStyle,
+    ocr::{Glyph, text_highlight},
+};
 
 /// What a press on the selection took hold of.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Hold {
+    /// A press on the selection's body: a move once the pointer goes 4 px.
     Move,
     Handle(usize),
     Rotate,
@@ -25,22 +29,136 @@ struct Grab {
     start: Point,
     originals: Vec<(usize, Item)>,
     changed: bool,
+    /// A Shift press on a selected mark: released without a drag, it leaves the selection.
+    deselect: Option<usize>,
 }
 
 /// What the canvas draws around the selection: each mark's box as it stands, and for a
-/// single mark its handles and rotation grip.
+/// single mark its handles and rotation grip. Also the marquee being dragged and the boxes
+/// of the redactions switched off in the review (shown dashed, never exported).
 pub struct Chrome {
     pub outlines: Vec<[Point; 4]>,
     pub handles: Vec<Point>,
     pub grip: Option<Point>,
+    pub marquee: Option<[f32; 4]>,
+    pub uncovered: Vec<[Point; 4]>,
 }
 
-/// The custom colour popup: hue 0 to 360, saturation and value 0 to 1, and the hex digits
-/// typed so far.
+/// highlightMode, in its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum HighlightMode {
+    Freehand,
+    Rect,
+    /// A stroke over recognised text becomes bands on its lines; elsewhere it stays a stroke.
+    #[default]
+    Text,
+}
+
+/// A style change (the canvas's property setters). With marks selected it goes to them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Set {
+    Color(Color),
+    FillColor(Color),
+    Fill(bool),
+    Width(f32),
+    FontSize(f32),
+    Family(String),
+    Bold(bool),
+    Italic(bool),
+    Underline(bool),
+    Outline(bool),
+    OutlineColor(Color),
+    TextBg(bool),
+    TextBgColor(Color),
+    StepSize(f32),
+    Head(Head),
+}
+
+/// A row of annotationList.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// None for a pasted picture, which no tool draws.
+    pub tool: Option<Tool>,
+    pub color: Color,
+    pub text: String,
+    /// A step marker's number, else 0.
+    pub number: u32,
+    pub redact_kind: String,
+    pub selected: bool,
+}
+
+/// What a selection replaces while it lasts: the options as they were.
+#[derive(Clone)]
+struct Style {
+    color: Option<Color>,
+    fill_color: Color,
+    fill: bool,
+    width: f32,
+    font_size: f32,
+    step_size: f32,
+    head: Head,
+    text: TextStyle,
+}
+
+/// The tool that draws `shape` (selectedAnnotTool); None for a pasted picture.
+pub fn tool_of(shape: &Shape) -> Option<Tool> {
+    Some(match shape {
+        Shape::Pen(..) => Tool::Pen,
+        Shape::Highlight(..) | Shape::Band(..) => Tool::Highlight,
+        Shape::Line(..) => Tool::Line,
+        Shape::Arrow(..) => Tool::Arrow,
+        Shape::Rect(..) => Tool::Rect,
+        Shape::Ellipse(..) => Tool::Ellipse,
+        Shape::Step { .. } => Tool::Step,
+        Shape::Blur(..) => Tool::Blur,
+        Shape::Pixelate(..) => Tool::Pixelate,
+        Shape::Spotlight { .. } => Tool::Spotlight,
+        Shape::Magnify { .. } => Tool::Magnify,
+        Shape::Measure { .. } => Tool::Measure,
+        Shape::Erase(..) => Tool::SmartErase,
+        Shape::Text { .. } => Tool::Text,
+        Shape::Callout { .. } => Tool::Callout,
+        Shape::Sticker { .. } => Tool::Sticker,
+        Shape::CutOut(..) => Tool::CutOut,
+        Shape::Image { .. } => return None,
+    })
+}
+
+/// Which colour a popup edits (the four UColorPopups of the hosts).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Target {
+    Stroke,
+    Fill,
+    Outline,
+    TextBg,
+}
+
+impl Target {
+    /// showAlpha: the fill and the text background may be see-through.
+    pub fn has_alpha(self) -> bool {
+        matches!(self, Target::Fill | Target::TextBg)
+    }
+}
+
+/// The custom colour popup: whose colour it edits, hue 0 to 360, saturation, value and
+/// opacity 0 to 1, and the hex digits typed so far.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Picker {
+    pub target: Target,
     pub hsv: [f32; 3],
+    pub alpha: f32,
     pub typed: String,
+}
+
+impl Picker {
+    fn of(target: Target, color: Color) -> Self {
+        Picker { target, hsv: crate::color::to_hsv(color), alpha: if target.has_alpha() { color[3] as f32 / 255. } else { 1. }, typed: String::new() }
+    }
+
+    pub fn color(&self) -> Color {
+        let [r, g, b, _] = crate::color::from_hsv(self.hsv);
+        [r, g, b, (self.alpha * 255.).round() as u8]
+    }
 }
 
 pub struct Drawing {
@@ -53,23 +171,55 @@ pub struct Drawing {
     /// Whether Measure draws a size box instead of a distance (measureMode).
     pub measure_box: bool,
     pub head: Head,
-    /// Whether a rectangle, an ellipse or a callout gets its inside tinted.
+    /// Whether a rectangle, an ellipse or a callout gets its inside filled.
     pub fill: bool,
+    pub fill_color: Color,
     pub step_size: f32,
+    /// A text's and a callout's font size in pixels.
+    pub font_size: f32,
+    /// What a new text is set in.
+    pub text_style: TextStyle,
+    pub highlight_mode: HighlightMode,
+    /// The sticker to stamp and whether it is the pointer (smaller, its tip on the click).
+    /// The host rasterises it; without one the Sticker tool does nothing.
+    pub sticker: Option<(Arc<Picture>, bool)>,
+    /// canvas.sticker: "pointer" or an emoji, the chip that is lit. `Action::Sticker` sets
+    /// it; the host then rasterises it into `sticker`.
+    pub sticker_name: String,
+    /// The picture's recognised glyphs, when the host has them, for the highlighter's Text mode.
+    pub glyphs: Option<Vec<Glyph>>,
+    /// A finished cut out drag for the host to take: whether it removes columns (else
+    /// rows), and from where to where in whole pixels.
+    pub cut: Option<(bool, i32, i32)>,
     /// The width typed so far with the digit keys.
     typed: Option<u32>,
     /// Image pixels per screen pixel, so handles keep their reach on screen at any zoom.
     pub reach: f32,
     /// The mark being dragged out and where it was pressed.
     current: Option<(Point, Item)>,
+    /// A press with a drawing tool that has not moved 4 px yet: a click selects, a drag draws.
+    armed: Option<Point>,
+    /// While Shift or Ctrl holds a freehand stroke straight: the index of the point it runs from.
+    straight: Option<usize>,
     /// The text or callout being typed into, and the caret as a byte offset into its words.
     /// Not a mark until committed.
     editing: Option<(Item, usize)>,
-    /// The marks the Edit tool selected, the last one the primary.
+    /// The placed mark `editing` was taken from, to put back or replace.
+    reedit: Option<(usize, Item)>,
+    /// The selected marks, the last one the primary.
     selected: Vec<usize>,
+    /// The selection is the mark just drawn: its handles work, its body draws anew.
+    drawn: bool,
+    /// The options as they were before a mark was selected and they took its values.
+    backup: Option<Style>,
     grab: Option<Grab>,
+    /// The Edit tool's rubber band: its press and the pointer.
+    marquee: Option<(Point, Point)>,
     /// The custom colour popup, while it is open.
     picker: Option<Picker>,
+    /// colorPicking: the popup's eyedropper is waiting for a press on the picture, which
+    /// reopens the popup for this target with the pixel under it.
+    picking: Option<Target>,
     /// Bumped on every change to the marks, so whoever shows them knows its layer is stale.
     rev: u64,
 }
@@ -84,17 +234,42 @@ impl Default for Drawing {
             measure_box: false,
             head: Head::Filled,
             fill: false,
+            fill_color: FILL_COLOR,
             step_size: SIZE,
+            font_size: SIZE,
+            text_style: TextStyle::default(),
+            highlight_mode: HighlightMode::default(),
+            sticker: None,
+            sticker_name: crate::presets::POINTER.into(),
+            glyphs: None,
+            cut: None,
             typed: None,
             reach: 1.,
             current: None,
+            armed: None,
+            straight: None,
             editing: None,
+            reedit: None,
             selected: Vec::new(),
+            drawn: false,
+            backup: None,
             grab: None,
+            marquee: None,
             picker: None,
+            picking: None,
             rev: 0,
         }
     }
+}
+
+/// The undo coalescing key of an arrow-key nudge or a turn (PGeometry); a style change's is
+/// its `Set`'s place in the enum.
+const GEOMETRY: u32 = 100;
+/// How far, in screen pixels, a press travels before it is a drag.
+const DRAG: f32 = 4.;
+
+fn dist(a: Point, b: Point) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// A digit typed with a tool that has a width: it goes on the number being typed while
@@ -162,7 +337,7 @@ impl Drawing {
 
     /// Whether the pointer is drawing or moving a mark right now.
     pub fn dragging(&self) -> bool {
-        self.current.is_some() || self.grab.is_some()
+        self.current.is_some() || self.grab.is_some() || self.marquee.is_some()
     }
 
     /// What goes over the marks: the one being dragged out, and the text being typed with
@@ -179,47 +354,410 @@ impl Drawing {
         self.current.is_some() || self.editing.is_some()
     }
 
+    /// `n` screen pixels in image pixels; 1 / max(0.05, scale) as AnnotationCanvas has it.
+    fn px(&self, n: f32) -> f32 {
+        n * self.reach.min(20.)
+    }
+
+    fn freehand(&self) -> bool {
+        match self.tools.active {
+            Tool::Pen => true,
+            Tool::Highlight => self.highlight_mode != HighlightMode::Rect,
+            _ => false,
+        }
+    }
+
     /// `bounds` (left, top, right, bottom) is where marks may go: the overlay's selection,
     /// the editor's whole picture.
     pub fn act<B: Clone>(&mut self, action: Action, marks: &mut Annotations<B>, bounds: [f32; 4]) {
         // The popup's own actions leave a text being typed alone.
-        if !matches!(action, Action::Hsv(..) | Action::MoreColors) {
+        let popup = matches!(action, Action::Hsv(..) | Action::Alpha(_) | Action::MoreColors | Action::Colors(_) | Action::Eyedrop | Action::PickerDone | Action::PickerClose);
+        if !popup {
             self.edit_commit(marks, bounds);
         }
         self.typed = None;
-        if !matches!(action, Action::Hsv(..) | Action::Color(_)) {
+        if !popup && !matches!(action, Action::Color(_)) {
             self.close_picker();
         }
+        self.picking = None;
         match action {
-            Action::MoreColors => self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed: String::new() }),
+            Action::MoreColors => self.picker = Some(Picker::of(Target::Stroke, self.color())),
+            Action::Colors(target) => self.picker = Some(Picker::of(target, self.target_color(target))),
             Action::Hsv(h, s, v) => {
-                self.color = Some(crate::color::from_hsv([h, s, v]));
-                self.picker = Some(Picker { hsv: [h, s, v], typed: String::new() });
+                let picker = self.picker.get_or_insert(Picker::of(Target::Stroke, [0, 0, 0, 255]));
+                (picker.hsv, picker.typed) = ([h, s, v], String::new());
+                self.picked_color(marks);
             }
-            Action::Pick(tool) => self.tools.pick(tool),
-            Action::Shapes => self.tools.toggle_shapes(),
+            Action::Alpha(a) => {
+                if let Some(picker) = self.picker.as_mut().filter(|p| p.target.has_alpha()) {
+                    (picker.alpha, picker.typed) = (a.clamp(0., 1.), String::new());
+                    self.picked_color(marks);
+                }
+            }
+            Action::Eyedrop => self.picking = self.picker.take().map(|p| p.target),
+            Action::PickerDone => {
+                self.picked_color(marks);
+                self.close_picker();
+            }
+            Action::PickerClose => self.close_picker(),
+            Action::HighlightMode(mode) => self.highlight_mode = mode,
+            Action::Sticker(i) => {
+                if let Some(name) = crate::props::sticker_choices(&crate::presets::quick_stickers()).nth(i) {
+                    self.sticker_name = name.to_owned();
+                }
+            }
+            // The host's own: the sticker library and the file dialog.
+            Action::AllStickers | Action::PictureFile => {}
+            Action::Font(i) => {
+                if let Some(family) = crate::props::family_at(i) {
+                    self.set(marks, Set::Family(family));
+                }
+            }
+            Action::FontSize(size) => self.set(marks, Set::FontSize(size)),
+            Action::Bold(on) => self.set(marks, Set::Bold(on)),
+            Action::Italic(on) => self.set(marks, Set::Italic(on)),
+            Action::Underline(on) => self.set(marks, Set::Underline(on)),
+            Action::Outline(on) => self.set(marks, Set::Outline(on)),
+            Action::TextBg(on) => self.set(marks, Set::TextBg(on)),
+            Action::PresetSave => crate::presets::save(self.preset()),
+            Action::PresetApply(i) => {
+                if let Some(preset) = crate::presets::list().get(i) {
+                    self.apply_preset(marks, preset);
+                }
+            }
+            Action::PresetRemove(i) => crate::presets::remove(i),
+            Action::Pick(tool) => self.pick(marks, tool),
+            Action::Shapes => {
+                self.tools.toggle_shapes();
+                self.picked(marks);
+            }
             Action::Undo => self.history(marks, Annotations::undo),
             Action::Redo => self.history(marks, Annotations::redo),
             Action::Color(c) => {
-                self.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
-                if self.picker.is_some() {
-                    self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed: String::new() });
+                self.set(marks, Set::Color([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]));
+                if self.picker.as_ref().is_some_and(|p| p.target == Target::Stroke) {
+                    self.picker = Some(Picker::of(Target::Stroke, self.color()));
                 }
             }
-            Action::Width(w) => self.width = w,
+            Action::Width(w) => self.set(marks, Set::Width(w)),
             Action::SpotRound(round) => self.spot_round = round,
             Action::MeasureBox(boxed) => self.measure_box = boxed,
-            Action::Head(head) => self.head = head,
-            Action::Fill(fill) => self.fill = fill,
-            Action::StepSize(size) => self.step_size = size,
+            Action::Head(head) => self.set(marks, Set::Head(head)),
+            Action::Fill(fill) => self.set(marks, Set::Fill(fill)),
+            Action::StepSize(size) => self.set(marks, Set::StepSize(size)),
         }
+    }
+
+    /// setTool.
+    pub fn pick<B: Clone>(&mut self, marks: &mut Annotations<B>, tool: Tool) {
+        self.tools.pick(tool);
+        self.picked(marks);
+    }
+
+    /// Any tool but Edit drops the selection; one made later by a click lasts until the next switch.
+    fn picked<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        (self.armed, self.marquee, self.grab) = (None, None, None);
+        if self.tools.active != Tool::Edit {
+            self.select(marks, None);
+        }
+    }
+
+    /// A style setter: the option changes, and with marks selected so do they, as one undo
+    /// step for a run of changes to one option. The primary takes every option as it now
+    /// stands, the others only the one that changed.
+    pub fn set<B: Clone>(&mut self, marks: &mut Annotations<B>, set: Set) {
+        let prop = match &set {
+            Set::Color(_) => 0,
+            Set::FillColor(_) => 1,
+            Set::Fill(_) => 2,
+            Set::Width(_) => 3,
+            Set::FontSize(_) => 4,
+            Set::Family(_) => 5,
+            Set::Bold(_) => 6,
+            Set::Italic(_) => 7,
+            Set::Underline(_) => 8,
+            Set::Outline(_) => 9,
+            Set::OutlineColor(_) => 10,
+            Set::TextBg(_) => 11,
+            Set::TextBgColor(_) => 12,
+            Set::StepSize(_) => 13,
+            Set::Head(_) => 14,
+        };
+        let before = self.style();
+        self.apply(&set);
+        let now = self.style();
+        let same = |a: &Style, b: &Style| (a.color, a.fill_color, a.fill, a.width, a.font_size, a.step_size, a.head, &a.text) == (b.color, b.fill_color, b.fill, b.width, b.font_size, b.step_size, b.head, &b.text);
+        let Some(&primary) = self.selected.last().filter(|_| !same(&before, &now)) else { return };
+        let (color, selected) = (self.color(), self.selected.clone());
+        let items = marks.edit_coalesced(prop, primary);
+        for i in selected {
+            let Some(item) = items.get_mut(i) else { continue };
+            if i == primary {
+                Drawing { color: Some(color), ..Drawing::styled(&now) }.dress(item);
+            } else {
+                let mut own = Drawing::styled(&Drawing::seeded(item));
+                own.apply(&set);
+                own.dress(item);
+            }
+        }
+        self.rev += 1;
+    }
+
+    fn apply(&mut self, set: &Set) {
+        match set.clone() {
+            Set::Color(c) => self.color = Some(c),
+            Set::FillColor(c) => self.fill_color = c,
+            Set::Fill(on) => self.fill = on,
+            Set::Width(w) => self.width = w,
+            Set::FontSize(s) => self.font_size = s,
+            Set::Family(f) => self.text_style.family = f,
+            Set::Bold(on) => self.text_style.bold = on,
+            Set::Italic(on) => self.text_style.italic = on,
+            Set::Underline(on) => self.text_style.underline = on,
+            Set::Outline(on) => self.text_style.outlined = on,
+            Set::OutlineColor(c) => self.text_style.outline_color = c,
+            Set::TextBg(on) => self.text_style.background = on,
+            Set::TextBgColor(c) => self.text_style.background_color = c,
+            Set::StepSize(s) => self.step_size = s,
+            Set::Head(h) => self.head = h,
+        }
+    }
+
+    fn style(&self) -> Style {
+        Style { color: self.color, fill_color: self.fill_color, fill: self.fill, width: self.width, font_size: self.font_size, step_size: self.step_size, head: self.head, text: self.text_style.clone() }
+    }
+
+    /// Options alone, for dressing a mark.
+    fn styled(s: &Style) -> Drawing {
+        Drawing { color: s.color, fill_color: s.fill_color, fill: s.fill, width: s.width, font_size: s.font_size, step_size: s.step_size, head: s.head, text_style: s.text.clone(), ..Default::default() }
+    }
+
+    /// applyStyleToSelected: the options onto a mark. A redaction bar keeps its black
+    /// inside, and only a rectangle, an ellipse or a callout has a fill to switch.
+    fn dress(&self, item: &mut Item) {
+        item.color = self.color.unwrap_or(item.color);
+        if item.redact.is_none() {
+            item.fill_color = self.fill_color;
+            if matches!(item.shape, Shape::Rect(..) | Shape::Ellipse(..) | Shape::Callout { .. }) {
+                item.fill = self.fill;
+            }
+        }
+        (item.width, item.head, item.style) = (self.width, self.head, self.text_style.clone());
+        item.size = if matches!(item.shape, Shape::Step { .. }) { self.step_size } else { self.font_size };
+    }
+
+    /// The options a mark would seed (selectAnnot).
+    fn seeded(item: &Item) -> Style {
+        let d = Drawing::default();
+        let step = matches!(item.shape, Shape::Step { .. });
+        Style {
+            color: Some(item.color),
+            fill_color: item.fill_color,
+            fill: item.fill,
+            width: item.width,
+            font_size: if step { d.font_size } else { item.size },
+            step_size: if step { item.size } else { d.step_size },
+            head: item.head,
+            text: item.style.clone(),
+        }
+    }
+
+    /// selectAnnot: one mark selected (or none). The options take the mark's values while
+    /// it is selected and come back after.
+    pub fn select<B: Clone>(&mut self, marks: &mut Annotations<B>, index: Option<usize>) {
+        self.drawn = false;
+        let index = index.filter(|&i| i < marks.items().len());
+        if index.is_some() && self.selected.last().copied() == index {
+            self.selected = index.into_iter().collect();
+            self.rev += 1;
+            return;
+        }
+        marks.break_run();
+        match index {
+            Some(i) => {
+                if self.selected.is_empty() {
+                    self.backup = Some(self.style());
+                }
+                self.selected = vec![i];
+                self.seed(&marks.items()[i]);
+            }
+            None if self.selected.is_empty() => return,
+            None => {
+                self.selected.clear();
+                self.restore();
+            }
+        }
+        self.rev += 1;
+    }
+
+    fn seed(&mut self, item: &Item) {
+        let s = Drawing::seeded(item);
+        // Sizes a mark does not have stay what they were.
+        let (font, step) = (matches!(item.shape, Shape::Text { .. } | Shape::Callout { .. }), matches!(item.shape, Shape::Step { .. }));
+        (self.color, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.fill_color, s.fill, s.width.floor(), s.head, s.text);
+        if font {
+            self.font_size = s.font_size;
+        }
+        if step {
+            self.step_size = s.step_size;
+        }
+    }
+
+    fn restore(&mut self) {
+        if let Some(s) = self.backup.take() {
+            (self.color, self.fill_color, self.fill, self.width, self.font_size, self.step_size, self.head, self.text_style) = (s.color, s.fill_color, s.fill, s.width, s.font_size, s.step_size, s.head, s.text);
+        }
+    }
+
+    /// selectDrawn: a box just drawn is selected for its handles, but a press on its body
+    /// draws the next one.
+    fn select_drawn<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        let last = marks.items().len().checked_sub(1);
+        if last.is_some_and(|i| marks.items()[i].can_rotate()) {
+            self.select(marks, last);
+            (self.drawn, self.backup) = (true, None);
+        }
+    }
+
+    /// toggleAnnotSelected: Shift's click.
+    pub fn toggle<B: Clone>(&mut self, marks: &mut Annotations<B>, index: usize) {
+        match self.selected.iter().position(|&s| s == index) {
+            _ if self.selected.is_empty() => return self.select(marks, Some(index)),
+            Some(_) if self.selected.len() == 1 => return self.select(marks, None),
+            // The primary leaves: the last extra takes its place. An extra just leaves.
+            Some(at) => _ = self.selected.remove(at),
+            None => self.selected.insert(self.selected.len() - 1, index),
+        }
+        self.drawn = false;
+        marks.break_run();
+        self.rev += 1;
+    }
+
+    /// selectAllAnnots: the topmost the primary. Not in the middle of a drag.
+    pub fn select_all<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        let n = marks.items().len();
+        if n == 0 || self.grab.is_some() {
+            return;
+        }
+        self.select(marks, Some(n - 1));
+        self.selected = (0..n).collect();
+    }
+
+    /// selectAnnotAt: what a right click does before its menu opens. `keep_group`: a mark
+    /// that is already selected leaves the selection as it is.
+    pub fn select_at<B: Clone>(&mut self, marks: &mut Annotations<B>, p: Point, keep_group: bool) {
+        let hit = marks.hit_within(p, self.px(6.));
+        if !(keep_group && hit.is_some_and(|i| self.selected.contains(&i))) {
+            self.select(marks, hit);
+        }
+    }
+
+    /// selectAnnotIndex: a row of the list clicked.
+    pub fn select_index<B: Clone>(&mut self, marks: &mut Annotations<B>, index: usize, toggle: bool) {
+        if index >= marks.items().len() {
+            return;
+        }
+        if toggle { self.toggle(marks, index) } else { self.select(marks, Some(index)) }
+    }
+
+    /// The selected marks, the last one the primary.
+    pub fn selection(&self) -> &[usize] {
+        &self.selected
+    }
+
+    /// selectedAnnotTool.
+    pub fn selected_tool<B: Clone>(&self, marks: &Annotations<B>) -> Option<Tool> {
+        self.selected.last().and_then(|&i| marks.items().get(i)).and_then(|i| tool_of(&i.shape))
+    }
+
+    /// annotationList: the marks bottom first.
+    pub fn list<B: Clone>(&self, marks: &Annotations<B>) -> Vec<Listed> {
+        let row = |(i, item): (usize, &Item)| Listed {
+            tool: tool_of(&item.shape),
+            color: item.color,
+            text: match &item.shape {
+                Shape::Text { text, .. } | Shape::Callout { text, .. } => text.clone(),
+                _ => item.redact.as_ref().map(|r| r.text.clone()).unwrap_or_default(),
+            },
+            number: if let Shape::Step { n, .. } = item.shape { n } else { 0 },
+            redact_kind: item.redact.as_ref().map(|r| r.kind.clone()).unwrap_or_default(),
+            selected: self.selected.contains(&i),
+        };
+        marks.items().iter().enumerate().map(row).collect()
+    }
+
+    /// Selects the topmost mark: the one just inserted.
+    pub fn select_last<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        self.select(marks, marks.items().len().checked_sub(1));
+    }
+
+    /// removeSelectedAnnot.
+    pub fn delete_selected<B: Clone>(&mut self, marks: &mut Annotations<B>) -> bool {
+        let mut gone = self.selected.clone();
+        if gone.is_empty() {
+            return false;
+        }
+        // From the top down, so the places below stay what they were.
+        gone.sort_unstable_by(|a, b| b.cmp(a));
+        let items = marks.edit_all(true);
+        gone.into_iter().filter(|&i| i < items.len()).collect::<Vec<_>>().into_iter().for_each(|i| _ = items.remove(i));
+        self.select(marks, None);
+        self.rev += 1;
+        true
+    }
+
+    /// nudgeSelectedAnnot: an arrow key's step, a held key one undo step.
+    pub fn nudge<B: Clone>(&mut self, marks: &mut Annotations<B>, d: Point) -> bool {
+        let Some(&primary) = self.selected.last() else { return false };
+        let items = marks.edit_coalesced(GEOMETRY, primary);
+        for &i in &self.selected {
+            if let Some(item) = items.get_mut(i) {
+                item.move_by(d);
+            }
+        }
+        self.rev += 1;
+        true
+    }
+
+    /// rotateSelectedAnnot: each selected box by `deg` about its own middle.
+    pub fn rotate_selected<B: Clone>(&mut self, marks: &mut Annotations<B>, deg: f32) -> bool {
+        let turns = |i: &usize| marks.items().get(*i).is_some_and(Item::can_rotate);
+        let (Some(&primary), true) = (self.selected.last(), deg.abs() > 1e-6 && self.selected.iter().any(turns)) else { return false };
+        let items = marks.edit_coalesced(GEOMETRY, primary);
+        for &i in &self.selected {
+            if let Some(item) = items.get_mut(i).filter(|i| i.can_rotate()) {
+                item.angle = (item.angle + deg) % 360.;
+            }
+        }
+        self.rev += 1;
+        true
+    }
+
+    /// duplicateSelected: the copies 16 screen pixels down and right, on top, selected.
+    pub fn duplicate_selected<B: Clone>(&mut self, marks: &mut Annotations<B>) -> bool {
+        let copies = marks.duplicate(&self.selected, (16. * self.reach).round().max(1.));
+        if copies.is_empty() {
+            return false;
+        }
+        marks.break_run();
+        (self.selected, self.drawn) = (copies, false);
+        self.rev += 1;
+        true
+    }
+
+    /// arrangeSelected: the selection up or down the stack as a block.
+    pub fn arrange_selected<B: Clone>(&mut self, marks: &mut Annotations<B>, to: Arrange) -> bool {
+        let Some(went) = marks.arrange(&self.selected, to) else { return false };
+        self.selected.iter_mut().for_each(|i| *i = went[*i]);
+        self.rev += 1;
+        true
     }
 
     /// The popup's keys, Delete, the arrows and Ctrl+A on the selection, the width digits,
     /// undo and redo, and the tool shortcuts `letters` knows. Whether the key was taken.
     pub fn key<B: Clone>(&mut self, key: &Keystroke, letters: fn(&str) -> Option<Tool>, marks: &mut Annotations<B>, bounds: [f32; 4]) -> bool {
         let m = &key.modifiers;
-        if self.picker_key(key) {
+        if self.picker_key(key, marks) {
             return true;
         }
         if matches!(key.key.as_str(), "delete" | "backspace") && self.delete_selected(marks) {
@@ -234,17 +772,14 @@ impl Drawing {
             "down" => Some([0., step]),
             _ => None,
         };
-        if let Some(d) = nudge.filter(|_| !m.control && !m.alt && !self.selection().is_empty()) {
-            let items = marks.edit_all(true);
-            for &i in &self.selected {
-                items[i].move_by(d);
-            }
-            self.rev += 1;
+        if let Some(d) = nudge.filter(|_| !m.control && !m.alt)
+            && self.nudge(marks, d)
+        {
             return true;
         }
         if key.key == "a" && m.control && !marks.is_empty() {
             self.act(Action::Pick(Tool::Edit), marks, bounds);
-            self.selected = (0..marks.items().len()).collect();
+            self.select_all(marks);
             return true;
         }
         // shortcut: the digits are the width field, as there is no text field on the overlay
@@ -254,7 +789,9 @@ impl Drawing {
             && let Some(digit) = key.key.parse::<u32>().ok().filter(|d| *d < 10)
         {
             self.typed = type_width(self.typed, digit);
-            self.width = self.typed.map_or(self.width, |w| w as f32);
+            if let Some(w) = self.typed {
+                self.set(marks, Set::Width(w as f32));
+            }
             return true;
         }
         let action = match key.key.as_str() {
@@ -283,6 +820,14 @@ impl Drawing {
         let (mut typed, mut commit) = (None, false);
         match key.key.as_str() {
             "escape" => {
+                // cancelTextEdit: a placed mark goes back as it was, with no undo step.
+                if let Some((at, original)) = self.reedit.take() {
+                    let at = at.min(marks.items().len());
+                    marks.edit_all(false).insert(at, original);
+                    self.editing = None;
+                    self.rev += 1;
+                    return true;
+                }
                 text.clear();
                 (*caret, commit) = (0, true);
             }
@@ -321,57 +866,97 @@ impl Drawing {
     }
 
     /// Turns what was typed into a mark: a callout grown around its words (kept even when
-    /// empty, as a drawn bubble), a text only when it has any. Whether a text was open.
+    /// empty, as a drawn bubble), a text only when it has any. A placed mark that was
+    /// reopened is replaced as one undo step (a text left blank is removed), or put back
+    /// untouched when nothing changed in a callout. Whether a text was open.
     pub fn edit_commit<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4]) -> bool {
         let Some((mut item, _)) = self.editing.take() else { return false };
         unisic_annotate::fit_callout(&mut item, bounds);
-        marks.add(item);
         self.rev += 1;
+        let Some((at, original)) = self.reedit.take() else {
+            let callout = matches!(item.shape, Shape::Callout { .. });
+            if marks.add(item) && callout {
+                self.select_drawn(marks);
+            }
+            return true;
+        };
+        let at = at.min(marks.items().len());
+        let (blank, is_text) = (item.is_tiny(), matches!(item.shape, Shape::Text { .. }));
+        let same = !is_text && item.shape == original.shape;
+        marks.edit_all(false).insert(at, original);
+        if blank && is_text {
+            marks.remove(at);
+            self.select(marks, None);
+        } else if !same {
+            marks.edit_all(true)[at] = item;
+        }
         true
     }
 
-    /// The Edit tool's selection; another tool keeps none.
-    pub fn selection(&self) -> &[usize] {
-        if self.tools.active == Tool::Edit { &self.selected } else { &[] }
-    }
-
-    /// Selects the topmost mark: the one just inserted.
-    pub fn select_last<B: Clone>(&mut self, marks: &Annotations<B>) {
-        self.selected = marks.items().len().checked_sub(1).into_iter().collect();
-        self.rev += 1;
-    }
-
-    pub fn delete_selected<B: Clone>(&mut self, marks: &mut Annotations<B>) -> bool {
-        let mut gone = self.selection().to_vec();
-        if gone.is_empty() {
+    /// A double click with the Edit tool on a text or a callout (else on the primary, when
+    /// it is one) opens its words again. Whether it did.
+    pub fn double_click<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point) -> bool {
+        if self.tools.active != Tool::Edit {
             return false;
         }
-        // From the top down, so the places below stay what they were.
-        gone.sort_unstable_by(|a, b| b.cmp(a));
-        let items = marks.edit_all(true);
-        gone.into_iter().filter(|&i| i < items.len()).collect::<Vec<_>>().into_iter().for_each(|i| _ = items.remove(i));
-        self.selected.clear();
+        self.edit_commit(marks, bounds);
+        let wordy = |i: &usize| marks.items().get(*i).is_some_and(|i| matches!(i.shape, Shape::Text { .. } | Shape::Callout { .. }));
+        let Some(i) = marks.hit_within(p, self.px(6.)).or(self.selected.last().copied()).filter(wordy) else { return false };
+        self.select(marks, Some(i));
+        self.grab = None;
+        // Out of the marks while it is typed into, so it is not drawn twice; no undo step yet.
+        let item = marks.edit_all(false).remove(i);
+        let caret = item.shape.clone().text_mut().map_or(0, |t| t.len());
+        self.reedit = Some((i, item.clone()));
+        self.editing = Some((item, caret));
         self.rev += 1;
         true
     }
 
     /// What to draw around the selection.
     pub fn chrome<B: Clone>(&self, marks: &Annotations<B>) -> Option<Chrome> {
-        let items: Vec<&Item> = self.selection().iter().filter_map(|&i| marks.items().get(i)).collect();
+        let items: Vec<&Item> = self.selected.iter().filter_map(|&i| marks.items().get(i)).collect();
         let single = (items.len() == 1).then(|| items[0]);
-        (!items.is_empty()).then(|| Chrome {
+        let uncovered: Vec<[Point; 4]> = marks.items().iter().filter(|i| i.redact.as_ref().is_some_and(|r| r.off)).map(Item::outline).collect();
+        let marquee = self.marquee.map(|(a, b)| [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]);
+        (!items.is_empty() || marquee.is_some() || !uncovered.is_empty()).then(|| Chrome {
             outlines: items.iter().map(|i| i.outline()).collect(),
             handles: single.map(Item::handles).unwrap_or_default(),
-            grip: single.and_then(|i| i.grip(GRIP_DISTANCE * self.reach)),
+            grip: single.and_then(|i| i.grip(self.px(GRIP_DISTANCE))),
+            marquee,
+            uncovered,
         })
     }
 
     fn history<B: Clone>(&mut self, marks: &mut Annotations<B>, step: fn(&mut Annotations<B>) -> bool) {
         // The marks an undo brings back are not the ones the selection counted.
-        self.selected.clear();
+        self.select(marks, None);
         if step(marks) {
             self.rev += 1;
         }
+    }
+
+    /// Takes hold of the selection at `p`: a handle or the grip of a single mark, else
+    /// (with `body`) the selection itself to move.
+    fn grab_at<B: Clone>(&mut self, marks: &Annotations<B>, p: Point, body: bool, deselect: Option<usize>) -> bool {
+        let (items, reach) = (marks.items(), self.px(HANDLE_REACH));
+        let single = match self.selected[..] {
+            [i] => items.get(i),
+            _ => None,
+        };
+        // The nearest of the handles and the grip wins.
+        let grip = single.and_then(|i| i.grip(self.px(GRIP_DISTANCE))).map(|g| dist(g, p)).filter(|d| *d <= reach);
+        let handle = single.and_then(|i| i.handle_at(p, reach)).map(|h| (h, dist(single.map_or(p, |i| i.handles()[h]), p)));
+        let hold = match (grip, handle) {
+            (Some(g), Some((_, d))) if g <= d => Hold::Rotate,
+            (_, Some((h, _))) => Hold::Handle(h),
+            (Some(_), None) => Hold::Rotate,
+            (None, None) if body => Hold::Move,
+            (None, None) => return false,
+        };
+        let originals: Vec<(usize, Item)> = self.selected.iter().filter_map(|&i| Some((i, items.get(i)?.clone()))).collect();
+        self.grab = (!originals.is_empty()).then_some(Grab { hold, start: p, originals, changed: false, deselect });
+        self.grab.is_some()
     }
 
     /// With a drawing tool, a press starts a mark (also outside `bounds`, as in
@@ -379,137 +964,303 @@ impl Drawing {
     /// point, for the eyedropper. Whether the press was taken.
     pub fn press<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, mods: Mods, pixel: impl Fn(Point) -> Option<Color>) -> bool {
         self.typed = None;
+        // The popup's eyedropper: this press only reads the pixel and brings the popup back.
+        if let Some(target) = self.picking.take() {
+            self.picker = Some(Picker::of(target, pixel(p).unwrap_or(self.target_color(target))));
+            return true;
+        }
         self.close_picker();
         // A click away from the text being typed ends it, and only that.
         if self.edit_commit(marks, bounds) {
             return true;
         }
         let tool = self.tools.active;
-        if matches!(tool, Tool::Select | Tool::Crop) {
-            return false;
-        }
-        if tool == Tool::Edit {
-            // The grip or a handle of a single selected mark first, then whichever mark is
-            // under the pointer: Shift adds it to the selection or takes it out, a press on
-            // one of several keeps them all (to move together), on nothing deselects.
-            let (items, reach) = (marks.items(), HANDLE_REACH * self.reach);
-            let single = match self.selected[..] {
-                [i] => items.get(i),
-                _ => None,
-            };
-            let on_grip = single.and_then(|i| i.grip(GRIP_DISTANCE * self.reach)).is_some_and(|g| (g[0] - p[0]).hypot(g[1] - p[1]) <= reach);
-            let hold = match single.and_then(|i| i.handle_at(p, reach)) {
-                _ if on_grip => Hold::Rotate,
-                Some(h) => Hold::Handle(h),
-                None => Hold::Move,
-            };
-            if hold == Hold::Move {
-                match (marks.hit(p), mods.shift) {
-                    (Some(i), true) => match self.selected.iter().position(|&s| s == i) {
-                        Some(at) => _ = self.selected.remove(at),
-                        None => self.selected.push(i),
-                    },
-                    (Some(i), false) if !self.selected.contains(&i) => self.selected = vec![i],
-                    (Some(_), false) => {}
-                    (None, true) => {}
-                    (None, false) => self.selected.clear(),
-                }
-            }
-            let originals: Vec<(usize, Item)> = self.selected.iter().filter_map(|&i| Some((i, items.get(i)?.clone()))).collect();
-            self.grab = (!originals.is_empty()).then_some(Grab { hold, start: p, originals, changed: false });
-            return true;
-        }
         let color = self.color();
-        let shape = match tool {
-            Tool::Pen => Shape::Pen(vec![p]),
-            Tool::Highlight => Shape::Highlight(vec![p]),
-            Tool::Line => Shape::Line(p, p),
-            Tool::Arrow => Shape::Arrow(p, p),
-            Tool::Rect => Shape::Rect(p, p),
-            Tool::Ellipse => Shape::Ellipse(p, p),
-            Tool::Blur => Shape::Blur(p, p),
-            Tool::Pixelate => Shape::Pixelate(p, p),
-            Tool::Spotlight => Shape::Spotlight { a: p, b: p, round: self.spot_round },
-            Tool::Magnify => Shape::Magnify { a: p, b: p, src: None },
-            Tool::Measure => Shape::Measure { a: p, b: p, boxed: self.measure_box },
-            Tool::SmartErase => Shape::Erase(p, p),
+        match tool {
+            Tool::Select | Tool::Crop => return false,
             Tool::Eyedropper => {
                 // The pixel under the pointer becomes the colour every tool draws with.
-                self.color = pixel(p).or(self.color);
+                if let Some(c) = pixel(p) {
+                    self.set(marks, Set::Color(c));
+                }
                 return true;
             }
-            Tool::Callout => Shape::Callout { a: p, b: p, text: String::new() },
             Tool::Text => {
-                self.editing = Some((Item::new(Shape::Text { at: p, text: String::new() }, color, self.width), 0));
+                let mut item = Item::new(Shape::Text { at: p, text: String::new() }, color, self.width);
+                (item.size, item.style) = (self.font_size, self.text_style.clone());
+                self.editing = Some((item, 0));
                 self.rev += 1;
                 return true;
             }
-            Tool::Step => Shape::Step { at: p, n: marks.next_step(), source: Some(p) },
-            _ => return true,
-        };
-        let width = if tool == Tool::Step { 2. } else { self.width };
-        let mut item = Item::new(shape, color, width);
-        (item.fill, item.head) = (self.fill && tool.has_fill(), self.head);
-        if tool == Tool::Step {
-            item.size = self.step_size;
+            Tool::Step => {
+                let mut item = Item::new(Shape::Step { at: p, n: marks.next_step(), source: Some(p) }, color, 2.);
+                item.size = self.step_size;
+                self.current = Some((p, item));
+                self.rev += 1;
+                return true;
+            }
+            _ => {}
         }
-        self.current = Some((p, item));
-        self.rev += 1;
+        let hit = marks.hit_within(p, self.px(6.));
+        if tool == Tool::Edit {
+            // A handle or the grip of a single selected mark first, then whichever mark is
+            // under the pointer: Shift adds it to the selection or takes it out, a press on
+            // one of several keeps them all (to move together), on nothing starts a marquee.
+            if self.grab_at(marks, p, false, None) {
+                return true;
+            }
+            match (hit, mods.shift) {
+                (None, shift) => {
+                    if !shift {
+                        self.select(marks, None);
+                    }
+                    self.marquee = Some((p, p));
+                    self.rev += 1;
+                }
+                (Some(i), true) if self.selected.contains(&i) => _ = self.grab_at(marks, p, true, Some(i)),
+                (Some(i), shift) => {
+                    if shift {
+                        self.toggle(marks, i);
+                    } else if !self.selected.contains(&i) {
+                        self.select(marks, Some(i));
+                    }
+                    if self.selected.contains(&i) {
+                        self.grab_at(marks, p, true, None);
+                    }
+                }
+            }
+            return true;
+        }
+        // Held straight from the first point: before the selection gets a say.
+        if !(self.freehand() && (mods.shift || mods.ctrl)) && !self.selected.is_empty() {
+            if self.grab_at(marks, p, false, None) {
+                return true;
+            }
+            if !self.drawn && hit.is_some_and(|i| self.selected.contains(&i)) {
+                return self.grab_at(marks, p, true, None);
+            }
+        }
+        if self.freehand() {
+            self.begin(marks, p, p);
+        } else {
+            self.armed = Some(p);
+        }
         true
+    }
+
+    /// beginDraw: the mark of the active tool from `start` to `to`.
+    fn begin<B: Clone>(&mut self, _marks: &Annotations<B>, start: Point, to: Point) {
+        let (tool, p) = (self.tools.active, start);
+        let shape = match tool {
+            Tool::Pen => Shape::Pen(vec![p]),
+            Tool::Highlight if self.highlight_mode == HighlightMode::Rect => Shape::Band(p, to),
+            Tool::Highlight => Shape::Highlight(vec![p]),
+            Tool::Line => Shape::Line(p, to),
+            Tool::Arrow => Shape::Arrow(p, to),
+            Tool::Rect => Shape::Rect(p, to),
+            Tool::Ellipse => Shape::Ellipse(p, to),
+            Tool::Blur => Shape::Blur(p, to),
+            Tool::Pixelate => Shape::Pixelate(p, to),
+            Tool::Spotlight => Shape::Spotlight { a: p, b: to, round: self.spot_round },
+            Tool::Magnify => Shape::Magnify { a: p, b: to, src: None },
+            Tool::Measure => Shape::Measure { a: p, b: to, boxed: self.measure_box },
+            Tool::SmartErase => Shape::Erase(p, to),
+            Tool::Callout => Shape::Callout { a: p, b: to, text: String::new() },
+            Tool::CutOut => Shape::CutOut(p, to),
+            Tool::Sticker => match &self.sticker {
+                Some((picture, _)) => Shape::Sticker { a: p, b: to, picture: picture.clone() },
+                None => return,
+            },
+            _ => return,
+        };
+        let mut item = Item::new(shape, self.color(), self.width);
+        (item.fill, item.fill_color, item.head, item.size) = (self.fill && tool.has_fill(), self.fill_color, self.head, self.font_size);
+        (self.current, self.straight) = (Some((start, item)), None);
+        self.rev += 1;
     }
 
     /// Drags the mark being drawn to `p`; with the button up, the release was missed
     /// (outside the window) and this is it. Whether a mark was being drawn.
     pub fn move_to<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, held: bool, mods: Mods) -> bool {
-        if !held && self.grab.take().is_some() {
-            return true;
+        if !held && (self.grab.is_some() || self.marquee.is_some() || self.armed.is_some() || self.current.is_some()) {
+            return self.release(marks, bounds, p, mods);
         }
+        let drag = self.px(DRAG);
         if let Some(grab) = &mut self.grab {
+            let mut d = [p[0] - grab.start[0], p[1] - grab.start[1]];
+            if grab.hold == Hold::Move {
+                if !grab.changed && d[0].hypot(d[1]) < drag {
+                    return true;
+                }
+                // Shift keeps the move on the axis it mostly goes along.
+                if mods.shift {
+                    d = if d[0].abs() >= d[1].abs() { [d[0], 0.] } else { [0., d[1]] };
+                }
+            }
             // From the marks as they were, so a box dragged through itself flips and comes back.
             let items = marks.edit_all(!grab.changed);
             for (i, original) in &grab.originals {
                 let mut item = original.clone();
                 match grab.hold {
-                    Hold::Handle(h) => item.resize(h, p),
-                    Hold::Rotate => item.rotate_to(p, mods.shift),
-                    Hold::Move => item.move_by([p[0] - grab.start[0], p[1] - grab.start[1]]),
+                    Hold::Handle(h) => item = original.resized(h, d, mods),
+                    Hold::Rotate => item.angle = original.rotated(grab.start, p, mods.shift),
+                    Hold::Move => item.move_by(d),
                 }
                 if let Some(mark) = items.get_mut(*i) {
                     *mark = item;
                 }
             }
-            grab.changed = true;
+            (grab.changed, self.drawn) = (true, false);
             self.rev += 1;
             return true;
         }
+        if let Some((_, to)) = &mut self.marquee {
+            *to = p;
+            self.rev += 1;
+            return true;
+        }
+        if let Some(start) = self.armed.filter(|s| dist(*s, p) >= drag) {
+            // A drag draws: whatever was selected lets go.
+            self.armed = None;
+            self.select(marks, None);
+            self.begin(marks, start, start);
+        }
+        let straight = mods.shift || mods.ctrl;
         match &mut self.current {
-            None => return false,
-            Some((start, item)) if held => item.drag_to(*start, p, mods),
-            Some(_) => return self.release(marks, bounds, p, mods),
+            None => return self.armed.is_some(),
+            Some((_, Item { shape: Shape::Pen(points) | Shape::Highlight(points), .. })) if straight => {
+                // One segment from the last point drawn freely to the pointer, at any angle.
+                let anchor = *self.straight.get_or_insert(points.len() - 1);
+                points.truncate(anchor + 1);
+                points.push(p);
+            }
+            Some((start, item)) => {
+                // Letting go of the key keeps the segment's end and goes on freehand.
+                self.straight = None;
+                item.drag_to(*start, p, mods);
+            }
         }
         self.rev += 1;
         true
     }
 
     pub fn release<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, mods: Mods) -> bool {
-        if self.grab.take().is_some() {
+        let hit = |d: &Drawing, marks: &Annotations<B>, p: Point| marks.hit_within(p, d.px(6.));
+        if let Some(grab) = self.grab.take() {
+            // Pressed and let go without a move: Shift's click takes the mark out, a plain
+            // click on one of several narrows the selection to it.
+            if !grab.changed && grab.hold == Hold::Move {
+                if let Some(i) = grab.deselect {
+                    self.toggle(marks, i);
+                } else if self.selected.len() > 1 && !mods.shift {
+                    self.select(marks, hit(self, marks, grab.start));
+                } else {
+                    self.drawn = false;
+                }
+            }
+            return true;
+        }
+        if let Some((a, b)) = self.marquee.take() {
+            self.rev += 1;
+            let [l, t, r, btm] = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])];
+            if r - l < self.px(DRAG) && btm - t < self.px(DRAG) {
+                return true;
+            }
+            // Touching the band is enough; a spotlight by its hole, not the dim it shares.
+            let touched = |i: &Item| {
+                let [il, it, ir, ib] = if matches!(i.shape, Shape::Spotlight { .. }) { i.bounds() } else { i.reach_bounds() };
+                il <= r && ir >= l && it <= btm && ib >= t
+            };
+            let picked: Vec<usize> = (0..marks.items().len()).filter(|&i| touched(&marks.items()[i])).collect();
+            if mods.shift && !self.selected.is_empty() {
+                let at = self.selected.len() - 1;
+                let new: Vec<usize> = picked.into_iter().filter(|i| !self.selected.contains(i)).collect();
+                self.selected.splice(at..at, new);
+            } else if let Some(&top) = picked.last() {
+                self.select(marks, Some(top));
+                self.selected = picked;
+            }
+            return true;
+        }
+        if let Some(start) = self.armed.take() {
+            // A click with a drawing tool: on nothing a callout or a sticker lands there,
+            // else it selects what is under it (or nothing).
+            match (hit(self, marks, start), self.tools.active) {
+                (None, Tool::Callout) => {
+                    let mut item = Item::new(Shape::Callout { a: start, b: start, text: String::new() }, self.color(), self.width);
+                    (item.fill, item.fill_color, item.size) = (self.fill, self.fill_color, self.font_size);
+                    if let Shape::Callout { a, b, .. } = &mut item.shape {
+                        (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
+                    }
+                    self.select(marks, None);
+                    self.editing = Some((item, 0));
+                    self.rev += 1;
+                }
+                (None, Tool::Sticker) => self.stamp(marks, bounds, start),
+                (hit, _) => self.select(marks, hit),
+            }
             return true;
         }
         let Some((start, mut item)) = self.current.take() else { return false };
-        item.release_at(start, p, mods);
-        item.place(bounds);
-        let tiny = item.is_tiny();
-        if let Shape::Callout { a, b, .. } = &mut item.shape {
-            // A click gives the default bubble; either way its words are typed next.
-            if tiny {
-                (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
-            }
-            self.editing = Some((item, 0));
-        } else {
-            marks.add(item);
-        }
         self.rev += 1;
+        let held_straight = (mods.shift || mods.ctrl) && self.straight.take().is_some();
+        item.release_at(start, p, mods);
+        let pen = matches!(item.shape, Shape::Pen(_));
+        if let Shape::Pen(points) | Shape::Highlight(points) = &mut item.shape {
+            // A click with the key held joins on from the end of the last stroke of this tool.
+            let last = marks.items().last().and_then(|l| match &l.shape {
+                Shape::Pen(pts) if pen => pts.last().copied(),
+                Shape::Highlight(pts) if !pen => pts.last().copied(),
+                _ => None,
+            });
+            if let (true, Some(from)) = ((held_straight || mods.shift || mods.ctrl) && points.iter().all(|q| dist(*q, start) < self.px(DRAG)), last) {
+                *points = vec![from, p];
+            }
+        }
+        item.place(bounds);
+        match &item.shape {
+            Shape::CutOut(a, b) => {
+                let columns = (b[0] - a[0]).abs() >= (b[1] - a[1]).abs();
+                let i = if columns { 0 } else { 1 };
+                self.cut = Some((columns, a[i].min(b[i]).round() as i32, a[i].max(b[i]).round() as i32));
+            }
+            Shape::Sticker { a, b, picture } if !item.is_tiny() => {
+                // fitCentred, as it was previewed.
+                let ((pw, ph), [l, t, r, btm]) = (picture.size(), [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]);
+                let k = ((r - l) / pw as f32).min((btm - t) / ph as f32);
+                let (w, h) = (pw as f32 * k, ph as f32 * k);
+                let at = [l + (r - l - w) / 2., t + (btm - t - h) / 2.];
+                marks.add(Item::new(Shape::Image { a: at, b: [at[0] + w, at[1] + h], picture: picture.clone(), src: None }, DEFAULT_COLOR, 1.));
+            }
+            Shape::Sticker { .. } => {}
+            Shape::Highlight(points) if self.highlight_mode == HighlightMode::Text => {
+                let lines = self.glyphs.as_deref().and_then(|g| text_highlight(g, points, item.width));
+                match lines {
+                    Some(lines) => marks.add_all(lines.into_iter().map(|[l, t, r, b]| Item::new(Shape::Band([l, t], [r, b]), item.color, item.width)).collect()),
+                    None => _ = marks.add(item),
+                }
+            }
+            Shape::Callout { .. } if !item.is_tiny() => self.editing = Some((item, 0)),
+            _ => {
+                if marks.add(item) {
+                    self.select_drawn(marks);
+                }
+            }
+        }
         true
+    }
+
+    /// stampSticker: the sticker at a click, sized by the picture. The pointer's tip lands
+    /// on the click, an emoji is centred on it.
+    fn stamp<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point) {
+        let Some((picture, pointer)) = self.sticker.clone() else { return };
+        let (side, (pw, ph)) = ((bounds[2] - bounds[0]).min(bounds[3] - bounds[1]), picture.size());
+        let h = if pointer { (side / 30.).clamp(24., 96.) } else { (side / 8.).clamp(32., 192.) };
+        let w = h * pw as f32 / ph as f32;
+        let at = if pointer { p } else { [p[0] - w / 2., p[1] - h / 2.] };
+        self.select(marks, None);
+        marks.add(Item::new(Shape::Image { a: at, b: [at[0] + w, at[1] + h], picture, src: None }, DEFAULT_COLOR, 1.));
+        self.rev += 1;
     }
 }
 
@@ -518,32 +1269,85 @@ impl Drawing {
         self.picker.as_ref()
     }
 
-    /// Closes the colour popup; the colour it leaves joins the recent ones.
+    /// The target the popup's eyedropper is waiting to pick for: the host shows a cross
+    /// cursor meanwhile, and the next `press` takes the pixel.
+    pub fn picking(&self) -> Option<Target> {
+        self.picking
+    }
+
+    pub fn target_color(&self, target: Target) -> Color {
+        match target {
+            Target::Stroke => self.color(),
+            Target::Fill => self.fill_color,
+            Target::Outline => self.text_style.outline_color,
+            Target::TextBg => self.text_style.background_color,
+        }
+    }
+
+    /// The popup's `picked`: its colour goes to its target, and switches a fill, an outline
+    /// or a background on.
+    fn picked_color<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        let Some(picker) = &self.picker else { return };
+        let c = picker.color();
+        match picker.target {
+            Target::Stroke => self.set(marks, Set::Color(c)),
+            Target::Fill => {
+                self.set(marks, Set::FillColor(c));
+                self.set(marks, Set::Fill(true));
+            }
+            Target::Outline => {
+                self.set(marks, Set::OutlineColor(c));
+                self.set(marks, Set::Outline(true));
+            }
+            Target::TextBg => {
+                self.set(marks, Set::TextBgColor(c));
+                self.set(marks, Set::TextBg(true));
+            }
+        }
+    }
+
+    /// Closes the colour popup; a stroke colour it leaves joins the recent ones.
     pub fn close_picker(&mut self) {
-        if self.picker.take().is_some() {
+        if self.picker.take().is_some_and(|p| p.target == Target::Stroke) {
             crate::color::remember(self.color());
         }
     }
 
-    /// A key while the popup is open: hex digits type a colour (applied at six), Backspace
-    /// takes one back, Enter and Escape close. Every key is taken then.
-    fn picker_key(&mut self, key: &Keystroke) -> bool {
+    /// A key while the popup is open: hex digits type a colour, applied once it is whole
+    /// (six digits, eight with opacity) or on Enter (which also takes the three digit
+    /// form); Backspace takes one back; Enter with nothing typed is Done; Escape closes,
+    /// and first of all cancels the eyedropper. Every key is taken while the popup is open.
+    fn picker_key<B: Clone>(&mut self, key: &Keystroke, marks: &mut Annotations<B>) -> bool {
+        if self.picking.is_some() {
+            return key.key == "escape" && self.picking.take().is_some();
+        }
         let Some(picker) = &mut self.picker else { return false };
+        let whole = if picker.target.has_alpha() { 8 } else { 6 };
+        let mut accept = false;
         match key.key.as_str() {
-            "escape" | "enter" => self.close_picker(),
+            "escape" => self.close_picker(),
+            "enter" if picker.typed.is_empty() => {
+                self.picked_color(marks);
+                self.close_picker();
+            }
+            "enter" => accept = true,
             "backspace" => _ = picker.typed.pop(),
             k if k.len() == 1 && k.as_bytes()[0].is_ascii_hexdigit() && !key.modifiers.modified() => {
-                if picker.typed.len() == 6 {
+                if picker.typed.len() >= whole {
                     picker.typed.clear();
                 }
                 picker.typed.push_str(&k.to_ascii_uppercase());
-                if let (6, Ok(c)) = (picker.typed.len(), u32::from_str_radix(&picker.typed, 16)) {
-                    let typed = std::mem::take(&mut picker.typed);
-                    self.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
-                    self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed });
-                }
+                accept = picker.typed.len() == whole;
             }
             _ => {}
+        }
+        if accept && let Some(picker) = &mut self.picker {
+            let typed = std::mem::take(&mut picker.typed);
+            // Something that is not a colour is dropped, as the field does.
+            if let Some(c) = crate::color::parse_hex(&typed) {
+                *picker = Picker::of(picker.target, c);
+                self.picked_color(marks);
+            }
         }
         true
     }
@@ -581,7 +1385,7 @@ pub fn paint_chrome(chrome: &Chrome, to: impl Fn(Point) -> gpui::Point<gpui::Pix
 }
 
 pub fn mods(m: &gpui::Modifiers) -> Mods {
-    Mods { shift: m.shift, alt: m.alt }
+    Mods { shift: m.shift, alt: m.alt, ctrl: m.control }
 }
 
 #[cfg(test)]
@@ -608,9 +1412,10 @@ mod tests {
         assert_eq!(marks.items()[0].shape, Shape::Rect([10., 10.], [60., 40.]));
 
         d.act(Action::Pick(Tool::Edit), &mut marks, b);
-        d.press(&mut marks, b, [10., 20.], m, none);
-        d.move_to(&mut marks, b, [15., 30.], true, Mods::default());
-        d.release(&mut marks, b, [15., 30.], Mods::default());
+        // On the top edge, out of every handle's reach: the mark just drawn is still selected.
+        d.press(&mut marks, b, [47.5, 9.], m, none);
+        d.move_to(&mut marks, b, [52.5, 19.], true, Mods::default());
+        d.release(&mut marks, b, [52.5, 19.], Mods::default());
         assert_eq!(marks.items()[0].shape, Shape::Rect([15., 20.], [65., 50.]));
         assert!(d.chrome(&marks).is_some() && d.delete_selected(&mut marks) && marks.is_empty());
 
@@ -654,6 +1459,139 @@ mod tests {
         assert_eq!(marks.items().iter().map(|i| i.bounds()[0]).collect::<Vec<_>>(), [11., 60.]);
         let all = Keystroke { modifiers: gpui::Modifiers { control: true, ..Default::default() }, ..key("a") };
         assert!(d.key(&all, Tool::for_key, &mut marks, b) && d.selection() == [0, 1]);
+    }
+
+    #[test]
+    fn a_click_selects_and_lends_its_style_and_a_drag_draws() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 300., 300.]);
+        let (none, m) = (|_| None, Mods::default());
+        let mut blue = Item::new(Shape::Rect([10., 10.], [110., 60.]), [0, 0, 255, 255], 9.);
+        blue.fill = true;
+        marks.add(blue);
+        marks.add(Item::new(Shape::Line([10., 100.], [110., 100.]), DEFAULT_COLOR, 2.));
+        d.pick(&mut marks, Tool::Ellipse);
+        let click = |d: &mut Drawing, marks: &mut Annotations, p: Point| {
+            d.press(marks, b, p, m, none);
+            d.release(marks, b, p, m);
+        };
+        click(&mut d, &mut marks, [60., 10.]);
+        assert_eq!((d.selection(), d.color(), d.width, d.fill, d.selected_tool(&marks)), (&[0][..], [0, 0, 255, 255], 9., true, Some(Tool::Rect)));
+        // Two quick changes of one option are one undo step, and reach the mark.
+        d.set(&mut marks, Set::Width(5.));
+        d.set(&mut marks, Set::Width(6.));
+        assert_eq!(marks.items()[0].width, 6.);
+        d.history(&mut marks, Annotations::undo);
+        assert_eq!(marks.items()[0].width, 9.);
+        assert_eq!((d.selection().len(), d.color(), d.width, d.fill), (0, DEFAULT_COLOR, DEFAULT_WIDTH, false), "the options come back");
+        // A drag from a mark draws through it and lets the selection go.
+        click(&mut d, &mut marks, [60., 10.]);
+        click(&mut d, &mut marks, [200., 200.]);
+        assert!(d.selection().is_empty());
+        d.press(&mut marks, b, [60., 100.], m, none);
+        d.move_to(&mut marks, b, [62., 101.], true, m);
+        assert!(d.pending().count() == 0, "under 4 px it is still a click");
+        d.move_to(&mut marks, b, [160., 200.], true, m);
+        d.release(&mut marks, b, [160., 200.], m);
+        assert_eq!(marks.items()[2].shape, Shape::Ellipse([60., 100.], [160., 200.]));
+        // The new box is selected for its handles; a press on its body draws the next one.
+        assert_eq!(d.chrome(&marks).unwrap().handles.len(), 8);
+        d.press(&mut marks, b, [145., 115.], m, none);
+        d.move_to(&mut marks, b, [145., 135.], true, m);
+        d.release(&mut marks, b, [145., 135.], m);
+        assert_eq!((marks.items().len(), marks.items()[2].bounds()[1]), (4, 100.));
+    }
+
+    #[test]
+    fn a_marquee_takes_what_it_touches_and_the_block_is_arranged() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 300., 300.]);
+        let (none, m) = (|_| None, Mods::default());
+        for x in [10., 60., 210.] {
+            marks.add(Item::new(Shape::Rect([x, 10.], [x + 30., 40.]), DEFAULT_COLOR, 4.));
+        }
+        d.pick(&mut marks, Tool::Edit);
+        // A mark's reach (its stroke and padding) counts, so the band stays clear of the first.
+        d.press(&mut marks, b, [100., 100.], m, none);
+        d.move_to(&mut marks, b, [85., 35.], true, m);
+        assert_eq!(d.chrome(&marks).unwrap().marquee, Some([85., 35., 100., 100.]));
+        d.release(&mut marks, b, [85., 35.], m);
+        assert_eq!(d.selection(), [1]);
+        d.press(&mut marks, b, [150., 100.], m, none);
+        d.move_to(&mut marks, b, [5., 30.], true, m);
+        d.release(&mut marks, b, [5., 30.], m);
+        assert_eq!(d.selection(), [0, 1]);
+        assert!(d.arrange_selected(&mut marks, Arrange::ToFront) && d.selection() == [1, 2]);
+        assert_eq!(marks.items()[0].bounds()[0], 210.);
+        assert!(d.rotate_selected(&mut marks, 15.) && d.rotate_selected(&mut marks, 15.));
+        assert_eq!((marks.items()[0].angle, marks.items()[2].angle), (0., 30.));
+        assert!(d.duplicate_selected(&mut marks) && d.selection() == [3, 4] && marks.items()[4].bounds()[0] == 76.);
+        let rows = d.list(&marks);
+        assert!(rows.len() == 5 && rows[4].selected && !rows[0].selected && rows[0].tool == Some(Tool::Rect));
+    }
+
+    #[test]
+    fn words_reopen_on_a_double_click_and_escape_puts_them_back() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        marks.add(Item::new(Shape::Text { at: [10., 10.], text: "ab".into() }, DEFAULT_COLOR, 4.));
+        assert!(!d.double_click(&mut marks, b, [15., 20.]), "only the Edit tool reopens");
+        d.pick(&mut marks, Tool::Edit);
+        assert!(d.double_click(&mut marks, b, [15., 20.]) && marks.is_empty() && d.has_pending());
+        d.edit_type("c");
+        d.edit_key(&key("escape"), &mut marks, b);
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "ab".into() });
+        assert!(marks.undo() && marks.is_empty() && marks.redo(), "the cancel left no undo step of its own");
+        d.double_click(&mut marks, b, [15., 20.]);
+        d.edit_type("c");
+        d.edit_commit(&mut marks, b);
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "abc".into() });
+        // Emptied, the text goes; one undo brings back what it said.
+        d.double_click(&mut marks, b, [15., 20.]);
+        (0..3).for_each(|_| _ = d.edit_key(&key("backspace"), &mut marks, b));
+        d.edit_commit(&mut marks, b);
+        assert!(marks.is_empty() && d.selection().is_empty() && marks.undo());
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "abc".into() });
+    }
+
+    #[test]
+    fn cut_out_stickers_and_the_text_highlighter() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        let (none, m) = (|_| None, Mods::default());
+        let drag = |d: &mut Drawing, marks: &mut Annotations, from: Point, to: Point| {
+            d.press(marks, b, from, m, none);
+            d.move_to(marks, b, to, true, m);
+            d.release(marks, b, to, m);
+        };
+        d.pick(&mut marks, Tool::CutOut);
+        drag(&mut d, &mut marks, [120.4, 50.], [40., 70.]);
+        assert!(d.cut == Some((true, 40, 120)) && marks.is_empty(), "wider than tall: columns, and no mark");
+        drag(&mut d, &mut marks, [40., 50.], [50., 90.]);
+        assert_eq!(d.cut, Some((false, 50, 90)));
+
+        d.pick(&mut marks, Tool::Sticker);
+        drag(&mut d, &mut marks, [10., 10.], [50., 50.]);
+        assert!(marks.is_empty(), "no sticker chosen");
+        let picture = Arc::new(Picture::new(20, 10, vec![255; 800]).unwrap());
+        d.sticker = Some((picture.clone(), false));
+        d.press(&mut marks, b, [200., 200.], m, none);
+        d.release(&mut marks, b, [200., 200.], m);
+        // An emoji is a 1/8 of the short side high, centred on the click.
+        assert_eq!(marks.items()[0].bounds(), [150., 175., 250., 225.]);
+        d.sticker = Some((picture, true));
+        d.press(&mut marks, b, [10., 300.], m, none);
+        d.release(&mut marks, b, [10., 300.], m);
+        assert_eq!(marks.items()[1].bounds(), [10., 300., 58., 324.], "the pointer's tip is on the click");
+        drag(&mut d, &mut marks, [300., 10.], [340., 110.]);
+        assert_eq!(marks.items()[2].bounds(), [300., 50., 340., 70.], "a drag fits it, centred");
+
+        let g = |x: f32, text: &str| Glyph { rect: [x, 350., x + 8., 360.], text: text.into(), line: 0, space_before: false };
+        d.glyphs = Some(vec![g(100., "a"), g(110., "b"), g(120., "c")]);
+        d.pick(&mut marks, Tool::Highlight);
+        drag(&mut d, &mut marks, [102., 355.], [126., 356.]);
+        assert_eq!(marks.items()[3].shape, Shape::Band([100., 350.], [128., 360.]));
+        drag(&mut d, &mut marks, [10., 380.], [60., 381.]);
+        assert!(matches!(marks.items()[4].shape, Shape::Highlight(_)), "off the text it stays a stroke");
+        d.highlight_mode = HighlightMode::Rect;
+        drag(&mut d, &mut marks, [10., 100.], [60., 120.]);
+        assert_eq!(marks.items()[5].shape, Shape::Band([10., 100.], [60., 120.]));
     }
 
     #[test]
@@ -706,5 +1644,55 @@ mod tests {
         assert!(d.picker().is_some() && d.color() == [0, 255, 0, 255]);
         d.key(&key("escape"), Tool::for_key, &mut marks, b);
         assert!(d.picker().is_none() && crate::color::recent().contains(&0x00FF00));
+    }
+
+    #[test]
+    fn a_fill_popup_switches_the_fill_on_keeps_its_opacity_and_is_not_recent() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        d.act(Action::Colors(Target::Fill), &mut marks, b);
+        let alpha = d.picker().unwrap().alpha;
+        assert_eq!((alpha * 255.).round() as u8, d.fill_color[3]);
+        d.act(Action::Hsv(240., 1., 1.), &mut marks, b);
+        assert_eq!((d.fill, d.fill_color), (true, [0, 0, 255, FILL_COLOR[3]]));
+        d.act(Action::Alpha(1.), &mut marks, b);
+        assert_eq!(d.fill_color, [0, 0, 255, 255]);
+        for k in ["8", "0", "1", "2", "3", "4", "5", "6"] {
+            d.key(&key(k), Tool::for_key, &mut marks, b);
+        }
+        assert_eq!(d.fill_color, [0x12, 0x34, 0x56, 0x80], "AARRGGBB");
+        for k in ["f", "0", "0", "enter"] {
+            d.key(&key(k), Tool::for_key, &mut marks, b);
+        }
+        assert_eq!(d.fill_color, [255, 0, 0, 255], "RGB on Enter");
+        assert!(d.picker().is_some());
+        d.act(Action::PickerDone, &mut marks, b);
+        assert!(d.picker().is_none() && !crate::color::recent().contains(&0xFF0000));
+        d.act(Action::Colors(Target::Outline), &mut marks, b);
+        d.act(Action::Hsv(0., 0., 1.), &mut marks, b);
+        d.act(Action::Colors(Target::TextBg), &mut marks, b);
+        d.act(Action::Hsv(120., 1., 1.), &mut marks, b);
+        let t = &d.text_style;
+        assert_eq!((t.outlined, t.outline_color, t.background, t.background_color), (true, [255; 4], true, [0, 255, 0, 179]));
+    }
+
+    #[test]
+    fn the_popups_eyedropper_takes_a_pixel_and_reopens_the_popup() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        d.act(Action::Pick(Tool::Rect), &mut marks, b);
+        d.act(Action::Colors(Target::Outline), &mut marks, b);
+        d.act(Action::Eyedrop, &mut marks, b);
+        assert!(d.picker().is_none() && d.picking() == Some(Target::Outline));
+        assert!(d.press(&mut marks, b, [5., 5.], Mods::default(), |_| Some([9, 8, 7, 255])));
+        assert!(marks.is_empty() && !d.has_pending(), "the press draws nothing");
+        let p = d.picker().unwrap();
+        assert_eq!((p.target, p.color(), d.picking()), (Target::Outline, [9, 8, 7, 255], None));
+        assert_eq!(d.text_style.outline_color, [0, 0, 0, 255], "applied only by Done or a change");
+        d.act(Action::PickerDone, &mut marks, b);
+        assert_eq!((d.text_style.outline_color, d.text_style.outlined), ([9, 8, 7, 255], true));
+        // Escape cancels the picking first, and nothing reopens.
+        d.act(Action::MoreColors, &mut marks, b);
+        d.act(Action::Eyedrop, &mut marks, b);
+        assert!(d.key(&key("escape"), Tool::for_key, &mut marks, b));
+        assert!(d.picking().is_none() && d.picker().is_none());
     }
 }

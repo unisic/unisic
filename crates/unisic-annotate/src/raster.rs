@@ -2,7 +2,7 @@
 
 mod effects;
 
-use crate::{Color, FILL_ALPHA, Head, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
+use crate::{Color, Head, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
@@ -19,7 +19,8 @@ pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, it
     if let Some(mut pixmap) = PixmapMut::from_bytes(rgba, width, height) {
         let at = Transform::from_translate(-origin[0], -origin[1]);
         effects::spotlights(&mut pixmap, &items, at);
-        for item in items {
+        // A redaction switched off in the review stays out of what is exported.
+        for item in items.into_iter().filter(|i| !i.redact.as_ref().is_some_and(|r| r.off)) {
             draw(&mut pixmap, item, at);
             effects::draw(&mut pixmap, item, at, base, origin);
         }
@@ -76,7 +77,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
                 (None, _) => polyline(&[*a, *b]),
             };
             if item.fill {
-                fill(pixmap, path.clone(), &self::paint([item.color[0], item.color[1], item.color[2], FILL_ALPHA]), at);
+                fill(pixmap, path.clone(), &self::paint(item.fill_color), at);
             }
             stroke(pixmap, path, &paint, &round, at);
             text::draw_callout_text(pixmap, at, item);
@@ -105,7 +106,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             let angle = (-dy).atan2(dx).to_degrees().round() + 0.;
             label(pixmap, at, &format!("{} px · {angle}°", len.round()), [mid[0] - half[0] * 1.8, mid[1] - half[1] * 1.8], font);
         }
-        Shape::Text { at: origin, text } => text::draw_text(pixmap, at, *origin, text, item.size, item.color),
+        Shape::Text { at: origin, text } => text::draw_text(pixmap, at, *origin, text, item.size, item.color, &item.style),
         Shape::Step { at: c, n, source } => {
             let r = step_radius(item.size);
             if let Some(leader) = source.and_then(|s| step_leader(*c, s, r)) {
@@ -119,16 +120,48 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             let size = r.floor();
             text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
         }
-        Shape::Image { a, b, picture } => {
-            let (pw, ph) = picture.size();
-            if let (Some(r), Some(src)) = (box_of(*a, *b), sk::PixmapRef::from_bytes(picture.data(), pw, ph)) {
-                let fit = Transform::from_row(r.width() / pw as f32, 0., 0., r.height() / ph as f32, r.left(), r.top());
-                let paint = sk::PixmapPaint { quality: sk::FilterQuality::Bilinear, ..Default::default() };
-                pixmap.draw_pixmap(0, 0, src, &paint, at.pre_concat(fit), None);
+        Shape::Band(a, b) => {
+            let mut paint = self::paint([item.color[0], item.color[1], item.color[2], 255]);
+            paint.blend_mode = BlendMode::Multiply;
+            fill(pixmap, box_of(*a, *b).map(PathBuilder::from_rect), &paint, at);
+        }
+        Shape::Image { a, b, picture, src } => picture_into(pixmap, at, box_of(*a, *b), picture, *src),
+        Shape::Sticker { a, b, picture } => {
+            // fitCentred: the largest box of the picture's aspect inside the drag, centred.
+            let ((pw, ph), Some(r)) = (picture.size(), box_of(*a, *b)) else { return };
+            let k = (r.width() / pw as f32).min(r.height() / ph as f32);
+            let (w, h) = (pw as f32 * k, ph as f32 * k);
+            picture_into(pixmap, at, sk::Rect::from_xywh(r.left() + (r.width() - w) / 2., r.top() + (r.height() - h) / 2., w, h), picture, None);
+        }
+        Shape::CutOut(a, b) => {
+            // The whole height (or width) of the canvas between the drag's two edges.
+            let (columns, far) = ((b[0] - a[0]).abs() >= (b[1] - a[1]).abs(), 1e6);
+            let i = if columns { 0 } else { 1 };
+            let (lo, hi) = (a[i].min(b[i]), a[i].max(b[i]));
+            let band = if columns { sk::Rect::from_ltrb(lo, -far, hi, far) } else { sk::Rect::from_ltrb(-far, lo, far, hi) };
+            fill(pixmap, band.map(PathBuilder::from_rect), &self::paint([0, 0, 0, 150]), at);
+            let dashed = Stroke { width: 2., dash: sk::StrokeDash::new(vec![8., 6.], 0.), ..Default::default() };
+            for edge in [lo, hi] {
+                let ends = if columns { [[edge, -far], [edge, far]] } else { [[-far, edge], [far, edge]] };
+                stroke(pixmap, polyline(&ends), &self::paint([255; 4]), &dashed, at);
             }
         }
         Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Erase(..) => {}
     }
+}
+
+/// drawImage: the `src` part of the picture (all of it when None) scaled into `r`.
+fn picture_into(pixmap: &mut PixmapMut, at: Transform, r: Option<sk::Rect>, picture: &crate::Picture, src: Option<[f32; 4]>) {
+    let (pw, ph) = picture.size();
+    let [sl, st, sr, sb] = src.unwrap_or([0., 0., pw as f32, ph as f32]);
+    let (Some(r), Some(pixels)) = (r, sk::PixmapRef::from_bytes(picture.data(), pw, ph)) else { return };
+    if sr - sl <= 0. || sb - st <= 0. {
+        return;
+    }
+    let (kx, ky) = (r.width() / (sr - sl), r.height() / (sb - st));
+    let fit = Transform::from_row(kx, 0., 0., ky, r.left() - sl * kx, r.top() - st * ky);
+    let shader = sk::Pattern::new(pixels, sk::SpreadMode::Pad, sk::FilterQuality::Bilinear, 1., fit);
+    pixmap.fill_rect(r, &Paint { shader, anti_alias: true, ..Default::default() }, at, None);
 }
 
 /// Measure's label: white bold text on a dark rounded plate, centred on `center`.
@@ -481,7 +514,7 @@ mod tests {
         assert_eq!(ink(&img, [0, 0, 120, 20], red) + ink(&img, [0, 0, 9, 120], red), 0);
         assert!(ink(&img, [10, 44 + (line - 22.) as u32, 60, 46 + line as u32], red) > 30, "the second line");
         assert!(ink(&img, [0, 0, 120, 120], |p| p[0] < 120 && p[0] == p[1]) > 20, "the contrast shadow");
-        let [l, t, r, b] = crate::text_bounds([10., 20.], "Hi <&>\nyo", crate::SIZE);
+        let [l, t, r, b] = crate::text_bounds([10., 20.], "Hi <&>\nyo", crate::SIZE, &Default::default());
         assert!(l == 10. && t < 26. && t > 12. && r > 60. && r < 110. && (b - t - 2. * line).abs() < 0.01, "{:?}", [l, t, r, b]);
         assert!(crate::measure("a b", 22.)[0] > crate::measure("ab", 22.)[0] + 3., "spaces have a width");
         assert!(text("  ").is_tiny() && !text("a").is_tiny());
@@ -561,7 +594,7 @@ mod tests {
     fn a_picture_fills_its_box_and_turns_with_it() {
         let picture = std::sync::Arc::new(crate::Picture::new(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap());
         assert!(crate::Picture::new(2, 2, vec![0; 4]).is_none());
-        let mut pic = item(Shape::Image { a: [20., 40.], b: [80., 60.], picture }, 1.);
+        let mut pic = item(Shape::Image { a: [20., 40.], b: [80., 60.], picture, src: None }, 1.);
         let img = drawn(std::slice::from_ref(&pic), [0., 0.]);
         assert_eq!((px(&img, 25, 50), px(&img, 75, 50), px(&img, 50, 30)), ([255, 0, 0, 255], [0, 0, 255, 255], [255; 4]));
         // A quarter turn clockwise about (50, 50): the red left half is now on top.
@@ -579,5 +612,63 @@ mod tests {
         let mut img = [10, 20, 30, 128].repeat((W * W) as usize);
         composite(&mut img, W, W, [0., 0.], &[item(Shape::Line([0., 0.], [1., 1.]), 1.)]);
         assert_eq!(px(&img, 100, 100), [10, 20, 30, 128]);
+    }
+
+    #[test]
+    fn fill_has_its_own_colour_and_a_band_multiplies() {
+        let mut rect = item(Shape::Rect([10., 10.], [60., 60.]), 2.);
+        (rect.fill, rect.fill_color) = (true, [0, 0, 255, 255]);
+        assert_eq!(px(&drawn(&[rect], [0., 0.]), 35, 35), [0, 0, 255, 255]);
+        let band = Item::new(Shape::Band([10., 10.], [60., 30.]), [255, 234, 112, 40], 4.);
+        let img = drawn(&[band], [0., 0.]);
+        // Alpha is forced to 255: white times the yellow.
+        assert_eq!((px(&img, 30, 20), px(&img, 30, 40)), ([255, 234, 112, 255], [255; 4]));
+    }
+
+    #[test]
+    fn a_text_has_a_face_a_plate_and_an_outline() {
+        let text = |f: &dyn Fn(&mut Item)| {
+            let mut t = Item::new(Shape::Text { at: [20., 20.], text: "HIH".into() }, [255, 0, 0, 255], 4.);
+            t.size = 40.;
+            f(&mut t);
+            t
+        };
+        let bold = text(&|_| {});
+        let thin = text(&|t| t.style.bold = false);
+        assert!(thin.bounds()[2] < bold.bounds()[2], "{:?} {:?}", thin.bounds(), bold.bounds());
+        let red = |img: &[u8], b: [f32; 4]| ink(img, [b[0] as u32, b[1] as u32, b[2] as u32 + 4, b[3] as u32 + 4], |p| p[0] > 200 && p[1] < 60);
+        let (b, t) = (drawn(&[bold.clone()], [0., 0.]), drawn(&[thin.clone()], [0., 0.]));
+        assert!(red(&b, bold.bounds()) > red(&t, bold.bounds()) && red(&t, bold.bounds()) > 0);
+        // A plate behind the lines (6 x 4 around them) and then no shadow.
+        let plate = text(&|t| (t.style.background, t.style.background_color) = (true, [0, 0, 255, 255]));
+        let [l, top, r, bottom] = plate.bounds();
+        let img = drawn(&[plate], [0., 0.]);
+        assert_eq!((px(&img, l as u32 - 4, top as u32 + 2), px(&img, r as u32 + 4, bottom as u32 + 2)), ([0, 0, 255, 255], [0, 0, 255, 255]));
+        assert_eq!(px(&img, l as u32 - 9, top as u32 + 2), [255; 4]);
+        assert_eq!(ink(&img, [0, 0, 200, 100], |p| p[0] < 10 && p[1] < 10 && p[2] < 10), 0, "no shadow on a plate");
+        // An outline in its own colour, and no shadow either.
+        let lined = text(&|t| (t.style.outlined, t.style.outline_color) = (true, [0, 255, 0, 255]));
+        let img = drawn(&[lined], [0., 0.]);
+        assert!(ink(&img, [0, 0, 200, 100], |p| p[1] > 200 && p[0] < 60) > 50 && red(&img, bold.bounds()) > 0);
+        let under = text(&|t| t.style.underline = true);
+        assert!(red(&drawn(&[under], [0., 0.]), bold.bounds()) > red(&b, bold.bounds()));
+    }
+
+    #[test]
+    fn a_cropped_picture_shows_its_part_and_previews_draw() {
+        // Left half red, right half blue.
+        let data: Vec<u8> = (0..4 * 2).flat_map(|i| if i % 4 < 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        let picture = std::sync::Arc::new(crate::Picture::new(4, 2, data).unwrap());
+        let part = item(Shape::Image { a: [20., 20.], b: [80., 60.], picture: picture.clone(), src: Some([2., 0., 4., 2.]) }, 1.);
+        let img = drawn(&[part], [0., 0.]);
+        assert_eq!((px(&img, 50, 40), px(&img, 76, 40), px(&img, 10, 40)), ([0, 0, 255, 255], [0, 0, 255, 255], [255; 4]));
+        // A sticker keeps its 2:1 aspect, centred in the dragged box.
+        let img = drawn(&[item(Shape::Sticker { a: [0., 0.], b: [100., 100.], picture }, 1.)], [0., 0.]);
+        assert_eq!((px(&img, 10, 50), px(&img, 90, 50), px(&img, 50, 20), px(&img, 50, 80)), ([255, 0, 0, 255], [0, 0, 255, 255], [255; 4], [255; 4]));
+        // A cut out dims the columns it takes, top to bottom.
+        let img = drawn(&[item(Shape::CutOut([30., 40.], [60., 50.]), 1.)], [0., 0.]);
+        assert!(px(&img, 45, 2)[0] < 120 && px(&img, 45, 98)[0] < 120 && px(&img, 20, 45) == [255; 4]);
+        let img = drawn(&[item(Shape::CutOut([30., 40.], [35., 70.]), 1.)], [0., 0.]);
+        assert!(px(&img, 2, 55)[0] < 120 && px(&img, 32, 20) == [255; 4]);
     }
 }

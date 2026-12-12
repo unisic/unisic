@@ -36,6 +36,9 @@ const MARGIN: f32 = 12.;
 const EDGE: f32 = 8.;
 pub struct State<'a> {
     pub drawing: &'a Drawing,
+    /// The options the bar shows: the selected mark's, else the active tool's.
+    pub props: &'static [unisic_tools::Prop],
+    pub fonts: &'static [&'static str],
     pub can_undo: bool,
     pub can_redo: bool,
     /// Picking for a scrolling capture: no tools, and the button says what it starts.
@@ -138,7 +141,13 @@ pub fn toolbar(
     }
     let mut line_h = CHIP;
     if !state.scroll
-        && let Some((strip, (w, h))) = props::props(state.drawing, &draw)
+        // The overlay's bar: no recent colours (the original passes none).
+        && let Some((strip, (w, h))) = props::props(
+            state.drawing,
+            state.props,
+            &props::Bar { variant: props::Variant::Bar, max_width: max_bar, group_limit: max_bar, recent: false, quick_stickers: &[], sticker_art: &[], fonts: state.fonts },
+            &draw,
+        )
     {
         sub.push((strip, w));
         line_h = line_h.max(h);
@@ -153,8 +162,7 @@ pub fn toolbar(
     let shadow = SHADOW.rgba();
     let shadow = Rgba { a: shadow.a * 0.6, ..shadow };
     // The colour popup hangs under the pill, or sits over it where the screen ends.
-    let popup = (!state.scroll).then(|| props::color_popup(state.drawing, &draw)).flatten().map(|p| {
-        let (w, h) = props::POPUP;
+    let popup = (!state.scroll).then(|| props::color_popup(state.drawing, &draw)).flatten().map(|(p, (w, h))| {
         let top = if y + bar.1 + 6. + h <= screen.1 - EDGE { y + bar.1 + 6. } else { (y - h - 6.).max(EDGE) };
         div().absolute().left(px((x + (bar.0 - w) / 2.).clamp(EDGE, (screen.0 - w - EDGE).max(EDGE)))).top(px(top)).cursor(CursorStyle::Arrow).child(p)
     });

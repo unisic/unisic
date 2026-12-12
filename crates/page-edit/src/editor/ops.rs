@@ -86,6 +86,26 @@ pub fn resize(marks: &mut Marks, w: u32, h: u32) -> bool {
     true
 }
 
+/// cutOut: takes the columns (else rows) from `from` to `to` out and closes the gap; false
+/// when nothing or everything would go. Flattened like a turn.
+pub fn cut_out(marks: &mut Marks, columns: bool, from: i32, to: i32) -> bool {
+    let (w, h) = size(marks);
+    let extent = if columns { w } else { h } as i32;
+    let (from, to) = (from.min(to).clamp(0, extent) as u32, from.max(to).clamp(0, extent) as u32);
+    if to - from < 1 || to - from >= extent as u32 {
+        return false;
+    }
+    let gone = to - from;
+    flatten(marks, |i| {
+        let (ow, oh) = if columns { (w - gone, h) } else { (w, h - gone) };
+        RgbaImage::from_fn(ow, oh, |x, y| {
+            let skip = |v: u32| if v >= from { v + gone } else { v };
+            *if columns { i.get_pixel(skip(x), y) } else { i.get_pixel(x, skip(y)) }
+        })
+    });
+    true
+}
+
 /// Lays `picture` over the image as a mark centred on `centre`, scaled down once to 60% of
 /// the image when it is larger, so a full-screen paste stays movable.
 pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool {
@@ -98,7 +118,13 @@ pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool 
     }
     let Some(picture) = Picture::new(w, h, picture.into_raw()) else { return false };
     let a = [(centre[0] - w as f32 / 2.).round(), (centre[1] - h as f32 / 2.).round()];
-    marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture) }, DEFAULT_COLOR, 1.))
+    marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture), src: None }, DEFAULT_COLOR, 1.))
+}
+
+/// insertImageFile: the picture in `path`, turned as its EXIF says, laid down by `insert`.
+/// False when the file does not decode.
+pub fn insert_file(marks: &mut Marks, path: &Path, centre: Point) -> bool {
+    crate::open::load(path).is_ok_and(|picture| insert(marks, picture, centre))
 }
 
 /// Reads an image file by its content. A name that says PNG over JPEG bytes still opens.
@@ -165,6 +191,20 @@ mod tests {
         assert!(!crop(&mut m, [0., 0.], [20., 20.]), "the whole picture is no crop");
         assert!(!crop(&mut m, [50., 50.], [60., 60.]), "nor is one outside it");
         assert!(m.undo() && size(&m) == (40, 30) && m.items()[0].bounds() == [10., 10., 20., 20.]);
+    }
+
+    #[test]
+    fn cut_out_closes_the_gap_and_burns_the_marks_in() {
+        let mut m = ramp(40, 30);
+        m.add(rect([0., 0.], [10., 10.]));
+        assert!(cut_out(&mut m, true, 27, 23), "a backwards drag is the same strip");
+        assert_eq!(size(&m), (36, 30));
+        assert_eq!((m.base().get_pixel(22, 15).0, m.base().get_pixel(23, 15).0), ([22, 15, 0, 255], [27, 15, 0, 255]));
+        assert!(m.is_empty() && m.base().get_pixel(4, 4).0[2] > 0);
+        assert!(cut_out(&mut m, false, -4, 2));
+        assert_eq!((size(&m), m.base().get_pixel(35, 0).0), ((36, 28), [39, 2, 0, 255]));
+        assert!(!cut_out(&mut m, false, 2, 2) && !cut_out(&mut m, true, 0, 36) && !cut_out(&mut m, true, -3, 99));
+        assert!(m.undo() && m.undo() && size(&m) == (40, 30) && m.items().len() == 1);
     }
 
     #[test]

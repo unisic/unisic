@@ -1,11 +1,20 @@
 //! The post-capture editor: a window of its own on a picture from a file or a fresh capture.
 
 pub mod dev;
+mod keys;
+pub mod layout;
+mod menus;
 pub mod ops;
+mod parts;
+mod stage;
+pub mod review;
+pub mod session;
+pub mod stickers;
 pub mod view;
 pub mod window;
 
-pub use window::{Defaults, Editor, Layout};
+pub use layout::Layout;
+pub use window::{Defaults, Editor};
 
 use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, px, size};
 use image::RgbaImage;
@@ -25,13 +34,13 @@ pub(crate) fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Tas
     let screen = display.as_ref().map_or((1920., 1080.), |d| (f32::from(d.bounds().size.width), f32::from(d.bounds().size.height)));
     // The display's scale is not known before the window exists; 1 opens it no smaller
     // than the picture needs.
-    let (w, h) = window::window_size(image.dimensions(), 1., screen, layout);
+    let seps: Vec<bool> = unisic_tools::editor_sequence(layout.floating(), "").iter().map(|e| *e == unisic_tools::Entry::Sep).collect();
+    let (w, h) = layout::window_size(image.dimensions(), 1., screen, layout, &seps);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(w), px(h)), cx))),
-        window_min_size: Some(size(px(window::MIN_SIZE.0), px(window::MIN_SIZE.1))),
-        // shortcut: the system's title bar, where the original draws its own frameless one
-        // like the main window; move that header here if the editor should match it.
-        window_decorations: Some(WindowDecorations::Server),
+        window_min_size: Some(size(px(layout::MIN_W), px(layout::min_height(layout, &seps, screen.1)))),
+        // Frameless like the main window; a compositor that refuses gets its own title bar.
+        window_decorations: Some(WindowDecorations::Client),
         titlebar: Some(TitlebarOptions { title: Some("Unisic Editor".into()), ..Default::default() }),
         app_id: Some("app.unisic.UnisicGpui".into()),
         ..Default::default()

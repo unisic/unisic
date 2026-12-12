@@ -10,3 +10,5 @@ unisic-annotate = { path = "../unisic-annotate" }
 # Both already built for gpui: its RenderImage frames, and the grapheme breaks for the caret.
 unicode-segmentation = "1.14"
 image = { version = "0.25.10", default-features = false }
+# The style presets are a JSON array, as the original stores them.
+serde_json = "1"

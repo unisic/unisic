@@ -2,10 +2,12 @@
 pub mod editor;
 pub mod open;
 
+use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
-    ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
-    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative, };
+    App, ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
+    StrokeOptions, Window, canvas, div, point, prelude::*, px, relative,
+};
 
 // App.capVideoPlayback: QtMultimedia jest w typowej kompilacji.
 const CAP_VIDEO_PLAYBACK: bool = true;
@@ -23,11 +25,39 @@ const TEXT_SIZES: &[&str] = &[
 pub struct EditPage {
     // y RecentStrip wzgledem kolumny, z poprzedniej klatki
     strip_top: [f32; 1],
+    // The capture history, newest first, shared with Capture and History.
+    history: Entity<Vec<Entry>>,
+}
+
+/// The shell's page switch. Its actions live in the binary, so they go by name.
+fn show(page: &'static str) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
+    move |_, window, cx| {
+        if let Ok(action) = cx.build_action(&format!("unisic::Show{page}"), None) {
+            window.dispatch_action(action, cx);
+        }
+    }
+}
+
+// The Capture page's Recent tile, which is private to that crate.
+fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+    let video = e.kind != "image";
+    let badge = if e.kind == "gif" { "GIF".into() } else if video { e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase() } else { String::new() };
+    // Dimensions only for a still: a recording's would need a demux.
+    let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
+    Recent {
+        file: Some(e.file.as_path().into()),
+        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
+        meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
+        badge: badge.into(),
+        video,
+        thumb: e.thumb.as_deref().map(Into::into),
+    }
 }
 
 impl EditPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { strip_top: [0.] }
+    pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&history, |_, _, cx| cx.notify()).detach();
+        Self { strip_top: [0.], history }
     }
 
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
@@ -69,7 +99,9 @@ impl EditPage {
                                     .flex_1()
                                     .min_w_0(),
                             )
-                            .child(link("manage", "Manage").aria_description("Open Settings at Editor")),
+                            // shortcut: lands on Settings as it stands, not on its Editor tab: the
+                            // shell's ShowSettings takes no tab. Pass 4 once it does.
+                            .child(link("manage", "Manage").aria_description("Open Settings at Editor").on_click(show("Settings"))),
                     )
                     .child(inspector_row(
                         "Layout",
@@ -152,6 +184,11 @@ impl Render for EditPage {
             source_tile(id, t, art, card_w, compact)
         };
 
+        let now = label::Zoned::now();
+        let history = self.history.read(cx);
+        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
+        let files: Vec<_> = history.iter().map(|e| e.file.clone()).collect();
+
         let col = div()
             .flex()
             .flex_col()
@@ -195,7 +232,8 @@ impl Render for EditPage {
                             .flex_wrap()
                             .gap(px(flow_sp))
                             .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage").on_click(|_, _, cx| open::open_dialog(cx)))
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo")),
+                            // The same dialog: the original only lists recordings first in it.
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo").on_click(|_, _, cx| open::open_dialog(cx))),
                     ),
             )
             .child(
@@ -206,15 +244,20 @@ impl Render for EditPage {
                     .child(section_label("Share"))
                     .child(div().id("editShareGrid").flex().flex_wrap().gap(px(flow_sp)).children(share)),
             )
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "editRecentGrid",
                 "Recent",
                 "Recent captures",
                 "Your captures will show up here.",
-                &[],
+                &recent,
                 w,
                 page_h - 2. * col_y - self.strip_top[0],
                 lh,
+                // A still lands in the editor, a recording where the router sends it.
+                move |item, window, cx| match item {
+                    Some(i) => open::open_path(files[i].clone(), cx),
+                    None => show("History")(&ClickEvent::default(), window, cx),
+                },
             ));
 
         div()

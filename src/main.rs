@@ -262,6 +262,8 @@ impl Render for Unisic {
         }
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
+        let dialog = unisic_shell::dialogs::overlay(window, cx);
+        let modal = dialog.is_some();
         div()
             .id("unisic")
             .track_focus(&self.focus)
@@ -275,16 +277,24 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
-            // The open router: a dropped file, or Ctrl+V that no text field took.
-            .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), cx))
-            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
-                    page_edit::open::paste(cx);
-                }
-                // A dev build's smoke test, from any page.
-                if e.keystroke.key == "f8" && page_settings::dev::BUILD {
-                    page_settings::dev::run_smoke_test(cx);
-                }
+            // The open router: files dragged over and dropped, or Ctrl+V that no text field
+            // took. Off while a dialog owns the window: the editor would open behind it.
+            .when(!modal, |d| {
+                d.on_drag_move(|e: &gpui::DragMoveEvent<gpui::ExternalPaths>, _, cx| {
+                    let verdict = page_edit::open::verdict(e.drag(cx).paths());
+                    page_edit::open::drag_over(verdict, cx)
+                })
+                // gpui hands over local files only, so there is never a remote url to report.
+                .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
+                .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
+                        page_edit::open::paste(cx);
+                    }
+                    // A dev build's smoke test, from any page.
+                    if e.keystroke.key == "f8" && page_settings::dev::BUILD {
+                        page_settings::dev::run_smoke_test(cx);
+                    }
+                })
             })
             .relative()
             .size_full()
@@ -313,6 +323,7 @@ impl Render for Unisic {
                             .child(self.page_view.clone()),
                     ),
             )
+            .children(page_edit::open::drop_overlay(cx).filter(|_| !modal))
             .children(unisic_kit::feedback::toast_layer(window, cx))
             .when(resizable, |d| {
                 d.children(
@@ -329,7 +340,7 @@ impl Render for Unisic {
                     .map(resize_zone),
                 )
             })
-            .children(unisic_shell::dialogs::overlay(window, cx))
+            .children(dialog)
     }
 }
 
@@ -567,6 +578,8 @@ fn run_action(action: Action, cx: &mut App) {
                 page_capture::headless(action, history, cx);
             }
         }
+        // One dialog for both: what the file is decides where it opens.
+        Action::EditImage | Action::TrimVideo => page_edit::open::open_dialog(cx),
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(cx),

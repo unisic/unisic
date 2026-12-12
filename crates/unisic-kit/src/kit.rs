@@ -11,8 +11,8 @@ pub use crate::{
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Rgba, Role, SharedString, Stateful, Svg, TextRun,
-    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, RenderImage, Rgba, Role, SharedString, Stateful, Svg, TextRun,
+    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, rgb, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
 
@@ -370,10 +370,25 @@ pub fn tool_chip(
     active: bool,
     enabled: bool,
 ) -> Animated<Stateful<Div>> {
-    let label = label.into();
+    chip_of(icon_name.into(), icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })), label.into(), active, enabled)
+}
+
+/// ToolChip with a glyph for its face instead of an icon: a letter ("B") or an emoji,
+/// at 17 px. An empty `label` shows no tip.
+pub fn glyph_chip(id: impl Into<ElementId>, glyph: impl Into<SharedString>, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
+    let face = txt(FONT_L).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })).child(glyph.into());
+    chip_of(id.into(), face, label.into(), active, true)
+}
+
+/// ToolChip with a picture for its face, 24 px: a sticker. An empty `label` shows no tip.
+pub fn picture_chip(id: impl Into<ElementId>, picture: Arc<RenderImage>, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
+    chip_of(id.into(), img(picture).size(px(24.)), label.into(), active, true)
+}
+
+fn chip_of(id: ElementId, face: impl IntoElement, label: SharedString, active: bool, enabled: bool) -> Animated<Stateful<Div>> {
     let tip = label.clone();
     let chip = div()
-        .id(icon_name)
+        .id(id.clone())
         .role(Role::Button)
         .aria_label(label)
         .aria_toggled(toggled(active))
@@ -384,11 +399,11 @@ pub fn tool_chip(
         .justify_center()
         .rounded(px(RADIUS_M))
         .when(enabled, |d| d.cursor_pointer())
-        .child(icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })));
+        .child(face);
     let chip = if enabled { chip } else { disabled(chip, 0.35) };
-    chip.fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+    chip.fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
         let h = if enabled { h } else { 0. };
-        d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0., |d| d.child(hover_tip(tip, h)))
+        d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h)))
     })
     .pressed(if enabled { 0.1 } else { 0. })
 }
@@ -396,12 +411,17 @@ pub fn tool_chip(
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border
 /// included, without moving its neighbours. That is selection state, not hover.
 pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Animated<Stateful<Div>> {
+    color_dot_sized(id, color, active, 26.)
+}
+
+/// ColorDot at another size (ToolPropsBar's pill has 24 px stroke dots).
+pub fn color_dot_sized(id: impl Into<ElementId>, color: u32, active: bool, dot: f32) -> Animated<Stateful<Div>> {
     let id = id.into();
     div()
         .id(id.clone())
         .relative()
         .flex_none()
-        .size(px(26.))
+        .size(px(dot))
         .cursor_pointer()
         .role(Role::Button)
         .aria_label(format!("#{color:06x}"))
@@ -409,12 +429,12 @@ pub fn color_dot(id: impl Into<ElementId>, color: u32, active: bool) -> Animated
         .fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
             // Border colour fades; the scale eases OutBack; the border width snaps.
             let scale = 1. + 0.12 * eased_toward(active, t, OUT_BACK);
-            let size = 26. * scale;
+            let size = dot * scale;
             d.child(
                 div()
                     .absolute()
-                    .left(px((26. - size) / 2.))
-                    .top(px((26. - size) / 2.))
+                    .left(px((dot - size) / 2.))
+                    .top(px((dot - size) / 2.))
                     .size(px(size))
                     .rounded_full()
                     .bg(rgb(color))
@@ -1342,6 +1362,24 @@ pub fn recent_strip(
     available: f32,
     lh: f32,
 ) -> Stateful<Div> {
+    recent_strip_on(id, title, list_name, empty, items, width, available, lh, |_, _, _| {})
+}
+
+/// `recent_strip` whose tiles and link do something: `open(Some(i))` for a click on item
+/// `i`, `open(None)` for "Open History".
+pub fn recent_strip_on(
+    id: impl Into<ElementId>,
+    title: &str,
+    list_name: &'static str,
+    empty: &'static str,
+    items: &[Recent],
+    width: f32,
+    available: f32,
+    lh: f32,
+    open: impl Fn(Option<usize>, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let open = Rc::new(open);
+    let (open_item, open_history) = (open.clone(), open);
     let spacing = 14.;
     // The GridView is one gap wider: a cell is the tile plus the gap after it.
     let view_w = width + spacing;
@@ -1362,12 +1400,13 @@ pub fn recent_strip(
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(name.join(", "))
-                .when_some(it.file.clone(), |d, file| {
-                    d.on_click(move |_, _, cx| {
-                        if let Some(open) = cx.try_global::<RecentOpen>().map(|o| o.0) {
-                            open(&file, cx);
-                        }
-                    })
+                .on_click({
+                    // The app's opener when it has named one, else the page's own.
+                    let (open, file) = (open_item.clone(), it.file.clone());
+                    move |_, window, cx| match (cx.try_global::<RecentOpen>().map(|o| o.0), &file) {
+                        (Some(global), Some(file)) => global(file, cx),
+                        _ => open(Some(i), window, cx),
+                    }
                 })
                 .child(
                     div()
@@ -1435,7 +1474,7 @@ pub fn recent_strip(
                 .items_center()
                 .justify_between()
                 .child(section_label(title))
-                .child(link("openHistory", "Open History")),
+                .child(link("openHistory", "Open History").on_click(move |_, window, cx| open_history(None, window, cx))),
         )
         .child(
             div()

@@ -79,6 +79,9 @@ crates/unisic-history   history list + thumbnails, no gpui dependency
 crates/unisic-log       the activity log: last lines of the run, redacted, and their file; no gpui
 crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
                         one `dispatch` that tiles, tray, hotkeys and a second launch share
+crates/unisic-tools     the tool catalogue and the options bar the overlay and the editor share
+crates/unisic-ocr       text recognition (ort, loading ONNX Runtime at run time), what to
+                        redact (fancy-regex), QR codes (rxing); no gpui dependency
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
 ```
@@ -103,7 +106,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); every hotkey starts unassigned, since the original's default chords are its own; export/import (also `--export-settings`, `--import-settings`); the watermark rows show a live preview of the stamp (text or logo, five patterns), though captures and recordings are not stamped yet; the capture overlay, capture card, clip indicator and watermark previews are drawn from the settings (the card's buttons are hidden by a click and reordered by a drag); the file name template offers its variables as chips while it has the keyboard; the question mark opens each row's explanation; a colour popup behind "More colors"; rows the original hides are hidden; a click on the version opens the release notes (this version's section of `CHANGELOG.md`, in English or Polish); the activity log keeps the last 500 lines of the run with secrets and the home folder taken out, writes them to `<data>/logs/unisic.log` (the two runs before stay as `.1` and `.2`) and has a viewer with a filter, though it does not report how the previous run ended. Many features the settings steer are not ported, so their controls are disabled or absent: the update check, sound preview and custom sounds, the instant replay status row's buttons, the Statistics and Background removal groups. A dev build has the Developer pane: what the compositor offers, a smoke test (also F8) of the checks that need no screen or network (settings round trip, file name template, themes, activity log, diagnostics), and the original's list of single actions, where a button whose path is not in this build is disabled |
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples, keystroke badge and countdown, all read from the settings file like every recording option (the command line starts from the defaults and takes flags); recordings in the history; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); the `videoEncoder` setting (NVENC, VAAPI, AV1 NVENC for WebM, each probed by a real encode and falling back to software; AMF and Quick Sync for the replay ring); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list; the watermark (the Settings preview's own drawing, blended into every frame), the whole session kept as one file, the on-screen pill and the corner dot (layer-shell surfaces); game detection on Linux (Steam, Proton outside Steam, cloud clients and their app windows, GameMode) that names clips and sessions, fills Recently played, starts the ring while a game runs and picks the game's window as its source. Not there: game detection on Windows, game pictures other than Steam's own art on disk (Heroic, Lutris, the desktop icon, SteamGridDB, Wikipedia: no network request is made for a game), the pill on GNOME (the original's X11 helper), sound in the trim preview, a recording's capture card |
 | Clips (instant replay) | yes | start, stop and save from the Clips and Record pages, the tray told what runs, clips listed from the history; a recording opened from History, a drop or Open lands in the trim window. The rest is in the Recording row's "Not there" |
-| Editor, OCR, QR, background removal | yes | page only |
+| Editor | yes | the editor window: four layouts, every tool with its options, style presets, crop, turn, resize, insert, shape list, zoom and pan, save in PNG/JPEG/WebP/GIF, copy, upload to the default server, print through `lp`. Text recognition: Copy text, the text selection mode (copy, highlight, redact), Auto-redact with its review list, the highlighter's Text mode. Stickers: Twemoji library with search and skin tones, quick row. Differences: style presets, recent colours, quick stickers and skin tone last for the run only; Save as GIF is greyed out without ffmpeg as in the original although this build would not need it; the window opens on the primary display, not the one under the pointer; no print dialog |
+| OCR | Tesseract or PaddleOCR | PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time from the system (`libonnxruntime.so.1`); without it the editor says so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
+| Background removal | yes | no |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload), `--upload <file>`, "Upload a file…", "Upload clipboard" (file, image or text), the watched folder and a QR code of the copied text, every transfer through the `curl` program; the upload settings are read from the settings file; not yet called after a capture or from History (`page_servers::sources::upload_path` is the entry point); the "upload format" re-encode is missing, a copied image gets no History entry, the QR code opens in a plain window, not the preview window; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
 | Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run). Without either, the desktop shortcut stores: COSMIC and labwc files, gsettings for GNOME and Cinnamon, xfconf for Xfce, pasted commands elsewhere (the gsettings and xfconf calls are pinned by tests, never run on a real desktop). Entries carry `unisic-gpui`, so the C++ app's stay untouched; the C++ app, matching on `unisic`, removes ours when it installs its own. No X11 or Windows grabs. The original's default chords are in the code but never registered by themselves: the C++ app owns them on a shared desktop. Bindings live in `hotkeys.json` |
@@ -178,10 +183,16 @@ test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scr
 capture by itself), `UNISIC_GPUI_EDITOR=<file>|WxH` (only an editor window, on a file or
 on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay's strokes
 in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
-`layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
+`layout`, `save`, `saveas`, `copy`, `paste`, `pastetext`, `colors`, `hsv`, `alpha`, `key`,
+`menu`, `quick`, `library`, `ocr`, `copytext`, `redact`, `review`, `upload`, `settle`, `wait`,
+`close`, `back` and `state <file>`; the full
 grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
 (quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
-files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+files on the main window), `UNISIC_GPUI_DRAG="<path>:<path>"` (holds them over it without
+dropping) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+`UNISIC_GPUI_MODELS=<folder>` (where the OCR models are, for a run from the build folder:
+`crates/unisic-ocr/models`) and `ORT_DYLIB_PATH=<file>` (the ONNX Runtime library to load; a
+missing file shows what the editor does without one),
 `UNISIC_GPUI_OPTIONS="key=value;..."` (the
 after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region`, ...),
 `UNISIC_GPUI_SHOOT=fullscreen|window|region|last|monitor` (take that shot at start),
@@ -225,3 +236,9 @@ activity log in memory only, with no file under `<data>/logs`.
 ## License
 
 GPLv3, as Unisic.
+
+The sticker art in `crates/page-edit/assets/stickers` is Twemoji, CC BY 4.0 (its licence
+and the Unicode data's are beside it); `resvg` draws it, `flate2` unpacks it and
+`serde_json` reads its catalogue, all three already in the build. The OCR models in
+`crates/unisic-ocr/models` are PaddleOCR's PP-OCRv6 tiny, Apache-2.0, converted to ONNX by
+RapidOCR (see `NOTICE` there).

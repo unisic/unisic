@@ -1,0 +1,238 @@
+// Windows: GDI BitBlt, after unisic/src/capture/KWinScreenShot2_win.cpp and its
+// "active window" rule in CaptureTarget_win.h. Every rect is in physical pixels, the
+// space BitBlt reads from, because the capturing thread is per-monitor DPI aware.
+
+use crate::{CaptureError, Image, Target};
+use std::{
+    ffi::c_void,
+    io,
+    mem::size_of,
+    path::PathBuf,
+    ptr::{null, null_mut},
+};
+use windows_sys::{
+    Win32::{
+        Foundation::{GetLastError, HWND, LPARAM, RECT},
+        Graphics::{
+            Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
+            Gdi::{
+                BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC,
+                DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW, HDC,
+                HMONITOR, IntersectRect, IsRectEmpty, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW,
+                MonitorFromRect, ReleaseDC, SRCCOPY, SelectObject,
+            },
+        },
+        System::Threading::GetCurrentProcessId,
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+            WindowsAndMessaging::{
+                EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
+                GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+                IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+                WS_EX_TOOLWINDOW,
+            },
+        },
+    },
+    core::BOOL,
+};
+
+/// Only KWin needs a desktop file.
+pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
+    Ok(None)
+}
+
+pub fn capture(target: &Target) -> Result<Image, CaptureError> {
+    let _dpi = DpiAware::enter();
+    let area = match target {
+        Target::FullScreen => Ok(virtual_screen()),
+        Target::Screen(name) => monitor_rect(name),
+        Target::ActiveWindow => active_window_rect(),
+    };
+    area.and_then(grab).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
+}
+
+/// Per-monitor DPI awareness (v2) for this thread, put back on drop. An unaware thread
+/// sees scaled-down metrics, so a grab would miss part of a scaled monitor.
+struct DpiAware(DPI_AWARENESS_CONTEXT);
+
+impl DpiAware {
+    fn enter() -> Self {
+        DpiAware(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
+    }
+}
+
+impl Drop for DpiAware {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { SetThreadDpiAwarenessContext(self.0) };
+        }
+    }
+}
+
+fn virtual_screen() -> RECT {
+    unsafe {
+        let (left, top) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+        RECT {
+            left,
+            top,
+            right: left + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            bottom: top + GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        }
+    }
+}
+
+/// The monitor whose GDI device name is `name`.
+fn monitor_rect(name: &str) -> Result<RECT, String> {
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(found as *mut Vec<(String, RECT)>) };
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) } != 0 {
+            let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+            found.push((String::from_utf16_lossy(&info.szDevice[..len]), info.monitorInfo.rcMonitor));
+        }
+        1
+    }
+    let mut monitors: Vec<(String, RECT)> = Vec::new();
+    unsafe { EnumDisplayMonitors(null_mut(), null(), Some(each), &raw mut monitors as LPARAM) };
+    if let Some((_, rect)) = monitors.iter().find(|(device, _)| device == name) {
+        return Ok(*rect);
+    }
+    let names: Vec<_> = monitors.iter().map(|(device, _)| device.as_str()).collect();
+    Err(format!("no monitor named {name}; there are {}", names.join(", ")))
+}
+
+fn active_window_rect() -> Result<RECT, String> {
+    let window = capture_target().ok_or("no active window")?;
+    let mut frame = RECT::default();
+    unsafe {
+        // The extended frame bounds leave out the invisible resize border that
+        // GetWindowRect counts on Windows 10 and 11.
+        let size = size_of::<RECT>() as u32;
+        if DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut frame).cast(), size) < 0
+            && GetWindowRect(window, &mut frame) == 0
+        {
+            return Err("could not read the active window's frame".into());
+        }
+        // A maximised window reaches past its monitor; keep the part on screen.
+        let mut visible = RECT::default();
+        if IntersectRect(&mut visible, &frame, &virtual_screen()) == 0 {
+            return Err("active window is off screen".into());
+        }
+        Ok(visible)
+    }
+}
+
+/// The foreground window, unless that is the desktop, the taskbar (where a tray-menu
+/// pick leaves the focus) or ours; then the topmost real window. EnumWindows walks top
+/// to bottom and, unlike a GetWindow loop, survives the z-order changing.
+fn capture_target() -> Option<HWND> {
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if !foreground.is_null() && !is_shell_or_own(foreground) {
+            return Some(foreground);
+        }
+        let mut top: HWND = null_mut();
+        EnumWindows(Some(pick_top), &raw mut top as LPARAM);
+        (!top.is_null()).then_some(top)
+    }
+}
+
+fn is_shell_or_own(window: HWND) -> bool {
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        if pid == GetCurrentProcessId() || window == GetShellWindow() {
+            return true;
+        }
+        let mut class = [0u16; 32];
+        let len = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..len]);
+        matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW")
+    }
+}
+
+/// Stops at a window a user would call one: shown, not minimised, not a tool window or
+/// an owned popup, not cloaked (a suspended UWP app or one on another virtual desktop
+/// stays "visible" to Win32), and on a screen (not a helper parked at -32000).
+unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
+    unsafe {
+        if IsWindowVisible(window) == 0
+            || IsIconic(window) != 0
+            || !GetWindow(window, GW_OWNER).is_null()
+            || is_shell_or_own(window)
+            || GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
+        {
+            return 1;
+        }
+        let mut cloaked = 0u32;
+        let size = size_of::<u32>() as u32;
+        if DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast::<c_void>(), size) >= 0
+            && cloaked != 0
+        {
+            return 1;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(window, &mut rect) == 0
+            || IsRectEmpty(&rect) != 0
+            || MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_null()
+        {
+            return 1;
+        }
+        *(out as *mut HWND) = window;
+        0
+    }
+}
+
+/// One BitBlt of a rect of the desktop. CAPTUREBLT takes in layered windows (tooltips,
+/// translucent popups) that a plain SRCCOPY skips.
+fn grab(area: RECT) -> Result<Image, String> {
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    if w <= 0 || h <= 0 {
+        return Err("empty capture area".into());
+    }
+    let mut raw = vec![0u8; w as usize * h as usize * 4];
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down rows, the order Image uses
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (rows, error) = unsafe {
+        let screen = GetDC(null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let mut rows = 0;
+        if !screen.is_null() && !memory.is_null() && !bitmap.is_null() {
+            let old = SelectObject(memory, bitmap);
+            let blitted = BitBlt(memory, 0, 0, w, h, screen, area.left, area.top, SRCCOPY | CAPTUREBLT) != 0;
+            // GetDIBits wants the bitmap out of any DC.
+            SelectObject(memory, old);
+            if blitted {
+                rows = GetDIBits(memory, bitmap, 0, h as u32, raw.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS);
+            }
+        }
+        let error = GetLastError(); // before the cleanup calls reset it
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !memory.is_null() {
+            DeleteDC(memory);
+        }
+        if !screen.is_null() {
+            ReleaseDC(null_mut(), screen);
+        }
+        (rows, error)
+    };
+    if rows != h {
+        return Err(format!("GDI screen grab failed (error {error})"));
+    }
+    // GDI leaves the fourth byte undefined; the desktop is opaque.
+    crate::pixels::pack(raw, w as u32, h as u32, w as usize * 4, true, false, false)
+}

@@ -1,6 +1,6 @@
 //! drawAnnot's paint rules on tiny-skia, in image pixels at DPR 1.
 
-use crate::{Color, Item, Point, Shape, arrow_parts, step_radius};
+use crate::{Color, Item, Point, Shape, arrow_parts, step_leader, step_radius};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 use resvg::usvg;
 use std::sync::{Arc, OnceLock};
@@ -41,12 +41,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
                 stroke(pixmap, polyline(&[a, b]), &paint, &flat, at);
             }
             if let Some(head) = head {
-                let mut path = PathBuilder::new();
-                path.move_to(head[0][0], head[0][1]);
-                path.line_to(head[1][0], head[1][1]);
-                path.line_to(head[2][0], head[2][1]);
-                path.close();
-                fill(pixmap, path.finish(), &paint, at);
+                fill(pixmap, polygon(&head), &paint, at);
             }
         }
         Shape::Rect(a, b) | Shape::Ellipse(a, b) => {
@@ -58,8 +53,11 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             };
             stroke(pixmap, path, &paint, &round, at);
         }
-        Shape::Step(c, n) => {
+        Shape::Step { at: c, n, source } => {
             let r = step_radius();
+            if let Some(leader) = source.and_then(|s| step_leader(*c, s, r)) {
+                fill(pixmap, polygon(&leader), &paint, at);
+            }
             let circle = PathBuilder::from_circle(c[0], c[1], r);
             fill(pixmap, circle.clone(), &paint, at);
             stroke(pixmap, circle, &self::paint([255, 255, 255, 230]), &Stroke { width: 2., ..Default::default() }, at);
@@ -104,6 +102,16 @@ fn polyline(points: &[Point]) -> Option<sk::Path> {
     for p in &points[1..] {
         path.line_to(p[0], p[1]);
     }
+    path.finish()
+}
+
+fn polygon(points: &[Point]) -> Option<sk::Path> {
+    let mut path = PathBuilder::new();
+    path.move_to(points[0][0], points[0][1]);
+    for p in &points[1..] {
+        path.line_to(p[0], p[1]);
+    }
+    path.close();
     path.finish()
 }
 
@@ -287,6 +295,18 @@ mod tests {
             (x as f32 - 60.).hypot(y as f32 - 60.) < r - 3. && p[1] > 200
         });
         assert!(digit.count() > 20, "no white digit inside the marker");
+    }
+
+    #[test]
+    fn dragged_step_marker_has_a_leader_to_its_source() {
+        let step = |source| item(Shape::Step { at: [80., 60.], n: 1, source }, 2.);
+        let img = drawn(&[step(Some([10., 60.]))], [0., 0.]);
+        assert_eq!(px(&img, 22, 60), DEFAULT_COLOR, "the tip reaches the source");
+        assert_eq!(px(&img, 50, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 14, 64), [255; 4], "and tapers towards it");
+        assert_eq!(px(&img, 55, 64), DEFAULT_COLOR);
+        assert_eq!(px(&img, 6, 60), [255; 4]);
+        assert_eq!(drawn(&[step(None)], [0., 0.]), drawn(&[step(Some([82., 61.]))], [0., 0.]), "no leader under the circle");
     }
 
     #[test]

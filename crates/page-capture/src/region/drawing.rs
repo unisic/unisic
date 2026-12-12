@@ -101,14 +101,11 @@ impl Session {
             Tool::Arrow => Shape::Arrow(p, p),
             Tool::Rect => Shape::Rect(p, p),
             Tool::Ellipse => Shape::Ellipse(p, p),
-            Tool::Step => {
-                screen.marks.add_step(p, color);
-                self.drawing.rev += 1;
-                return true;
-            }
+            Tool::Step => Shape::Step { at: p, n: screen.marks.next_step(), source: Some(p) },
             _ => return true,
         };
-        self.drawing.current = Some((index, Item { shape, color, width: self.drawing.width }));
+        let width = if tool == Tool::Step { 2. } else { self.drawing.width };
+        self.drawing.current = Some((index, Item { shape, color, width }));
         self.drawing.rev += 1;
         true
     }

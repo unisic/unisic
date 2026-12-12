@@ -16,6 +16,8 @@ pub const DEFAULT_WIDTH: f32 = 4.;
 pub const HIGHLIGHT_COLOR: Color = [255, 234, 112, 255];
 /// m_stepSize; a marker's radius is max(14, 0.9 * size).
 pub const STEP_SIZE: f32 = 22.;
+/// A step marker released closer than this to its press is a click.
+pub const STEP_DRAG: f32 = 4.;
 /// Undo depth (pushUndo).
 const HISTORY: usize = 100;
 
@@ -29,8 +31,9 @@ pub enum Shape {
     Arrow(Point, Point),
     Rect(Point, Point),
     Ellipse(Point, Point),
-    /// Centre and number.
-    Step(Point, u32),
+    /// A numbered circle at `at`. Dragged away from where it was pressed, it keeps a
+    /// leader back to that `source` point.
+    Step { at: Point, n: u32, source: Option<Point> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +55,7 @@ impl Item {
                 }
             }
             Shape::Line(_, b) | Shape::Arrow(_, b) | Shape::Rect(_, b) | Shape::Ellipse(_, b) => *b = p,
-            Shape::Step(..) => {}
+            Shape::Step { at, .. } => *at = p,
         }
     }
 
@@ -61,6 +64,13 @@ impl Item {
         match &mut self.shape {
             Shape::Pen(points) | Shape::Highlight(points) if points.last() != Some(&p) => points.push(p),
             _ => self.drag_to(p),
+        }
+        // A click that slipped is still a click: the marker sits on its point, no leader.
+        if let Shape::Step { at, source, .. } = &mut self.shape
+            && let Some(s) = *source
+            && dist(*at, s) < STEP_DRAG
+        {
+            (*at, *source) = (s, None);
         }
     }
 
@@ -93,20 +103,27 @@ impl Annotations {
     }
 
     /// Adds a finished item unless it is tiny; says whether it was added.
-    pub fn add(&mut self, item: Item) -> bool {
+    pub fn add(&mut self, mut item: Item) -> bool {
         if item.is_tiny() {
             return false;
         }
         self.push_undo();
+        if let Shape::Step { n, .. } = &mut item.shape {
+            self.steps += 1;
+            *n = self.steps;
+        }
         self.items.push(item);
         true
     }
 
-    /// Places the next numbered step marker.
+    /// The number the next step marker gets, for the one being dragged out.
+    pub fn next_step(&self) -> u32 {
+        self.steps + 1
+    }
+
+    /// Places the next numbered step marker, without a leader.
     pub fn add_step(&mut self, at: Point, color: Color) {
-        self.push_undo();
-        self.steps += 1;
-        self.items.push(Item { shape: Shape::Step(at, self.steps), color, width: 2. });
+        self.add(Item { shape: Shape::Step { at, n: 0, source: None }, color, width: 2. });
     }
 
     pub fn undo(&mut self) -> bool {
@@ -142,6 +159,20 @@ impl Annotations {
 
 pub fn step_radius() -> f32 {
     (STEP_SIZE * 0.9).max(14.)
+}
+
+/// The leader of a marker pulled away from `source`: a wedge from two points on the
+/// circle's edge to its tip on the source. None while the source is under the circle.
+pub fn step_leader(at: Point, source: Point, r: f32) -> Option<[Point; 3]> {
+    let len = dist(at, source);
+    if len <= r {
+        return None;
+    }
+    let d = [(source[0] - at[0]) / len, (source[1] - at[1]) / len];
+    let half = r * 0.35;
+    let along = (r * r - half * half).sqrt();
+    let base = |s: f32| [at[0] + d[0] * along - d[1] * half * s, at[1] + d[1] * along + d[0] * half * s];
+    Some([source, base(1.), base(-1.)])
 }
 
 pub fn arrow_head_len(width: f32) -> f32 {
@@ -186,14 +217,44 @@ mod tests {
         a.add_step([20., 10.], DEFAULT_COLOR);
         assert!(a.undo());
         a.add_step([30., 10.], DEFAULT_COLOR);
-        assert_eq!(a.items()[1].shape, Shape::Step([30., 10.], 2));
+        assert_eq!(a.items()[1].shape, Shape::Step { at: [30., 10.], n: 2, source: None });
         assert!(!a.can_redo(), "a new item drops the redo stack");
         assert!(a.undo() && a.undo());
         assert!(a.is_empty() && !a.undo());
         assert!(a.redo());
         assert_eq!(a.items().len(), 1);
         a.add_step([0., 0.], DEFAULT_COLOR);
-        assert_eq!(a.items()[1].shape, Shape::Step([0., 0.], 2));
+        assert_eq!(a.items()[1].shape, Shape::Step { at: [0., 0.], n: 2, source: None });
+    }
+
+    fn step(press: Point, release: Point) -> Item {
+        let mut s = Item { shape: Shape::Step { at: press, n: 0, source: Some(press) }, color: DEFAULT_COLOR, width: 2. };
+        s.drag_to([press[0] + 50., press[1]]);
+        s.release_at(release);
+        s
+    }
+
+    #[test]
+    fn dragged_step_keeps_its_source_and_a_click_does_not() {
+        let mut a = Annotations::default();
+        a.add(step([10., 10.], [12., 12.]));
+        a.add(step([10., 10.], [90., 40.]));
+        assert_eq!(a.items()[0].shape, Shape::Step { at: [10., 10.], n: 1, source: None });
+        assert_eq!(a.items()[1].shape, Shape::Step { at: [90., 40.], n: 2, source: Some([10., 10.]) });
+        assert!(a.undo());
+        assert_eq!(a.next_step(), 2);
+    }
+
+    #[test]
+    fn leader_runs_from_the_circle_edge_to_the_source() {
+        let r = step_radius();
+        assert!(step_leader([50., 50.], [49. + r, 50.], r).is_none());
+        let [tip, l, rt] = step_leader([50., 50.], [150., 50.], r).unwrap();
+        assert_eq!(tip, [150., 50.]);
+        for b in [l, rt] {
+            assert!((dist(b, [50., 50.]) - r).abs() < 1e-3 && b[0] > 50.);
+        }
+        assert!((l[1] + rt[1] - 100.).abs() < 1e-4 && (l[1] - rt[1]).abs() > 10.);
     }
 
     #[test]

@@ -7,7 +7,8 @@
 //! UNISIC_GPUI_REGION_DRAW="rect #ff0000 4 10,10 200,120; pen 5,5 40,30; step 60,60; arrow"
 //! draws after the scripted selection and before its confirm: per entry a tool id, an
 //! optional colour and width, then points in the overlay's logical pixels. An entry with
-//! no points only picks the tool.
+//! no points only picks the tool. `step` clicks a marker at each point; `step drag` presses
+//! on the first point and pulls the marker through the rest.
 //!
 //! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
 
@@ -48,6 +49,8 @@ pub(super) struct Stroke {
     pub color: Option<[u8; 4]>,
     pub width: Option<f32>,
     pub points: Vec<(f64, f64)>,
+    /// `drag`: one drag through the points, for a tool that otherwise clicks each.
+    pub drag: bool,
 }
 
 pub(super) fn parse_draw(spec: &str) -> Result<Vec<Stroke>, String> {
@@ -62,9 +65,11 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
         .find(|s| s.id == id)
         .map(|s| s.tool)
         .ok_or_else(|| format!("no tool {id:?}"))?;
-    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new() };
+    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false };
     for w in words {
-        if let Some(hex) = w.strip_prefix('#') {
+        if w == "drag" {
+            stroke.drag = true;
+        } else if let Some(hex) = w.strip_prefix('#') {
             let v = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6).ok_or_else(|| format!("bad colour {w:?}"))?;
             stroke.color = Some([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]);
         } else if let Some((x, y)) = w.split_once(',') {
@@ -95,8 +100,11 @@ impl Session {
             self.drawing.width = stroke.width.unwrap_or(self.drawing.width);
             let points: Vec<_> = stroke.points.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
             // A step marker per point; any other tool drags from the first point through the rest.
-            if stroke.tool == Tool::Step {
-                points.iter().for_each(|&p| _ = self.draw_press(index, p));
+            if stroke.tool == Tool::Step && !stroke.drag {
+                for &p in &points {
+                    self.draw_press(index, p);
+                    self.draw_release(p);
+                }
             } else if let [first, rest @ ..] = &points[..] {
                 self.draw_press(index, *first);
                 rest.iter().for_each(|&p| _ = self.draw_move(p, true));
@@ -124,9 +132,10 @@ mod tests {
     fn draw_spec() {
         let s = parse_draw("rect #ff0000 4 10,10 200,120; step 60.5,60 ; arrow").unwrap();
         assert_eq!(s.len(), 3);
-        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)] });
+        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false });
         assert_eq!(s[1].points, [(60.5, 60.)]);
         assert_eq!(s[2].tool, Tool::Arrow);
+        assert!(parse_draw("step drag 5,5 60,40").unwrap()[0].drag);
         assert!(parse_draw("blob 1,1").is_err());
         assert!(parse_draw("pen #ff00 1,1").is_err());
         assert!(parse_draw("pen 1,x").is_err());

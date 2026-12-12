@@ -31,6 +31,25 @@ pub fn upload_hook(_capture: &Capture, _cx: &mut gpui::App) {}
 /// from the card's Edit button. Open `capture` in the editor here.
 pub fn open_in_editor_hook(_capture: &Capture, _cx: &mut gpui::App) {}
 
+/// A HOOK for a capture already on disk (History, the card): None until its session
+/// ports the feature, and the controls that need it are drawn disabled until then.
+pub type FileHook = Option<fn(&Path, &mut gpui::App)>;
+
+/// HOOK, uploads session: upload this file (History's Upload, App.uploadFromHistory).
+pub const UPLOAD_FILE: FileHook = None;
+/// HOOK, uploads session: show the QR code of an upload's link (App.showQr).
+pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
+/// HOOK, editor session: open this image in the editor, saving over it (App.editFromHistory).
+pub const EDIT_FILE: FileHook = None;
+/// HOOK, recording session: open the trim window on this recording (App.openTrimRecording).
+pub const TRIM_FILE: FileHook = None;
+/// HOOK: pin this image as a floating preview (App.previewFromHistory).
+pub const PREVIEW_FILE: FileHook = None;
+/// HOOK: copy the text found in this image (App.ocrFile).
+pub const OCR_FILE: FileHook = None;
+/// HOOK: print this image (App.printFromHistory).
+pub const PRINT_FILE: FileHook = None;
+
 fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>), String> {
     let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &Zoned::now())
         .map_err(|e| format!("Could not save the capture: {e}"))?;
@@ -39,7 +58,7 @@ fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>)
 }
 
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
-pub(crate) fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
+pub fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
     let png = save::encode(image, "png", 100).map_err(|e| format!("Could not copy the capture: {e}"))?.bytes;
     match clipboard::copy_image(png.clone()) {
         Ok(_) => Ok(None),
@@ -48,7 +67,7 @@ pub(crate) fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// The other half of `copy_step`, on the UI thread.
-pub(crate) fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
+pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     if let Some(png) = png {
         // No backend of ours here (Windows, macOS, X11): the platform clipboard.
         cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));

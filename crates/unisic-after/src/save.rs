@@ -46,13 +46,53 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
             Ok(()) => return Ok(Encoded { bytes, ext: "webp", note }),
             Err(_) => note = Some("WEBP could not hold this image. Saved as PNG".into()),
         },
-        // A still GIF went through ffmpeg in the original; here it is always the fallback.
-        "gif" => note = Some("GIF is not supported yet. Saved as PNG".into()),
+        // Nothing here writes GIF; ffmpeg does, when it is installed.
+        "gif" => match still_gif(image, quality) {
+            Some(bytes) => return Ok(Encoded { bytes, ext: "gif", note }),
+            None => note = Some("GIF needs ffmpeg. Saved as PNG".into()),
+        },
         _ => {}
     }
     bytes.clear();
     codecs::png::PngEncoder::new(&mut bytes).write_image(image, w, h, ExtendedColorType::Rgba8).map_err(io::Error::other)?;
     Ok(Encoded { bytes, ext: "png", note })
+}
+
+/// Whether an ffmpeg is on PATH, which a still GIF needs.
+pub fn ffmpeg_available() -> bool {
+    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(name).is_file()))
+}
+
+/// FfmpegUtil::encodeStillGif: PNG on ffmpeg's stdin, GIF back on its stdout, so no
+/// temp file is left behind. A GIF has no quality scale: the setting buys palette
+/// entries, and only the full palette pays for error diffusion, which LZW packs badly.
+fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let (w, h) = image.dimensions();
+    let mut png = Vec::new();
+    codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
+    let (colors, dither) = match quality.clamp(1, 100) {
+        ..40 => (64, "none"),
+        40..75 => (128, "bayer:bayer_scale=5"),
+        _ => (256, "sierra2_4a"),
+    };
+    // alpha_threshold keeps GIF's one transparent entry; without it transparency turns black.
+    let graph = format!("split[a][b];[a]palettegen=max_colors={colors}[p];[b][p]paletteuse=dither={dither}:alpha_threshold=128");
+    let mut ffmpeg = Command::new("ffmpeg")
+        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-", "-vf", &graph])
+        .args(["-frames:v", "1", "-f", "gif", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // Fed from a thread: ffmpeg may fill its stdout pipe before it has read all of stdin.
+    let mut stdin = ffmpeg.stdin.take()?;
+    let feed = std::thread::spawn(move || stdin.write_all(&png));
+    let out = ffmpeg.wait_with_output().ok()?;
+    let fed = feed.join().ok()?.is_ok();
+    (fed && out.status.success() && out.stdout.starts_with(b"GIF8")).then_some(out.stdout)
 }
 
 /// saveImageAuto: into the save folder (`default_folder` when the options name none)
@@ -62,12 +102,17 @@ pub fn save_auto(image: &RgbaImage, options: &Options, default_folder: Option<&P
     if options.date_subfolders {
         dir.push(now.strftime("%Y-%m").to_string());
     }
+    save_named(image, &dir, &template::expand(&options.template, options.counter, now), &options.format, options.quality)
+}
+
+/// saveImageTo: `stem` in `dir`, in `format` or the PNG it fell back to, never over an
+/// existing file (a clash gets -1, -2 and so on).
+pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quality: u8) -> io::Result<Saved> {
     let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", dir.display()));
     // Encoded before it is named: the extension is only known once the encoder has
     // answered, and the clash check below has to see the real one.
-    let Encoded { bytes, ext, note } = encode(image, &options.format, options.quality)?;
-    fs::create_dir_all(&dir).map_err(wrap)?;
-    let stem = template::expand(&options.template, options.counter, now);
+    let Encoded { bytes, ext, note } = encode(image, format, quality)?;
+    fs::create_dir_all(dir).map_err(wrap)?;
     let mut n = 0;
     loop {
         let path = dir.join(if n == 0 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") });
@@ -158,7 +203,12 @@ mod tests {
         assert_eq!((jpg.ext, jpg.note.as_deref()), ("png", Some("Saved as PNG to keep transparency")));
         assert_eq!(image::load_from_memory(&jpg.bytes).unwrap().to_rgba8(), clear);
         let gif = encode(&opaque(), "gif", 90).unwrap();
-        assert_eq!((gif.ext, gif.note.is_some()), ("png", true));
+        if ffmpeg_available() {
+            assert_eq!((gif.ext, gif.note), ("gif", None));
+            assert!(gif.bytes.starts_with(b"GIF8"));
+        } else {
+            assert_eq!((gif.ext, gif.note.as_deref()), ("png", Some("GIF needs ffmpeg. Saved as PNG")));
+        }
         let long = encode(&RgbaImage::new(1, 16384), "webp", 90).unwrap();
         assert_eq!((long.ext, long.note.is_some()), ("png", true));
     }

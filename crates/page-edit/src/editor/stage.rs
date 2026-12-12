@@ -7,7 +7,7 @@ use super::{
 };
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Role,
-    ScrollDelta, ScrollEvent, Window, canvas, div, fill, outline, point, prelude::*, px, rgb, size,
+    ScrollDelta, ScrollEvent, Window, canvas, div, fill, outline, point, prelude::*, px, size,
 };
 use unisic_kit::{kit::drop_shadow, theme::*};
 use unisic_tools::{Tool, draw};

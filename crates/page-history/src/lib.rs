@@ -7,7 +7,7 @@ pub mod actions;
 use gpui::{
     AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, ExternalDragPayload, FileDragPaths,
     FocusHandle, FontWeight, KeyDownEvent, ObjectFit, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all, rgb,
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all,
 };
 use page_capture::{after, files, preview};
 use std::{

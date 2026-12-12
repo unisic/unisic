@@ -1,7 +1,7 @@
 // The toast of unisic/qml/Main.qml and UHoverTip: transient words over the window.
 use crate::theme::*;
 use gpui::{
-    AnyView, App, AppContext as _, Context, Div, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px, rgb,
+    AnyView, App, AppContext as _, Context, Div, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px,
 };
 use std::time::Duration;
 

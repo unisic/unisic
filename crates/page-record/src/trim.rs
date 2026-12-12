@@ -8,7 +8,7 @@ use edit::{ASPECTS, Edit, SIZES};
 use gpui::{
     App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, SharedString, TitlebarOptions, Window, WindowBounds, WindowDecorations,
-    WindowOptions, div, img, prelude::*, px, rgb, size,
+    WindowOptions, div, img, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};

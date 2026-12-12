@@ -5,7 +5,7 @@ use page_edit::open::show_toast;
 use page_record::replay;
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, transparent_black,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, transparent_black,
 };
 
 // Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).

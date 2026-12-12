@@ -5,7 +5,7 @@
 
 use gpui::{
     App, AppContext, Bounds, ClipboardEntry, ClipboardItem, Global, PathPromptOptions, RenderImage, TitlebarOptions, WindowBounds,
-    WindowOptions, div, img, prelude::*, px, rgb, size,
+    WindowOptions, div, img, prelude::*, px, size,
 };
 use image::{Frame, Rgba, RgbaImage};
 use std::{

@@ -8,7 +8,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
-    linear_color_stop, linear_gradient, prelude::*, px, rgb,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::{
     rc::Rc,

@@ -10,7 +10,7 @@ use crate::{after, files};
 use gpui::{
     App, AppContext, Bounds, Context, CursorStyle, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels, Point,
     ResizeEdge, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations, WindowKind, WindowOptions, canvas, div,
-    img, point, prelude::*, px, rgb, size,
+    img, point, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
 use unisic_kit::{

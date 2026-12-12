@@ -11,7 +11,7 @@
 // original, matching on "unisic" alone, does strip ours when it installs.
 
 use crate::{Action, Shell};
-use gpui::{App, Div, StyledText, TextRun, div, font, prelude::*, px, rgb};
+use gpui::{App, Div, StyledText, TextRun, div, font, prelude::*, px};
 use regex::Regex;
 use std::{
     path::{Path, PathBuf},

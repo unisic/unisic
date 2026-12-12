@@ -8,7 +8,7 @@ use super::{
 };
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative, rgb,
+    Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative,
 };
 use std::rc::Rc;
 use unisic_kit::{kit::*, theme::*};

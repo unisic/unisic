@@ -358,4 +358,29 @@ mod tests {
         let peak = (1..100).map(|i| SWITCH_EASE(i as f32 / 100.)).fold(0f32, f32::max);
         assert!(peak > 1.01 && peak < 1.1, "{peak}");
     }
+
+    // gpui's `rgb` imported by name shadows this module's, and every token then paints
+    // in "unisic" whatever the theme: it came back through a merge once.
+    #[test]
+    fn no_file_imports_gpuis_rgb() {
+        fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, bad);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let s = std::fs::read_to_string(&p).unwrap();
+                    let imports = s.split("use gpui::{").skip(1).filter_map(|b| b.split('}').next());
+                    if imports.flat_map(|b| b.split(',')).any(|name| name.trim() == "rgb") {
+                        bad.push(p.display().to_string());
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut bad = Vec::new();
+        walk(&root.join("crates"), &mut bad);
+        walk(&root.join("src"), &mut bad);
+        assert!(bad.is_empty(), "use unisic_kit::theme::rgb instead: {bad:?}");
+    }
 }

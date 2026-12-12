@@ -1357,8 +1357,8 @@ impl Drawing {
 /// for a single mark its round handles and the rotation grip on a stalk. `to` maps image
 /// pixels to the window's. Never part of the saved picture.
 pub fn paint_chrome(chrome: &Chrome, to: impl Fn(Point) -> gpui::Point<gpui::Pixels>, window: &mut gpui::Window) {
-    use gpui::{BorderStyle, Bounds, PathBuilder, px, quad, rgb, size};
-    use unisic_kit::theme::{ACCENT, PRIMARY};
+    use gpui::{BorderStyle, Bounds, PathBuilder, px, quad, size};
+    use unisic_kit::theme::{ACCENT, PRIMARY, rgb};
     let line = |from: Point, to_: Point, window: &mut gpui::Window| {
         let mut path = PathBuilder::stroke(px(1.));
         path.move_to(to(from));

@@ -3,7 +3,7 @@
 //! hangs off the button that opened it and stays open over a press elsewhere: picking a
 //! bar on the picture is part of reviewing. The window closes it (Escape, the button again).
 
-use gpui::{AnyElement, App, Bounds, FontWeight, Pixels, ScrollHandle, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, Bounds, FontWeight, Pixels, ScrollHandle, Window, div, prelude::*, px};
 use std::rc::Rc;
 use unisic_annotate::ocr::Redaction;
 use unisic_kit::{kit::*, theme::*};

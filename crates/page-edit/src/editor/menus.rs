@@ -4,7 +4,7 @@ use super::{
     ops::{self, Turn},
     window::{Command, Editor, SessionCommand},
 };
-use gpui::{Anchor, AnyElement, Context, CursorStyle, Div, FontWeight, Keystroke, Role, Window, anchored, deferred, div, point, prelude::*, px, rgb};
+use gpui::{Anchor, AnyElement, Context, CursorStyle, Div, FontWeight, Keystroke, Role, Window, anchored, deferred, div, point, prelude::*, px};
 use std::time::Instant;
 use unisic_annotate::Arrange;
 use unisic_kit::{kit::*, theme::*};

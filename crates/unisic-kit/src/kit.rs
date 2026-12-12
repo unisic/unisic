@@ -12,7 +12,7 @@ use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, RenderImage, Rgba, Role, SharedString, Stateful, Svg, TextRun,
-    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, rgb, svg,
+    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
 

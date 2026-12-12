@@ -3,7 +3,7 @@
 //! picked under the grid.
 //! The art is Twemoji's (assets/stickers, CC BY 4.0), the same on every machine.
 
-use gpui::{AnyElement, App, FontWeight, IntoElement, RenderImage, img, KeyDownEvent, ScrollStrategy, SharedString, UniformListScrollHandle, Window, deferred, div, prelude::*, px, rgb, uniform_list};
+use gpui::{AnyElement, App, FontWeight, IntoElement, RenderImage, img, KeyDownEvent, ScrollStrategy, SharedString, UniformListScrollHandle, Window, deferred, div, prelude::*, px, uniform_list};
 use resvg::tiny_skia as sk;
 use std::cell::RefCell;
 use std::collections::HashMap;

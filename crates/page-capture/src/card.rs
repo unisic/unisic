@@ -15,7 +15,7 @@ use crate::{
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, RenderImage, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, linear_color_stop, linear_gradient, point,
-    prelude::*, px, rgb, size,
+    prelude::*, px, size,
 };
 use std::{sync::Arc, time::Duration};
 use unisic_after::Options;

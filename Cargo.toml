@@ -33,6 +33,13 @@ page-settings = { path = "crates/page-settings" }
 opt-level = 3
 [profile.dev.package.page-capture]
 opt-level = 3
+[profile.dev.package.unisic-annotate]
+opt-level = 3
+# Strokes and fills annotations over whole captures.
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
 # Its thumbnail resize is generic image code, compiled in this crate.
 [profile.dev.package.unisic-history]
 opt-level = 3

@@ -1,0 +1,9 @@
+[package]
+name = "unisic-annotate"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# gpui already builds resvg with these features: tiny-skia strokes the shapes and usvg
+# lays out the step numbers in a system font, so nothing new is compiled.
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }

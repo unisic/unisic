@@ -11,6 +11,14 @@ unisic-history = { path = "../unisic-history" }
 unisic-after = { path = "../unisic-after" }
 unisic-annotate = { path = "../unisic-annotate" }
 unisic-shell = { path = "../unisic-shell" }
+unisic-upload = { path = "../unisic-upload" }
+page-edit = { path = "../page-edit" }
 unisic-tools = { path = "../unisic-tools" }
 # Already built for gpui's displays; matching one by name needs its UUIDv5.
 uuid = { version = "1", features = ["v5"] }
+
+[dev-dependencies]
+# The headless test app, and a settings file of the test's own.
+gpui = { workspace = true, features = ["test-support"] }
+unisic-settings = { path = "../unisic-settings" }
+serde_json = "1"

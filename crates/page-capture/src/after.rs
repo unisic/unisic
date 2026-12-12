@@ -22,25 +22,47 @@ pub struct Capture {
     pub entry: Option<Entry>,
 }
 
-/// HOOK, uploads session: called for every capture when "Upload to the server" is on,
-/// and from the card's Upload button. Start the upload of `capture` here; "Copy link to
-/// clipboard" (Options::copy_link) is yours to honour when it finishes.
-pub fn upload_hook(_capture: &Capture, _cx: &mut gpui::App) {}
+/// "Upload to the server", and the card's Upload button: the saved file goes up, or a
+/// scratch PNG of a capture that was not saved. `server` None is the active one.
+pub fn upload(capture: &Capture, server: Option<String>, cx: &mut gpui::App) {
+    match capture.handover_file() {
+        Some((file, _)) => crate::upload::start(&file, server, cx),
+        None => unisic_kit::feedback::show_toast(cx, "Upload failed: the capture could not be written", true),
+    }
+}
 
-/// HOOK, editor session: called for every capture when "Open the editor" is on, and
-/// from the card's Edit button. Open `capture` in the editor here.
-pub fn open_in_editor_hook(_capture: &Capture, _cx: &mut gpui::App) {}
+/// "Open the editor", and the card's Edit button: a fresh capture, Save writes a new file.
+pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
+    page_edit::editor::open_in_editor((*capture.image).clone(), None, cx);
+}
+
+impl Capture {
+    /// The capture as a file: its own when it was saved (true), else a scratch PNG,
+    /// as CaptureNotification::dragUri writes.
+    // shortcut: the scratch PNG is encoded on the calling thread, some 100 ms for a 4K
+    // shot; move it off when that is felt.
+    pub fn handover_file(&self) -> Option<(PathBuf, bool)> {
+        if let Some(file) = self.file.clone().filter(|f| f.exists()) {
+            return Some((file, true));
+        }
+        let file = std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)));
+        if !file.exists() {
+            self.image.save(&file).ok()?;
+        }
+        Some((file, false))
+    }
+}
 
 /// A HOOK for a capture already on disk (History, the card): None until its session
 /// ports the feature, and the controls that need it are drawn disabled until then.
 pub type FileHook = Option<fn(&Path, &mut gpui::App)>;
 
-/// HOOK, uploads session: upload this file (History's Upload, App.uploadFromHistory).
-pub const UPLOAD_FILE: FileHook = None;
+/// History's Upload (App.uploadFromHistory).
+pub const UPLOAD_FILE: FileHook = Some(crate::upload::upload_file);
 /// HOOK, uploads session: show the QR code of an upload's link (App.showQr).
 pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
-/// HOOK, editor session: open this image in the editor, saving over it (App.editFromHistory).
-pub const EDIT_FILE: FileHook = None;
+/// Opens this image in the editor, saving over it (App.editFromHistory).
+pub const EDIT_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// HOOK, recording session: open the trim window on this recording (App.openTrimRecording).
 pub const TRIM_FILE: FileHook = None;
 /// HOOK: pin this image as a floating preview (App.previewFromHistory).
@@ -120,10 +142,10 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
         }
         copy_fallback(png, cx);
         if options.upload {
-            upload_hook(&capture, cx);
+            upload(&capture, None, cx);
         }
         if options.open_editor {
-            open_in_editor_hook(&capture, cx);
+            open_in_editor(&capture, cx);
         }
         if options.popup {
             crate::card::show(capture, cx.entity(), &options, cx);

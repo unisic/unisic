@@ -4,10 +4,14 @@
 //
 // Kept from the original: the five layouts, the corner and margin, the order and the
 // hiding of actions, the auto-hide that waits while the pointer is on the card, the
-// floating preview on a thumbnail click and the drag of the file out. Not here yet:
-// what a recording or an upload adds (badge, progress, link, QR, trim).
+// floating preview on a thumbnail click, the drag of the file out, and the upload with
+// its progress, its link and the choice of a server. Not here yet: what a recording
+// adds (badge, trim), the QR code and OCR.
 
-use crate::after::{self, Capture};
+use crate::{
+    after::{self, Capture},
+    upload::{self, Status},
+};
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, RenderImage, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, linear_color_stop, linear_gradient, point,
@@ -45,8 +49,15 @@ struct Card {
     /// Auto-hide: the whole time and what is left of it; None stays until closed.
     hide: Option<(Duration, Duration)>,
     hovered: bool,
-    /// Ticks left of the checkmark on Copy.
+    /// Ticks left of the checkmark on Copy, and on Copy link.
     copied: u8,
+    linked: u8,
+    /// The file the Upload button sent, whose progress and link the card shows.
+    sent: Option<std::path::PathBuf>,
+    /// The servers, while the Upload button's menu of them is up.
+    menu: Option<Vec<String>>,
+    /// More than one server: Upload offers the choice on a right click.
+    can_pick: bool,
 }
 
 /// Style -> card size, NotifCard::sizeForStyle.
@@ -79,6 +90,9 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let thumb = Arc::new(RenderImage::new([Frame::new(small)]));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
+    // "Upload to the server" has sent the saved file already: the card follows that one.
+    let sent = capture.file.clone().filter(|f| upload::status(f, cx).is_some());
+    let can_pick = upload::servers().len() > 1;
     let build = move |window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
@@ -95,7 +109,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
                 }
             })
             .detach();
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, copied: 0 }
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, copied: 0, linked: 0, sent, menu: None, can_pick }
         })
     };
     let options_for = |kind, origin| WindowOptions {
@@ -172,11 +186,13 @@ impl Card {
 
     fn tick(&mut self, dev_click: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.copied = self.copied.saturating_sub(1);
+        self.linked = self.linked.saturating_sub(1);
         if let Some(id) = dev_click {
             self.act(&id, window, cx);
         }
         if let Some((_, left)) = &mut self.hide
             && !self.hovered
+            && self.menu.is_none()
         {
             *left = left.saturating_sub(TICK);
             if left.is_zero() {
@@ -186,24 +202,44 @@ impl Card {
         cx.notify();
     }
 
+    fn upload_status(&self, cx: &App) -> Option<Status> {
+        upload::status(self.sent.as_deref()?, cx)
+    }
+
+    fn url(&self, cx: &App) -> Option<String> {
+        match self.upload_status(cx) {
+            Some(Status::Done(url)) if !url.is_empty() => Some(url),
+            _ => None,
+        }
+    }
+
     /// actionAvailable, for a still: whether the action can run for this capture now.
-    fn available(&self, id: &str) -> bool {
+    fn available(&self, id: &str, cx: &App) -> bool {
         match id {
-            "edit" | "copy" | "upload" => true,
+            "edit" | "copy" => true,
+            "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
+            "link" => self.url(cx).is_some(),
             "folder" | "delete" => self.capture.file.is_some(),
-            // link and qr come with an upload's address and trim with a recording, which
-            // their sessions bring; ocr waits for the OCR port.
+            // qr waits for the QR window, ocr for the OCR port, trim for recordings.
             _ => false,
         }
     }
 
+    /// The Upload button, or a server of its menu: `server` None is the active one.
+    fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.sent = self.capture.handover_file().map(|(file, _)| file);
+        after::upload(&self.capture, server, cx);
+        cx.notify();
+    }
+
     fn act(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.available(id) {
+        if !self.available(id, cx) {
             return;
         }
         match id {
             "edit" => {
-                after::open_in_editor_hook(&self.capture, cx);
+                after::open_in_editor(&self.capture, cx);
                 self.close(window, cx);
             }
             "copy" => {
@@ -225,7 +261,14 @@ impl Card {
                 .detach();
             }
             "folder" => cx.reveal_path(self.capture.file.as_deref().unwrap_or("".as_ref())),
-            "upload" => after::upload_hook(&self.capture, cx),
+            "upload" => self.upload(None, cx),
+            "link" => {
+                if let Some(url) = self.url(cx) {
+                    crate::files::copy_text(url, cx);
+                    self.linked = 9;
+                    cx.notify();
+                }
+            }
             "delete" => {
                 if let Some(entry) = &self.capture.entry {
                     crate::delete(vec![entry.clone()], self.history.clone(), cx);
@@ -236,34 +279,24 @@ impl Card {
         }
     }
 
-    /// The capture as a file, for the preview and for a drag: its own when it was
-    /// saved (true), else a scratch PNG, as CaptureNotification::dragUri writes.
-    // shortcut: the scratch PNG is encoded on the UI thread at the first click or drag
-    // of an unsaved capture, some 100 ms for a 4K shot; move it off when that is felt.
     fn file_for_handover(&self) -> Option<(std::path::PathBuf, bool)> {
-        if let Some(file) = self.capture.file.clone().filter(|f| f.exists()) {
-            return Some((file, true));
-        }
-        let file = std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.capture.image)));
-        if !file.exists() {
-            self.capture.image.save(&file).ok()?;
-        }
-        Some((file, false))
+        self.capture.handover_file()
     }
 
     /// The buttons in the user's order, only those that can run now (ActionRow).
-    fn action_ids(&self) -> Vec<&'static str> {
-        ordered(&self.order).into_iter().filter(|id| !self.hidden.split(',').any(|h| h == *id) && self.available(id)).collect()
+    fn action_ids(&self, cx: &App) -> Vec<&'static str> {
+        ordered(&self.order).into_iter().filter(|id| !self.hidden.split(',').any(|h| h == *id) && self.available(id, cx)).collect()
     }
 
     fn actions(&self, button: f32, icon_size: f32, gap: f32, cx: &mut Context<Self>) -> gpui::Div {
-        div().flex().flex_none().gap(px(gap)).children(self.action_ids().into_iter().map(|id| {
+        div().flex().flex_none().gap(px(gap)).children(self.action_ids(cx).into_iter().map(|id| {
             let (glyph, name) = match id {
                 "edit" => ("edit", "Edit"),
                 "copy" => (if self.copied > 0 { "checkmark" } else { "edit-copy" }, "Copy image"),
-                "link" => ("globe", "Copy link"),
+                "link" => (if self.linked > 0 { "checkmark" } else { "globe" }, "Copy link"),
                 "qr" => ("view-preview", "Show QR code"),
                 "folder" => ("folder-open", "Show in folder"),
+                "upload" if self.can_pick => ("upload-cloud", "Upload (right-click to choose the server)"),
                 "upload" => ("upload-cloud", "Upload"),
                 "ocr" => ("ocr", "Copy text (OCR)"),
                 "trim" => ("cut", "Trim recording"),
@@ -272,7 +305,19 @@ impl Card {
             icon_button(id, glyph, icon_size, false)
                 .size(px(button))
                 .aria_label(name)
+                .tooltip(unisic_kit::feedback::tip(name))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(id, window, cx)))
+                // Right-click: the servers as a menu; the one picked gets the capture,
+                // with no failure chain behind it.
+                .when(id == "upload" && self.can_pick, |d| {
+                    d.on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.menu = Some(upload::servers());
+                            cx.notify();
+                        }),
+                    )
+                })
         }))
     }
 }
@@ -303,16 +348,33 @@ impl Render for Card {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (w, h) = card_size(&self.style);
         let name = self.capture.file.as_ref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
+        let sent = self.upload_status(cx);
+        let uploading = matches!(sent, Some(Status::Uploading(_)));
+        // StatusText's line and its colour: None is the caller's own secondary.
+        let (line, line_color): (String, Option<gpui::Hsla>) = match &sent {
+            Some(Status::Uploading(Some(done))) => (format!("Uploading… {}%", (done * 100.).round()), None),
+            Some(Status::Uploading(None)) => ("Uploading…".into(), None),
+            Some(Status::Done(url)) if !url.is_empty() => (url.clone(), Some(rgb(ACCENT).into())),
+            Some(Status::Failed(e)) => (format!("Upload failed: {e}"), Some(rgb(DANGER).into())),
+            _ => (name.clone().unwrap_or_else(|| "Not saved".into()), None),
+        };
+        // Accessible.name of the whole card.
+        let card_name = match &sent {
+            Some(Status::Uploading(_)) => "Uploading a capture".to_string(),
+            Some(Status::Done(url)) if !url.is_empty() => format!("Capture uploaded: {url}"),
+            Some(Status::Failed(e)) => format!("Upload failed: {e}"),
+            _ => name.as_ref().map_or("Capture ready".into(), |n| format!("Capture ready: {n}")),
+        };
         // StatusText, elided in the middle to `width`.
         let status = |width: f32, color: gpui::Hsla, window: &mut Window| {
             div()
                 .w(px(width))
                 .flex_none()
                 .text_size(px(FONT_S))
-                .text_color(color)
+                .text_color(line_color.unwrap_or(color))
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .child(elide_middle(window, name.as_deref().unwrap_or("Not saved"), width, FONT_S, FontWeight::NORMAL, None))
+                .child(elide_middle(window, &line, width, FONT_S, FontWeight::NORMAL, None))
         };
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
         let picture = |radius: f32| img(self.thumb.clone()).size_full().rounded(px(radius)).object_fit(ObjectFit::Cover);
@@ -374,7 +436,7 @@ impl Render for Card {
             }
             "small" => {
                 let actions = self.actions(24., 14., 0., cx);
-                let text_w = (w - 16. - 36. - 8. - 6. - 24. * self.action_ids().len() as f32 - 2. - 22.).max(0.);
+                let text_w = (w - 16. - 36. - 8. - 6. - 24. * self.action_ids(cx).len() as f32 - 2. - 22.).max(0.);
                 div()
                     .absolute()
                     .inset(px(7.))
@@ -408,7 +470,7 @@ impl Render for Card {
                                 crate::preview::open_with(&file, own, cx);
                             }
                         }))
-                        .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(ACCENT)))
+                        .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(if uploading { DANGER } else { ACCENT })))
                         .child(div().w(px(8.)).flex_none())
                         .child(status(w - 12. - 12. - 8. - 6. - 20., secondary, window))
                         .child(div().w(px(6.)).flex_none()),
@@ -462,9 +524,58 @@ impl Render for Card {
             }
         };
         let corner_close = ["casual", "compact", "thumbnail"].contains(&self.style.as_str());
-        let drain = self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32());
+        // The countdown drain, or the upload's progress while it uploads.
+        let progress = match sent {
+            Some(Status::Uploading(Some(done))) => Some(done),
+            _ => None,
+        };
+        let paused = self.hovered || self.menu.is_some() || progress.is_some();
+        let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
+        // shortcut: the servers are listed over the card, not in a menu window of their
+        // own (a layer surface has no child popup in gpui); more than fit scroll.
+        let menu = self.menu.clone().map(|servers| {
+            div()
+                .id("servers")
+                .role(gpui::Role::Menu)
+                .aria_label("Upload to")
+                .absolute()
+                .inset_0()
+                .rounded(px(RADIUS_L - 1.))
+                .bg(rgb(PRIMARY))
+                .p(px(4.))
+                .overflow_y_scroll()
+                // A press beside the rows closes it, as a click outside a menu does.
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.menu = None;
+                    cx.notify();
+                }))
+                .children(servers.into_iter().enumerate().map(|(i, server)| {
+                    let pick = server.clone();
+                    div()
+                        .id(("server", i))
+                        .role(gpui::Role::MenuItem)
+                        .h(px(26.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(RADIUS_M))
+                        .cursor_pointer()
+                        .text_size(px(FONT_S))
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .hover(|s| s.bg(alpha(ACCENT, 0.16)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.upload(Some(pick.clone()), cx);
+                        }))
+                        .child(server)
+                }))
+        });
         let card = div()
             .id("card")
+            .role(gpui::Role::Alert)
+            .aria_label(card_name)
             .relative()
             .w(px(w))
             .h(px(h))
@@ -488,8 +599,9 @@ impl Render for Card {
                     .h(px(2.))
                     .w(px((w - 16.) * drain))
                     .rounded(px(1.))
-                    .bg(alpha(ACCENT, if self.hovered { 0.9 } else { 0.5 }))
-            }));
+                    .bg(alpha(ACCENT, if paused { 0.9 } else { 0.5 }))
+            }))
+            .children(menu);
         div().size_full().p(px(PAD)).font_family(FONT_FAMILY).child(card)
     }
 }

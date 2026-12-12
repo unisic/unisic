@@ -3823,13 +3823,17 @@ name = "page-capture"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "page-edit",
+ "serde_json",
  "unisic-after",
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-settings",
  "unisic-shell",
  "unisic-tools",
+ "unisic-upload",
  "uuid",
 ]
 

@@ -318,6 +318,16 @@ pub(crate) fn run(
     // Without it a console window flashes up for each upload of the GUI app.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    // The app may quit mid-transfer, where no destructor runs: the kernel then stops
+    // curl. Elsewhere such a curl runs on to its own stall timeout.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // SAFETY: prctl is async-signal-safe and touches nothing of the parent's.
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
     let child = command.spawn().map_err(|e| format!("Could not run curl ({e}). Is it installed?"))?;
     job.pid.store(child.id(), Ordering::Relaxed);
     job.progress.store(0, Ordering::Relaxed);

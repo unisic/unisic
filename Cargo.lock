@@ -3472,7 +3472,9 @@ name = "page-servers"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "serde_json",
  "unisic-kit",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -5093,6 +5095,7 @@ dependencies = [
  "base64",
  "dirs",
  "image",
+ "libc",
  "percent-encoding",
  "regex",
  "serde",

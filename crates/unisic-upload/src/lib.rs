@@ -142,6 +142,12 @@ pub(crate) fn host_of(address: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether `address` points at this machine's own loopback, which a plain-http S3
+/// store (MinIO) may use.
+pub fn is_local_address(address: &str) -> bool {
+    is_loopback(&host_of(address))
+}
+
 pub(crate) fn is_loopback(host: &str) -> bool {
     host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }

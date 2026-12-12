@@ -5559,6 +5559,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "image",
+ "serde_json",
  "unicode-segmentation",
  "unisic-annotate",
  "unisic-kit",

@@ -1,33 +1,67 @@
 //! ToolPropsBar.qml: the options of the active tool, the same cells on the overlay's pill and
 //! in the editor.
 
-use crate::{Drawing, Tool};
-use gpui::{
-    AnyElement, App, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, rgb,
+use crate::{
+    Drawing, Prop, Tool,
+    draw::{HighlightMode, Picker, Target},
+    presets,
 };
-use std::rc::Rc;
-use unisic_annotate::Head;
-use unisic_kit::{combo::combo_box, kit::*, theme::*};
+use gpui::{
+    AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Window, canvas, div,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb,
+};
+use std::{rc::Rc, sync::OnceLock};
+use unisic_annotate::{Color, Head};
+use unisic_kit::{anim::*, combo::combo_box, kit::*, theme::*};
 
-/// What a chip or an option asks of the drawing.
+/// What a chip or an option asks of the drawing. `Drawing::act` carries out all of them
+/// but the two a host owns (`AllStickers`, `PictureFile`); after `Sticker` the host
+/// rasterises `Drawing::sticker_name`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     Pick(Tool),
     Shapes,
     Undo,
     Redo,
+    /// A palette or a recent dot: the stroke colour.
     Color(u32),
-    /// Opens the custom colour popup.
+    /// Opens the stroke colour popup.
     MoreColors,
+    /// Opens the popup for a fill, a text outline or a text background (or the stroke).
+    Colors(Target),
     /// The popup's pick: hue in degrees, saturation, value.
     Hsv(f32, f32, f32),
+    /// The popup's opacity, 0 to 1.
+    Alpha(f32),
+    /// The popup's eyedropper: it closes and the next press on the picture picks.
+    Eyedrop,
+    /// The popup's Done, and a press outside it or Escape.
+    PickerDone,
+    PickerClose,
     Width(f32),
     SpotRound(bool),
     MeasureBox(bool),
+    HighlightMode(HighlightMode),
     Head(Head),
     Fill(bool),
     StepSize(f32),
+    /// An index into `sticker_choices`: the pointer, then the quick stickers.
+    Sticker(usize),
+    /// "All stickers…": the host opens its sticker library.
+    AllStickers,
+    /// "Picture from a file…": the host asks for a file and inserts it.
+    PictureFile,
+    /// An index into `fonts`, 0 the default font.
+    Font(usize),
+    FontSize(f32),
+    Bold(bool),
+    Italic(bool),
+    Underline(bool),
+    Outline(bool),
+    TextBg(bool),
+    PresetSave,
+    PresetApply(usize),
+    PresetRemove(usize),
 }
 
 pub type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -36,6 +70,9 @@ pub const CHIP: f32 = 40.;
 pub const GAP: f32 = 5.;
 /// overlayIconSize's default.
 pub const ICON: f32 = 24.;
+/// ToolChip's own icon size, which the bar's chips keep.
+const CHIP_ICON: f32 = 18.;
+const DOT: f32 = 26.;
 /// ToolPropsBar's Flow and Row spacing.
 const PROPS_GAP: f32 = 6.;
 /// UValueCombo's stroke widths.
@@ -45,7 +82,21 @@ const WIDTH_LABELS: [&str; 14] =
 /// UValueCombo's step marker sizes.
 const STEP_SIZES: [f32; 12] = [16., 18., 20., 22., 26., 32., 40., 48., 56., 64., 80., 96.];
 const STEP_LABELS: [&str; 12] = ["16 px", "18 px", "20 px", "22 px", "26 px", "32 px", "40 px", "48 px", "56 px", "64 px", "80 px", "96 px"];
+const FONT_SIZES: [f32; 17] = [8., 10., 12., 14., 16., 18., 20., 24., 28., 32., 40., 48., 56., 64., 72., 96., 144.];
+const FONT_LABELS: [&str; 17] =
+    ["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
+/// arrowHeadStyle's order, the bar combo's.
 const HEADS: [Head; 3] = [Head::Filled, Head::Open, Head::Both];
+/// The segmented controls' order: Open, Filled, Both.
+const HEAD_SEGMENTS: [(Head, &str, &str); 3] = [(Head::Open, "Open", "line-arrow"), (Head::Filled, "Filled", "line-head-filled"), (Head::Both, "Both", "line-head-both")];
+/// The pill's Thin, Medium, Thick: the width and the height of the bar drawn for it.
+const WIDTH_SEGMENTS: [(f32, &str, f32); 3] = [(2., "Thin", 2.), (4., "Medium", 4.), (8., "Thick", 7.)];
+/// Every limit's floor.
+const FLOOR: f32 = 160.;
+/// A titled cell's title line (fontM), the gap under it and the gap under the cell.
+const TITLE_H: f32 = 20.;
+const TITLE_GAP: f32 = 10.;
+const TITLE_BOTTOM: f32 = 12.;
 
 pub fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
@@ -62,226 +113,879 @@ pub fn tool_chip_for(t: Tool, active: bool, act: &Act) -> AnyElement {
     tool_chip(s.icon, ICON, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
-/// ToolPropsBar's overlay variant as far as this port goes, cell by cell with a divider
-/// between: the spotlight's shape, the swatches, the recent colours and the colour picker,
-/// and for a tool with a width its combo under the "Stroke" caption. With its size, for
-/// the pill's.
-pub fn props(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
-    let cells = cells(state, act);
-    if cells.is_empty() {
-        return None;
-    }
-    let mut strip = div().flex().items_center().gap(px(PROPS_GAP));
-    let mut size = (-(2. * PROPS_GAP + 1.), 0f32);
-    for (i, (cell, (w, h))) in cells.into_iter().enumerate() {
-        strip = strip.when(i > 0, |s| s.child(divider())).child(cell);
-        size = (size.0 + w + 2. * PROPS_GAP + 1., size.1.max(h));
-    }
-    Some((strip.into_any_element(), size))
+/// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Variant {
+    /// The overlay's sub-bar and the editor's top layout.
+    Bar,
+    /// The editor's floating layout.
+    Pill,
+    /// The editor's panels layout: titled sections, a slider for the width.
+    Inspector,
 }
 
-/// The cells of `props` each with its size, for a caller that lays them out itself (the
-/// editor's inspector stacks them).
-pub fn cells(state: &Drawing, act: &Act) -> Vec<(AnyElement, (f32, f32))> {
-    let tool = state.tools.active;
-    let [r, g, b, _] = state.color();
-    let color = u32::from_be_bytes([0, r, g, b]);
-    let mut cells: Vec<(AnyElement, (f32, f32))> = Vec::new();
-    // A two-way choice as a pair of chips: (icon, label) for off and for on.
-    let pair = |on: bool, chips: [(&'static str, &'static str); 2], action: fn(bool) -> Action| {
-        let chip = |i: usize| {
-            let act = act.clone();
-            tool_chip(chips[i].0, ICON, chips[i].1, on == (i == 1), true).on_click(move |_, w, cx| act(action(i == 1), w, cx))
-        };
-        (div().flex().gap(px(4.)).child(chip(0)).child(chip(1)).into_any_element(), (2. * CHIP + 4., CHIP))
+/// What a host says about the bar it wants.
+pub struct Bar<'a> {
+    pub variant: Variant,
+    /// The room across, 0 for as wide as the cells are.
+    pub max_width: f32,
+    /// What a group of dots or stickers wraps to (the same room, before any balancing).
+    pub group_limit: f32,
+    /// Whether the recent colours follow the palette (the editor; the overlay has none).
+    pub recent: bool,
+    /// The sticker row after the pointer: `presets::quick_stickers()`.
+    pub quick_stickers: &'a [String],
+    /// `fonts(cx)`.
+    pub fonts: &'static [&'static str],
+}
+
+static FONTS: OnceLock<Vec<&'static str>> = OnceLock::new();
+
+/// The font combo's list: "Default font", then the system's families by name.
+pub fn fonts(cx: &App) -> &'static [&'static str] {
+    FONTS.get_or_init(|| {
+        let mut names = cx.text_system().all_font_names();
+        names.sort_unstable();
+        names.dedup();
+        // Leaked once: the kit's combo lists static strings.
+        std::iter::once("Default font").chain(names.into_iter().map(|n| &*n.leak())).collect()
+    })
+}
+
+/// The family `Action::Font(index)` means, "" for the default.
+pub(crate) fn family_at(index: usize) -> Option<String> {
+    if index == 0 { Some(String::new()) } else { FONTS.get()?.get(index).map(|f| (*f).to_owned()) }
+}
+
+/// The sticker chips in order: the pointer, then the quick row.
+pub fn sticker_choices(quick: &[String]) -> impl Iterator<Item = &str> {
+    std::iter::once(presets::POINTER).chain(quick.iter().map(String::as_str))
+}
+
+/// showWidth: the highlighter has a width only while it draws freehand.
+pub fn show_width(props: &[Prop], mode: HighlightMode) -> bool {
+    props.contains(&Prop::Width) && (!props.contains(&Prop::HighlightMode) || mode == HighlightMode::Freehand)
+}
+
+/// presetsVisible: anything but a spotlight's shape and the stickers can go in a preset.
+pub fn presets_visible(props: &[Prop]) -> bool {
+    props.iter().any(|p| !matches!(p, Prop::SpotlightShape | Prop::Sticker))
+}
+
+/// The bar's cells, each one unit of wrapping, in their order.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Cell {
+    MeasureMode,
+    SpotlightShape,
+    Stickers,
+    StickerMore,
+    HighlightMode,
+    Color,
+    WidthSlider,
+    ArrowSegments,
+    PillStroke,
+    BarStroke,
+    StepSize,
+    Fill,
+    Font,
+    FontStyle,
+    TextDress,
+    Presets,
+}
+
+/// The cells `props` shows for these options.
+pub fn cell_list(props: &[Prop], variant: Variant, mode: HighlightMode) -> Vec<Cell> {
+    let has = |p| props.contains(&p);
+    let width = show_width(props, mode);
+    let (bar, pill, inspector) = (variant == Variant::Bar, variant == Variant::Pill, variant == Variant::Inspector);
+    [
+        (Cell::MeasureMode, has(Prop::MeasureMode)),
+        (Cell::SpotlightShape, has(Prop::SpotlightShape)),
+        (Cell::Stickers, has(Prop::Sticker)),
+        (Cell::StickerMore, has(Prop::Sticker)),
+        (Cell::HighlightMode, has(Prop::HighlightMode)),
+        (Cell::Color, has(Prop::Stroke)),
+        (Cell::WidthSlider, inspector && width),
+        (Cell::ArrowSegments, inspector && has(Prop::Arrowhead)),
+        (Cell::PillStroke, pill && (width || has(Prop::Arrowhead))),
+        (Cell::BarStroke, bar && (width || has(Prop::Arrowhead) || (has(Prop::Width) && has(Prop::Fill)))),
+        (Cell::StepSize, has(Prop::StepSize)),
+        (Cell::Fill, has(Prop::Fill)),
+        (Cell::Font, has(Prop::Font)),
+        (Cell::FontStyle, has(Prop::Font)),
+        (Cell::TextDress, has(Prop::Font)),
+        (Cell::Presets, presets_visible(props)),
+    ]
+    .into_iter()
+    .filter_map(|(cell, shown)| shown.then_some(cell))
+    .collect()
+}
+
+/// Whether a cell has a divider before it and after it. One at a line's edge is not
+/// drawn but keeps its place (see `props`).
+pub fn dividers(cell: Cell, props: &[Prop], variant: Variant, mode: HighlightMode) -> (bool, bool) {
+    let has = |p| props.contains(&p);
+    let inspector = variant == Variant::Inspector;
+    match cell {
+        Cell::MeasureMode | Cell::SpotlightShape | Cell::Stickers | Cell::StickerMore | Cell::HighlightMode | Cell::FontStyle => (false, true),
+        Cell::Color => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
+        Cell::PillStroke | Cell::BarStroke => (false, has(Prop::Width) && has(Prop::Fill)),
+        Cell::StepSize | Cell::Font => (has(Prop::Stroke), false),
+        Cell::Presets => (!inspector, false),
+        Cell::WidthSlider | Cell::ArrowSegments | Cell::Fill | Cell::TextDress => (false, false),
+    }
+}
+
+/// Where a Flow puts items of these widths: the line and the x of each, the widest line
+/// and how many lines.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Flow {
+    pub at: Vec<(usize, f32)>,
+    pub width: f32,
+    pub lines: usize,
+}
+
+/// wrappedWidth's walk: an item goes on the line unless it would pass `limit` and is not
+/// the line's first, so one wider than the limit sits alone and sticks out.
+pub fn flow(widths: &[f32], gap: f32, limit: f32) -> Flow {
+    let (mut at, mut line, mut x, mut width) = (Vec::with_capacity(widths.len()), 0, 0f32, 0f32);
+    for (i, &w) in widths.iter().enumerate() {
+        if i > 0 {
+            if x + gap + w > limit {
+                (line, x) = (line + 1, 0.);
+            } else {
+                x += gap;
+            }
+        }
+        at.push((line, x));
+        x += w;
+        width = width.max(x);
+    }
+    Flow { at, width, lines: if widths.is_empty() { 0 } else { line + 1 } }
+}
+
+/// The narrowest flow with as many lines as `limit` gives (flowBalanced, and a balanced
+/// DotGroup: 5, 5, 3 rather than 6, 6, 1).
+pub fn balanced(widths: &[f32], gap: f32, limit: f32) -> Flow {
+    let wide = flow(widths, gap, limit);
+    // A narrower flow's width is some run of items, so those are the only candidates.
+    let mut runs: Vec<f32> = (0..widths.len()).flat_map(|a| (a..widths.len()).map(move |b| widths[a..=b].iter().sum::<f32>() + gap * (b - a) as f32)).collect();
+    runs.sort_by(f32::total_cmp);
+    runs.into_iter().filter(|&w| w < wide.width).map(|w| flow(widths, gap, w)).find(|f| f.lines == wide.lines).unwrap_or(wide)
+}
+
+/// A DotGroup's limit: the group limit (no less than 160) less what shares its cell.
+fn group_room(group_limit: f32, reserve: f32) -> f32 {
+    if group_limit <= 0. { f32::INFINITY } else { group_limit.max(FLOOR) - reserve }
+}
+
+fn rgb_of([r, g, b, _]: Color) -> u32 {
+    u32::from_be_bytes([0, r, g, b])
+}
+
+/// One control with its width and height.
+type Item = (AnyElement, f32, f32);
+
+struct Built {
+    items: Vec<Item>,
+    /// The inspector's section title and the value at its right.
+    title: Option<(&'static str, Option<String>)>,
+}
+
+/// Items laid where `flow` put them, lines `pitch` apart.
+fn group(items: Vec<AnyElement>, flow: &Flow, item_h: f32) -> Item {
+    let h = flow.lines as f32 * (item_h + PROPS_GAP) - PROPS_GAP;
+    let placed = items.into_iter().zip(&flow.at).map(|(el, &(line, x))| div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el));
+    (div().relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed).into_any_element(), flow.width, h.max(0.))
+}
+
+/// Presses and drags of the left button over the parent, as a point in it and its size.
+/// `stop` keeps every press from what lies under (the canvas under a popup).
+fn pointer_area(stop: bool, on: impl Fn((f32, f32), (f32, f32), bool, &mut Window, &mut App) + 'static) -> impl IntoElement {
+    let on = Rc::new(on);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let local = move |p: Point<Pixels>| (f32::from(p.x - bounds.origin.x), f32::from(p.y - bounds.origin.y));
+            let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let down = on.clone();
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
+                    if stop {
+                        cx.stop_propagation();
+                    }
+                    if e.button == MouseButton::Left {
+                        down(local(e.position), size, true, window, cx);
+                    }
+                }
+            });
+            let drag = on.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && bounds.contains(&e.position) && e.pressed_button == Some(MouseButton::Left) {
+                    if stop {
+                        cx.stop_propagation();
+                    }
+                    drag(local(e.position), size, false, window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+enum Face {
+    Icon(&'static str),
+    /// A bar this high, the pill's picture of a width.
+    Line(f32),
+}
+
+/// ToolPropsBar's Segmented. Icons only (the pill): 38x32 buttons in a 38 high tray, the
+/// label as the tip. Labelled and `fill` wide (the inspector): icon and label in 30 high
+/// buttons that share a 36 high tray.
+fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static str, Action)>, current: Option<usize>, fill: Option<f32>, act: &Act) -> Item {
+    let n = options.len() as f32;
+    let (button_w, button_h, tray_h) = match fill {
+        Some(fill) => ((fill - 6. - 2. * (n - 1.)) / n, 30., 36.),
+        None => (38., 32., 38.),
     };
-    if tool == Tool::Spotlight {
-        cells.push(pair(state.spot_round, [("line-rect", "Rectangle"), ("line-ellipse", "Ellipse")], Action::SpotRound));
-    }
-    if tool == Tool::Measure {
-        cells.push(pair(state.measure_box, [("line-ruler", "Distance"), ("line-rect", "Size box")], Action::MeasureBox));
-    }
-    if tool.has_stroke() {
-        let dots = SWATCHES.iter().enumerate().map(|(i, &c)| {
-            let act = act.clone();
-            color_dot(("swatch", i), c, c == color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
-        });
-        // A recent colour that is also a swatch is already on offer a few dots to the left.
-        let recent: Vec<u32> = crate::color::recent().into_iter().filter(|c| !SWATCHES.contains(c)).collect();
-        let count = (SWATCHES.len() + recent.len()) as f32;
-        let recent = recent.into_iter().enumerate().map(|(i, c)| {
-            let act = act.clone();
-            color_dot(("recent", i), c, c == color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
-        });
-        let more = act.clone();
-        let strip = div().flex().flex_wrap().items_center().gap(px(PROPS_GAP)).children(dots).children(recent).child(
-            icon_button("more-colors", "color-picker", 16., state.picker().is_some())
-                .size(px(30.))
-                .aria_label("More colors")
-                .on_click(move |_, w, cx| more(Action::MoreColors, w, cx)),
-        );
-        cells.push((strip.into_any_element(), (count * (26. + PROPS_GAP) + 30., 30.)));
-    }
-    // A value combo under its caption (UValueCombo, 86 wide).
-    let value_combo = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| {
+    let w = fill.unwrap_or(6. + n * 38. + 2. * (n - 1.));
+    let labelled = fill.is_some();
+    let buttons = options.into_iter().enumerate().map(move |(ix, (face, label, action))| {
+        let on = current == Some(ix);
+        let act = act.clone();
+        let ink = if on { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY };
+        let face = match face {
+            Face::Icon(name) => icon(name, 15.).text_color(ink).into_any_element(),
+            Face::Line(h) => div().w(px(16.)).h(px(h)).rounded(px(h / 2.)).bg(ink).into_any_element(),
+        };
+        div()
+            .id(ix)
+            .role(gpui::Role::RadioButton)
+            .aria_label(label)
+            .relative()
+            .w(px(button_w))
+            .h(px(button_h))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .rounded(px(if labelled { 6. } else { 9. }))
+            .cursor_pointer()
+            .child(face)
+            .when(labelled, |d| d.child(txt(FONT_S).text_color(ink).when(on, |t| t.font_weight(FontWeight::SEMIBOLD)).child(label)))
+            .on_click(move |_, w, cx| act(action, w, cx))
+            .fade(ix, f32::from(u8::from(on)), ANIM_FAST, move |d, t, h| {
+                d.bg(state_bg(t, h, rgb(if labelled { SECONDARY } else { TERTIARY }), ACCENT_10)).when(h > 0. && !labelled, |d| d.child(hover_tip(label.into(), h)))
+            })
+    });
+    let tray = div()
+        .id(id)
+        .role(gpui::Role::RadioGroup)
+        .aria_label(name)
+        .w(px(w))
+        .h(px(tray_h))
+        .p(px(3.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.))
+        .map(|d| if labelled { d.rounded(px(9.)).bg(rgb(PRIMARY)).border_1().border_color(ACCENT_10).p(px(2.)) } else { d.rounded(px(RADIUS_M)).bg(alpha(BACKGROUND_DEEP, 0.55)) })
+        .children(buttons);
+    (tray.into_any_element(), w, tray_h)
+}
+
+/// One cell's controls, each with its size.
+fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Built {
+    let inspector = bar.variant == Variant::Inspector;
+    let text = &state.text_style;
+    let chip = |icon: &'static str, label: &'static str, active: bool, action: Action| -> Item {
+        let act = act.clone();
+        (tool_chip(icon, CHIP_ICON, label, active, true).on_click(move |_, w, cx| act(action, w, cx)).into_any_element(), CHIP, CHIP)
+    };
+    let glyph = |glyph: &'static str, label: &'static str, active: bool, action: Action| -> Item {
+        let act = act.clone();
+        (glyph_chip(glyph, glyph, label, active).on_click(move |_, w, cx| act(action, w, cx)).into_any_element(), CHIP, CHIP)
+    };
+    // Chips of one choice sit 4 apart.
+    let modes = |chips: Vec<Item>| -> Item {
+        let w = chips.len() as f32 * (CHIP + 4.) - 4.;
+        (div().flex().flex_none().gap(px(4.)).children(chips.into_iter().map(|c| c.0)).into_any_element(), w, CHIP)
+    };
+    // A colour's dot that opens its popup; the ring says the colour is in use.
+    let opener = |id: &'static str, name: &'static str, color: Color, on: bool, target: Target| -> Item {
+        let act = act.clone();
+        let dot = color_dot(id, rgb_of(color), on).aria_label(format!("{name} {}", crate::color::to_hex(color))).on_click(move |_, w, cx| act(Action::Colors(target), w, cx));
+        (dot.into_any_element(), DOT, DOT)
+    };
+    // A value combo under its caption (UValueCombo, 86x28).
+    let captioned = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| -> Item {
         let act = act.clone();
         let combo = combo_box(id, labels, at).w(px(86.)).h(px(28.)).aria_label(name).on_select(move |&i, w, cx| act(action(i), w, cx));
         let caption = txt(10.).text_color(TEXT_TERTIARY).child(caption);
-        let cell = div().flex().flex_col().items_center().gap(px(2.)).child(caption).child(combo);
-        (cell.into_any_element(), (86., (10. * LINE_HEIGHT).ceil() + 2. + 28.))
+        let cell = div().flex().flex_col().flex_none().items_center().gap(px(2.)).child(caption).child(combo);
+        (cell.into_any_element(), 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)
     };
-    if tool.has_width() {
-        // shortcut: the combo lists presets only, so a typed width between two of them shows
-        // in the caption over the preset below it; give the kit an editable combo to fix that.
-        let at = WIDTHS.iter().rposition(|&w| w <= state.width).unwrap_or(0);
-        let caption = if WIDTHS[at] == state.width { "Stroke".into() } else { format!("Stroke {} px", state.width) };
-        cells.push(value_combo("stroke-width", "Stroke width", caption, &WIDTH_LABELS, at, |i| Action::Width(WIDTHS[i])));
+    let untitled = |items: Vec<Item>| Built { items, title: None };
+    match cell {
+        Cell::MeasureMode => untitled(vec![modes(vec![
+            chip(Tool::Measure.spec().icon, "Distance", !state.measure_box, Action::MeasureBox(false)),
+            chip(Tool::Rect.spec().icon, "Size", state.measure_box, Action::MeasureBox(true)),
+        ])]),
+        Cell::SpotlightShape => untitled(vec![modes(vec![
+            chip(Tool::Rect.spec().icon, "Rectangle", !state.spot_round, Action::SpotRound(false)),
+            chip(Tool::Ellipse.spec().icon, "Ellipse", state.spot_round, Action::SpotRound(true)),
+        ])]),
+        Cell::Stickers => {
+            let chips: Vec<AnyElement> = sticker_choices(bar.quick_stickers)
+                .enumerate()
+                .map(|(i, name)| {
+                    let (act, on) = (act.clone(), state.sticker_name == name);
+                    let chip = if i == 0 { tool_chip("line-cursor", CHIP_ICON, "Mouse pointer", on, true) } else { glyph_chip(("sticker", i), name.to_owned(), "", on).aria_label(name.to_owned()) };
+                    chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)).into_any_element()
+                })
+                .collect();
+            let flow = balanced(&vec![CHIP; chips.len()], PROPS_GAP, group_room(bar.group_limit, 7.));
+            untitled(vec![group(chips, &flow, CHIP)])
+        }
+        Cell::StickerMore => {
+            untitled(vec![modes(vec![chip("view-more", "All stickers…", false, Action::AllStickers), chip("line-image", "Picture from a file…", false, Action::PictureFile)])])
+        }
+        Cell::HighlightMode => {
+            let mode = |tool: Tool, label, m| chip(tool.spec().icon, label, state.highlight_mode == m, Action::HighlightMode(m));
+            untitled(vec![modes(vec![mode(Tool::Pen, "Freehand", HighlightMode::Freehand), mode(Tool::Rect, "Rectangle", HighlightMode::Rect), mode(Tool::Text, "Text", HighlightMode::Text)])])
+        }
+        Cell::Color => {
+            let color = rgb_of(state.color());
+            let dot = if bar.variant == Variant::Pill { 24. } else { DOT };
+            let recent = if bar.recent { crate::color::shown_recent(&crate::color::recent(), &SWATCHES) } else { Vec::new() };
+            let mut widths = vec![dot; SWATCHES.len()];
+            if !recent.is_empty() {
+                widths.push(1.);
+                widths.extend(vec![dot; recent.len()]);
+            }
+            let flow = flow(&widths, PROPS_GAP, group_room(bar.group_limit, if inspector { 34. } else { 43. }));
+            let a_dot = |id: (&'static str, usize), name: &'static str, c: u32| {
+                let act = act.clone();
+                color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)).into_any_element()
+            };
+            let mut dots: Vec<AnyElement> = SWATCHES.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
+            if !recent.is_empty() {
+                // The line between the palette and the recent colours, gone where it would
+                // start a line or leave no room for a dot after it.
+                let x = flow.at[SWATCHES.len()].1;
+                let shown = x > 0. && x + 1. + PROPS_GAP + dot <= flow.width;
+                dots.push(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element());
+                dots.extend(recent.iter().enumerate().map(|(i, &c)| a_dot(("recent", i), "Recent stroke color", c)));
+            }
+            let more = act.clone();
+            let open = move |_: &gpui::ClickEvent, w: &mut Window, cx: &mut App| more(Action::MoreColors, w, cx);
+            let opener: Item = if inspector {
+                let plus = div()
+                    .id("more-colors")
+                    .role(gpui::Role::Button)
+                    .aria_label("More colors")
+                    .size(px(DOT))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_dashed()
+                    .border_color(alpha(ACCENT, 0.5))
+                    .cursor_pointer()
+                    .child(icon("line-plus", 14.).text_color(TEXT_SECONDARY))
+                    .on_click(open)
+                    .fade("more-colors", 0., ANIM_FAST, |d, _, h| d.bg(mix(clear(ACCENT_10), ACCENT_10, h)));
+                (plus.into_any_element(), DOT, DOT)
+            } else {
+                let picking = state.picker().is_some_and(|p| p.target == Target::Stroke);
+                (icon_button("more-colors", "color-picker", 16., picking).size(px(30.)).aria_label("More colors").on_click(open).into_any_element(), 30., 30.)
+            };
+            Built { items: vec![group(dots, &flow, dot), opener], title: inspector.then_some(("Color", None)) }
+        }
+        Cell::WidthSlider => {
+            // The range grows to hold a width set elsewhere (a preset, the digit keys).
+            let top = state.width.max(24.);
+            let w = bar.max_width.max(FLOOR);
+            let act = act.clone();
+            let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).aria_label("Stroke width").child(pointer_area(false, move |p, size, _, window, cx| {
+                // The track runs 10 px in from both ends.
+                let ratio = ((p.0 - 10.) / (size.0 - 20.)).clamp(0., 1.);
+                act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx)
+            }));
+            Built { items: vec![(slider.into_any_element(), w, 30.)], title: Some(("Width", Some(format!("{} px", state.width)))) }
+        }
+        Cell::ArrowSegments | Cell::PillStroke => {
+            let heads = || {
+                let options = HEAD_SEGMENTS.iter().map(|&(head, label, icon)| (Face::Icon(icon), label, Action::Head(head))).collect();
+                let fill = (cell == Cell::ArrowSegments).then(|| bar.max_width.max(FLOOR));
+                segments("arrow-head", "Arrow head", options, HEAD_SEGMENTS.iter().position(|s| s.0 == state.head), fill, act)
+            };
+            if cell == Cell::ArrowSegments {
+                return Built { items: vec![heads()], title: Some(("Arrowhead", None)) };
+            }
+            let mut items = Vec::new();
+            if show_width(props, state.highlight_mode) {
+                let options = WIDTH_SEGMENTS.iter().map(|&(w, label, bar)| (Face::Line(bar), label, Action::Width(w))).collect();
+                items.push(segments("stroke-width", "Stroke width", options, WIDTH_SEGMENTS.iter().position(|s| s.0 == state.width), None, act));
+            }
+            if props.contains(&Prop::Arrowhead) {
+                items.push(heads());
+            }
+            untitled(items)
+        }
+        Cell::BarStroke => {
+            let mut items = Vec::new();
+            if show_width(props, state.highlight_mode) {
+                // shortcut: the combo lists presets only (the kit's has no "Custom…" field), so a
+                // width between two of them, typed with the digit keys, shows in the caption over
+                // the preset below it; give the kit an editable combo to fix that.
+                let at = WIDTHS.iter().rposition(|&w| w <= state.width).unwrap_or(0);
+                let caption = if WIDTHS[at] == state.width { "Stroke".into() } else { format!("Stroke {} px", state.width) };
+                items.push(captioned("stroke-width", "Stroke width", caption, &WIDTH_LABELS, at, |i| Action::Width(WIDTHS[i])));
+            }
+            if props.contains(&Prop::Arrowhead) {
+                let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
+                let act = act.clone();
+                let combo =
+                    combo_box("arrow-head", &["Filled head", "Open head", "Double head"], at).w(px(150.)).aria_label("Arrow head").on_select(move |&i, w, cx| act(Action::Head(HEADS[i]), w, cx));
+                items.push((combo.into_any_element(), 150., 40.));
+            }
+            untitled(items)
+        }
+        Cell::StepSize => {
+            let at = STEP_SIZES.iter().rposition(|&s| s <= state.step_size).unwrap_or(0);
+            untitled(vec![captioned("step-size", "Step marker size", "Size".into(), &STEP_LABELS, at, |i| Action::StepSize(STEP_SIZES[i]))])
+        }
+        Cell::Fill => untitled(vec![
+            chip("fill-color", "Fill shapes", state.fill, Action::Fill(!state.fill)),
+            opener("fill-dot", "Shape fill color", state.fill_color, state.fill, Target::Fill),
+        ]),
+        Cell::Font => {
+            // A family this system lacks shows as the default.
+            let at = bar.fonts.iter().skip(1).position(|f| *f == text.family).map_or(0, |i| i + 1);
+            let pick = act.clone();
+            // shortcut: no search field and no rows in their own face; the kit's combo has neither.
+            let family = combo_box("font-family", bar.fonts, at).w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
+            let at = FONT_SIZES.iter().rposition(|&s| s <= state.font_size).unwrap_or(0);
+            let pick = act.clone();
+            let size = combo_box("font-size", &FONT_LABELS, at).w(px(88.)).aria_label("Font size").on_select(move |&i, w, cx| pick(Action::FontSize(FONT_SIZES[i]), w, cx));
+            untitled(vec![(family.into_any_element(), 150., 40.), (size.into_any_element(), 88., 40.)])
+        }
+        Cell::FontStyle => untitled(vec![
+            glyph("B", "Bold", text.bold, Action::Bold(!text.bold)),
+            glyph("I", "Italic", text.italic, Action::Italic(!text.italic)),
+            glyph("U", "Underline", text.underline, Action::Underline(!text.underline)),
+        ]),
+        Cell::TextDress => untitled(vec![
+            chip("text-outline", "Text outline", text.outlined, Action::Outline(!text.outlined)),
+            opener("outline-dot", "Text outline color", text.outline_color, text.outlined, Target::Outline),
+            chip("text-background", "Text background", text.background, Action::TextBg(!text.background)),
+            opener("background-dot", "Text background color", text.background_color, text.background, Target::TextBg),
+        ]),
+        Cell::Presets => {
+            let list = presets::list();
+            let mut items = Vec::new();
+            if !list.is_empty() {
+                let dots: Vec<AnyElement> = list
+                    .iter()
+                    .enumerate()
+                    .map(|(i, preset)| {
+                        let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(SWATCHES[0], rgb_of);
+                        let width = preset.get("width").and_then(|v| v.as_f64()).unwrap_or(0.);
+                        let (apply, remove) = (act.clone(), act.clone());
+                        // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
+                        // for a chip. The spoken name carries it.
+                        color_dot(("preset", i), color, state.matches_preset(preset))
+                            .aria_label(format!("Style preset {}, {width} px. Middle-click to delete this preset", i + 1))
+                            .on_click(move |_, w, cx| apply(Action::PresetApply(i), w, cx))
+                            .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx))
+                            .into_any_element()
+                    })
+                    .collect();
+                let flow = flow(&vec![DOT; dots.len()], PROPS_GAP, group_room(bar.group_limit, 53.));
+                items.push(group(dots, &flow, DOT));
+            }
+            if list.len() < presets::MAX_PRESETS {
+                items.push(chip("line-plus", "Save current style as a preset", false, Action::PresetSave));
+            }
+            Built { items, title: inspector.then_some(("Style presets", None)) }
+        }
     }
-    if tool == Tool::Arrow {
-        let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
-        let act = act.clone();
-        let combo = combo_box("arrow-head", &["Filled head", "Open head", "Double head"], at)
-            .w(px(150.))
-            .h(px(28.))
-            .aria_label("Arrow head")
-            .on_select(move |&i, w, cx| act(Action::Head(HEADS[i]), w, cx));
-        cells.push((combo.into_any_element(), (150., 28.)));
-    }
-    if tool == Tool::Step {
-        let at = STEP_SIZES.iter().position(|&s| s == state.step_size).unwrap_or(3);
-        cells.push(value_combo("step-size", "Step marker size", "Size".into(), &STEP_LABELS, at, |i| Action::StepSize(STEP_SIZES[i])));
-    }
-    if tool.has_fill() {
-        let (act, fill) = (act.clone(), state.fill);
-        let chip = tool_chip("fill-color", ICON, "Fill shapes", fill, true).on_click(move |_, w, cx| act(Action::Fill(!fill), w, cx));
-        cells.push((chip.into_any_element(), (CHIP, CHIP)));
-    }
-    cells
 }
 
-/// The popup's parts, in its own pixels: the padding, the saturation and value square, the
-/// hue strip under it.
-const POPUP_PAD: f32 = 12.;
-const SV: (f32, f32) = (208., 130.);
-const HUE_TOP: f32 = POPUP_PAD + SV.1 + 10.;
-const HUE_H: f32 = 16.;
-pub const POPUP: (f32, f32) = (SV.0 + 2. * POPUP_PAD, HUE_TOP + HUE_H + 10. + 26. + POPUP_PAD);
-
-/// What a press or a drag at `p` (from the popup's corner) picks, given the hue it shows.
-fn popup_pick(p: (f32, f32), hsv: [f32; 3]) -> Option<Action> {
-    let x = ((p.0 - POPUP_PAD) / SV.0).clamp(0., 1.);
-    if (POPUP_PAD..=POPUP_PAD + SV.1).contains(&p.1) {
-        return Some(Action::Hsv(hsv[0], x, 1. - (p.1 - POPUP_PAD) / SV.1));
-    }
-    // Just short of 360, which is red again and would jump the knob back to the left.
-    (HUE_TOP..=HUE_TOP + HUE_H).contains(&p.1).then(|| Action::Hsv(x * 359.9, hsv[1], hsv[2]))
+/// A cell's width with its dividers, its height, and whether it is a titled section,
+/// from its controls' sizes: `sizes` of the controls, `dividers` it has.
+fn cell_size(sizes: &[(f32, f32)], dividers: (bool, bool), titled: bool, max_width: f32) -> (f32, f32) {
+    let gap = if titled { 8. } else { PROPS_GAP };
+    let n = sizes.len() + usize::from(dividers.0) + usize::from(dividers.1);
+    let w = sizes.iter().map(|s| s.0).sum::<f32>() + f32::from(u8::from(dividers.0) + u8::from(dividers.1)) + gap * n.saturating_sub(1) as f32;
+    let h = sizes.iter().map(|s| s.1).fold(0., f32::max);
+    if titled { (w.max(max_width), TITLE_H + TITLE_GAP + h + TITLE_BOTTOM) } else { (w, h) }
 }
 
-/// The custom colour popup while it is open (UColorPopup, in the scene and not a dialog
-/// window: the overlay must keep the keyboard): a saturation and value square, a hue
-/// strip, and the colour as hex, which the keyboard types. `POPUP` is its size.
-pub fn color_popup(state: &Drawing, act: &Act) -> Option<AnyElement> {
-    let picker = state.picker()?;
-    let hsv = picker.hsv;
-    let [r, g, b, _] = state.color();
-    let color = u32::from_be_bytes([0, r, g, b]);
-    let [hr, hg, hb, _] = crate::color::from_hsv([hsv[0], 1., 1.]);
-    let hue = u32::from_be_bytes([0, hr, hg, hb]);
-    let hex = if picker.typed.is_empty() { format!("#{color:06X}") } else { format!("#{}", picker.typed) };
-    let knob = |x: f32, y: f32| {
-        div().absolute().left(px(x - 6.)).top(px(y - 6.)).size(px(12.)).rounded_full().border_2().border_color(rgb(THUMB_TOP)).shadow(drop_shadow(SHADOW, 1., 3.))
+/// ToolPropsBar: the options `props` names (`tools::context_props`) for the drawing as it
+/// stands, cell by cell, wrapped as whole cells to `bar.max_width`. With its size. None
+/// when the tool has no options.
+pub fn props(state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Option<(AnyElement, (f32, f32))> {
+    let cells = cell_list(props, bar.variant, state.highlight_mode);
+    if cells.is_empty() {
+        return None;
+    }
+    let built: Vec<(Built, (bool, bool))> = cells.iter().map(|&c| (build(c, state, props, bar, act), dividers(c, props, bar.variant, state.highlight_mode))).collect();
+    let sizes: Vec<(f32, f32)> =
+        built.iter().map(|(b, d)| cell_size(&b.items.iter().map(|i| (i.1, i.2)).collect::<Vec<_>>(), *d, b.title.is_some(), bar.max_width)).collect();
+    // cellHeight: the untitled cells are all as high as the highest, 40 at least.
+    let cell_h = built.iter().zip(&sizes).filter(|(b, _)| b.0.title.is_none()).map(|(_, s)| s.1).fold(CHIP, f32::max);
+    let widths: Vec<f32> = sizes.iter().map(|s| s.0).collect();
+    let limit = if bar.max_width > 0. { bar.max_width.max(FLOOR) } else { f32::INFINITY };
+    // The floating pill takes the narrowest width that keeps the line count (flowBalanced).
+    let flow = if bar.variant == Variant::Pill && limit.is_finite() { balanced(&widths, PROPS_GAP, limit) } else { flow(&widths, PROPS_GAP, limit) };
+
+    let mut lines: Vec<(Vec<Div>, f32)> = (0..flow.lines).map(|_| (Vec::new(), 0.)).collect();
+    let count = built.len();
+    for (i, ((cell, (lead, trail)), (w, h))) in built.into_iter().zip(sizes).enumerate() {
+        let line = flow.at[i].0;
+        // A divider at a line's edge keeps its place and is not drawn.
+        let first = i == 0 || flow.at[i - 1].0 != line;
+        let last = i + 1 == count || flow.at[i + 1].0 != line;
+        let rule = |shown: bool| divider().when(!shown, |d| d.bg(gpui::transparent_black()));
+        let titled = cell.title.is_some();
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(if titled { 8. } else { PROPS_GAP }))
+            .when(lead, |d| d.child(rule(!first)))
+            .children(cell.items.into_iter().map(|i| i.0))
+            .when(trail, |d| d.child(rule(!last)));
+        let (el, h) = match cell.title {
+            Some((title, value)) => {
+                let head = div()
+                    .h(px(TITLE_H))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(txt(FONT_M).font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT_PRIMARY)).child(title))
+                    .children(value.map(|v| txt(FONT_S).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(v)));
+                (div().w(px(w)).h(px(h)).flex_none().flex().flex_col().gap(px(TITLE_GAP)).child(head).child(row), h)
+            }
+            None => (row.w(px(w)).h(px(cell_h)).flex_none(), cell_h),
+        };
+        lines[line].0.push(el);
+        lines[line].1 = lines[line].1.max(h);
+    }
+    let height = lines.iter().map(|l| l.1).sum::<f32>() + PROPS_GAP * (lines.len() as f32 - 1.);
+    // An id of its own, so a chip here and a tool's chip with the same icon keep apart.
+    let bar = div().id("tool-props").flex().flex_col().flex_none().gap(px(PROPS_GAP)).children(lines.into_iter().map(|l| div().flex().items_start().gap(px(PROPS_GAP)).children(l.0)));
+    Some((bar.into_any_element(), (flow.width, height)))
+}
+
+/// UColorPopup's parts in its own pixels, top to bottom: the saturation and value
+/// square, the hue bar, the opacity bar (a fill and a text background have one), the
+/// palette as squares, the row of eyedropper, preview and hex, and Done.
+const POPUP_PAD: f32 = 20.;
+const POPUP_W: f32 = 240.;
+const POPUP_GAP: f32 = 12.;
+const SV_H: f32 = 150.;
+const BAR_H: f32 = 18.;
+const SQUARE: f32 = 22.;
+const ROW_H: f32 = 34.;
+const DONE_W: f32 = 66.;
+/// UColorPopup's own checkerboard under the opacity, not themed there either.
+const CHECKER: (u32, u32) = (0xCCCCCC, 0x888888);
+
+/// The tops of the hue bar, the opacity bar, the squares, the hex row and the footer.
+fn popup_tops(alpha: bool) -> [f32; 5] {
+    let hue = POPUP_PAD + SV_H + POPUP_GAP;
+    let opacity = hue + BAR_H + POPUP_GAP;
+    let squares = if alpha { opacity + BAR_H + POPUP_GAP } else { opacity };
+    let row = squares + SQUARE + POPUP_GAP;
+    [hue, opacity, squares, row, row + ROW_H + POPUP_GAP]
+}
+
+/// The popup's size, for the host that places it.
+pub fn popup_size(alpha: bool) -> (f32, f32) {
+    (POPUP_W + 2. * POPUP_PAD, popup_tops(alpha)[4] + ROW_H + POPUP_PAD)
+}
+
+/// What a press at `p` (from the popup's corner) does, or a drag when `press` is false:
+/// a drag only moves the square and the bars.
+fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
+    let alpha = picker.target.has_alpha();
+    let [hue, opacity, squares, row, footer] = popup_tops(alpha);
+    let (x, y) = (p.0 - POPUP_PAD, p.1);
+    let ratio = (x / POPUP_W).clamp(0., 1.);
+    let within = |top: f32, h: f32| (top..=top + h).contains(&y);
+    let [h, s, v] = picker.hsv;
+    if within(POPUP_PAD, SV_H) {
+        return Some(Action::Hsv(h, ratio, 1. - (y - POPUP_PAD) / SV_H));
+    }
+    if within(hue, BAR_H) {
+        // Just short of 360, which is red again and would jump the handle back to the left.
+        return Some(Action::Hsv(ratio * 359.9, s, v));
+    }
+    if alpha && within(opacity, BAR_H) {
+        return Some(Action::Alpha(ratio));
+    }
+    if !press || !(0. ..=POPUP_W).contains(&x) {
+        return None;
+    }
+    if within(squares, SQUARE) {
+        let i = (x / (SQUARE + 6.)) as usize;
+        let [_, r, g, b] = SWATCHES.get(i).filter(|_| x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
+        let [h, s, v] = crate::color::to_hsv([r, g, b, 255]);
+        return Some(Action::Hsv(h, s, v));
+    }
+    if within(row, ROW_H) {
+        return (x <= ROW_H).then_some(Action::Eyedrop);
+    }
+    (within(footer, ROW_H) && x >= POPUP_W - DONE_W).then_some(Action::PickerDone)
+}
+
+/// The colour popup while one is open (UColorPopup, in the scene and not a dialog window:
+/// the overlay must keep the keyboard), for the stroke, the fill, the text outline or the
+/// text background, with its size. Every change goes to the colour as it is made. The
+/// keyboard types the hex (`Drawing::key`).
+pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32))> {
+    let picker = state.picker()?.clone();
+    let alpha_bar = picker.target.has_alpha();
+    let [h, s, v] = picker.hsv;
+    let color = picker.color();
+    let solid = rgb(rgb_of(color));
+    let hue = rgb(rgb_of(crate::color::from_hsv([h, 1., 1.])));
+    let hex = if !picker.typed.is_empty() {
+        format!("#{}", picker.typed)
+    } else if alpha_bar {
+        format!("#{:02X}{:06X}", color[3], rgb_of(color))
+    } else {
+        format!("#{:06X}", rgb_of(color))
+    };
+    let [hue_top, opacity_top, squares_top, row_top, footer_top] = popup_tops(alpha_bar);
+    let size = popup_size(alpha_bar);
+    let at = |top: f32, h: f32| div().absolute().left(px(POPUP_PAD)).top(px(top)).w(px(POPUP_W)).h(px(h));
+    // A bar's handle: 6 wide, 2 px taller than the bar at both ends.
+    let handle = |top: f32, ratio: f32| {
+        div().absolute().left(px(POPUP_PAD + ratio * POPUP_W - 3.)).top(px(top - 2.)).w(px(6.)).h(px(BAR_H + 4.)).rounded(px(3.)).bg(solid).border_2().border_color(rgb(MEDIA_TEXT))
     };
     // The rainbow as six runs between the pure hues.
-    let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| {
-        let [r, g, b, _] = crate::color::from_hsv([h, 1., 1.]);
-        rgb(u32::from_be_bytes([0, r, g, b]))
-    });
+    let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| rgb(rgb_of(crate::color::from_hsv([h, 1., 1.]))));
     let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
+    let squares = SWATCHES.iter().map(|&c| {
+        let on = c == rgb_of(color);
+        div().size(px(SQUARE)).flex_none().rounded(px(RADIUS_S)).bg(rgb(c)).map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
+    });
     let act = act.clone();
     let panel = div()
         .id("color-popup")
+        .role(gpui::Role::Dialog)
+        .aria_label("Colour picker")
         .relative()
-        .w(px(POPUP.0))
-        .h(px(POPUP.1))
-        .rounded(px(RADIUS_M))
+        .w(px(size.0))
+        .h(px(size.1))
+        .rounded(px(RADIUS_L))
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(DIVIDER)
         .shadow(drop_shadow(SHADOW, 5., 28.))
         .cursor_pointer()
         .child(
-            div()
-                .absolute()
-                .left(px(POPUP_PAD))
-                .top(px(POPUP_PAD))
-                .w(px(SV.0))
-                .h(px(SV.1))
-                .rounded(px(6.))
+            at(POPUP_PAD, SV_H)
+                .rounded(px(RADIUS_S))
                 .overflow_hidden()
-                .bg(linear_gradient(90., linear_color_stop(rgb(0xFFFFFF), 0.), linear_color_stop(rgb(hue), 1.)))
-                .child(div().size_full().bg(linear_gradient(180., linear_color_stop(gpui::transparent_black(), 0.), linear_color_stop(rgb(0x000000), 1.)))),
+                .bg(linear_gradient(90., linear_color_stop(rgb(MEDIA_TEXT), 0.), linear_color_stop(hue, 1.)))
+                .child(div().size_full().bg(linear_gradient(180., linear_color_stop(gpui::transparent_black(), 0.), linear_color_stop(rgb(MEDIA_BASE), 1.)))),
         )
-        .child(knob(POPUP_PAD + hsv[1] * SV.0, POPUP_PAD + (1. - hsv[2]) * SV.1))
-        .child(div().absolute().left(px(POPUP_PAD)).top(px(HUE_TOP)).w(px(SV.0)).h(px(HUE_H)).rounded(px(6.)).overflow_hidden().flex().children(runs))
-        .child(knob(POPUP_PAD + hsv[0] / 360. * SV.0, HUE_TOP + HUE_H / 2.))
         .child(
             div()
                 .absolute()
-                .left(px(POPUP_PAD))
-                .top(px(HUE_TOP + HUE_H + 10.))
-                .w(px(SV.0))
-                .h(px(26.))
+                .left(px(POPUP_PAD + s * POPUP_W - 7.))
+                .top(px(POPUP_PAD + (1. - v) * SV_H - 7.))
+                .size(px(14.))
+                .rounded_full()
+                .border_2()
+                .border_color(rgb(MEDIA_TEXT))
+                .shadow(drop_shadow(alpha(MEDIA_BASE, 0.5), 0., 1.)),
+        )
+        .child(at(hue_top, BAR_H).rounded(px(9.)).overflow_hidden().flex().children(runs))
+        .child(handle(hue_top, h / 360.))
+        .when(alpha_bar, |d| {
+            let dark = (0..(POPUP_W / 6.) as usize * 3).filter(|i| (i % 40 + i / 40) % 2 == 1).map(|i| div().absolute().left(px((i % 40) as f32 * 6.)).top(px((i / 40) as f32 * 6.)).size(px(6.)).bg(rgb(CHECKER.1)));
+            let clear = Rgba { a: 0., ..solid };
+            d.child(
+                at(opacity_top, BAR_H)
+                    .rounded(px(9.))
+                    .overflow_hidden()
+                    .bg(rgb(CHECKER.0))
+                    .children(dark)
+                    .child(div().absolute().inset_0().bg(linear_gradient(90., linear_color_stop(clear, 0.), linear_color_stop(solid, 1.)))),
+            )
+            .child(handle(opacity_top, picker.alpha))
+        })
+        .child(at(squares_top, SQUARE).flex().gap(px(6.)).children(squares))
+        .child(
+            at(row_top, ROW_H)
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .child(div().size(px(22.)).flex_none().rounded_full().bg(rgb(color)).border_1().border_color(TEXT_25))
-                .child(txt(FONT_S + 1.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(hex))
-                .child(div().flex_1())
-                .child(txt(FONT_S - 1.).text_color(TEXT_TERTIARY).child("Type a hex")),
+                .gap(px(SPACING_S))
+                .child(icon_button_inert("eyedropper", "color-picker", 16.).size(px(ROW_H)).opacity(1.).aria_label("Pick a colour from the screen"))
+                .child(div().size(px(ROW_H)).flex_none().rounded(px(RADIUS_S)).bg(Rgba { a: f32::from(color[3]) / 255., ..solid }).border_1().border_color(DIVIDER))
+                .child(
+                    // The hex as a field would show it; the keys go to `Drawing::key`, as the
+                    // overlay cannot hand its keyboard to a field.
+                    div()
+                        .flex_1()
+                        .h(px(ROW_H))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(RADIUS_S))
+                        .bg(rgb(SURFACE_HI))
+                        .border_1()
+                        .border_color(if picker.typed.is_empty() { DIVIDER } else { ACCENT_FULL })
+                        .child(txt(FONT_S + 1.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(SharedString::from(hex))),
+                ),
         )
+        .child(at(footer_top, ROW_H).flex().justify_end().child(button("picker-done", "Done", "", unisic_kit::kit::Variant::Filled, true).w(px(DONE_W))))
         // Over everything: presses and drags by position, and none of them reach the canvas
         // under the popup.
-        .child(
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
-                    let local = move |p: Point<Pixels>| (f32::from(p.x - bounds.origin.x), f32::from(p.y - bounds.origin.y));
-                    let down = act.clone();
-                    window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
-                            cx.stop_propagation();
-                            if let Some(a) = popup_pick(local(e.position), hsv).filter(|_| e.button == MouseButton::Left) {
-                                down(a, window, cx);
-                            }
-                        }
-                    });
-                    let drag = act.clone();
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) && e.pressed_button == Some(MouseButton::Left) {
-                            cx.stop_propagation();
-                            if let Some(a) = popup_pick(local(e.position), hsv) {
-                                drag(a, window, cx);
-                            }
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .inset_0(),
-        );
-    Some(panel.into_any_element())
+        .child(pointer_area(true, move |p, _, press, window, cx| {
+            if let Some(a) = popup_pick(p, &picker, press) {
+                act(a, window, cx);
+            }
+        }));
+    Some((panel.into_any_element(), size))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::context_props;
+    use crate::draw::HighlightMode as Mode;
+    use Cell::{HighlightMode as Modes, *};
+
+    const TEXT: Mode = Mode::Text;
+
+    fn cells(tool: Tool, variant: Variant) -> Vec<Cell> {
+        cell_list(context_props(tool, None), variant, TEXT)
+    }
+
+    #[test]
+    fn each_tool_shows_its_cells_in_every_variant() {
+        use Variant::*;
+        // tools.md 2.4, as (tool, bar, pill, inspector).
+        let table: [(Tool, &[Cell], &[Cell], &[Cell]); 12] = [
+            (Tool::Pen, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
+            (Tool::Line, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
+            (Tool::Magnify, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
+            (Tool::Arrow, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, ArrowSegments, Presets]),
+            (Tool::Measure, &[MeasureMode, Color, BarStroke, Presets], &[MeasureMode, Color, PillStroke, Presets], &[MeasureMode, Color, WidthSlider, Presets]),
+            (Tool::Rect, &[Color, BarStroke, Fill, Presets], &[Color, PillStroke, Fill, Presets], &[Color, WidthSlider, Fill, Presets]),
+            (Tool::Ellipse, &[Color, BarStroke, Fill, Presets], &[Color, PillStroke, Fill, Presets], &[Color, WidthSlider, Fill, Presets]),
+            (Tool::Text, &[Color, Font, FontStyle, TextDress, Presets], &[Color, Font, FontStyle, TextDress, Presets], &[Color, Font, FontStyle, TextDress, Presets]),
+            (Tool::Highlight, &[Modes, Color, Presets], &[Modes, Color, Presets], &[Modes, Color, Presets]),
+            (Tool::Pixelate, &[BarStroke, Presets], &[PillStroke, Presets], &[WidthSlider, Presets]),
+            (Tool::Eyedropper, &[Color, Presets], &[Color, Presets], &[Color, Presets]),
+            (Tool::Step, &[Color, StepSize, Presets], &[Color, StepSize, Presets], &[Color, StepSize, Presets]),
+        ];
+        for (tool, bar, pill, inspector) in table {
+            assert_eq!((cells(tool, Bar), cells(tool, Pill), cells(tool, Inspector)), (bar.to_vec(), pill.to_vec(), inspector.to_vec()), "{tool:?}");
+        }
+        for v in [Bar, Pill, Inspector] {
+            assert_eq!(cells(Tool::Spotlight, v), [SpotlightShape], "no presets for a spotlight");
+            assert_eq!(cells(Tool::Sticker, v), [Stickers, StickerMore], "nor for a sticker");
+            for tool in [Tool::Select, Tool::Edit, Tool::Blur, Tool::SmartErase, Tool::Crop, Tool::CutOut] {
+                assert_eq!(cells(tool, v), [], "{tool:?}");
+            }
+        }
+        // The highlighter has a width only freehand.
+        let hl = context_props(Tool::Highlight, None);
+        assert_eq!(cell_list(hl, Bar, Mode::Freehand), [Modes, Color, BarStroke, Presets]);
+        assert_eq!(cell_list(hl, Inspector, Mode::Rect), [Modes, Color, Presets]);
+        // A selected mark shows its own tool's cells under the Edit tool.
+        assert_eq!(cell_list(context_props(Tool::Edit, Some(Tool::Arrow)), Pill, TEXT), [Color, PillStroke, Presets]);
+    }
+
+    #[test]
+    fn dividers_follow_the_cells_beside_them() {
+        use Variant::*;
+        let of = |tool: Tool, cell, v| dividers(cell, context_props(tool, None), v, TEXT);
+        assert_eq!(of(Tool::Pen, Color, Bar), (false, true));
+        assert_eq!(of(Tool::Pen, Color, Inspector), (false, false), "the inspector's Color has none");
+        assert_eq!(of(Tool::Eyedropper, Color, Bar), (false, false), "nothing follows but the presets, which bring their own");
+        assert_eq!(of(Tool::Highlight, Color, Pill), (false, false), "no width in Text mode");
+        assert_eq!(dividers(Color, context_props(Tool::Highlight, None), Pill, Mode::Freehand), (false, true));
+        assert_eq!((of(Tool::Pen, BarStroke, Bar), of(Tool::Rect, BarStroke, Bar), of(Tool::Rect, PillStroke, Pill)), ((false, false), (false, true), (false, true)));
+        assert_eq!((of(Tool::Step, StepSize, Bar), of(Tool::Text, Font, Bar)), ((true, false), (true, false)));
+        assert_eq!((of(Tool::Pen, Presets, Bar), of(Tool::Pen, Presets, Pill), of(Tool::Pen, Presets, Inspector)), ((true, false), (true, false), (false, false)));
+        assert_eq!(of(Tool::Spotlight, SpotlightShape, Bar), (false, true));
+    }
+
+    #[test]
+    fn a_flow_wraps_whole_items_and_reports_its_widest_line() {
+        let f = flow(&[100., 50., 80., 30.], 6., 170.);
+        assert_eq!(f, Flow { at: vec![(0, 0.), (0, 106.), (1, 0.), (1, 86.)], width: 156., lines: 2 });
+        assert_eq!(flow(&[100., 50., 80.], 6., f32::INFINITY).width, 242., "natural: the widths and the gaps");
+        // Exactly at the limit still fits; a hair under does not.
+        assert_eq!((flow(&[100., 50.], 6., 156.).lines, flow(&[100., 50.], 6., 155.9).lines), (1, 2));
+        // One wider than the limit overflows alone.
+        assert_eq!(flow(&[40., 300., 40.], 6., 160.), Flow { at: vec![(0, 0.), (1, 0.), (2, 0.)], width: 300., lines: 3 });
+        assert_eq!(flow(&[], 6., 100.), Flow { at: vec![], width: 0., lines: 0 });
+    }
+
+    #[test]
+    fn a_balanced_group_is_the_narrowest_with_the_same_lines() {
+        // Thirteen sticker chips where six fit: 5, 5, 3 and not 6, 6, 1.
+        let chips = [CHIP; 13];
+        let limit = 6. * CHIP + 5. * PROPS_GAP;
+        let line = |f: &Flow, n: usize| f.at.iter().filter(|a| a.0 == n).count();
+        let plain = flow(&chips, PROPS_GAP, limit);
+        assert_eq!((line(&plain, 0), line(&plain, 1), line(&plain, 2)), (6, 6, 1));
+        let even = balanced(&chips, PROPS_GAP, limit);
+        assert_eq!((line(&even, 0), line(&even, 1), line(&even, 2), even.width), (5, 5, 3, 5. * CHIP + 4. * PROPS_GAP));
+        // One line stays as it is.
+        assert_eq!(balanced(&[CHIP; 3], PROPS_GAP, 500.), flow(&[CHIP; 3], PROPS_GAP, 500.));
+    }
+
+    #[test]
+    fn limits_have_a_floor_and_a_reserve() {
+        assert_eq!(group_room(0., 43.), f32::INFINITY, "no limit, no wrapping");
+        assert_eq!((group_room(100., 43.), group_room(300., 34.)), (FLOOR - 43., 266.));
+    }
+
+    #[test]
+    fn a_cell_is_its_controls_gaps_and_dividers() {
+        // Two mode chips (84) and a trailing divider: 84 + 6 + 1.
+        assert_eq!(cell_size(&[(84., 40.)], (false, true), false, 0.), (91., 40.));
+        // Fill: chip, dot.
+        assert_eq!(cell_size(&[(40., 40.), (26., 26.)], (false, false), false, 0.), (72., 40.));
+        // A titled cell takes the whole width, its controls 8 apart, under the title.
+        assert_eq!(cell_size(&[(190., 26.), (26., 26.)], (false, false), true, 260.), (260., TITLE_H + TITLE_GAP + 26. + TITLE_BOTTOM));
+        assert_eq!(cell_size(&[(190., 26.), (26., 26.)], (false, false), true, 0.).0, 224.);
+    }
 
     #[test]
     fn the_popup_picks_by_position() {
-        let hsv = [200., 0.5, 0.5];
-        assert_eq!(popup_pick((POPUP_PAD, POPUP_PAD), hsv), Some(Action::Hsv(200., 0., 1.)));
-        assert_eq!(popup_pick((POPUP_PAD + SV.0 + 50., POPUP_PAD + SV.1), hsv), Some(Action::Hsv(200., 1., 0.)), "past the edge is the edge");
-        assert_eq!(popup_pick((POPUP_PAD + SV.0 / 2., HUE_TOP + 4.), hsv), Some(Action::Hsv(359.9 / 2., 0.5, 0.5)));
-        assert_eq!(popup_pick((50., POPUP.1 - 4.), hsv), None, "the hex row picks nothing");
+        let picker = Picker { target: Target::Stroke, hsv: [200., 0.5, 0.5], alpha: 1., typed: String::new() };
+        let [hue, opacity, squares, row, footer] = popup_tops(false);
+        assert_eq!(popup_pick((POPUP_PAD, POPUP_PAD), &picker, true), Some(Action::Hsv(200., 0., 1.)));
+        assert_eq!(popup_pick((POPUP_PAD + POPUP_W + 50., POPUP_PAD + SV_H), &picker, false), Some(Action::Hsv(200., 1., 0.)), "past the edge is the edge");
+        assert_eq!(popup_pick((POPUP_PAD + POPUP_W / 2., hue + 4.), &picker, true), Some(Action::Hsv(359.9 / 2., 0.5, 0.5)));
+        assert_eq!(opacity, squares, "no opacity bar for a stroke");
+        // The second square is the second swatch; the gap after it is nothing.
+        let [h, s, v] = crate::color::to_hsv([0xFF, 0xD8, 0x4D, 255]);
+        assert_eq!(popup_pick((POPUP_PAD + 30., squares + 5.), &picker, true), Some(Action::Hsv(h, s, v)));
+        assert_eq!(popup_pick((POPUP_PAD + 52., squares + 5.), &picker, true), None);
+        assert_eq!(popup_pick((POPUP_PAD + 30., squares + 5.), &picker, false), None, "a drag across the squares picks none");
+        assert_eq!(popup_pick((POPUP_PAD + 10., row + 10.), &picker, true), Some(Action::Eyedrop));
+        assert_eq!(popup_pick((POPUP_PAD + 100., row + 10.), &picker, true), None, "the hex is typed, not pressed");
+        assert_eq!(popup_pick((POPUP_PAD + POPUP_W - 10., footer + 10.), &picker, true), Some(Action::PickerDone));
+        assert_eq!(popup_pick((POPUP_PAD + 10., footer + 10.), &picker, true), None);
+        // With opacity: one more bar, and everything under it 30 lower.
+        let fill = Picker { target: Target::Fill, ..picker };
+        assert_eq!(popup_pick((POPUP_PAD + POPUP_W / 4., opacity + 9.), &fill, false), Some(Action::Alpha(0.25)));
+        assert_eq!((popup_size(false), popup_size(true)), ((280., 346.), (280., 376.)));
     }
 }

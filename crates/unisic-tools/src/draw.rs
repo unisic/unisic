@@ -124,12 +124,41 @@ pub fn tool_of(shape: &Shape) -> Option<Tool> {
     })
 }
 
-/// The custom colour popup: hue 0 to 360, saturation and value 0 to 1, and the hex digits
-/// typed so far.
+/// Which colour a popup edits (the four UColorPopups of the hosts).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Target {
+    Stroke,
+    Fill,
+    Outline,
+    TextBg,
+}
+
+impl Target {
+    /// showAlpha: the fill and the text background may be see-through.
+    pub fn has_alpha(self) -> bool {
+        matches!(self, Target::Fill | Target::TextBg)
+    }
+}
+
+/// The custom colour popup: whose colour it edits, hue 0 to 360, saturation, value and
+/// opacity 0 to 1, and the hex digits typed so far.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Picker {
+    pub target: Target,
     pub hsv: [f32; 3],
+    pub alpha: f32,
     pub typed: String,
+}
+
+impl Picker {
+    fn of(target: Target, color: Color) -> Self {
+        Picker { target, hsv: crate::color::to_hsv(color), alpha: if target.has_alpha() { color[3] as f32 / 255. } else { 1. }, typed: String::new() }
+    }
+
+    pub fn color(&self) -> Color {
+        let [r, g, b, _] = crate::color::from_hsv(self.hsv);
+        [r, g, b, (self.alpha * 255.).round() as u8]
+    }
 }
 
 pub struct Drawing {
@@ -154,6 +183,9 @@ pub struct Drawing {
     /// The sticker to stamp and whether it is the pointer (smaller, its tip on the click).
     /// The host rasterises it; without one the Sticker tool does nothing.
     pub sticker: Option<(Arc<Picture>, bool)>,
+    /// canvas.sticker: "pointer" or an emoji, the chip that is lit. `Action::Sticker` sets
+    /// it; the host then rasterises it into `sticker`.
+    pub sticker_name: String,
     /// The picture's recognised glyphs, when the host has them, for the highlighter's Text mode.
     pub glyphs: Option<Vec<Glyph>>,
     /// A finished cut out drag for the host to take: whether it removes columns (else
@@ -185,6 +217,9 @@ pub struct Drawing {
     marquee: Option<(Point, Point)>,
     /// The custom colour popup, while it is open.
     picker: Option<Picker>,
+    /// colorPicking: the popup's eyedropper is waiting for a press on the picture, which
+    /// reopens the popup for this target with the pixel under it.
+    picking: Option<Target>,
     /// Bumped on every change to the marks, so whoever shows them knows its layer is stale.
     rev: u64,
 }
@@ -205,6 +240,7 @@ impl Default for Drawing {
             text_style: TextStyle::default(),
             highlight_mode: HighlightMode::default(),
             sticker: None,
+            sticker_name: crate::presets::POINTER.into(),
             glyphs: None,
             cut: None,
             typed: None,
@@ -220,6 +256,7 @@ impl Default for Drawing {
             grab: None,
             marquee: None,
             picker: None,
+            picking: None,
             rev: 0,
         }
     }
@@ -334,19 +371,61 @@ impl Drawing {
     /// the editor's whole picture.
     pub fn act<B: Clone>(&mut self, action: Action, marks: &mut Annotations<B>, bounds: [f32; 4]) {
         // The popup's own actions leave a text being typed alone.
-        if !matches!(action, Action::Hsv(..) | Action::MoreColors) {
+        let popup = matches!(action, Action::Hsv(..) | Action::Alpha(_) | Action::MoreColors | Action::Colors(_) | Action::Eyedrop | Action::PickerDone | Action::PickerClose);
+        if !popup {
             self.edit_commit(marks, bounds);
         }
         self.typed = None;
-        if !matches!(action, Action::Hsv(..) | Action::Color(_)) {
+        if !popup && !matches!(action, Action::Color(_)) {
             self.close_picker();
         }
+        self.picking = None;
         match action {
-            Action::MoreColors => self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed: String::new() }),
+            Action::MoreColors => self.picker = Some(Picker::of(Target::Stroke, self.color())),
+            Action::Colors(target) => self.picker = Some(Picker::of(target, self.target_color(target))),
             Action::Hsv(h, s, v) => {
-                self.set(marks, Set::Color(crate::color::from_hsv([h, s, v])));
-                self.picker = Some(Picker { hsv: [h, s, v], typed: String::new() });
+                let picker = self.picker.get_or_insert(Picker::of(Target::Stroke, [0, 0, 0, 255]));
+                (picker.hsv, picker.typed) = ([h, s, v], String::new());
+                self.picked_color(marks);
             }
+            Action::Alpha(a) => {
+                if let Some(picker) = self.picker.as_mut().filter(|p| p.target.has_alpha()) {
+                    (picker.alpha, picker.typed) = (a.clamp(0., 1.), String::new());
+                    self.picked_color(marks);
+                }
+            }
+            Action::Eyedrop => self.picking = self.picker.take().map(|p| p.target),
+            Action::PickerDone => {
+                self.picked_color(marks);
+                self.close_picker();
+            }
+            Action::PickerClose => self.close_picker(),
+            Action::HighlightMode(mode) => self.highlight_mode = mode,
+            Action::Sticker(i) => {
+                if let Some(name) = crate::props::sticker_choices(&crate::presets::quick_stickers()).nth(i) {
+                    self.sticker_name = name.to_owned();
+                }
+            }
+            // The host's own: the sticker library and the file dialog.
+            Action::AllStickers | Action::PictureFile => {}
+            Action::Font(i) => {
+                if let Some(family) = crate::props::family_at(i) {
+                    self.set(marks, Set::Family(family));
+                }
+            }
+            Action::FontSize(size) => self.set(marks, Set::FontSize(size)),
+            Action::Bold(on) => self.set(marks, Set::Bold(on)),
+            Action::Italic(on) => self.set(marks, Set::Italic(on)),
+            Action::Underline(on) => self.set(marks, Set::Underline(on)),
+            Action::Outline(on) => self.set(marks, Set::Outline(on)),
+            Action::TextBg(on) => self.set(marks, Set::TextBg(on)),
+            Action::PresetSave => crate::presets::save(self.preset()),
+            Action::PresetApply(i) => {
+                if let Some(preset) = crate::presets::list().get(i) {
+                    self.apply_preset(marks, preset);
+                }
+            }
+            Action::PresetRemove(i) => crate::presets::remove(i),
             Action::Pick(tool) => self.pick(marks, tool),
             Action::Shapes => {
                 self.tools.toggle_shapes();
@@ -356,8 +435,8 @@ impl Drawing {
             Action::Redo => self.history(marks, Annotations::redo),
             Action::Color(c) => {
                 self.set(marks, Set::Color([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]));
-                if self.picker.is_some() {
-                    self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed: String::new() });
+                if self.picker.as_ref().is_some_and(|p| p.target == Target::Stroke) {
+                    self.picker = Some(Picker::of(Target::Stroke, self.color()));
                 }
             }
             Action::Width(w) => self.set(marks, Set::Width(w)),
@@ -678,7 +757,7 @@ impl Drawing {
     /// undo and redo, and the tool shortcuts `letters` knows. Whether the key was taken.
     pub fn key<B: Clone>(&mut self, key: &Keystroke, letters: fn(&str) -> Option<Tool>, marks: &mut Annotations<B>, bounds: [f32; 4]) -> bool {
         let m = &key.modifiers;
-        if self.picker_key(key) {
+        if self.picker_key(key, marks) {
             return true;
         }
         if matches!(key.key.as_str(), "delete" | "backspace") && self.delete_selected(marks) {
@@ -885,6 +964,11 @@ impl Drawing {
     /// point, for the eyedropper. Whether the press was taken.
     pub fn press<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, mods: Mods, pixel: impl Fn(Point) -> Option<Color>) -> bool {
         self.typed = None;
+        // The popup's eyedropper: this press only reads the pixel and brings the popup back.
+        if let Some(target) = self.picking.take() {
+            self.picker = Some(Picker::of(target, pixel(p).unwrap_or(self.target_color(target))));
+            return true;
+        }
         self.close_picker();
         // A click away from the text being typed ends it, and only that.
         if self.edit_commit(marks, bounds) {
@@ -1185,32 +1269,85 @@ impl Drawing {
         self.picker.as_ref()
     }
 
-    /// Closes the colour popup; the colour it leaves joins the recent ones.
+    /// The target the popup's eyedropper is waiting to pick for: the host shows a cross
+    /// cursor meanwhile, and the next `press` takes the pixel.
+    pub fn picking(&self) -> Option<Target> {
+        self.picking
+    }
+
+    pub fn target_color(&self, target: Target) -> Color {
+        match target {
+            Target::Stroke => self.color(),
+            Target::Fill => self.fill_color,
+            Target::Outline => self.text_style.outline_color,
+            Target::TextBg => self.text_style.background_color,
+        }
+    }
+
+    /// The popup's `picked`: its colour goes to its target, and switches a fill, an outline
+    /// or a background on.
+    fn picked_color<B: Clone>(&mut self, marks: &mut Annotations<B>) {
+        let Some(picker) = &self.picker else { return };
+        let c = picker.color();
+        match picker.target {
+            Target::Stroke => self.set(marks, Set::Color(c)),
+            Target::Fill => {
+                self.set(marks, Set::FillColor(c));
+                self.set(marks, Set::Fill(true));
+            }
+            Target::Outline => {
+                self.set(marks, Set::OutlineColor(c));
+                self.set(marks, Set::Outline(true));
+            }
+            Target::TextBg => {
+                self.set(marks, Set::TextBgColor(c));
+                self.set(marks, Set::TextBg(true));
+            }
+        }
+    }
+
+    /// Closes the colour popup; a stroke colour it leaves joins the recent ones.
     pub fn close_picker(&mut self) {
-        if self.picker.take().is_some() {
+        if self.picker.take().is_some_and(|p| p.target == Target::Stroke) {
             crate::color::remember(self.color());
         }
     }
 
-    /// A key while the popup is open: hex digits type a colour (applied at six), Backspace
-    /// takes one back, Enter and Escape close. Every key is taken then.
-    fn picker_key(&mut self, key: &Keystroke) -> bool {
+    /// A key while the popup is open: hex digits type a colour, applied once it is whole
+    /// (six digits, eight with opacity) or on Enter (which also takes the three digit
+    /// form); Backspace takes one back; Enter with nothing typed is Done; Escape closes,
+    /// and first of all cancels the eyedropper. Every key is taken while the popup is open.
+    fn picker_key<B: Clone>(&mut self, key: &Keystroke, marks: &mut Annotations<B>) -> bool {
+        if self.picking.is_some() {
+            return key.key == "escape" && self.picking.take().is_some();
+        }
         let Some(picker) = &mut self.picker else { return false };
+        let whole = if picker.target.has_alpha() { 8 } else { 6 };
+        let mut accept = false;
         match key.key.as_str() {
-            "escape" | "enter" => self.close_picker(),
+            "escape" => self.close_picker(),
+            "enter" if picker.typed.is_empty() => {
+                self.picked_color(marks);
+                self.close_picker();
+            }
+            "enter" => accept = true,
             "backspace" => _ = picker.typed.pop(),
             k if k.len() == 1 && k.as_bytes()[0].is_ascii_hexdigit() && !key.modifiers.modified() => {
-                if picker.typed.len() == 6 {
+                if picker.typed.len() >= whole {
                     picker.typed.clear();
                 }
                 picker.typed.push_str(&k.to_ascii_uppercase());
-                if let (6, Ok(c)) = (picker.typed.len(), u32::from_str_radix(&picker.typed, 16)) {
-                    let typed = std::mem::take(&mut picker.typed);
-                    self.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
-                    self.picker = Some(Picker { hsv: crate::color::to_hsv(self.color()), typed });
-                }
+                accept = picker.typed.len() == whole;
             }
             _ => {}
+        }
+        if accept && let Some(picker) = &mut self.picker {
+            let typed = std::mem::take(&mut picker.typed);
+            // Something that is not a colour is dropped, as the field does.
+            if let Some(c) = crate::color::parse_hex(&typed) {
+                *picker = Picker::of(picker.target, c);
+                self.picked_color(marks);
+            }
         }
         true
     }
@@ -1507,5 +1644,55 @@ mod tests {
         assert!(d.picker().is_some() && d.color() == [0, 255, 0, 255]);
         d.key(&key("escape"), Tool::for_key, &mut marks, b);
         assert!(d.picker().is_none() && crate::color::recent().contains(&0x00FF00));
+    }
+
+    #[test]
+    fn a_fill_popup_switches_the_fill_on_keeps_its_opacity_and_is_not_recent() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        d.act(Action::Colors(Target::Fill), &mut marks, b);
+        let alpha = d.picker().unwrap().alpha;
+        assert_eq!((alpha * 255.).round() as u8, d.fill_color[3]);
+        d.act(Action::Hsv(240., 1., 1.), &mut marks, b);
+        assert_eq!((d.fill, d.fill_color), (true, [0, 0, 255, FILL_COLOR[3]]));
+        d.act(Action::Alpha(1.), &mut marks, b);
+        assert_eq!(d.fill_color, [0, 0, 255, 255]);
+        for k in ["8", "0", "1", "2", "3", "4", "5", "6"] {
+            d.key(&key(k), Tool::for_key, &mut marks, b);
+        }
+        assert_eq!(d.fill_color, [0x12, 0x34, 0x56, 0x80], "AARRGGBB");
+        for k in ["f", "0", "0", "enter"] {
+            d.key(&key(k), Tool::for_key, &mut marks, b);
+        }
+        assert_eq!(d.fill_color, [255, 0, 0, 255], "RGB on Enter");
+        assert!(d.picker().is_some());
+        d.act(Action::PickerDone, &mut marks, b);
+        assert!(d.picker().is_none() && !crate::color::recent().contains(&0xFF0000));
+        d.act(Action::Colors(Target::Outline), &mut marks, b);
+        d.act(Action::Hsv(0., 0., 1.), &mut marks, b);
+        d.act(Action::Colors(Target::TextBg), &mut marks, b);
+        d.act(Action::Hsv(120., 1., 1.), &mut marks, b);
+        let t = &d.text_style;
+        assert_eq!((t.outlined, t.outline_color, t.background, t.background_color), (true, [255; 4], true, [0, 255, 0, 179]));
+    }
+
+    #[test]
+    fn the_popups_eyedropper_takes_a_pixel_and_reopens_the_popup() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        d.act(Action::Pick(Tool::Rect), &mut marks, b);
+        d.act(Action::Colors(Target::Outline), &mut marks, b);
+        d.act(Action::Eyedrop, &mut marks, b);
+        assert!(d.picker().is_none() && d.picking() == Some(Target::Outline));
+        assert!(d.press(&mut marks, b, [5., 5.], Mods::default(), |_| Some([9, 8, 7, 255])));
+        assert!(marks.is_empty() && !d.has_pending(), "the press draws nothing");
+        let p = d.picker().unwrap();
+        assert_eq!((p.target, p.color(), d.picking()), (Target::Outline, [9, 8, 7, 255], None));
+        assert_eq!(d.text_style.outline_color, [0, 0, 0, 255], "applied only by Done or a change");
+        d.act(Action::PickerDone, &mut marks, b);
+        assert_eq!((d.text_style.outline_color, d.text_style.outlined), ([9, 8, 7, 255], true));
+        // Escape cancels the picking first, and nothing reopens.
+        d.act(Action::MoreColors, &mut marks, b);
+        d.act(Action::Eyedrop, &mut marks, b);
+        assert!(d.key(&key("escape"), Tool::for_key, &mut marks, b));
+        assert!(d.picking().is_none() && d.picker().is_none());
     }
 }

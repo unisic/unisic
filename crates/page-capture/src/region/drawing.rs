@@ -114,7 +114,8 @@ impl Overlay {
         let view = window.viewport_size();
         let s = self.session.read(cx);
         let marks = &s.screens[self.index].marks;
-        let state = toolbar::State { drawing: &s.drawing, can_undo: marks.can_undo(), can_redo: marks.can_redo(), scroll: s.scroll, confirm: s.confirm, can_scroll: s.scroll_ok };
+        let props = unisic_tools::tools::context_props(s.drawing.tools.active, s.drawing.selected_tool(marks));
+        let state = toolbar::State { drawing: &s.drawing, props, fonts: unisic_tools::props::fonts(cx), can_undo: marks.can_undo(), can_redo: marks.can_redo(), scroll: s.scroll, confirm: s.confirm, can_scroll: s.scroll_ok };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {
             session.update(cx, |s, cx| s.act(a, cx))

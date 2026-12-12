@@ -21,6 +21,33 @@ pub fn remember([r, g, b, _]: Color) {
     }
 }
 
+/// What the popup's hex field takes: `RGB`, `RRGGBB` or `AARRGGBB`, the `#` optional.
+pub fn parse_hex(s: &str) -> Option<Color> {
+    let s = s.trim();
+    let s = s.strip_prefix('#').unwrap_or(s);
+    if !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u32::from_str_radix(s, 16).ok()?;
+    let [a, r, g, b] = v.to_be_bytes();
+    match s.len() {
+        3 => Some([(v >> 8 & 15) as u8 * 17, (v >> 4 & 15) as u8 * 17, (v & 15) as u8 * 17, 255]),
+        6 => Some([r, g, b, 255]),
+        8 => Some([r, g, b, a]),
+        _ => None,
+    }
+}
+
+/// A colour as Qt's toString writes it: `#rrggbb`, or `#aarrggbb` when it is not opaque.
+pub fn to_hex([r, g, b, a]: Color) -> String {
+    if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{a:02x}{r:02x}{g:02x}{b:02x}") }
+}
+
+/// The recent colours the bar shows: those that are not a palette swatch already.
+pub fn shown_recent(recent: &[u32], swatches: &[u32]) -> Vec<u32> {
+    recent.iter().copied().filter(|c| !swatches.contains(c)).collect()
+}
+
 /// Hue in degrees, saturation and value 0 to 1.
 pub fn to_hsv([r, g, b, _]: Color) -> [f32; 3] {
     let [r, g, b] = [r, g, b].map(|c| c as f32 / 255.);
@@ -58,6 +85,23 @@ mod tests {
         for c in [[0xFF, 0x47, 0x57, 255], [0x1E, 0x90, 0xFF, 255], [0x17, 0x15, 0x3B, 255], [0, 0, 0, 255], [255; 4]] {
             assert_eq!(from_hsv(to_hsv(c)), c);
         }
+    }
+
+    #[test]
+    fn hex_parses_the_three_forms() {
+        assert_eq!(parse_hex("#f80"), Some([0xFF, 0x88, 0x00, 255]));
+        assert_eq!(parse_hex("12abCD"), Some([0x12, 0xAB, 0xCD, 255]));
+        assert_eq!(parse_hex(" #66C8ACD6 "), Some([0xC8, 0xAC, 0xD6, 0x66]));
+        for bad in ["", "#", "#12", "#1234", "#12345", "#1234567", "#12345g", "+12345", "#123456789"] {
+            assert_eq!(parse_hex(bad), None, "{bad}");
+        }
+        assert_eq!(to_hex([0xC8, 0xAC, 0xD6, 0x66]), "#66c8acd6");
+        assert_eq!(parse_hex(&to_hex([1, 2, 3, 255])), Some([1, 2, 3, 255]));
+    }
+
+    #[test]
+    fn a_recent_colour_that_is_a_swatch_is_not_shown() {
+        assert_eq!(shown_recent(&[0x123456, 0xFF4757, 0xABCDEF], &[0xFF4757, 0xFFFFFF]), [0x123456, 0xABCDEF]);
     }
 
     #[test]

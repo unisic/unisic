@@ -722,7 +722,15 @@ impl Editor {
                 txt(FONT_S).text_color(TEXT_TERTIARY).child("Drag on the picture, then Enter").into_any_element(),
             ];
         }
-        props::cells(&self.drawing, &self.draw_act(cx)).into_iter().map(|c| c.0).collect()
+        let (variant, max_width) = match self.layout {
+            Layout::Panels => (props::Variant::Inspector, INSPECTOR_W - 2. * SPACING_M),
+            Layout::Floating => (props::Variant::Pill, 0.),
+            _ => (props::Variant::Bar, 0.),
+        };
+        let shown = unisic_tools::tools::context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
+        let quick = unisic_tools::presets::quick_stickers();
+        let bar = props::Bar { variant, max_width, group_limit: max_width, recent: true, quick_stickers: &quick, fonts: props::fonts(cx) };
+        props::props(&self.drawing, shown, &bar, &self.draw_act(cx)).map(|(bar, _)| bar).into_iter().collect()
     }
 
     fn status_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -916,7 +924,7 @@ impl Render for Editor {
         let (mut tools, mut options) = (Some(self.tools(cx)), Some(self.options(cx)));
         let hint = || txt(FONT_S + 1.).text_color(TEXT_TERTIARY).child("Pick a tool to see its options here.");
         let view_h = f32::from(window.viewport_size().height);
-        let popup = props::color_popup(&self.drawing, &self.draw_act(cx));
+        let popup = props::color_popup(&self.drawing, &self.draw_act(cx)).map(|p| p.0);
         let mut stage = self.stage_view(options.as_ref().is_some_and(|o| !o.is_empty()), window, cx);
 
         // Top and Bottom: the options in a bar across the top.

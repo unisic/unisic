@@ -1,0 +1,324 @@
+// The audio of a video recording, after GifRecorder::beginEncoding and PwDump.cpp: ffmpeg
+// reads the system output and the microphone itself through its pulse input, and each
+// stream of a ticked application comes from a pw-record child through a FIFO. Nothing
+// here links PipeWire; the helpers are programs found on PATH.
+
+use serde_json::Value;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+/// What to record beside the picture. All off is a silent recording.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Audio {
+    pub system: bool,
+    pub microphone: bool,
+    /// The microphone's node.name; empty is the system default input.
+    pub mic_source: String,
+    /// Applications by `AppStream::app`, resolved to live streams when the recording starts.
+    pub apps: Vec<String>,
+    /// Each source on its own named track, behind a first track with the full mix.
+    pub separate_tracks: bool,
+}
+
+impl Audio {
+    pub fn any(&self) -> bool {
+        self.system || self.microphone || !self.apps.is_empty()
+    }
+}
+
+/// One playback stream (media.class Stream/Output/Audio).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppStream {
+    /// object.serial, what pw-record --target takes.
+    pub serial: String,
+    /// The key a selection is stored by: the binary survives a restart, a serial does not.
+    pub app: String,
+    pub label: String,
+    pub icon: String,
+}
+
+/// One chip of the picker: an application, however many streams it has open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppEntry {
+    pub id: String,
+    pub label: String,
+    pub icon: String,
+    pub streams: u32,
+}
+
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+}
+
+/// Whether `applications` can list anything and a recording can capture it.
+pub fn app_list_available() -> bool {
+    cfg!(target_os = "linux") && on_path("pw-record") && on_path("pw-dump")
+}
+
+/// The PipeWire graph as pw-dump prints it; empty when the helper is missing, fails or
+/// takes more than 2.5 s (it is killed then). Blocking: call it off the UI thread.
+pub fn nodes() -> Vec<Value> {
+    let Ok(mut child) = Command::new("pw-dump").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
+        return Vec::new();
+    };
+    let mut out = child.stdout.take().expect("piped above");
+    let reader = thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = out.read_to_end(&mut text);
+        text
+    });
+    let began = Instant::now();
+    while child.try_wait().ok().flatten().is_none() {
+        if began.elapsed() > Duration::from_millis(2500) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Vec::new();
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let text = reader.join().unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn props(node: &Value) -> Option<&Value> {
+    (node.get("type")?.as_str()? == "PipeWire:Interface:Node").then(|| node.get("info")?.get("props")).flatten()
+}
+
+fn first_of(props: &Value, keys: &[&str]) -> String {
+    keys.iter().filter_map(|k| props.get(k)?.as_str()).find(|v| !v.is_empty()).unwrap_or_default().to_string()
+}
+
+pub fn app_streams(nodes: &[Value]) -> Vec<AppStream> {
+    nodes
+        .iter()
+        .filter_map(props)
+        .filter(|p| p.get("media.class").and_then(Value::as_str) == Some("Stream/Output/Audio"))
+        .filter_map(|p| {
+            let serial = match p.get("object.serial")? {
+                Value::String(s) => s.clone(),
+                other => other.as_u64()?.to_string(),
+            };
+            let app = first_of(p, &["application.process.binary", "application.name", "node.name"]);
+            (!serial.is_empty() && !app.is_empty()).then(|| AppStream {
+                serial,
+                app,
+                label: first_of(p, &["application.name", "node.description", "node.name"]),
+                icon: first_of(p, &["application.icon-name", "application.process.binary"]),
+            })
+        })
+        .collect()
+}
+
+pub fn applications(streams: &[AppStream]) -> Vec<AppEntry> {
+    let mut out: Vec<AppEntry> = Vec::new();
+    for s in streams {
+        match out.iter_mut().find(|e| e.id == s.app) {
+            Some(entry) => entry.streams += 1,
+            None => out.push(AppEntry { id: s.app.clone(), label: s.label.clone(), icon: s.icon.clone(), streams: 1 }),
+        }
+    }
+    out
+}
+
+/// Capture inputs as (id, label); the id is node.name, which ffmpeg's pulse input takes.
+pub fn input_devices(nodes: &[Value]) -> Vec<(String, String)> {
+    nodes
+        .iter()
+        .filter_map(props)
+        .filter(|p| matches!(p.get("media.class").and_then(Value::as_str), Some("Audio/Source" | "Audio/Source/Virtual")))
+        .filter_map(|p| {
+            let id = first_of(p, &["node.name"]);
+            let label = first_of(p, &["node.description", "node.nick"]);
+            (!id.is_empty()).then(|| (id.clone(), if label.is_empty() { id } else { label }))
+        })
+        .collect()
+}
+
+/// The audio part of the recording encoder's command line.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Plan {
+    /// Input options, after the video on input 0.
+    pub inputs: Vec<String>,
+    pub filters: Vec<String>,
+    /// The -map, title, codec and -shortest options, after the video's.
+    pub output: Vec<String>,
+    /// One name per track, in stream order; empty when the sources were mixed into one.
+    pub titles: Vec<String>,
+    /// A FIFO per application stream and the pw-record serial that feeds it.
+    pub fifos: Vec<(PathBuf, String)>,
+}
+
+impl Plan {
+    pub fn has_audio(&self) -> bool {
+        !self.output.is_empty()
+    }
+}
+
+const MAX_APP_STREAMS: usize = 8;
+
+/// `streams`: what plays now. `dir`: where the FIFOs go (they are only named here).
+/// `shortest_buf`: this ffmpeg knows -shortest_buf_duration.
+pub(crate) fn plan(audio: &Audio, streams: &[AppStream], dir: &Path, shortest_buf: bool) -> Plan {
+    let mut plan = Plan::default();
+    let push = |to: &mut Vec<String>, args: &[&str]| to.extend(args.iter().map(|a| a.to_string()));
+    // (ffmpeg input index, track title, whether it is a FIFO)
+    let mut inputs: Vec<(usize, String, bool)> = Vec::new();
+    if audio.system {
+        push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", "@DEFAULT_MONITOR@"]);
+        inputs.push((inputs.len() + 1, "System audio".into(), false));
+    }
+    if audio.microphone {
+        // A stale name (an unplugged microphone) makes ffmpeg fail with a visible error rather than record nothing.
+        let mic = audio.mic_source.trim();
+        push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", if mic.is_empty() { "default" } else { mic }]);
+        inputs.push((inputs.len() + 1, "Microphone".into(), false));
+    }
+    // shortcut: streams an application opens after this point are not picked up, as in the original; that needs a pw-dump --monitor watcher.
+    for stream in streams.iter().filter(|s| audio.apps.contains(&s.app)).take(MAX_APP_STREAMS) {
+        let fifo = dir.join(format!("audio-{}.fifo", plan.fifos.len()));
+        push(&mut plan.inputs, &["-thread_queue_size", "1024", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", &fifo.to_string_lossy()]);
+        plan.fifos.push((fifo, stream.serial.clone()));
+        inputs.push((inputs.len() + 1, stream.label.clone(), true));
+    }
+    if inputs.is_empty() {
+        return plan;
+    }
+
+    let separate = audio.separate_tracks && inputs.len() >= 2;
+    if separate {
+        // Players play only the first track, so the stems follow a full mix.
+        let (mut mix, mut maps) = (String::new(), vec!["[mix]".to_string()]);
+        for (input, _, fifo) in &inputs {
+            if *fifo {
+                // A FIFO can end early (the application closed its stream); as its own stream under
+                // -shortest that would cut the whole file there, so it is padded with silence.
+                plan.filters.push(format!("[{input}:a]apad,asplit=2[fifomix{input}][fifostem{input}]"));
+                mix += &format!("[fifomix{input}]");
+                maps.push(format!("[fifostem{input}]"));
+            } else {
+                mix += &format!("[{input}:a]");
+                maps.push(format!("{input}:a"));
+            }
+        }
+        plan.filters.push(format!("{mix}amix=inputs={}:duration=longest:normalize=0[mix]", inputs.len()));
+        plan.titles = std::iter::once("Mix".to_string()).chain(inputs.iter().map(|i| i.1.clone())).collect();
+        for (i, map) in maps.iter().enumerate() {
+            push(&mut plan.output, &["-map", map, &format!("-metadata:s:a:{i}"), &format!("title={}", plan.titles[i])]);
+        }
+    } else if let [(input, title, _)] = &inputs[..] {
+        push(&mut plan.output, &["-map", &format!("{input}:a"), "-metadata:s:a:0", &format!("title={title}")]);
+        plan.titles = vec![title.clone()];
+    } else {
+        let labels: String = inputs.iter().map(|(input, ..)| format!("[{input}:a]")).collect();
+        plan.filters.push(format!("{labels}amix=inputs={}:duration=longest:normalize=0[aout]", inputs.len()));
+        push(&mut plan.output, &["-map", "[aout]"]);
+    }
+    // Lossless in the intermediate; the final encode makes AAC or Opus of it.
+    push(&mut plan.output, &["-c:a", "flac"]);
+    // -shortest ends a pulse input, which never ends by itself, with the video. Not when
+    // the FIFOs are the only audio: one ending early would cut the file, and they end
+    // anyway when pw-record is stopped. Padded FIFOs (separate tracks) never end, so
+    // they need it again.
+    if separate || inputs.iter().any(|i| !i.2) {
+        push(&mut plan.output, &["-shortest"]);
+        if shortest_buf {
+            // The default sync queue holds 10 s of raw frames, gigabytes at 1440p.
+            push(&mut plan.output, &["-shortest_buf_duration", "0.5"]);
+        }
+    }
+    plan
+}
+
+/// The audio options of the shareable encode: every track, re-encoded, and its name
+/// written again in the two forms MP4 needs.
+pub fn final_args(webm: bool, titles: &[String]) -> Vec<String> {
+    let codec: &[&str] = if webm { &["-c:a", "libopus", "-b:a", "128k"] } else { &["-c:a", "aac", "-b:a", "192k"] };
+    // '?' keeps the map a no-op on a recording made without sound.
+    let mut args: Vec<String> = ["-map", "0:a?"].iter().chain(codec).map(|a| a.to_string()).collect();
+    for (i, title) in titles.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+        args.extend([format!("-metadata:s:a:{i}"), format!("title={title}"), format!("-metadata:s:a:{i}"), format!("handler_name={title}")]);
+    }
+    args
+}
+
+/// The arguments of the pw-record that writes the stream `serial` into `fifo`.
+pub(crate) fn pw_record_args(serial: &str, fifo: &Path) -> Vec<String> {
+    // node.dont-fallback: a target that went away between pw-dump and here must fail,
+    // not link to the default source, which is the microphone.
+    ["--target", serial, "-P", "{ node.dont-fallback = true }", "--rate", "48000", "--channels", "2", "--format", "s16", "--raw"]
+        .iter()
+        .map(|a| a.to_string())
+        .chain([fifo.to_string_lossy().into_owned()])
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dump() -> Vec<Value> {
+        serde_json::from_str(
+            r#"[
+            {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","object.serial":71,"application.process.binary":"firefox","application.name":"Firefox","application.icon-name":"firefox"}}},
+            {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","object.serial":"72","application.process.binary":"firefox","application.name":"Firefox"}}},
+            {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","object.serial":80,"node.name":"mpv"}}},
+            {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Source","node.name":"alsa_input.usb","node.description":"USB Mic"}}},
+            {"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"speakers"}}},
+            {"type":"PipeWire:Interface:Link","info":{"props":{"media.class":"Stream/Output/Audio","object.serial":1,"node.name":"x"}}}
+        ]"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn reads_the_graph_like_pwdump() {
+        let streams = app_streams(&dump());
+        assert_eq!(streams.iter().map(|s| (s.serial.as_str(), s.app.as_str())).collect::<Vec<_>>(), [("71", "firefox"), ("72", "firefox"), ("80", "mpv")]);
+        let apps = applications(&streams);
+        assert_eq!(apps.iter().map(|a| (a.id.as_str(), a.label.as_str(), a.streams)).collect::<Vec<_>>(), [("firefox", "Firefox", 2), ("mpv", "mpv", 1)]);
+        assert_eq!(input_devices(&dump()), [("alsa_input.usb".to_string(), "USB Mic".to_string())]);
+    }
+
+    #[test]
+    fn plans_the_tracks() {
+        let dir = Path::new("/c");
+        let streams = app_streams(&dump());
+        assert_eq!(plan(&Audio::default(), &streams, dir, true), Plan::default());
+
+        let system = plan(&Audio { system: true, ..Default::default() }, &streams, dir, true);
+        assert_eq!(system.output.join(" "), "-map 1:a -metadata:s:a:0 title=System audio -c:a flac -shortest -shortest_buf_duration 0.5");
+        assert_eq!((system.filters.len(), system.titles.as_slice()), (0, &["System audio".to_string()][..]));
+
+        // Mixed: one stream without a name; an old ffmpeg gets no buffer option.
+        let mixed = plan(&Audio { system: true, microphone: true, mic_source: " usb ".into(), ..Default::default() }, &streams, dir, false);
+        assert!(mixed.inputs.join(" ").ends_with("-i usb"));
+        assert_eq!(mixed.filters, ["[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]"]);
+        assert_eq!((mixed.output.join(" ").as_str(), mixed.titles.len()), ("-map [aout] -c:a flac -shortest", 0));
+
+        // Only applications: both firefox streams, no -shortest.
+        let apps = plan(&Audio { apps: vec!["firefox".into()], ..Default::default() }, &streams, dir, true);
+        assert_eq!(apps.fifos, [(PathBuf::from("/c/audio-0.fifo"), "71".to_string()), (PathBuf::from("/c/audio-1.fifo"), "72".to_string())]);
+        assert!(!apps.output.contains(&"-shortest".to_string()));
+
+        // Separate tracks: the mix first, the FIFO padded.
+        let stems = plan(&Audio { system: true, apps: vec!["mpv".into()], separate_tracks: true, ..Default::default() }, &streams, dir, true);
+        assert_eq!(stems.titles, ["Mix", "System audio", "mpv"]);
+        assert_eq!(stems.filters, ["[2:a]apad,asplit=2[fifomix2][fifostem2]", "[1:a][fifomix2]amix=inputs=2:duration=longest:normalize=0[mix]"]);
+        assert!(stems.output.join(" ").starts_with("-map [mix] -metadata:s:a:0 title=Mix -map 1:a -metadata:s:a:1 title=System audio -map [fifostem2]"));
+        assert!(stems.output.contains(&"-shortest".to_string()));
+    }
+
+    #[test]
+    fn final_tracks_keep_their_names() {
+        assert_eq!(final_args(true, &[]).join(" "), "-map 0:a? -c:a libopus -b:a 128k");
+        assert_eq!(
+            final_args(false, &["Mix".into(), String::new(), "Mic".into()]).join(" "),
+            "-map 0:a? -c:a aac -b:a 192k -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -metadata:s:a:2 title=Mic -metadata:s:a:2 handler_name=Mic"
+        );
+    }
+}

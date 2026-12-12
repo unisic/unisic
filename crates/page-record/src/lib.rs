@@ -8,9 +8,14 @@ pub mod session;
 
 use page_capture::{Art, tile_art};
 use unisic_kit::{kit::*, theme::*};
-use gpui::{ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px, rgb};
+use gpui::{ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, rgb};
+use std::time::Duration;
 use session::{Kind, Request};
-use unisic_record::{Options, Output, Phase, source::Backend};
+use unisic_record::{
+    Options, Output, Phase,
+    audio::{self, AppEntry, Audio},
+    source::Backend,
+};
 
 const FPS_VALUES: [u32; 4] = [15, 30, 45, 60];
 
@@ -85,6 +90,14 @@ pub struct RecordPage {
     video_fps: usize,
     gif_fps: usize,
     cursor: bool,
+    system_audio: bool,
+    mic: bool,
+    tracks: bool,
+    /// Settings::recordAppAudioApps: the ticked applications, by binary.
+    apps: Vec<String>,
+    /// UAppAudioPicker's `seen`: in first-seen order; streams 0 is one gone quiet.
+    seen: Vec<AppEntry>,
+    app_audio: bool,
     gif_quality: usize,
     gif_max: usize,
     video_quality: usize,
@@ -100,6 +113,27 @@ impl RecordPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
+        // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode).
+        let app_audio = audio::app_list_available();
+        if app_audio {
+            cx.spawn(async move |page, cx| {
+                while let Ok(video) = page.read_with(cx, |page, _| page.mode == 0) {
+                    if video {
+                        let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
+                        let merged = page.update(cx, |page, cx| {
+                            if merge_apps(&mut page.seen, live) {
+                                cx.notify();
+                            }
+                        });
+                        if merged.is_err() {
+                            break;
+                        }
+                    }
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                }
+            })
+            .detach();
+        }
         // Domyslne wartosci z unisic/src/Settings.h: mp4, 30 i 15 FPS, wszystkie przelaczniki wylaczone.
         Self {
             mode: 0,
@@ -107,6 +141,12 @@ impl RecordPage {
             video_fps: 1,
             gif_fps: 0,
             cursor: false,
+            system_audio: false,
+            mic: false,
+            tracks: false,
+            apps: Vec::new(),
+            seen: Vec::new(),
+            app_audio,
             gif_quality: 2,
             gif_max: 4,
             video_quality: 2,
@@ -129,6 +169,14 @@ impl RecordPage {
             video_quality_percent: leading_number(VIDEO_QUALITY[self.video_quality]),
             video_max_secs: leading_number(VIDEO_MAX[self.video_max]),
             include_cursor: self.cursor,
+            audio: Audio {
+                system: self.system_audio,
+                microphone: self.mic,
+                // shortcut: the default input; Settings > Recording picks the microphone, fill it from the settings crate.
+                mic_source: String::new(),
+                apps: self.apps.clone(),
+                separate_tracks: self.tracks,
+            },
         }
     }
 
@@ -437,23 +485,42 @@ impl Render for RecordPage {
                     .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
             )
         } else {
-            // shortcut: no audio is recorded yet, so its switches are off and disabled; wire them with the audio capture.
-            let off = |id: &'static str, label: &'static str, sub: &'static str| {
-                disabled(inspector_row(label, sub, mini_switch_inert(id, false).aria_label(label)), 0.5)
+            // A ticked application that has not played since the page opened still needs a chip to untick.
+            let quiet = self.apps.iter().filter(|id| !self.seen.iter().any(|e| &e.id == *id));
+            let entries: Vec<AppEntry> =
+                self.seen.iter().cloned().chain(quiet.map(|id| AppEntry { id: id.clone(), label: id.clone(), icon: String::new(), streams: 0 })).collect();
+            let picker = if entries.is_empty() {
+                txt(12.).text_color(TEXT_TERTIARY).child(if self.app_audio {
+                    "No application is playing audio. Start playback and it appears here."
+                } else {
+                    "Requires the pw-dump and pw-record helpers."
+                })
+            } else {
+                div().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().map(|e| {
+                    let checked = self.apps.contains(&e.id);
+                    let label = if e.streams > 1 { format!("{} ({} streams)", e.label, e.streams) } else { e.label.clone() };
+                    let id = e.id.clone();
+                    filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked)
+                        .when(e.streams == 0, |d| d.opacity(0.6).aria_description("Not playing audio right now"))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            match this.apps.iter().position(|a| *a == id) {
+                                Some(at) => drop(this.apps.remove(at)),
+                                None => this.apps.push(id.clone()),
+                            }
+                            cx.notify();
+                        }))
+                }))
             };
-            more.child(off("system-audio", "Record system audio", ""))
-            .child(off("mic", "Record microphone", ""))
-            // UAppAudioPicker bez aplikacji grajacych dzwiek: same podpowiedz, bez chipow.
-            .child(labeled(
-                "Application audio only",
-                txt(12.)
-                    .text_color(TEXT_TERTIARY)
-                    .child("No application is playing audio. Start playback and it appears here."),
-            ))
-            .child(off(
+            more.child(Self::switch_row("system-audio", "Record system audio", "", self.system_audio, |s| &mut s.system_audio, cx))
+            .child(Self::switch_row("mic", "Record microphone", "", self.mic, |s| &mut s.mic, cx))
+            .child(labeled("Application audio only", picker))
+            .child(Self::switch_row(
                 "tracks",
                 "Separate audio tracks",
                 "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
+                self.tracks,
+                |s| &mut s.tracks,
+                cx,
             ))
             .child(inspector_row(
                 "Replay length",
@@ -470,5 +537,60 @@ impl Render for RecordPage {
                 .child(inspector_divider())
                 .child(more),
         )
+    }
+}
+
+/// UAppAudioPicker.merge: chips never reorder or vanish, an application that went quiet
+/// stays with no streams and a new one is appended. True when the list changed.
+fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
+    let before = seen.clone();
+    for e in seen.iter_mut() {
+        match live.iter().find(|l| l.id == e.id) {
+            Some(l) => *e = l.clone(),
+            None => e.streams = 0,
+        }
+    }
+    for l in live {
+        if !seen.iter().any(|e| e.id == l.id) {
+            seen.push(l);
+        }
+    }
+    *seen != before
+}
+
+/// UFilterChip of the kit, as a toggle.
+fn filter_chip(id: SharedString, label: String, checked: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(gpui::Role::CheckBox)
+        .aria_label(label.clone())
+        .aria_toggled(if checked { gpui::Toggled::True } else { gpui::Toggled::False })
+        .h(px(28.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(11.))
+        .rounded(px(14.))
+        .border_1()
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::SEMIBOLD)
+        .cursor_pointer()
+        .when(checked, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
+        .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_HI))))
+        .child(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_chips_keep_their_place() {
+        let app = |id: &str, streams| AppEntry { id: id.into(), label: id.to_uppercase(), icon: String::new(), streams };
+        let mut seen = Vec::new();
+        assert!(merge_apps(&mut seen, vec![app("a", 1), app("b", 2)]));
+        assert!(!merge_apps(&mut seen, vec![app("b", 2), app("a", 1)]));
+        assert!(merge_apps(&mut seen, vec![app("c", 1), app("b", 3)]));
+        assert_eq!(seen, [app("a", 0), app("b", 3), app("c", 1)]);
     }
 }

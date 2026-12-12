@@ -7,10 +7,11 @@ use unisic_record::{Options, Output, source::Backend};
 
 pub const USAGE: &str = "       unisic-gpui (--gif | --record) [--fullscreen | --window | --region | --area x,y,w,h] --output <path>
                    [--duration <seconds>] [--fps <n>] [--cursor] [--quality <n>] [--screen <name>]
-                   [--source auto|kwin-cast|kwin-shot|portal]
+                   [--source auto|kwin-cast|kwin-shot|portal] [--audio system,mic,app=<binary>,tracks]
   --record takes the format from the path: .mp4 or .webm. Recording ends after --duration,
   at the duration limit, or on Ctrl+C (SIGINT, SIGTERM), and the file is finished either way.
-  --quality is 0..2 for a GIF (palette) and 0..100 for a video.";
+  --quality is 0..2 for a GIF (palette) and 0..100 for a video. --audio is for a video:
+  the system output, the default microphone, the streams of an application, each on its own track.";
 
 /// None when the arguments ask for no recording; the usage error otherwise.
 pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
@@ -61,6 +62,17 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
                         "--fps" => &mut fps,
                         _ => &mut quality,
                     } = Some(n);
+                    continue;
+                }
+                "--audio" => {
+                    for part in value("a list")?.split(',') {
+                        match part.trim() {
+                            "system" => options.audio.system = true,
+                            "mic" => options.audio.microphone = true,
+                            "tracks" => options.audio.separate_tracks = true,
+                            app => options.audio.apps.push(app.strip_prefix("app=").filter(|a| !a.is_empty()).ok_or(format!("no audio source {app:?}"))?.into()),
+                        }
+                    }
                     continue;
                 }
                 "--source" => {

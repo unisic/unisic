@@ -3,6 +3,7 @@
 // as a lossless intermediate; stopping converts that into the GIF (two palette passes),
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
+pub mod audio;
 pub mod ffmpeg;
 #[cfg(target_os = "linux")]
 pub mod kwin_cast;
@@ -68,6 +69,8 @@ pub struct Options {
     pub video_quality_percent: u32,
     pub video_max_secs: u32,
     pub include_cursor: bool,
+    /// Video only; a GIF has no sound.
+    pub audio: audio::Audio,
 }
 
 impl Default for Options {
@@ -81,6 +84,7 @@ impl Default for Options {
             video_quality_percent: 50,
             video_max_secs: 0,
             include_cursor: false,
+            audio: audio::Audio::default(),
         }
     }
 }
@@ -345,6 +349,56 @@ fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String>
     }
 }
 
+/// How long a stopped encoder may make no progress before it is given up on.
+const STALL: Duration = Duration::from_secs(25);
+
+/// Waits for the recording encoder after its input closed. ffmpeg can wedge and never see
+/// the end (a pulse input whose PipeWire link died, a FIFO nobody opened): when `temp`
+/// stops growing for `stall` it is killed, and what it wrote is used anyway. ffmpeg reads
+/// a Matroska file without its trailer back to the last complete cluster, which beats
+/// throwing the recording away; the same goes for an encoder that exits with an error.
+fn drain(mut child: ffmpeg::Child, temp: &Path, stall: Duration, shared: &Shared) -> Result<Option<()>, String> {
+    let size = || fs::metadata(temp).map_or(0, |m| m.len());
+    let (mut seen, mut since) = (size(), Instant::now());
+    let ended = loop {
+        if shared.aborted() {
+            return Ok(None);
+        }
+        if let Some(ended) = child.poll() {
+            break ended;
+        }
+        if size() != seen {
+            (seen, since) = (size(), Instant::now());
+        } else if since.elapsed() >= stall {
+            break Err(format!("the encoder made no progress for {} s after the stop", stall.as_secs()));
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    drop(child);
+    match ended {
+        Err(e) if size() > 0 => {
+            eprintln!("unisic-gpui: {e}; converting what it wrote");
+            Ok(Some(()))
+        }
+        ended => ended.map(Some),
+    }
+}
+
+fn make_fifo(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: `name` is a valid NUL-terminated path for the length of the call.
+        if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+            return Err(format!("{}: {}", path.display(), std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err(format!("{}: application audio is not captured on this system", path.display()))
+}
+
 fn run(
     shared: &Shared,
     open: impl FnOnce() -> Result<Box<dyn FrameSource>, String>,
@@ -383,12 +437,35 @@ fn run(
     let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let fps = options.fps(output);
     let limit = options.max_duration(output);
+    let sound = if output == Output::Gif || !options.audio.any() {
+        audio::Plan::default()
+    } else {
+        // Resolved now, not when the application was ticked: a serial is only good for the stream it named.
+        let streams = if options.audio.apps.is_empty() || !audio::app_list_available() { Vec::new() } else { audio::app_streams(&audio::nodes()) };
+        audio::plan(&options.audio, &streams, &scratch.0, ffmpeg::shortest_buf())
+    };
+    for (fifo, _) in &sound.fifos {
+        make_fifo(fifo)?;
+    }
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
     let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
-    args.extend(ffmpeg::lossless_args());
+    args.extend(sound.inputs.iter().cloned());
+    args.extend(ffmpeg::lossless_args(true));
+    if !sound.filters.is_empty() {
+        args.extend(["-filter_complex".to_string(), sound.filters.join(";")]);
+    }
     // The timestamps are ours; without this the muxer resamples them to a constant rate.
-    args.extend(strings(&["-fps_mode", "passthrough", &path_str(&intermediate)]));
+    args.extend(strings(&["-map", "0:v", "-fps_mode", "passthrough"]));
+    args.extend(sound.output.iter().cloned());
+    args.push(path_str(&intermediate));
     let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
+    // After ffmpeg, which opens the FIFOs for reading; each pw-record blocks until it has.
+    let mut app_audio = Vec::new();
+    for (i, (fifo, serial)) in sound.fifos.iter().enumerate() {
+        let log = scratch.0.join(format!("pw-record-{i}.log"));
+        let child = ffmpeg::Child::helper("pw-record", &audio::pw_record_args(serial, fifo), &log);
+        app_audio.push(child.map_err(|e| format!("pw-record could not capture the selected application audio: {e}"))?);
+    }
     let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
     let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| match encoder.poll() {
         Some(Err(said)) => said,
@@ -403,33 +480,38 @@ fn run(
     let mut started = Instant::now();
     let mut next = started;
     let (mut dropped, mut fresh) = (0u64, 1u64);
-    let (mut paused_total, mut pause_began) = (Duration::ZERO, None::<Instant>);
+    // Paused spans on the file's clock. The sampler keeps writing the frozen picture and the
+    // sound keeps flowing, so both stay in step through the gap; the spans are cut from both afterwards.
+    let (mut pauses, mut pause_began, mut paused_total) = (Vec::<(Duration, Duration)>::new(), None::<Duration>, Duration::ZERO);
     let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
+    let mut recorded = Duration::ZERO;
     loop {
         if shared.aborted() {
             return Ok(None);
         }
-        if shared.stopping() {
+        let wall = started.elapsed();
+        let paused = shared.paused.load(Relaxed);
+        match (paused, pause_began) {
+            (true, None) => {
+                pause_began = Some(wall);
+                shared.set(Phase::Paused);
+            }
+            (false, Some(began)) => {
+                pauses.push((began, wall));
+                paused_total += wall - began;
+                pause_began = None;
+                shared.set(Phase::Recording);
+            }
+            _ => {}
+        }
+        let active = pause_began.unwrap_or(wall) - paused_total;
+        if shared.stopping() || limit.is_some_and(|limit| active >= limit) {
+            // Stopped while paused: the frozen tail is cut like any other pause.
+            pauses.extend(pause_began.map(|began| (began, wall)));
             break;
         }
-        if shared.paused.load(Relaxed) {
-            // Nothing is written while paused and the clock below skips the span, so the file has no gap to cut out.
-            pause_began.get_or_insert_with(Instant::now);
-            shared.set(Phase::Paused);
-            thread::sleep(Duration::from_millis(20));
-            continue;
-        }
-        if let Some(began) = pause_began.take() {
-            paused_total += began.elapsed();
-            next = Instant::now();
-            shared.set(Phase::Recording);
-        }
-        let active = started.elapsed() - paused_total;
-        if limit.is_some_and(|limit| active >= limit) {
-            break;
-        }
-        // The first frame is the one the wait above already took.
-        if frames > 0 {
+        // The first frame is the one the wait above already took; a paused recording repeats the last.
+        if frames > 0 && !paused {
             match source.latest(&mut frame) {
                 Ok(new) => fresh += u64::from(new),
                 Err(e) => {
@@ -444,13 +526,13 @@ fn run(
             }
         }
         // Strictly rising: two frames on one millisecond would collapse into one.
-        let pts = (active.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
+        let pts = (wall.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
         let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(&frame.data));
         if let Err(e) = written {
             return Err(died(&mut encoder, e));
         }
-        (frames, last_pts) = (frames + 1, Some(pts));
-        shared.elapsed_ms.store(pts, Relaxed);
+        (frames, last_pts, recorded) = (frames + 1, Some(pts), active);
+        shared.elapsed_ms.store(active.as_millis() as u64, Relaxed);
         if frames == 1 {
             // The first write waits for ffmpeg to come up; the clock starts when it has.
             started = Instant::now();
@@ -469,12 +551,26 @@ fn run(
     }
 
     shared.set(Phase::Encoding);
+    drop(source);
+    drop(app_audio);
     drop(stdin); // EOF: the encoder flushes and exits
-    if wait(encoder, shared)?.is_none() {
+    if drain(encoder, &intermediate, STALL, shared)?.is_none() {
         return Ok(None);
     }
+    let mut input = path_str(&intermediate);
+    if !pauses.is_empty() {
+        let cut = scratch.0.join("rec.cut.mkv");
+        let spans: Vec<(f64, f64)> = pauses.iter().map(|(from, to)| (from.as_secs_f64(), to.as_secs_f64())).collect();
+        let args = ffmpeg::pause_excise_args(&input, &path_str(&cut), &spans, sound.has_audio());
+        match wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared) {
+            Ok(Some(())) => {}
+            Ok(None) => return Ok(None),
+            Err(e) => return Err(format!("removing the paused sections failed: {e}")),
+        }
+        let _ = fs::remove_file(&intermediate);
+        input = path_str(&cut);
+    }
     let mut partial = Partial(path, false);
-    let input = path_str(&intermediate);
     let passes: Vec<Vec<String>> = if output == Output::Gif {
         // Two commands, not one split graph: palettegen holds every frame until EOF, gigabytes for a long recording.
         vec![
@@ -484,6 +580,10 @@ fn run(
     } else {
         let mut args = strings(&["-i", &input]);
         args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent));
+        if sound.has_audio() {
+            args.extend(strings(&["-map", "0:v:0"]));
+            args.extend(audio::final_args(output == Output::WebM, &sound.titles));
+        }
         args.push(path_str(path));
         vec![args]
     };
@@ -500,7 +600,7 @@ fn run(
         width,
         height,
         bytes,
-        duration: Duration::from_millis(last_pts.unwrap_or(0)) + period,
+        duration: recorded + period,
         frames,
         fresh,
         dropped,
@@ -589,6 +689,16 @@ mod tests {
         let failed = Recorder::start(|| Err("no source".into()), Output::Mp4, dir.join("d.mp4"), options).finish();
         assert_eq!(failed, Err("no source".into()));
         assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+
+        // A wedged encoder is killed and what it wrote is kept; with nothing written it is an error.
+        let wedged = || {
+            let args = strings(&["-f", "matroska", "-i", "-", "-f", "null", "-"]);
+            ffmpeg::Child::spawn(&args, Stdio::piped(), &dir.join("w.log")).unwrap()
+        };
+        let shared = Shared { phase: AtomicU8::new(0), stop: AtomicBool::new(false), abort: AtomicBool::new(false), paused: AtomicBool::new(false), elapsed_ms: AtomicU64::new(0) };
+        fs::write(dir.join("some.mkv"), b"x").unwrap();
+        assert_eq!(drain(wedged(), &dir.join("some.mkv"), Duration::from_millis(200), &shared), Ok(Some(())));
+        assert!(drain(wedged(), &dir.join("none.mkv"), Duration::from_millis(200), &shared).is_err());
 
         // A dead process's scratch folder goes at the next start; pid 4194305 is past pid_max.
         let stale = cache_root().unwrap().join("rec-4194305-0");

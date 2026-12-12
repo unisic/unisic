@@ -52,6 +52,7 @@ pub fn has_encoder(name: &str) -> bool {
 pub struct Child {
     child: process::Child,
     log: PathBuf,
+    name: &'static str,
 }
 
 impl Child {
@@ -59,6 +60,17 @@ impl Child {
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
         command.args(["-y", "-nostats", "-loglevel", "error"]).args(args);
+        Self::guard(command, "ffmpeg", stdin, log)
+    }
+
+    /// Another helper from PATH (pw-record), under the same guard.
+    pub fn helper(program: &'static str, args: &[String], log: &Path) -> Result<Self, String> {
+        let mut command = Command::new(program);
+        command.args(args);
+        Self::guard(command, program, Stdio::null(), log)
+    }
+
+    fn guard(mut command: Command, name: &'static str, stdin: Stdio, log: &Path) -> Result<Self, String> {
         command.stdin(stdin).stdout(Stdio::null());
         command.stderr(fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?);
         #[cfg(unix)]
@@ -77,8 +89,8 @@ impl Child {
                 Ok(())
             });
         }
-        let child = command.spawn().map_err(|e| format!("ffmpeg could not be started: {e}"))?;
-        Ok(Self { child, log: log.into() })
+        let child = command.spawn().map_err(|e| format!("{name} could not be started: {e}"))?;
+        Ok(Self { child, log: log.into(), name })
     }
 
     pub fn stdin(&mut self) -> Option<process::ChildStdin> {
@@ -95,9 +107,9 @@ impl Child {
                 // The tail is where ffmpeg names what went wrong.
                 let lines: Vec<&str> = said.lines().rev().take(6).collect();
                 let tail = lines.into_iter().rev().collect::<Vec<_>>().join("; ");
-                Some(Err(format!("ffmpeg failed ({status}): {tail}")))
+                Some(Err(format!("{} failed ({status}): {tail}", self.name)))
             }
-            Err(e) => Some(Err(format!("waiting for ffmpeg: {e}"))),
+            Err(e) => Some(Err(format!("waiting for {}: {e}", self.name))),
         }
     }
 
@@ -114,10 +126,24 @@ impl Drop for Child {
     }
 }
 
-/// The lossless intermediate's codec, in the original's order of preference.
-pub fn lossless_args() -> Vec<String> {
-    let args: &[&str] = if has_encoder("libx264rgb") {
+/// Whether this ffmpeg knows -shortest_buf_duration (6.0 and later list it under "-h long").
+pub fn shortest_buf() -> bool {
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let Ok(ffmpeg) = find() else { return false };
+        let out = Command::new(ffmpeg).args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("-shortest_buf_duration"))
+    })
+}
+
+/// The lossless intermediate's codec, in the original's order of preference. `live`: fed
+/// in real time, where x264's frame threads would hold the first packet back and, with
+/// audio under -shortest, deadlock ffmpeg at the start.
+pub fn lossless_args(live: bool) -> Vec<String> {
+    let args: &[&str] = if has_encoder("libx264rgb") && live {
         &["-c:v", "libx264rgb", "-preset", "ultrafast", "-tune", "zerolatency", "-qp", "0"]
+    } else if has_encoder("libx264rgb") {
+        &["-c:v", "libx264rgb", "-preset", "ultrafast", "-qp", "0"]
     } else if has_encoder("utvideo") {
         &["-c:v", "utvideo"]
     } else {
@@ -147,6 +173,25 @@ pub fn gif_palette_use(fps: u32, quality: u32) -> String {
 }
 
 /// The shareable encode of the intermediate: H.264 in MP4 or VP9 in WebM.
+/// Cuts the paused spans (seconds of file time) out of `input`, the same ranges from the
+/// picture and the sound so they stay in step, and restamps what is left without gaps.
+pub fn pause_excise_args(input: &str, output: &str, spans: &[(f64, f64)], has_audio: bool) -> Vec<String> {
+    let spans: Vec<&(f64, f64)> = spans.iter().filter(|(from, to)| to > from).collect();
+    let inside: Vec<String> = spans.iter().map(|(from, to)| format!("between(t,{from:.3},{to:.3})")).collect();
+    let shifts: Vec<String> = spans.iter().map(|(from, to)| format!("{:.3}/TB*gte(T,{to:.3})", to - from)).collect();
+    let keep = if inside.is_empty() { "1".to_string() } else { format!("not({})", inside.join("+")) };
+    let pts = if shifts.is_empty() { "PTS-STARTPTS".to_string() } else { format!("'PTS-STARTPTS-({})'", shifts.join("+")) };
+    let mut args: Vec<String> = ["-i", input, "-map", "0:v:0", "-vf", &format!("select='{keep}',setpts={pts}")].iter().map(|a| a.to_string()).collect();
+    // The intermediate's own codec again, so the cut changes no pixel.
+    args.extend(lossless_args(false));
+    if has_audio {
+        // Every track: a 0:a:0 here would drop the microphone from a paused recording with separate tracks.
+        args.extend(["-map", "0:a?", "-af", &format!("aselect='{keep}',asetpts={pts}"), "-c:a", "flac"].iter().map(|a| a.to_string()));
+    }
+    args.push(output.to_string());
+    args
+}
+
 pub fn video_args(webm: bool, quality_percent: u32) -> Vec<String> {
     let crf = crf_from_percent(quality_percent).to_string();
     // 4:2:0 needs even sides; a region is whatever the user dragged.
@@ -177,6 +222,14 @@ mod tests {
     #[test]
     fn crf_scale_matches_the_original() {
         assert_eq!([0, 25, 50, 75, 100].map(crf_from_percent), [40, 30, 20, 10, 0]);
+    }
+
+    #[test]
+    fn pauses_are_cut_from_both_streams() {
+        let args = pause_excise_args("in.mkv", "out.mkv", &[(1.0, 2.5), (4.0, 4.0)], true);
+        assert!(args.contains(&"select='not(between(t,1.000,2.500))',setpts='PTS-STARTPTS-(1.500/TB*gte(T,2.500))'".to_string()), "{args:?}");
+        assert!(args.contains(&"aselect='not(between(t,1.000,2.500))',asetpts='PTS-STARTPTS-(1.500/TB*gte(T,2.500))'".to_string()));
+        assert!(!pause_excise_args("in.mkv", "out.mkv", &[(1.0, 2.5)], false).contains(&"-af".to_string()));
     }
 
     #[cfg(target_os = "linux")]

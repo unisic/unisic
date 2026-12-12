@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 dirs = "6"
 jiff = "0.2.46"
+serde_json = "1"
 unisic-capture = { path = "../unisic-capture" }
 
 [target.'cfg(target_os = "linux")'.dependencies]

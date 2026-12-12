@@ -1,0 +1,494 @@
+// Region capture after unisic's OverlayController and OverlayWindow.qml: every monitor is
+// frozen first, then each gets a fullscreen overlay showing its frozen image dimmed, with
+// the selection left clear. The crop comes from the frozen image itself, in its pixels.
+
+use crate::selection::{Hit, Selection, scale};
+use gpui::{
+    AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Entity,
+    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
+    Point, RenderImage, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+};
+use std::{rc::Rc, sync::Arc, time::{Duration, Instant}};
+use unisic_capture::{Image, Monitor, image::Frame};
+use unisic_kit::theme::*;
+use uuid::Uuid;
+
+/// The confirmed crop, None when cancelled.
+type Done = Box<dyn FnOnce(Picked, &mut App)>;
+
+pub type Picked = Result<Option<Image>, String>;
+
+/// Handle reach and handle radius, in logical pixels (hitHandle, paintSelection).
+const REACH: f64 = 12.;
+const HANDLE: f32 = 5.;
+
+struct Screen {
+    /// BGRA, as gpui paints it; uploaded once, then every frame reuses the atlas copy.
+    image: Arc<RenderImage>,
+    size: (u32, u32),
+    name: String,
+    geometry: [i32; 4],
+    selection: Selection,
+}
+
+struct Session {
+    screens: Vec<Screen>,
+    windows: Vec<AnyWindowHandle>,
+    done: Option<Done>,
+    _closed: Subscription,
+    /// When the overlays were all up, kept in dev mode to report how long they stayed.
+    shown: Option<Instant>,
+}
+
+/// Opens one overlay per frozen monitor and calls `done` once with what was picked.
+/// Closing `owner` (the window that asked) or any overlay cancels.
+pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
+    let screens: Vec<Screen> = monitors
+        .into_iter()
+        .map(|Monitor { name, geometry, mut image }| {
+            for p in image.pixels_mut() {
+                p.0.swap(0, 2);
+            }
+            let size = image.dimensions();
+            let selection = Selection::new(size.0, size.1);
+            Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection }
+        })
+        .collect();
+    let session = cx.new(|cx: &mut Context<Session>| {
+        let closed = cx.on_window_closed({
+            let session = cx.weak_entity();
+            move |cx, id| {
+                let _ = session.update(cx, |s, cx| {
+                    if Some(id) == owner || s.windows.iter().any(|w| w.window_id() == id) {
+                        s.finish(Ok(None), cx);
+                    }
+                });
+            }
+        });
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None }
+    });
+
+    // gpui opens windows in a task, so the session goes on from one too.
+    cx.spawn(async move |cx| {
+        let count = cx.update(|cx| session.read(cx).screens.len());
+        let mut failed = Vec::new();
+        for index in 0..count {
+            match open_window(&session, index, cx).await {
+                Ok(window) => cx.update(|cx| {
+                    session.update(cx, |s, _| s.windows.push(window));
+                    // Cancelled while this one was opening (its owner closed).
+                    if session.read(cx).done.is_none() {
+                        let _ = window.update(cx, |_, window, _| window.remove_window());
+                    }
+                }),
+                Err(e) => failed.push(e),
+            }
+        }
+        cx.update(|cx| {
+            if session.read(cx).windows.is_empty() {
+                let why = if failed.is_empty() { "no monitor to select on".into() } else { failed.join("; ") };
+                session.update(cx, |s, cx| s.finish(Err(why), cx));
+                return;
+            }
+            for e in failed {
+                eprintln!("unisic-gpui: region overlay: {e}");
+            }
+            dev_hooks(&session, cx);
+        });
+    })
+    .detach();
+}
+
+/// gpui names a display only through `uuid()`: UUIDv5 (DNS namespace) of the Wayland
+/// output name, or of the GDI device name as 32 big-endian UTF-16 units on Windows. So
+/// the name is matched that way, and the logical bounds only when no name matches
+/// (X11, a compositor without output names). gpui's Wayland bounds divide by the integer
+/// scale, so they are wrong at fractional scales and are not tried first.
+fn display_for(name: &str, geometry: [i32; 4], displays: &[Rc<dyn PlatformDisplay>]) -> Option<Rc<dyn PlatformDisplay>> {
+    let ids = name_ids(name);
+    let by_name = displays.iter().find(|d| !name.is_empty() && d.uuid().is_ok_and(|id| ids.contains(&id)));
+    let by_bounds = || {
+        displays.iter().find(|d| {
+            let b = d.bounds();
+            [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from) == geometry.map(|v| v as f32)
+        })
+    };
+    by_name.or_else(by_bounds).cloned()
+}
+
+fn name_ids(name: &str) -> [Uuid; 2] {
+    let mut device = [0u16; 32];
+    for (unit, c) in device.iter_mut().zip(name.encode_utf16()) {
+        *unit = c;
+    }
+    let device: Vec<u8> = device.iter().flat_map(|c| c.to_be_bytes()).collect();
+    [Uuid::new_v5(&Uuid::NAMESPACE_DNS, name.as_bytes()), Uuid::new_v5(&Uuid::NAMESPACE_DNS, &device)]
+}
+
+/// A layer-shell surface on the overlay layer where the compositor has one: it covers
+/// panels and fullscreen windows and takes the keyboard. Elsewhere, a fullscreen window.
+async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp) -> Result<AnyWindowHandle, String> {
+    let (name, [x, y, w, h], display) = cx.update(|cx| {
+        let screen = &session.read(cx).screens[index];
+        let name = if screen.name.is_empty() { format!("monitor {}", index + 1) } else { screen.name.clone() };
+        (name, screen.geometry, display_for(&screen.name, screen.geometry, &cx.displays()))
+    });
+    let logical = size(px(w as f32), px(h as f32));
+    let bounds = display.as_ref().map_or(Bounds::new(point(px(x as f32), px(y as f32)), logical), |d| d.bounds());
+    let options = |kind, window_bounds| WindowOptions {
+        window_bounds: Some(window_bounds),
+        kind,
+        display_id: display.as_ref().map(|d| d.id()),
+        focus: true,
+        show: true,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Opaque,
+        app_id: Some("app.unisic.UnisicGpui".into()),
+        titlebar: None,
+        ..Default::default()
+    };
+    let build = || {
+        let session = session.clone();
+        move |window: &mut Window, cx: &mut App| {
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                cx.observe(&session, |_, _, cx| cx.notify()).detach();
+                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.) }
+            })
+        }
+    };
+    #[cfg(target_os = "linux")]
+    if cx.update(|cx| cx.compositor_name()) == "Wayland" {
+        use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        let kind = WindowKind::LayerShell(LayerShellOptions {
+            namespace: "unisic-overlay".into(),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            exclusive_zone: Some(px(-1.)),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            ..Default::default()
+        });
+        // The logical size from the capture side; gpui's own can be off, see display_for.
+        let opened = cx.update(|cx| cx.open_window(options(kind, WindowBounds::Windowed(Bounds::new(bounds.origin, logical))), build()));
+        match opened.await {
+            Ok(window) => return Ok(window.into()),
+            // GNOME has no layer shell; a fullscreen toplevel is the next best.
+            Err(e) => eprintln!("unisic-gpui: {name}: no layer shell ({e}), the overlay goes fullscreen"),
+        }
+    }
+    let opened = cx.update(|cx| cx.open_window(options(WindowKind::Normal, WindowBounds::Fullscreen(bounds)), build()));
+    opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))
+}
+
+impl Session {
+    fn finish(&mut self, picked: Picked, cx: &mut Context<Self>) {
+        let Some(done) = self.done.take() else { return };
+        if let Some(shown) = self.shown {
+            eprintln!("unisic-gpui: region overlays were up {} ms", shown.elapsed().as_millis());
+        }
+        let windows = std::mem::take(&mut self.windows);
+        // Deferred: the overlay whose key or click ended the session is busy until then.
+        cx.defer(move |cx| {
+            for window in windows {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+            done(picked, cx);
+        });
+    }
+
+    fn confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
+        let crop = crop(&screen.image, screen.size.0, screen.selection.rect);
+        self.finish(Ok(Some(crop)), cx);
+    }
+
+    fn nudge(&mut self, dx: i32, dy: i32, cx: &mut Context<Self>) {
+        for screen in &mut self.screens {
+            screen.selection.nudge(dx, dy);
+        }
+        cx.notify();
+    }
+}
+
+/// The selection out of the BGRA frozen image, back to RGBA.
+fn crop(image: &RenderImage, width: u32, r: crate::selection::Rect) -> Image {
+    let bytes = image.as_bytes(0).unwrap_or_default();
+    Image::from_fn(r.width() as u32, r.height() as u32, |x, y| {
+        let at = (((r.top as u32 + y) * width + r.left as u32 + x) * 4) as usize;
+        let [b, g, r, a] = bytes.get(at..at + 4).map_or([0; 4], |p| [p[0], p[1], p[2], p[3]]);
+        unisic_capture::image::Rgba([r, g, b, a])
+    })
+}
+
+const DEV_REGION: &str = "UNISIC_GPUI_REGION";
+const DEV_CANCEL: &str = "UNISIC_GPUI_REGION_CANCEL";
+
+/// Whether a dev hook is set; the Capture page then starts a region on its own.
+pub fn dev_mode() -> bool {
+    std::env::var_os(DEV_REGION).is_some() || std::env::var_os(DEV_CANCEL).is_some()
+}
+
+/// UNISIC_GPUI_REGION="x,y,w,h[@screen]" selects that logical rectangle on the named
+/// screen (the first one without a name) and confirms; UNISIC_GPUI_REGION_CANCEL=<ms>
+/// cancels after that long. Either one also caps the overlay at 1.5 s, so a dev run can
+/// never leave it stuck on screen.
+fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
+    if !dev_mode() {
+        return;
+    }
+    let region = std::env::var(DEV_REGION).ok();
+    let cancel = std::env::var(DEV_CANCEL).ok();
+    session.update(cx, |s, _| s.shown = Some(Instant::now()));
+    let after = |ms: u64, cx: &mut App, f: fn(&mut Session, &mut Context<Session>)| {
+        let session = session.downgrade();
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(Duration::from_millis(ms)).await;
+            let _ = session.update(cx, f);
+        })
+        .detach();
+    };
+    after(1500, cx, |s, cx| s.finish(Ok(None), cx));
+    if let Some(spec) = region {
+        match parse_region(&spec) {
+            Some((rect, name)) => session.update(cx, |s, _| {
+                let screen = match name {
+                    Some(name) => s.screens.iter_mut().find(|s| s.name == name),
+                    None => s.screens.first_mut(),
+                };
+                match screen {
+                    Some(screen) => {
+                        let (sx, sy) = scale(screen.size, (screen.geometry[2] as f64, screen.geometry[3] as f64));
+                        let [x, y, w, h] = rect;
+                        screen.selection.set((x * sx, y * sy), ((x + w) * sx, (y + h) * sy));
+                    }
+                    None => eprintln!("UNISIC_GPUI_REGION: no screen named {spec:?}"),
+                }
+            }),
+            None => eprintln!("UNISIC_GPUI_REGION: want x,y,w,h[@screen], got {spec:?}"),
+        }
+        after(400, cx, |s, cx| s.confirm(cx));
+    }
+    if let Some(ms) = cancel {
+        after(ms.parse().unwrap_or(300), cx, |s, cx| s.finish(Ok(None), cx));
+    }
+}
+
+/// "x,y,w,h" or "x,y,w,h@screen", in logical pixels of that screen.
+fn parse_region(spec: &str) -> Option<([f64; 4], Option<&str>)> {
+    let (rect, name) = spec.split_once('@').map_or((spec, None), |(r, n)| (r, Some(n)));
+    let v: Vec<f64> = rect.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+    let [x, y, w, h] = v[..] else { return None };
+    Some(([x, y, w, h], name))
+}
+
+struct Overlay {
+    session: Entity<Session>,
+    index: usize,
+    focus: FocusHandle,
+    /// Under the pointer when no button is held; fixed at the press while dragging.
+    hover: Hit,
+    /// Image pixels per logical pixel, from the last layout.
+    scale: (f64, f64),
+}
+
+impl Overlay {
+    fn at(&self, p: Point<gpui::Pixels>) -> (f64, f64) {
+        (f64::from(f32::from(p.x)) * self.scale.0, f64::from(f32::from(p.y)) * self.scale.1)
+    }
+
+    fn reach(&self) -> f64 {
+        REACH * self.scale.0
+    }
+
+    fn mouse_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
+        if e.button != MouseButton::Left {
+            return;
+        }
+        let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
+        self.session.update(cx, |s, cx| {
+            // One selection across all monitors, so Enter on any overlay confirms it.
+            for (i, screen) in s.screens.iter_mut().enumerate() {
+                if i != index {
+                    screen.selection.clear();
+                }
+            }
+            s.screens[index].selection.press(p, reach, e.modifiers.control);
+            cx.notify();
+        });
+    }
+
+    fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
+        let held = e.pressed_button == Some(MouseButton::Left);
+        let hover = self.session.update(cx, |s, cx| {
+            let selection = &mut s.screens[index].selection;
+            if !selection.dragging() {
+                return Some(selection.hit(p, reach));
+            }
+            // A release we never saw (outside every overlay) ends the drag here.
+            if held { selection.drag_to(p) } else { selection.release() }
+            cx.notify();
+            None
+        });
+        if let Some(hover) = hover
+            && hover != self.hover
+        {
+            self.hover = hover;
+            cx.notify();
+        }
+    }
+
+    fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
+        if e.button != MouseButton::Left {
+            return;
+        }
+        let index = self.index;
+        self.session.update(cx, |s, cx| {
+            if s.screens[index].selection.dragging() {
+                s.screens[index].selection.release();
+                cx.notify();
+            }
+        });
+    }
+
+    fn key_down(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        let step = if e.keystroke.modifiers.shift { 10 } else { 1 };
+        self.session.update(cx, |s, cx| match e.keystroke.key.as_str() {
+            "escape" => s.finish(Ok(None), cx),
+            "enter" | "space" => s.confirm(cx),
+            "left" => s.nudge(-step, 0, cx),
+            "right" => s.nudge(step, 0, cx),
+            "up" => s.nudge(0, -step, cx),
+            "down" => s.nudge(0, step, cx),
+            _ => {}
+        });
+    }
+}
+
+impl Render for Overlay {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = window.viewport_size();
+        let screen = &self.session.read(cx).screens[self.index];
+        self.scale = scale(screen.size, (f64::from(f32::from(view.width)), f64::from(f32::from(view.height))));
+        let (sx, sy) = (self.scale.0 as f32, self.scale.1 as f32);
+        let image = screen.image.clone();
+        let selection = &screen.selection;
+        let r = selection.rect;
+        let shown = selection
+            .exists()
+            .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
+        let label = format!("{} × {}", r.width(), r.height());
+        let hover = if selection.exists() { self.hover } else { Hit::Outside };
+        let cursor = match hover {
+            Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
+            Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
+            Hit::Handle(1 | 6) => CursorStyle::ResizeUpDown,
+            Hit::Handle(_) => CursorStyle::ResizeLeftRight,
+            // gpui has no four-way move cursor (Qt's SizeAll); the open hand says "grab".
+            Hit::Inside => CursorStyle::OpenHand,
+            Hit::Outside => CursorStyle::Crosshair,
+        };
+        let this = cx.entity();
+        div()
+            .id("region-overlay")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key_down(e, cx)))
+            .size_full()
+            .cursor(cursor)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, cx| {
+                        let _ = window.paint_image(bounds, bounds, Default::default(), image, 0, false);
+                        paint_selection(bounds, shown, hover, &label, window, cx);
+                        // On the window, not a hitbox: a drag goes on past the overlay's edge.
+                        let t = this.clone();
+                        window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                t.update(cx, |this, cx| this.mouse_down(e, cx));
+                            }
+                        });
+                        let t = this.clone();
+                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                t.update(cx, |this, cx| this.mouse_move(e, cx));
+                            }
+                        });
+                        window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                this.update(cx, |this, cx| this.mouse_up(e, cx));
+                            }
+                        });
+                    },
+                )
+                .size_full(),
+            )
+    }
+}
+
+/// paintSelection: the scrim outside the selection, a 1.5 px accent frame, eight round
+/// handles, and above it the size badge of OverlayWindow.qml.
+fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover: Hit, label: &str, window: &mut Window, cx: &mut App) {
+    let scrim = alpha(PRIMARY, 150. / 255.);
+    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w.max(0.)), px(h.max(0.))));
+    let Some([l, t, r, b]) = shown else {
+        window.paint_quad(fill(bounds, scrim));
+        return;
+    };
+    for part in [rect(0., 0., w, t), rect(0., b, w, h - b), rect(0., t, l, b - t), rect(r, t, w - r, b - t)] {
+        window.paint_quad(fill(part, scrim));
+    }
+    // Qt strokes on the edge, half in and half out; a gpui border sits inside its box.
+    let frame = rect(l - 0.75, t - 0.75, r - l + 1.5, b - t + 1.5);
+    window.paint_quad(quad(frame, px(0.), gpui::transparent_black(), px(1.5), rgb(MODE_SHOT), BorderStyle::Solid));
+    let (cx_, cy) = ((l + r) / 2., (t + b) / 2.);
+    let handles = [(l, t), (cx_, t), (r, t), (l, cy), (r, cy), (l, b), (cx_, b), (r, b)];
+    for (i, (x, y)) in handles.into_iter().enumerate() {
+        let colour = if hover == Hit::Handle(i) { rgb(ACCENT_LIGHTER) } else { rgb(MODE_SHOT) };
+        let d = 2. * HANDLE + 1.;
+        let dot = rect(x - d / 2., y - d / 2., d, d);
+        window.paint_quad(quad(dot, px(d / 2.), colour, px(1.), rgb(PRIMARY), BorderStyle::Solid));
+    }
+
+    let run = TextRun {
+        len: label.len(),
+        font: gpui::font(FONT_MONO),
+        color: rgb(REC_BADGE_TEXT).into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(label.to_owned().into(), px(12.), &[run], None);
+    let badge_w = f32::from(line.width) + 22.;
+    let (x, y) = ((l.min(w - badge_w - 8.)).round(), (t - 28. - 10.).max(4.).round());
+    window.paint_quad(quad(rect(x, y, badge_w, 28.), px(14.), REC_BADGE_BG, px(0.), gpui::transparent_black(), BorderStyle::Solid));
+    let line_h = (12. * LINE_HEIGHT).ceil();
+    let _ = line.paint(point(px(x + 11.), px(y + (28. - line_h) / 2.)), px(line_h), TextAlign::Left, None, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_region_spec() {
+        assert_eq!(parse_region("10,20,300,200"), Some(([10., 20., 300., 200.], None)));
+        assert_eq!(parse_region("0, 0, 64.5, 48@DP-3"), Some(([0., 0., 64.5, 48.], Some("DP-3"))));
+        assert_eq!(parse_region("1,2,3"), None);
+        assert_eq!(parse_region("1,2,3,4,5"), None);
+        assert_eq!(parse_region("a,b,c,d"), None);
+    }
+
+    #[test]
+    fn display_names_hash_like_gpui() {
+        // Python's uuid.uuid5(uuid.NAMESPACE_DNS, ...) of the output name, and of the
+        // device name as 32 big-endian UTF-16 units: what gpui's displays report.
+        assert_eq!(name_ids("DP-3")[0].to_string(), "d4e537bd-c489-5538-aaea-0d1ebbc92180");
+        assert_eq!(name_ids(r"\\.\DISPLAY1")[1].to_string(), "78692035-3a04-52f3-a2bf-1133155ae828");
+    }
+}

@@ -3446,6 +3446,7 @@ dependencies = [
  "gpui",
  "unisic-capture",
  "unisic-kit",
+ "uuid",
 ]
 
 [[package]]

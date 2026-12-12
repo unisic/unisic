@@ -2,12 +2,15 @@
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
 const COMPACT: bool = true;
 
-use unisic_capture::Target;
+pub mod region;
+mod selection;
+
+use unisic_capture::{Image, Target};
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, Global, LineCap, LineJoin,
-    PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
-    TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, Global, LineCap,
+    LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
+    TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
 use std::time::Duration;
 
@@ -28,6 +31,8 @@ pub struct CapturePage {
     error: Option<SharedString>,
     // This session's captures, newest first: (file name, meta line).
     shots: Vec<(SharedString, SharedString)>,
+    // A dev region hook is set (see region::dev_hooks): start one as if the Region tile was clicked.
+    dev_region: bool,
 }
 
 // The servers ServersPage lists, and what the face says under each name.
@@ -46,10 +51,12 @@ impl CapturePage {
             busy: false,
             error: None,
             shots: Vec::new(),
+            dev_region: region::dev_mode(),
         }
     }
 
-    fn shoot(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+    /// `None` is a region: every monitor frozen, then picked from on the overlays.
+    fn shoot(&mut self, target: Option<Target>, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -58,7 +65,8 @@ impl CapturePage {
         // this window has focus; the click itself says it is on screen and not minimized.
         // gpui has no hide on Wayland, so the transparent client-decorated window draws
         // nothing instead. Not for Window: KWin would then capture this window, blank.
-        let hide = target == Target::FullScreen && window.is_window_active();
+        let hide = target != Some(Target::ActiveWindow) && window.is_window_active();
+        let owner = window.window_handle().window_id();
         if hide {
             cx.set_global(HiddenForCapture(true));
             window.refresh();
@@ -68,41 +76,68 @@ impl CapturePage {
                 // kSelfHideSettleMs: let the compositor show a frame without us.
                 cx.background_executor().timer(Duration::from_millis(180)).await;
             }
-            let shot = cx.background_executor().spawn(async move { unisic_capture::capture(target) }).await;
             // Through the window, not the page: the page may be gone by now, the window must come back.
-            if hide {
+            let unhide = |cx: &mut AsyncWindowContext| {
                 let _ = cx.update(|window, cx| {
                     cx.set_global(HiddenForCapture(false));
                     window.refresh();
                 });
-            }
-            let saved = match shot {
-                Ok(image) => cx
-                    .background_executor()
-                    .spawn(async move {
-                        let dir = unisic_capture::default_folder().ok_or("no Pictures folder")?;
-                        let path =
-                            unisic_capture::save_new(&image, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-                        Ok::<_, String>((path, image.width(), image.height()))
-                    })
-                    .await,
-                Err(e) => Err(e.to_string()),
             };
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                this.error = match saved {
-                    Ok((path, w, h)) => {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                        this.shots.insert(0, (name.into(), format!("Just now · {w}×{h}").into()));
-                        None
+            let Some(target) = target else {
+                let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+                if hide {
+                    unhide(cx);
+                }
+                match frozen {
+                    Err(e) => keep(this, Err(e.to_string()), cx).await,
+                    Ok(monitors) => {
+                        let _ = cx.update(|_, cx| {
+                            region::open(monitors, Some(owner), cx, move |picked, cx| {
+                                cx.spawn(async move |cx| keep(this, picked, cx).await).detach()
+                            })
+                        });
                     }
-                    Err(e) => Some(e.into()),
-                };
-                cx.notify();
-            });
+                }
+                return;
+            };
+            let shot = cx.background_spawn(async move { unisic_capture::capture(target) }).await;
+            if hide {
+                unhide(cx);
+            }
+            keep(this, shot.map(Some).map_err(|e| e.to_string()), cx).await;
         })
         .detach();
     }
+}
+
+/// Saves a shot to the default folder and lists it in Recent, or shows why it failed.
+/// `None` was cancelled and only frees the page for the next one.
+async fn keep(this: WeakEntity<CapturePage>, shot: Result<Option<Image>, String>, cx: &mut impl AppContext) {
+    let saved = match shot {
+        Ok(Some(image)) => Some(
+            cx.background_spawn(async move {
+                let dir = unisic_capture::default_folder().ok_or("no Pictures folder")?;
+                let path = unisic_capture::save_new(&image, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                Ok::<_, String>((path, image.width(), image.height()))
+            })
+            .await,
+        ),
+        Ok(None) => None,
+        Err(e) => Some(Err(e)),
+    };
+    let _ = this.update(cx, |this, cx| {
+        this.busy = false;
+        match saved {
+            Some(Ok((path, w, h))) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                this.shots.insert(0, (name.into(), format!("Just now · {w}×{h}").into()));
+                this.error = None;
+            }
+            Some(Err(e)) => this.error = Some(e.into()),
+            None => {}
+        }
+        cx.notify();
+    });
 }
 
 // (etykieta, podpis, czy to czesc kroku powyzej)
@@ -124,6 +159,9 @@ const RECENT: [(&str, &str, &str); 4] = [
 
 impl Render for CapturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.dev_region) {
+            cx.defer_in(window, |this, window, cx| this.shoot(None, window, cx));
+        }
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
         // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
@@ -168,8 +206,9 @@ impl Render for CapturePage {
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
             let target = match id {
-                "fullScreen" => Target::FullScreen,
-                "window" => Target::ActiveWindow,
+                "fullScreen" => Some(Target::FullScreen),
+                "window" => Some(Target::ActiveWindow),
+                "region" => None,
                 _ => return tile,
             };
             tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(target.clone(), window, cx)))

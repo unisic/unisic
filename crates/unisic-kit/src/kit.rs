@@ -37,8 +37,8 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
 
 /// The background of a control that shrinks to `scale` around its centre while pressed
 /// (QML's `scale`), the control's own box and layout staying as they are. Add it first.
-// shortcut: gpui has no element transform, so the plate and the icon scale and a text
-// label does not; scale the label too once gpui can transform a subtree.
+// shortcut: gpui has no element transform, so each part is scaled on its own (the plate,
+// the icon, the label's font size); wrap the subtree in one once gpui can transform it.
 fn plate(scale: f32) -> Div {
     let m = relative((1. - scale) / 2.);
     div().absolute().top(m).bottom(m).left(m).right(m)
@@ -265,6 +265,7 @@ pub fn button(
     };
     let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
     let pad_x = if compact { 14. } else { 20. };
+    let font = if compact { FONT_S + 1. } else { FONT_M };
     let icon_size = match (variant, compact) {
         (Variant::Outline, _) => 15.,
         (_, true) => 16.,
@@ -284,7 +285,7 @@ pub fn button(
         .cursor_pointer()
         .whitespace_nowrap()
         .text_color(fg)
-        .text_size(px(if compact { FONT_S + 1. } else { FONT_M }))
+        .text_size(px(font))
         .font_weight(if variant == Variant::Outline {
             FontWeight::MEDIUM
         } else {
@@ -301,7 +302,21 @@ pub fn button(
                     .when(variant == Variant::Danger, |d| d.shadow(drop_shadow(alpha(0, 0.45 * 0.5), 3., 16.))),
             )
             .when(!icon_name.is_empty(), |d| d.child(icon_scaled(icon_name, icon_size, scale).text_color(fg)))
-            .when(!label.is_empty(), |d| d.child(div().relative().child(label)))
+            // The unseen copy holds the layout; the seen one shrinks around its centre.
+            .when(!label.is_empty(), |d| {
+                d.child(
+                    div().relative().child(div().opacity(0.).child(label.clone())).child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(font * scale))
+                            .child(label),
+                    ),
+                )
+            })
         })
 }
 

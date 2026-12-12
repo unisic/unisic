@@ -33,6 +33,54 @@ pub fn expand(template: &str, counter: i32, now: &jiff::Zoned) -> String {
     t.to_owned()
 }
 
+/// The recording watermark's text (FilenameTemplate.h expandStamp): %game% and %date%
+/// ("2026-05-14") filled in. With no game the separator next to %game% goes too, so
+/// "%game% | clips" is "clips" and not "| clips".
+pub fn expand_stamp(template: &str, game: &str, date: &str) -> String {
+    const SEPARATORS: [char; 5] = ['-', '|', '·', '•', ','];
+    const TOKEN: &str = "%game%";
+    let mut t = template.to_owned();
+    if game.is_empty() {
+        // "%game% -" with a space or the end after it, and the spaces that follow.
+        let after = |t: &str, from: usize| -> Option<(usize, usize)> {
+            let at = from + t[from..].find(TOKEN)?;
+            let rest = &t[at + TOKEN.len()..];
+            let sep = rest.trim_start();
+            let tail = sep.strip_prefix(SEPARATORS)?;
+            (tail.is_empty() || tail.starts_with(char::is_whitespace)).then(|| (at, t.len() - tail.trim_start().len()))
+        };
+        // "- %game%" at the start or after spaces, which go as well.
+        let before = |t: &str, from: usize| -> Option<(usize, usize)> {
+            let at = from + t[from..].find(TOKEN)?;
+            let head = t[..at].trim_end().strip_suffix(SEPARATORS)?;
+            let start = head.trim_end().len();
+            (head.is_empty() || start < head.len()).then_some((start, at + TOKEN.len()))
+        };
+        let all = |t: &str, find: &dyn Fn(&str, usize) -> Option<(usize, usize)>| {
+            let (mut out, mut from, mut any) = (t.to_owned(), 0, false);
+            while from < out.len() {
+                match find(&out, from) {
+                    Some((a, b)) => {
+                        out.replace_range(a..b, "");
+                        any = true;
+                        from = a;
+                    }
+                    None => match out[from..].find(TOKEN) {
+                        Some(i) => from += i + TOKEN.len(),
+                        None => break,
+                    },
+                }
+            }
+            any.then_some(out)
+        };
+        if let Some(cut) = all(&t, &after).or_else(|| all(&t, &before)) {
+            t = cut;
+        }
+    }
+    let t = t.replace(TOKEN, game).replace("%date%", date);
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The extension a capture in `image_format` is saved with.
 pub fn extension_for(image_format: &str) -> &'static str {
     match image_format.to_lowercase().as_str() {
@@ -73,6 +121,20 @@ fn game(entry: &str, tz: &jiff::tz::TimeZone) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stamp_without_a_game_loses_the_separator_too() {
+        let d = "2026-05-14";
+        assert_eq!(expand_stamp("%game% | %date%", "Hades II", d), "Hades II | 2026-05-14");
+        assert_eq!(expand_stamp("%game% | %date%", "", d), "2026-05-14");
+        assert_eq!(expand_stamp("clips - %game%", "", d), "clips");
+        assert_eq!(expand_stamp("- %game%", "", d), "");
+        assert_eq!(expand_stamp("%game%, %game% · x", "", d), "x");
+        // No space after the separator: it is part of a word and stays.
+        assert_eq!(expand_stamp("%game%-x", "", d), "-x");
+        assert_eq!(expand_stamp("a-%game%", "", d), "a-");
+        assert_eq!(expand_stamp("  My   clips  ", "", d), "My clips");
+    }
 
     #[test]
     fn a_recent_game_is_split_into_name_and_time() {

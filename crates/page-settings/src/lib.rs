@@ -4,13 +4,18 @@
 //
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
+mod previews;
+pub mod watermark;
+
 use gpui::{
-    AnyElement, Context, Div, FontWeight, PathPromptOptions, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, Context, Div, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
     WindowAppearance, div, img, prelude::*, px, relative,
 };
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
     time::Duration,
 };
 use unisic_kit::{
@@ -74,6 +79,12 @@ enum Ctl {
     Binder,
     // Bez karty: ikona 18, etykieta i kontrolka w rzedzie 40 px, albo sama kontrolka.
     Bare(&'static Ctl),
+    // WatermarkPreview: the stamp on a sample capture, the recordings' one when true.
+    Watermark(bool),
+    // A watermark's logo file (the setting of the row's Bind::Text): a button that asks for it.
+    PickImage,
+    // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
+    ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
     Dots(&'static [u32], usize),
     // Bez karty: wiersze w kolumnie z podanym odstepem.
@@ -168,9 +179,15 @@ fn listed(list: &str, id: &str) -> bool {
 
 // Whether a row applies, as its `available:` in QML: conditions joined by commas,
 // each a setting that must be on (a bool) or filled in (a text), "!name" for the
-// opposite, "name=word" for a text that must be that word.
+// opposite, "name=word" for a text that must be that word ("name!=word": must not), "a|b" for either.
 fn holds(cond: &str, s: &Settings) -> bool {
     cond.split(',').filter(|c| !c.is_empty()).all(|c| {
+        if c.contains('|') {
+            return c.split('|').any(|c| holds(c, s));
+        }
+        if let Some((name, word)) = c.split_once("!=") {
+            return text(s, name) != word;
+        }
         if let Some((name, word)) = c.split_once('=') {
             return text(s, name) == word;
         }
@@ -205,6 +222,8 @@ struct Row {
     needs: &'static str,
     // The control reacts only while this holds; it is drawn the same either way.
     live: &'static str,
+    // `visible:` in QML: the row is not there at all unless this holds.
+    shown: &'static str,
 }
 
 struct Group {
@@ -213,7 +232,7 @@ struct Group {
 }
 
 const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: Ctl) -> Row {
-    Row { icon, label, help, more: false, dim: false, hint: "", foot: "", ctl, bind: Bind::None, needs: "", live: "" }
+    Row { icon, label, help, more: false, dim: false, hint: "", foot: "", ctl, bind: Bind::None, needs: "", live: "", shown: "" }
 }
 
 const fn note(text: &'static str) -> Row {
@@ -246,6 +265,10 @@ impl Row {
         self.needs = cond;
         self
     }
+    const fn shown(mut self, cond: &'static str) -> Self {
+        self.shown = cond;
+        self
+    }
     const fn live(mut self, cond: &'static str) -> Self {
         self.live = cond;
         self
@@ -273,6 +296,8 @@ pub struct SettingsPage {
     notice: Option<(String, bool)>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
     dev_record: bool,
+    // The two watermark previews as last painted, with the settings they were painted from.
+    stamps: [RefCell<Option<(String, Arc<RenderImage>)>>; 2],
 }
 
 // shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
@@ -292,7 +317,7 @@ fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
             for (i, r) in grp.rows.iter().enumerate() {
                 let card = !matches!(
                     r.ctl,
-                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
+                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
                 if card && !r.label.is_empty() && r.label.to_lowercase().contains(&q) {
                     out.push((t, g, key(t, g, i), r.label));
@@ -316,13 +341,19 @@ fn mark(d: Div, _: String) -> Div {
 impl SettingsPage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
-        // "hotkeys:end" opens it scrolled to its end, for a screenshot of what is down there.
+        // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,
+        // for a screenshot of what is down there.
         let pane = std::env::var("UNISIC_GPUI_PANE").unwrap_or_default();
         let (name, end) = pane.strip_suffix(":end").map_or((pane.as_str(), false), |name| (name, true));
         let tab = TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0);
         let scroll: [ScrollHandle; 9] = Default::default();
         if end {
             scroll[tab].scroll_to_bottom();
+        }
+        let (name, card) = name.split_once(':').map_or((name, None), |(name, card)| (name, card.parse().ok()));
+        let tab = if card.is_some() { TABS.iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0) } else { tab };
+        if let Some(card) = card {
+            scroll[tab].scroll_to_top_of_item(card);
         }
         Self {
             tab,
@@ -336,6 +367,7 @@ impl SettingsPage {
             found: None,
             notice: None,
             dev_record: true,
+            stamps: Default::default(),
         }
     }
 
@@ -354,6 +386,81 @@ impl SettingsPage {
             .ok();
         })
         .detach();
+    }
+
+    // App.pickWatermarkImage: ask for the file and keep it only if it loads.
+    fn pick_image(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose watermark image".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            this.update(cx, |this, cx| {
+                match watermark::load_logo(path) {
+                    Some(_) => {
+                        set(cx, name, path.to_string_lossy().into_owned());
+                        this.notice = None;
+                    }
+                    None => this.notice = Some(("Could not load the watermark image, or it is too large".into(), true)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // WatermarkPreview: the sample capture with the stamp the settings give, painted
+    // again only when one of them changed.
+    fn watermark_preview(&self, replay: bool, caption: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let s = settings::get(cx);
+        let scale = window.scale_factor();
+        let (w, h) = (previews::CARD, (previews::CARD * 0.56).round());
+        let size = ((((w - 2.) * scale).round() as u32).max(1), (((h - 2.) * scale).round() as u32).max(1));
+        let (kind, path, opacity, position, pattern, level, words) = if replay {
+            // The game being played is not known yet: the last one recorded, or a name anyone knows.
+            let game = s.games().into_iter().map(|g| g.0).find(|g| !g.is_empty()).unwrap_or_else(|| "Counter-Strike 2".into());
+            let today = jiff::Zoned::now().strftime("%Y-%m-%d").to_string();
+            let words = unisic_settings::filename::expand_stamp(&s.replay_watermark_text(), &game, &today);
+            (s.replay_watermark_type(), s.replay_watermark_image_path(), s.replay_watermark_opacity().clamp(10, 100), s.replay_watermark_position(), "single".to_owned(), s.replay_watermark_scale(), words)
+        } else {
+            (s.watermark_type(), s.watermark_image_path(), s.watermark_opacity(), s.watermark_position(), s.watermark_pattern(), s.watermark_scale(), s.watermark_text())
+        };
+        let key = format!("{kind}\n{path}\n{opacity}\n{position}\n{pattern}\n{level}\n{words}\n{size:?}");
+        let mut slot = self.stamps[replay as usize].borrow_mut();
+        if slot.as_ref().is_none_or(|(was, _)| *was != key) {
+            let logo = (kind == "image").then(|| watermark::load_logo(Path::new(&path))).flatten();
+            let painted = watermark::mock_capture(size.0, size.1).map(|mut picture| {
+                let mark = watermark::Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale: level };
+                watermark::stamp(&mut picture, &mark);
+                let (w, h) = (picture.width(), picture.height());
+                // The picture is opaque, so premultiplied is straight; BGRA for gpui.
+                let mut bytes = picture.take();
+                bytes.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+                Arc::new(RenderImage::new([image::Frame::new(image::RgbaImage::from_raw(w, h, bytes).unwrap_or_default())]))
+            });
+            if let Some((_, old)) = slot.take() {
+                let _ = window.drop_image(old);
+            }
+            *slot = painted.map(|image| (key, image));
+        }
+        let picture = slot.as_ref().map(|(_, image)| img(image.clone()).size_full());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_XS))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(h))
+                    .p(px(1.))
+                    .rounded(px(RADIUS_M))
+                    .overflow_hidden()
+                    .bg(rgb(SURFACE))
+                    .border_1()
+                    .border_color(DIVIDER)
+                    .children(picture),
+            )
+            .child(small_text(caption, TEXT_TERTIARY.rgba()))
     }
 
     // App.importSettingsDialog: ask for the file, then read it.
@@ -582,7 +689,7 @@ impl SettingsPage {
         col
     }
 
-    fn pane(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let tab = self.tab;
         let groups: Vec<_> = PANES[tab].iter().enumerate().filter(|(_, grp)| shown(grp, cx)).collect();
         div()
@@ -598,22 +705,31 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_L))
             .pb(px(SPACING_XL))
-            .children(groups.into_iter().map(|(g, grp)| self.group(tab, g, grp, cx)))
+            .children(groups.into_iter().map(|(g, grp)| self.group(tab, g, grp, window, cx)))
     }
 
-    fn group(&self, tab: usize, g: usize, grp: &'static Group, cx: &mut Context<Self>) -> Div {
+    fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let s = settings::get(cx);
+        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)).collect();
         div()
             .flex_shrink_0()
             .flex()
             .flex_col()
             .gap(px(SPACING_S))
             .when(!grp.title.is_empty(), |d| d.child(section_label(grp.title).pb(px(12. - SPACING_S))))
-            .children(grp.rows.iter().enumerate().map(|(i, r)| self.row(key(tab, g, i), r, cx)))
+            .children(rows.into_iter().map(|(i, r)| self.row(key(tab, g, i), r, window, cx)))
     }
 
     // SettingRow: karta z kafelkiem ikony, etykieta, opisem i kontrolka po prawej.
-    fn row(&self, key: usize, r: &'static Row, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, key: usize, r: &'static Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
+            Ctl::Watermark(replay) => return self.watermark_preview(replay, r.label, window, cx).into_any_element(),
+            Ctl::ClipOsd => {
+                let s = settings::get(cx);
+                let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
+                let corner = if s.clip_status_dot() { s.clip_status_corner() } else { String::new() };
+                return previews::clip_osd(&look, &corner, window).into_any_element();
+            }
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
             Ctl::Note(color) if matches!(r.bind, Bind::FileName) => {
                 let name = format!("Preview: {}", settings::get(cx).next_file_name());
@@ -651,7 +767,11 @@ impl SettingsPage {
                     .flex()
                     .flex_col()
                     .gap(px(gap))
-                    .children(rows.iter().enumerate().map(|(i, r)| self.row(key * 8 + i, r, cx)))
+                    .children({
+                        let s = settings::get(cx);
+                        let rows: Vec<_> = rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)).collect();
+                        rows.into_iter().map(|(i, r)| self.row(key * 8 + i, r, window, cx)).collect::<Vec<_>>()
+                    })
                     .into_any_element();
             }
             Ctl::Tiles => return self.tray_tiles(key, cx).into_any_element(),
@@ -678,7 +798,12 @@ impl SettingsPage {
             _ => r.label.into(),
         };
         let found = self.found == Some(key);
-        let detail = if warn { r.hint } else { r.help };
+        let detail: SharedString = match (r.ctl, r.bind) {
+            // The chosen file, once there is one.
+            (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
+            _ if warn => r.hint.into(),
+            _ => r.help.into(),
+        };
         let label = div()
             .flex_1()
             .min_w(px(0.))
@@ -935,7 +1060,14 @@ impl SettingsPage {
     fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
-            Ctl::None => return None,
+            Ctl::None | Ctl::Watermark(_) => return None,
+            Ctl::PickImage => {
+                let Bind::Text(name) = bind else { return None };
+                let label = if text(s, name).is_empty() { "Choose image…" } else { "Change image…" };
+                button(("button", key), label, "", Variant::Tonal, true)
+                    .when(live, |b| b.on_click(cx.listener(move |this, _, _, cx| this.pick_image(name, cx))))
+                    .into_any_element()
+            }
             Ctl::Shell(opt) => {
                 let options = cx.try_global::<Shell>().map(|s| s.options.clone());
                 let checked = options.as_ref().is_some_and(|o| match opt {
@@ -1173,7 +1305,7 @@ impl Render for SettingsPage {
                     .mt(px(if compact { 18. } else { 24. }))
                     .flex()
                     .child(self.rail(cx))
-                    .map(|d| if self.query.is_empty() { d.child(self.pane(cx)) } else { d.child(self.results(cx)) }),
+                    .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
     }
 }
@@ -1368,8 +1500,10 @@ const CAPTURE: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("watermarkEnabled")),
+            row("", "A sample capture, stamped by the same code your screenshots go through.", "", Ctl::Watermark(false)).shown("watermarkEnabled"),
             row("line-sliders", "Stamp", "", Ctl::Combo(STAMP, 0, 180.)).set(Bind::Ids("watermarkType", STAMP_IDS)).needs("watermarkEnabled"),
-            row("line-text", "Text", "The label stamped onto the screenshot.", Ctl::Field("Unisic", "", 260.)).set(Bind::Text("watermarkText")).needs("watermarkEnabled"),
+            row("line-text", "Text", "The label stamped onto the screenshot.", Ctl::Field("Unisic", "", 260.)).set(Bind::Text("watermarkText")).needs("watermarkEnabled").shown("watermarkType!=image"),
+            row("line-image", "Logo image", "Choose a PNG, SVG, JPEG or WebP image.", Ctl::PickImage).set(Bind::Text("watermarkImagePath")).needs("watermarkEnabled").shown("watermarkType=image"),
             row(
                 "line-pencil",
                 "Pattern",
@@ -1382,7 +1516,7 @@ const CAPTURE: &[Group] = &[
                 "Position",
                 "Corner, center edge, or middle of the image for the watermark.",
                 Ctl::Combo(WATERMARK_POS, 5, 180.),
-            ).set(Bind::Ids("watermarkPosition", WATERMARK_POS_IDS)).needs("watermarkEnabled"),
+            ).set(Bind::Ids("watermarkPosition", WATERMARK_POS_IDS)).needs("watermarkEnabled,watermarkPattern=single"),
             row(
                 "line-resize",
                 "Size",
@@ -1660,13 +1794,15 @@ const RECORDING: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("replayWatermarkEnabled")),
+            row("", "A sample frame, stamped by the same code your recordings go through.", "", Ctl::Watermark(true)).shown("replayWatermarkEnabled"),
             row("line-sliders", "Stamp", "", Ctl::Combo(STAMP, 0, 180.)).set(Bind::Ids("replayWatermarkType", STAMP_IDS)).needs("replayWatermarkEnabled"),
             row(
                 "line-text",
                 "Text",
                 "%game% puts in the game you play, %date% today's date.",
                 Ctl::Field("Unisic", "", 260.),
-            ).set(Bind::Text("replayWatermarkText")).needs("replayWatermarkEnabled"),
+            ).set(Bind::Text("replayWatermarkText")).needs("replayWatermarkEnabled").shown("replayWatermarkType!=image"),
+            row("line-image", "Logo image", "Choose a PNG, SVG, JPEG or WebP image.", Ctl::PickImage).set(Bind::Text("replayWatermarkImagePath")).needs("replayWatermarkEnabled").shown("replayWatermarkType=image"),
             row("line-position", "Position", "", Ctl::Combo(WATERMARK_POS, 5, 180.)).set(Bind::Ids("replayWatermarkPosition", WATERMARK_POS_IDS)).needs("replayWatermarkEnabled"),
             row("line-resize", "Size", "", Ctl::Combo(REC_STAMP_SIZE, 2, 120.)).set(Bind::Value("replayWatermarkScale")).needs("replayWatermarkEnabled"),
             row("line-opacity", "Opacity: 80%", "", Ctl::Slider((80. - 10.) / 90., 200.)).set(Bind::Level("replayWatermarkOpacity")).needs("replayWatermarkEnabled"),
@@ -1803,7 +1939,7 @@ const CLIPS: &[Group] = &[
             .more().set(Bind::Flag("clipStatusDot")),
             row("line-position", "Dot corner", "", Ctl::Combo(CORNER, 1, 220.))
                 .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).needs("clipStatusDot"),
-            row("", "", "", Ctl::Preview(0., 132., BACKGROUND_DEEP)),
+            row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
         ],
     },
     Group {
@@ -2545,7 +2681,7 @@ mod tests {
             settings::init_with(cx, Settings::open(&file));
         });
         let (view, cx) = cx.add_window_view(|_, cx| SettingsPage::new(cx));
-        cx.simulate_resize(gpui::size(px(1060.), px(2400.)));
+        cx.simulate_resize(gpui::size(px(1060.), px(3200.)));
         (view, cx, file)
     }
 
@@ -2590,6 +2726,8 @@ mod tests {
         cx.simulate_click(b.center(), none);
         assert_eq!(cx.update(|_, cx| settings::get(cx).watermark_opacity()), 75);
         click("watermarkEnabled", cx);
+        // The preview opened above the slider and moved it down.
+        let b = at("watermarkOpacity", cx);
         // The slider's track is 10 px in from each end; drag from 10% to 100% and past.
         cx.simulate_mouse_down(point(b.left() + px(10.), b.center().y), MouseButton::Left, none);
         assert_eq!(cx.update(|_, cx| settings::get(cx).watermark_opacity()), 10);

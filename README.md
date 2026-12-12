@@ -90,7 +90,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
-| Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); every hotkey starts unassigned, since the original's default chords are its own; export/import (also `--export-settings`, `--import-settings`); the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
+| Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); every hotkey starts unassigned, since the original's default chords are its own; export/import (also `--export-settings`, `--import-settings`); the watermark rows show a live preview of the stamp (text or logo, five patterns), though captures and recordings are not stamped yet; the features most settings steer are not ported, previews on the Settings page are mockups, no colour picker popup, no Developer pane |
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
@@ -189,7 +189,7 @@ instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tra
 that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
 `UNISIC_GPUI_HOTKEYS=portal` forces the portal backend and `=none` plays a desktop with no
 backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_HOME`),
-`UNISIC_GPUI_PANE=hotkeys:end` opens a settings pane scrolled to its end,
+`UNISIC_GPUI_PANE=hotkeys:end` opens a settings pane scrolled to its end (`capture:2` at its third card),
 `UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
 (an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]`
 opens that dialog and `UNISIC_GPUI_DIALOG=first-run` runs the first-run check, which a dev

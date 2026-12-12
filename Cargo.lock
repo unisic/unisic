@@ -3900,6 +3900,9 @@ name = "page-settings"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "jiff",
+ "resvg",
  "unisic-kit",
  "unisic-settings",
  "unisic-shell",

@@ -10,6 +10,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 pub mod autostart;
+pub mod binder;
 pub mod dialogs;
 pub mod hotkeys;
 pub mod instance;
@@ -252,6 +253,12 @@ pub struct Shell {
     dialog_focus: gpui::FocusHandle,
     /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
     pub picked_monitor: Option<String>,
+    /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
+    /// not removed them since.
+    shortcuts_installed: bool,
+    /// The commands under the shortcut card are unfolded.
+    manual_open: bool,
+    toast: Option<Rc<dyn Fn(String, &mut App)>>,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
 }
@@ -265,6 +272,7 @@ impl Shell {
             prefs: self.welcome.clone(),
             show_welcome: self.show_welcome,
             system_check_seen: self.system_check_seen,
+            shortcuts_installed: self.shortcuts_installed,
         });
     }
 }
@@ -273,7 +281,7 @@ impl Shell {
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
-    let store::Stored { options, prefs: welcome, show_welcome, system_check_seen } = store::load();
+    let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::load();
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
     let (dialog, step) = dialogs::from_env();
@@ -290,10 +298,14 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         step,
         dialog_focus: cx.focus_handle(),
         picked_monitor: None,
+        shortcuts_installed,
+        manual_open: false,
+        toast: None,
         tray,
         handler: Rc::new(handler),
     });
     dialogs::first_run(cx);
+    binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
@@ -323,6 +335,19 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// Where the shell's own messages go: the window's toast.
+pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
+    cx.global_mut::<Shell>().toast = Some(Rc::new(show));
+}
+
+pub(crate) fn toast(text: impl Into<String>, cx: &mut App) {
+    let text = text.into();
+    match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
+        Some(show) => show(text, cx),
+        None => eprintln!("unisic-gpui: {text}"),
+    }
 }
 
 /// Applies changed options: writes or removes the autostart file, rebuilds the tray menu.

@@ -131,8 +131,11 @@ impl Hotkeys {
 
     /// The user's edit of one row. The row changes when the desktop answers.
     pub fn set(&self, action: Action, list: String) {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(Cmd::Set(action, list));
+        // No backend to ask (none on this desktop, or its thread gave up): the chord is
+        // stored as recorded, for the desktop shortcut stores to bind.
+        let sent = self.tx.as_ref().is_some_and(|tx| tx.send(Cmd::Set(action, list.clone())).is_ok());
+        if !sent {
+            crate::send(crate::Event::Hotkeys(Update::Bound { action, keys: list, conflict: None }));
         }
     }
 
@@ -264,6 +267,10 @@ mod linux {
         };
         // UNISIC_GPUI_HOTKEYS=portal takes the portal on a KDE desktop.
         let forced = std::env::var("UNISIC_GPUI_HOTKEYS").unwrap_or_default();
+        // "none" is a desktop with no way to bind a key, to try the shortcut stores on.
+        if forced == "none" {
+            return;
+        }
         // KGlobalAccel grabs keys only under KWin; elsewhere D-Bus activation starts a
         // daemon that registers everything and never fires. KWin's bus name counts as
         // well as the variable, which a systemd-started autostart does not have.

@@ -17,38 +17,16 @@ use unisic_tools::draw::Drawing;
 pub const POINTER: &str = "pointer";
 /// The quick row before anything has been picked from the library: pointing hands,
 /// verdicts and attention marks, what a screenshot gets stamped with.
-pub const QUICK_DEFAULTS: [&str; 12] = ["👉", "👆", "👇", "👈", "✅", "❌", "⚠️", "❓", "💡", "⭐", "👍", "😀"];
 pub const TONE_NAMES: [&str; 6] = ["No skin tone", "Light skin tone", "Medium-light skin tone", "Medium skin tone", "Medium-dark skin tone", "Dark skin tone"];
 const COLUMNS: usize = 9;
 const CELL: f32 = 44.;
 const ROWS: f32 = 7.;
 const EMOJI_FONTS: &str = "Noto Color Emoji, Segoe UI Emoji, Apple Color Emoji";
 
-// shortcut: the picks and the tone are kept for this run only; the original saves them as
-// editor/recentStickers and editor/stickerTone, which needs the settings store this port lacks.
-static RECENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+// shortcut: the tone is kept for this run only; the original saves editor/stickerTone,
+// which needs the settings store this port lacks.
 static TONE: Mutex<usize> = Mutex::new(0);
 
-/// The row of stickers after the mouse pointer in the tool's options.
-pub fn quick_row() -> Vec<String> {
-    let recent = RECENT.lock().map(|r| r.clone()).unwrap_or_default();
-    if recent.is_empty() { QUICK_DEFAULTS.map(String::from).to_vec() } else { recent }
-}
-
-/// A library pick goes to the row's front. One already there stays where it is: the row
-/// never moves under the pointer that is using it.
-pub fn add_recent(sticker: &str) {
-    let mut list = quick_row();
-    if sticker != POINTER && !list.iter().any(|s| s == sticker) {
-        list.insert(0, sticker.to_owned());
-        list.truncate(QUICK_DEFAULTS.len());
-        if let Ok(mut recent) = RECENT.lock() {
-            *recent = list;
-        }
-    }
-}
-
-/// 0 for none, 1 to 5 light to dark.
 pub fn tone() -> usize {
     TONE.lock().map_or(0, |t| *t)
 }
@@ -319,7 +297,7 @@ impl Library {
     }
 
     /// Applies `event`. A pick returns the sticker: the window then closes the library,
-    /// calls `add_recent` and `choose`. `Close` is the window's to act on.
+    /// adds it to the quick row. `Close` is the window's to act on.
     pub fn handle(&mut self, event: &StickerEvent) -> Option<String> {
         match event {
             StickerEvent::Close => {}
@@ -527,7 +505,7 @@ mod tests {
         // A toned one is found as its entry, and one without tones ignores the tone.
         assert_eq!((c.index_of("✋🏿"), c.sticker_at(0, 3), c.index_of("x")), (Some(hand), "😀", None));
         // Every default of the quick row is in it, so the library opens on its group.
-        assert!(QUICK_DEFAULTS.iter().all(|s| c.index_of(s).is_some()));
+        assert!(unisic_tools::presets::quick_stickers().iter().all(|s| c.index_of(s).is_some()));
     }
 
     #[test]
@@ -547,22 +525,6 @@ mod tests {
         assert!(names("grinning zzz").is_empty());
         // A search word that is not in the name.
         assert!(names("yay").contains(&"grinning face with big eyes"));
-    }
-
-    #[test]
-    fn the_quick_row_is_the_defaults_until_a_pick_and_never_reorders() {
-        assert_eq!(quick_row(), QUICK_DEFAULTS);
-        add_recent("👍");
-        add_recent(POINTER);
-        assert_eq!(quick_row(), QUICK_DEFAULTS, "one already in the row stays where it is");
-        add_recent("🐈");
-        add_recent("🐕");
-        let row = quick_row();
-        assert_eq!(row.len(), 12);
-        assert_eq!(row[..3], ["🐕", "🐈", "👉"]);
-        assert_eq!(row[11], "⭐", "the last two fell off the end");
-        add_recent("🐈");
-        assert_eq!(quick_row(), row);
     }
 
     #[test]

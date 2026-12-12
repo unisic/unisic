@@ -118,8 +118,8 @@ pub struct Parts {
     pub whole: (f32, f32),
     /// zoomRow.
     pub zoom: f32,
-    /// ctxFlow on one line; None while the options are not shown.
-    pub options: Option<f32>,
+    /// ctxFlow's size as it wraps in `Frame::options_room`; None while the options are not shown.
+    pub options: Option<(f32, f32)>,
 }
 
 /// Every part's place in a window of `size`.
@@ -184,15 +184,10 @@ impl Frame {
             let whole_labelled = w - 2. * PILL_EDGE - 2. * PILL_GAP - status.w - (parts.whole.0 + 2. * PILL_PAD) >= 800.;
             let whole_w = if whole_labelled { parts.whole.0 } else { parts.whole.1 } + 2. * PILL_PAD;
             let whole = rect(PILL_EDGE, h - PILL_EDGE - PILL_H, whole_w, PILL_H);
-            let options = parts.options.map(|one_line| {
-                let (min_x, max_x) = (whole.right() + PILL_GAP, status.x - PILL_GAP);
-                let max_w = (max_x - min_x - 2. * PILL_PAD).max(CHIP);
-                // shortcut: a wrapped flow fills its lines greedily where flowBalanced evens
-                // them out; port that when the options are wide enough to wrap often.
-                let lines = (one_line / max_w).ceil().max(1.);
-                let ow = one_line.min(max_w) + 2. * PILL_PAD;
-                let oh = PILL_H.max(lines * CHIP + (lines - 1.) * 6. + 2. * PILL_PAD);
-                (rect(min_x.max(((w - ow) / 2.).round().min(max_x - ow)), h - PILL_EDGE - oh, ow, oh), lines > 1.)
+            let (min_x, max_x) = (whole.right() + PILL_GAP, status.x - PILL_GAP);
+            let options = parts.options.map(|(flow_w, flow_h)| {
+                let (ow, oh) = (flow_w + 2. * PILL_PAD, PILL_H.max(flow_h + 2. * PILL_PAD));
+                (rect(min_x.max(((w - ow) / 2.).round().min(max_x - ow)), h - PILL_EDGE - oh, ow, oh), oh > PILL_H)
             });
             return Frame {
                 layout,
@@ -242,6 +237,13 @@ impl Frame {
             pad: (pad, pad, tools.map_or(pad, |t| PILL_EDGE + t.h + PILL_GAP)),
             ..Frame::default()
         }
+    }
+}
+
+impl Frame {
+    /// ctxPanel.maxW in the floating layout: what the whole-picture pill and the zoom leave.
+    pub fn options_room(&self) -> f32 {
+        (self.status.x - self.whole.right() - 2. * PILL_GAP - 2. * PILL_PAD).max(CHIP)
     }
 }
 
@@ -345,10 +347,12 @@ mod tests {
         assert_eq!((t.x, t.y, f.pad.1, f.whole_labelled, f.whole.w), (304., 88., 88. + 56. + 12., false, 102.));
 
         // The options sit in the middle while they fit there, and lift the bottom when they wrap.
-        let f = Frame::new(Layout::Floating, (1600., 900.), &Parts { options: Some(300.), ..p.clone() });
+        let f = Frame::new(Layout::Floating, (1600., 900.), &Parts { options: Some((300., 44.)), ..p.clone() });
         assert_eq!(f.options, Some((rect(644., 900. - 76., 312., 56.), false)));
         assert_eq!(f.margin, 0.);
-        let f = Frame::new(Layout::Floating, (1100., 760.), &Parts { options: Some(900.), ..p });
+        assert_eq!(f.options_room(), 1600. - 20. - 154. - 12. - (240. + 12. + 20.) - 12. - 12.);
+        // 900 wide on one line; the window wraps it into two of 768.
+        let f = Frame::new(Layout::Floating, (1100., 760.), &Parts { options: Some((768., 94.)), ..p });
         let (o, wrapped) = f.options.expect("shown");
         assert_eq!((o.x, o.w, o.h, wrapped, f.margin), (134., 780., 106., true, 50.));
     }

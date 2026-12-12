@@ -34,11 +34,12 @@ pub struct Item {
     pub icon: &'static str,
     pub hint: &'static str,
     pub sep: bool,
+    pub enabled: bool,
     pub command: Command,
 }
 
 fn item(label: &str, icon: &'static str, hint: &'static str, sep: bool, command: Command) -> Item {
-    Item { label: label.into(), icon, hint, sep, command }
+    Item { label: label.into(), icon, hint, sep, enabled: true, command }
 }
 
 const ARRANGE: [(&str, &str, Arrange); 4] = [
@@ -49,15 +50,16 @@ const ARRANGE: [(&str, &str, Arrange); 4] = [
 ];
 
 /// saveActions. This port writes PNG unless told otherwise, so that row is the default.
-// shortcut: GIF goes through the image crate as one frame, so there is no "Needs ffmpeg" row.
-fn save_items() -> Vec<Item> {
+/// The original writes a GIF with ffmpeg and greys the row out without it. This port's GIF
+/// needs none, and keeps the row as the original shows it.
+fn save_items(ffmpeg: bool) -> Vec<Item> {
     let save = "document-save";
     vec![
         item("Save as…", save, "Ctrl+Shift+S", false, Command::SaveAs),
         item("Save as PNG", save, "Default", true, Command::SaveFormat("png")),
         item("Save as JPEG", save, "", false, Command::SaveFormat("jpg")),
         item("Save as WebP", save, "", false, Command::SaveFormat("webp")),
-        item("Save as GIF", save, "", false, Command::SaveFormat("gif")),
+        Item { enabled: ffmpeg, ..item("Save as GIF", save, if ffmpeg { "" } else { "Needs ffmpeg" }, false, Command::SaveFormat("gif")) },
     ]
 }
 
@@ -67,11 +69,21 @@ pub fn delete_label(count: usize) -> String {
 }
 
 pub fn items(kind: MenuKind, floating: bool, selected: usize) -> Vec<Item> {
+    items_with(kind, floating, selected, ffmpeg())
+}
+
+/// Looked for once: the menu is built on every frame it is open.
+fn ffmpeg() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| unisic_record::ffmpeg::find().is_ok())
+}
+
+fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> Vec<Item> {
     let arrange = |first_sep: bool| ARRANGE.iter().enumerate().map(move |(i, (label, hint, to))| item(label, "", hint, first_sep && i == 0, Command::Arrange(*to)));
     match kind {
-        MenuKind::Save => save_items(),
+        MenuKind::Save => save_items(ffmpeg),
         MenuKind::More => {
-            let mut all = if floating { save_items() } else { Vec::new() };
+            let mut all = if floating { save_items(ffmpeg) } else { Vec::new() };
             all.extend([
                 item("Select text…", "select", "", floating, Command::Session(SessionCommand::StartOcrPick)),
                 item("Rotate left", "object-rotate-left", "", true, Command::Turn(Turn::Left)),
@@ -179,7 +191,7 @@ impl Editor {
             "up" => menu.index = Some(menu.index.map_or(count - 1, |i| (i + count - 1) % count)),
             "space" | "enter" => {
                 self.menu = None;
-                if let Some(item) = menu.index.and_then(|i| self.menu_items(menu.kind).into_iter().nth(i)) {
+                if let Some(item) = menu.index.and_then(|i| self.menu_items(menu.kind).into_iter().nth(i)).filter(|i| i.enabled) {
                     self.command(item.command, window, cx);
                 }
             }
@@ -207,13 +219,12 @@ impl Editor {
                 .flex()
                 .items_center()
                 .rounded(px(RADIUS_S))
-                .cursor_pointer()
                 .when(menu.index == Some(n), |d| d.bg(ACCENT_14))
-                .hover(|d| d.bg(ACCENT_14))
+                .map(|d| if item.enabled { d.cursor_pointer().hover(|d| d.bg(ACCENT_14)) } else { d.opacity(0.4) })
                 .when(icons, |d| d.child(div().w(px(27.)).flex_none().when(!item.icon.is_empty(), |d| d.child(icon(item.icon, 16.)))))
                 .child(txt(FONT_S + 1.).flex_1().whitespace_nowrap().child(item.label))
                 .when(!item.hint.is_empty(), |d| d.child(txt(FONT_S).pl(px(24.)).whitespace_nowrap().text_color(TEXT_TERTIARY).child(item.hint)))
-                .on_click(cx.listener(move |this, _, window, cx| this.command(command, window, cx)));
+                .when(item.enabled, |d| d.on_click(cx.listener(move |this, _, window, cx| this.command(command, window, cx))));
             div().when(item.sep, |d| d.child(div().h(px(1.)).my(px(4.)).mx(px(6.)).bg(DIVIDER))).child(row)
         });
         let card = div()
@@ -376,7 +387,13 @@ mod tests {
     use super::*;
 
     fn labels(kind: MenuKind, floating: bool, selected: usize) -> Vec<(String, &'static str, bool)> {
-        items(kind, floating, selected).into_iter().map(|i| (i.label, i.hint, i.sep)).collect()
+        items_with(kind, floating, selected, true).into_iter().map(|i| (i.label, i.hint, i.sep)).collect()
+    }
+
+    #[test]
+    fn gif_is_greyed_out_without_ffmpeg() {
+        let gif = |ffmpeg| items_with(MenuKind::Save, false, 0, ffmpeg).pop().map(|i| (i.hint, i.enabled));
+        assert_eq!((gif(true), gif(false)), (Some(("", true)), Some(("Needs ffmpeg", false))));
     }
 
     #[test]

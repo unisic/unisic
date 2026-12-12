@@ -7,15 +7,18 @@ use super::{
     layout::{Frame, Layout},
     menus::{Dialog, Menu, MenuKind, ResizeForm},
     ops::{self, Marks, Turn},
+    review::{Review, ReviewEvent},
+    session::{self, Session},
+    stickers::{self, Library, StickerEvent},
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, ClipboardEntry, ClipboardItem, Context, FocusHandle, Global, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, FocusHandle, Global, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
     SharedString, Window,
 };
 use image::RgbaImage;
 use std::{path::PathBuf, sync::Arc, time::Instant};
-use unisic_annotate::Arrange;
+use unisic_annotate::{Arrange, DEFAULT_COLOR, Item, Shape};
 use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
@@ -60,8 +63,8 @@ pub enum SessionCommand {
     Print,
     /// "Copy text": the whole picture's text to the clipboard.
     OcrCopyText,
-    /// Opens (or closes) the auto-redact review.
-    AutoRedact,
+    /// Opens the auto-redact review under the button of this id, or closes the one it opened.
+    AutoRedact(&'static str),
     /// "Select text…": enters the text selection mode.
     StartOcrPick,
     CopyOcrSelection,
@@ -130,9 +133,22 @@ pub struct Editor {
     pub(super) path: Option<PathBuf>,
     /// Where the last save went.
     pub(super) saved: Option<PathBuf>,
-    /// `marks.changes()` at the last export; anything else is unsaved work.
-    exported: u64,
-    pub(super) status: SharedString,
+    /// The status line, the upload and the recognised text.
+    pub(super) session: Session,
+    /// Something left the editor (a save, a copy, an upload): closing never asks again.
+    exported: bool,
+    /// `marks.changes()` at the last export: the "Edited" mark is anything since.
+    clean: u64,
+    /// The auto-redact list and the id of the button it hangs off.
+    pub(super) review: Option<(Review, &'static str)>,
+    /// Where the Auto-redact buttons were last painted.
+    pub(super) redact_at: Vec<(&'static str, Bounds<Pixels>)>,
+    pub(super) library: Option<Library>,
+    /// The line of recognised text under the pointer.
+    pub(super) ocr_hover: Option<usize>,
+    /// The picture `drawing.glyphs` were asked for.
+    glyphs_of: Option<Arc<RgbaImage>>,
+    pub(super) toast: String,
     /// The Crop tool's rectangle in image pixels, and whether it is being dragged out.
     pub(super) crop: Option<(ops::P, ops::P)>,
     pub(super) crop_drag: bool,
@@ -148,11 +164,6 @@ pub struct Editor {
     pub(super) menu_closed: Option<(MenuKind, Instant)>,
     /// lastInGroup: the member each folded group last had active.
     last_in_group: Vec<(&'static str, Tool)>,
-    // seam: session. The session sets these; the window only shows them.
-    pub(super) ocr_mode: bool,
-    pub(super) ocr_busy: bool,
-    pub(super) ocr_selection: bool,
-    pub(super) uploading: bool,
     /// The floating stage's vignette, made once.
     pub(super) vignette: Arc<RenderImage>,
     pub(super) focus: FocusHandle,
@@ -163,7 +174,8 @@ impl Editor {
         let defaults = Defaults::get(cx);
         let mut drawing = Drawing::default();
         let c = defaults.stroke_color;
-        drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
+        // The original's red stays unset, so the highlighter brings its yellow.
+        drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]).filter(|c| *c != DEFAULT_COLOR);
         drawing.width = defaults.stroke_width;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -185,8 +197,15 @@ impl Editor {
             layout: defaults.layout,
             path,
             saved: None,
-            exported: 0,
-            status: SharedString::default(),
+            session: Session::default(),
+            exported: false,
+            clean: 0,
+            review: None,
+            redact_at: Vec::new(),
+            library: None,
+            ocr_hover: None,
+            glyphs_of: None,
+            toast: String::new(),
             crop: None,
             crop_drag: false,
             pan: None,
@@ -196,10 +215,6 @@ impl Editor {
             menu: None,
             menu_closed: None,
             last_in_group: Vec::new(),
-            ocr_mode: false,
-            ocr_busy: false,
-            ocr_selection: false,
-            uploading: false,
             vignette: vignette(),
             focus,
         }
@@ -216,7 +231,43 @@ impl Editor {
 
     /// dirty: there is work no save, copy or upload has taken out.
     pub fn edited(&self) -> bool {
-        self.marks.can_undo() && self.marks.changes() != self.exported
+        self.marks.can_undo() && self.marks.changes() != self.clean
+    }
+
+    /// Shows the session the marks, and takes what it said about an export.
+    pub(super) fn settle(&mut self) {
+        self.session.sync(&self.marks);
+        if std::mem::take(&mut self.session.exported) && !self.session.status.is_empty() {
+            (self.exported, self.clean) = (true, self.marks.changes());
+        }
+    }
+
+    /// `settle`, and the glyph boxes the Highlight tool's Text mode snaps to: asked for
+    /// once per picture, when that tool is picked.
+    pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        self.settle();
+        let base = self.marks.base().clone();
+        if self.glyphs_of.as_ref().is_some_and(|of| !Arc::ptr_eq(of, &base)) {
+            (self.drawing.glyphs, self.glyphs_of) = (None, None);
+        }
+        if self.drawing.tools.active != Tool::Highlight || self.glyphs_of.is_some() {
+            return;
+        }
+        self.glyphs_of = Some(base.clone());
+        self.drawing.glyphs = self.session.glyph_boxes(&base).map(<[_]>::to_vec);
+        if let Some(job) = self.session.begin_glyph_boxes(&base) {
+            cx.spawn(async move |this, cx| {
+                let image = job.image.clone();
+                let result = cx.background_spawn(async move { session::recognise(&image) }).await;
+                let _ = this.update(cx, |this, _| {
+                    this.session.finish_glyph_boxes(job, result);
+                    if let Some(of) = &this.glyphs_of {
+                        this.drawing.glyphs = this.session.glyph_boxes(of).map(<[_]>::to_vec);
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     pub(super) fn file_name(&self) -> String {
@@ -235,21 +286,19 @@ impl Editor {
     }
 
     /// setStatus: `exported` says the picture left the editor, so closing does not ask.
-    pub(super) fn set_status(&mut self, status: impl Into<SharedString>, exported: bool) {
-        self.status = status.into();
-        if exported {
-            self.exported = self.marks.changes();
-        }
+    pub(super) fn set_status(&mut self, status: impl Into<String>, exported: bool) {
+        self.session.set_status(status, exported);
+        self.settle();
     }
 
-    pub(super) fn say(&mut self, status: impl Into<SharedString>) {
+    pub(super) fn say(&mut self, status: impl Into<String>) {
         self.set_status(status, false);
     }
 
     /// The window's status line when the session has nothing to say.
     pub(super) fn status_line(&self) -> SharedString {
-        if !self.status.is_empty() {
-            return self.status.clone();
+        if !self.session.status.is_empty() {
+            return self.session.status.clone().into();
         }
         let (w, h) = ops::size(&self.marks);
         format!("{w} × {h} px · {} shape(s) · PNG", self.marks.items().len()).into()
@@ -269,7 +318,15 @@ impl Editor {
 
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         let bounds = self.bounds();
+        let (library, file, sticker) = (action == Action::AllStickers, action == Action::PictureFile, matches!(action, Action::Sticker(_)));
         self.drawing.act(action, &mut self.marks, bounds);
+        if library {
+            self.library = Some(Library::open_for(&self.drawing.sticker_name));
+        } else if file {
+            self.insert_dialog(cx);
+        } else if sticker {
+            self.drawing.sticker = None;
+        }
         self.after_tool();
         cx.notify();
     }
@@ -285,6 +342,11 @@ impl Editor {
         let tool = self.drawing.tools.active;
         if tool != Tool::Crop {
             self.crop = None;
+        }
+        // The chip that is lit, drawn once it is to be stamped.
+        if tool == Tool::Sticker && self.drawing.sticker.is_none() {
+            let name = self.drawing.sticker_name.clone();
+            stickers::choose(&mut self.drawing, &name);
         }
         if let Some(group) = editor_group_of(tool) {
             self.last_in_group.retain(|(id, _)| *id != group.id);
@@ -392,10 +454,15 @@ impl Editor {
                 }
             }
             Command::Escape => {
-                // seam: session. An open auto-redact review closes here, before the text mode.
-                if self.drawing.picker().is_some() {
+                if self.drawing.picking().is_some() {
+                    // Leaves the eyedropper without bringing the popup back.
+                    let bounds = self.bounds();
+                    self.drawing.act(Action::PickerClose, &mut self.marks, bounds);
+                } else if self.drawing.picker().is_some() {
                     self.drawing.close_picker();
-                } else if self.ocr_mode {
+                } else if self.review.is_some() {
+                    self.review_event(ReviewEvent::Close, cx);
+                } else if self.session.ocr_mode {
                     self.session(SessionCommand::ClearOcrMode, window, cx);
                 } else if !self.drawing.selection().is_empty() {
                     self.drawing.select(&mut self.marks, None);
@@ -421,9 +488,16 @@ impl Editor {
             Command::Session(what) => self.session(what, window, cx),
             Command::Minimize => window.minimize_window(),
             Command::Maximize => window.zoom_window(),
-            // shortcut: Back only closes; the original also raises the main window
-            // (App.showMainWindowRequested), which the app shell owns.
-            Command::Back | Command::Close => {
+            Command::Back => {
+                // shortcut: raises the main window when it is open; one closed to the tray
+                // stays there, since only the app shell can open it.
+                let own = window.window_handle();
+                if let Some(main) = cx.windows().into_iter().find(|w| *w != own && w.downcast::<Editor>().is_none()) {
+                    cx.defer(move |cx| _ = main.update(cx, |_, window, _| window.activate_window()));
+                }
+                return self.command(Command::Close, window, cx);
+            }
+            Command::Close => {
                 if self.may_close() {
                     window.remove_window();
                 }
@@ -432,45 +506,146 @@ impl Editor {
         cx.notify();
     }
 
-    /// What the session does. Each arm is where its back end plugs in; until then the
-    /// window says what it would have done and keeps its own state straight.
+    /// What the session does: each long step starts here, runs off the window's thread and
+    /// comes back to say how it went.
     pub(super) fn session(&mut self, what: SessionCommand, _window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(what, SessionCommand::OcrSelectAll | SessionCommand::ClearOcrMode | SessionCommand::StickerLibrary) {
             self.commit_text();
         }
+        let width = self.drawing.width;
         match what {
-            // seam: session. Sets `uploading`, says "Uploading…", then "Uploaded, link copied: %1"
-            // through set_status(.., true) or "Upload failed: %1".
-            SessionCommand::Upload => self.say("Upload is not available in this build"),
-            // seam: session
-            SessionCommand::Print => self.say("Printing is not available in this build"),
-            // seam: session. The app answers with its own toast, not the status line.
-            SessionCommand::OcrCopyText => self.say("Text recognition is not available in this build"),
-            // seam: session. Scans, then opens the review anchored to the button pressed.
-            SessionCommand::AutoRedact => self.say("Auto-redact is not available in this build"),
-            // seam: session. Sets `ocr_busy` and says "Recognizing text…" until the words arrive.
+            SessionCommand::Upload => {
+                let file = self.saved.clone().or_else(|| self.path.clone());
+                let image = self.composited();
+                let job = self.session.begin_upload(image, file);
+                cx.spawn(async move |this, cx| {
+                    let edits = job.edits;
+                    let result = cx.background_spawn(async move { session::upload_blocking(&job) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.session.sync(&this.marks);
+                        let after = this.session.finish_upload(edits, result);
+                        this.settle();
+                        this.apply(after, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            SessionCommand::Print => {
+                let name = self.path.as_ref().filter(|_| self.saved.is_none()).map(|_| self.file_name());
+                let (image, title) = (self.composited(), session::print_title(name.as_deref()));
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { session::print_blocking(&image, &title) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.session.finish_print(result);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            // The app answers with its own toasts, not the status line.
+            SessionCommand::OcrCopyText => {
+                self.apply(session::copy_text_started(), cx);
+                let image = self.composited();
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { session::copy_text_blocking(&image) }).await;
+                    let _ = this.update(cx, |this, cx| this.apply(session::copy_text_done(result), cx));
+                })
+                .detach();
+            }
+            SessionCommand::AutoRedact(from) => {
+                if self.review.as_ref().is_some_and(|(_, of)| *of == from) {
+                    self.review_event(ReviewEvent::Close, cx);
+                } else {
+                    if let Some(job) = self.session.scan_sensitive(self.marks.base()) {
+                        self.recognise(job, cx);
+                    }
+                    let anchor = self.redact_at.iter().find(|(id, _)| *id == from).map(|(_, at)| *at).unwrap_or_default();
+                    self.review = Some((Review::open_from(anchor, self.layout.floating()), from));
+                }
+            }
             SessionCommand::StartOcrPick => {
-                self.pick(Tool::Select);
-                (self.ocr_mode, self.ocr_busy, self.ocr_selection) = (true, false, false);
-                self.say("No text found");
+                self.drawing.select(&mut self.marks, None);
+                if let Some(job) = self.session.start_ocr_pick(self.marks.base()) {
+                    self.recognise(job, cx);
+                }
             }
-            // seam: session. "Copied selected text" through set_status(.., true).
-            SessionCommand::CopyOcrSelection => self.say("No text selected"),
-            // seam: session. "Highlighted selected text".
-            SessionCommand::HighlightOcrSelection => self.say("No text selected"),
-            // seam: session. "Redacted selected text".
-            SessionCommand::RedactOcrSelection => self.say("No text selected"),
-            // seam: session. Sets `ocr_selection`.
-            SessionCommand::OcrSelectAll => {}
-            // seam: session
+            SessionCommand::CopyOcrSelection => {
+                let after = self.session.copy_ocr_selection();
+                self.apply(after, cx);
+            }
+            SessionCommand::HighlightOcrSelection => {
+                let color = session::ocr_highlight_color(self.drawing.color(), self.drawing.color.is_none(), true);
+                self.session.highlight_ocr_selection(&mut self.marks, color, width);
+            }
+            SessionCommand::RedactOcrSelection => self.session.redact_ocr_selection(&mut self.marks, width),
+            SessionCommand::OcrSelectAll => self.session.ocr.select_all(),
             SessionCommand::ClearOcrMode => {
-                (self.ocr_mode, self.ocr_busy, self.ocr_selection) = (false, false, false);
-                self.status = SharedString::default();
+                self.session.leave_ocr_mode();
+                self.ocr_hover = None;
             }
-            // seam: session
-            SessionCommand::StickerLibrary => self.say("The sticker library is not available in this build"),
+            SessionCommand::StickerLibrary => self.library = Some(Library::open_for(&self.drawing.sticker_name)),
         }
+        self.settle();
         cx.notify();
+    }
+
+    fn recognise(&mut self, job: session::OcrJob, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let seq = job.seq;
+            let result = cx.background_spawn(async move { session::recognise(&job.image) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.session.finish_ocr_pick(seq, result);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The clipboard and the toast a step of the session ends in.
+    fn apply(&mut self, after: session::After, cx: &mut Context<Self>) {
+        // Kept for the dev script's `state`: the toast shows in the main window.
+        self.toast = after.toast.clone().unwrap_or_default();
+        session::apply(after, cx);
+        cx.notify();
+    }
+
+    /// What the auto-redact list asks for; every switch is one undo step.
+    pub(super) fn review_event(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
+        match event {
+            ReviewEvent::Close => {
+                self.review = None;
+                self.session.end_sensitive_scan();
+            }
+            ReviewEvent::Kind(kind, true) => _ = self.session.auto_redact(&mut self.marks, &[kind], self.drawing.width),
+            ReviewEvent::Kind(kind, false) => _ = self.marks.remove_redactions(kind),
+            ReviewEvent::Finding(group, covered) => _ = self.marks.set_redaction_covered(group, covered),
+            ReviewEvent::SelectText => {
+                self.review_event(ReviewEvent::Close, cx);
+                self.drawing.select(&mut self.marks, None);
+                if let Some(job) = self.session.start_ocr_pick(self.marks.base()) {
+                    self.recognise(job, cx);
+                }
+            }
+        }
+        self.settle();
+        cx.notify();
+    }
+
+    /// What the sticker library asks for: a pick becomes the sticker and joins the quick row.
+    pub(super) fn sticker_event(&mut self, event: StickerEvent, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some(library) = &mut self.library else { return };
+        if event == StickerEvent::Close {
+            return self.library = None;
+        }
+        if let Some(sticker) = library.handle(&event) {
+            unisic_tools::presets::use_sticker(&sticker);
+            self.library = None;
+            self.drawing.sticker_name = sticker;
+            self.drawing.sticker = None;
+            self.after_tool();
+        }
     }
 
     /// A crop, a turn, a resize or a cut out: nothing selected is where it was, and the view fits again.
@@ -500,9 +675,10 @@ impl Editor {
         }
     }
 
-    /// Whether the window may go; with unsaved work it asks first.
+    /// Whether the window may go; with work nothing ever took out it asks first. After one
+    /// save, copy or upload it never asks again, as in the original.
     pub fn may_close(&mut self) -> bool {
-        if self.edited() && self.dialog != Some(Dialog::Discard) {
+        if self.marks.can_undo() && !self.exported && self.dialog != Some(Dialog::Discard) {
             self.dialog = Some(Dialog::Discard);
             return false;
         }
@@ -594,7 +770,8 @@ impl Editor {
         if image.write_to(&mut png, image::ImageFormat::Png).is_ok() {
             cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png.into_inner())));
             // A copy counts as taken out, like a save: closing does not ask.
-            self.set_status("Copied to clipboard", true);
+            self.session.copied();
+            self.settle();
         }
     }
 
@@ -604,38 +781,47 @@ impl Editor {
         ops::insert(&mut self.marks, picture, at);
     }
 
-    /// Ctrl+V: the clipboard's image goes over the picture as a mark.
-    // shortcut: images only; the original also pastes clipboard text as a text mark, which
-    // needs a commitText on the canvas.
+    /// Ctrl+V: the clipboard's image goes over the picture as a mark; without one, its
+    /// text does, in the Text tool's style.
     fn paste(&mut self, cx: &mut Context<Self>) {
-        let picture = cx.read_from_clipboard().and_then(|item| {
-            item.entries().iter().find_map(|e| match e {
-                ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
-                _ => None,
-            })
+        let Some(item) = cx.read_from_clipboard() else { return };
+        let picture = item.entries().iter().find_map(|e| match e {
+            ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
+            _ => None,
         });
         if let Some(p) = picture {
-            self.insert(p, None);
+            return self.insert(p, None);
         }
+        self.paste_text(item.text().unwrap_or_default());
+    }
+
+    pub(super) fn paste_text(&mut self, text: String) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.commit_text();
+        let mut mark = Item::new(Shape::Text { at: self.centre(), text }, self.drawing.color(), self.drawing.width);
+        (mark.size, mark.style) = (self.drawing.font_size, self.drawing.text_style.clone());
+        self.marks.add(mark);
     }
 
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Insert a picture".into()) });
+        let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(session::INSERT_TITLE.into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let loaded = cx.background_spawn(async move { ops::load(&path) }).await;
-            let _ = this.update(cx, |this, cx| {
-                match loaded {
-                    Ok(p) => this.insert(p, None),
-                    // shortcut: the status line, where the original raises an error toast.
-                    Err(_) => this.say(format!("Could not open {name} as a picture")),
-                }
-                cx.notify();
-            });
+            let _ = this.update(cx, |this, cx| this.insert_file(&path, cx));
         })
         .detach();
+    }
+
+    /// A picture that cannot be read says so in the app's toast.
+    pub(super) fn insert_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.commit_text();
+        let centre = self.centre();
+        let after = session::insert_image_file(&mut self.marks, path, centre);
+        self.apply(after, cx);
+        cx.notify();
     }
 
     pub(super) fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -658,7 +844,7 @@ impl Editor {
             }
             return;
         }
-        if let Some(command) = keys::shortcut(key, self.ocr_mode, !self.drawing.selection().is_empty()) {
+        if let Some(command) = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty()) {
             return self.command(command, window, cx);
         }
         // Held Space turns any tool into the hand.

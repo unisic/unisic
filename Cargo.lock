@@ -3782,6 +3782,7 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-ocr",
+ "unisic-record",
  "unisic-tools",
  "unisic-upload",
 ]

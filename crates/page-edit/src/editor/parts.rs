@@ -3,20 +3,21 @@
 use super::{
     layout::{CHIP, Frame, HEADER_H, Layout, PILL_PAD, Parts, RAIL_CHIP, Rect},
     menus::{MenuKind, delete_label},
-    ops,
+    ops, review, stickers,
     window::{Command, Editor, SessionCommand},
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ResizeEdge, Role, SharedString, Stateful, Window, div, img, prelude::*, px, relative, rgb,
+    AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative, rgb,
 };
 use std::rc::Rc;
 use unisic_kit::{kit::*, theme::*};
 use unisic_tools::{
     Entry, Tool,
     draw::Listed,
-    props::{self, Act},
-    tools::EDITOR_GROUPS,
+    presets,
+    props::{self, Act, Bar},
+    tools::{EDITOR_GROUPS, context_props},
 };
 
 const BOLD: FontWeight = FontWeight::BOLD;
@@ -24,6 +25,8 @@ const SEMI: FontWeight = FontWeight::SEMIBOLD;
 const MEDIUM: FontWeight = FontWeight::MEDIUM;
 /// alpha(accent, 0.08): the rail's and the status bar's edge.
 const EDGE: gpui::Rgba = alpha(ACCENT, 0.08);
+/// An item of the options with its width and height.
+type Sized = (AnyElement, f32, f32);
 
 fn place(r: Rect) -> Div {
     div().absolute().left(px(r.x)).top(px(r.y)).w(px(r.w)).h(px(r.h))
@@ -161,10 +164,24 @@ impl Editor {
         Rc::new(move |a, _: &mut Window, cx: &mut App| this.update(cx, |this, cx| this.act(a, cx)))
     }
 
-    /// The tool's options strip (ToolPropsBar) with its size. This is the one place it is
-    /// asked for: the bar, pill and inspector variants plug in here.
-    fn props_bar(&self, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
-        unisic_tools::props(&self.drawing, &self.draw_act(cx))
+    /// The tool's options strip (ToolPropsBar) with its size, in `room` across: a pill, the
+    /// top layout's bar or the inspector's titled sections.
+    fn props_bar(&self, room: f32, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
+        let variant = match self.layout {
+            Layout::Floating => props::Variant::Pill,
+            Layout::Top => props::Variant::Bar,
+            _ => props::Variant::Inspector,
+        };
+        let shown = context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
+        let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &presets::quick_stickers(), fonts: props::fonts(cx) };
+        unisic_tools::props(&self.drawing, shown, &bar, &self.draw_act(cx))
+    }
+
+    /// `e`, with where it was painted kept for the auto-redact list to hang off.
+    fn tracked(&self, id: &'static str, e: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity();
+        let mark = canvas(move |at: Bounds<Pixels>, _, cx| this.update(cx, |this, _| this.redact_at.push((id, at))), |_, _, _, _| {});
+        div().relative().flex_none().child(e).child(mark.absolute().inset_0()).into_any_element()
     }
 
     /// DragArea: a bar of the frameless window moves it after 6 px, and a double click
@@ -199,8 +216,8 @@ impl Editor {
     /// focusInfo: what the inspector's header and the options pill name.
     fn focus_info(&self) -> (String, &'static str, &'static str) {
         let (selected, tool) = (self.drawing.selection().len(), self.drawing.tools.active);
-        if self.ocr_mode {
-            ("Select text".into(), if self.ocr_busy { "Recognizing…" } else { "Text recognition" }, "line-text-scan")
+        if self.session.ocr_mode {
+            ("Select text".into(), if self.session.ocr_busy { "Recognizing…" } else { "Text recognition" }, "line-text-scan")
         } else if selected > 1 {
             (format!("{selected} shape(s) selected"), "Selected shapes", "line-square")
         } else if selected == 1 {
@@ -215,8 +232,8 @@ impl Editor {
 
     /// The floating title's second line, and whether the unsaved dot leads it.
     fn sub_line(&self) -> (SharedString, bool) {
-        if !self.status.is_empty() {
-            (self.status.clone(), false)
+        if !self.session.status.is_empty() {
+            (self.session.status.clone().into(), false)
         } else if self.edited() {
             ("Unsaved changes".into(), true)
         } else {
@@ -230,13 +247,13 @@ impl Editor {
     }
 
     fn upload_label(&self) -> &'static str {
-        if self.uploading { "Uploading…" } else { "Upload" }
+        if self.session.uploading() { "Uploading…" } else { "Upload" }
     }
 
     /// The tool chips in their order, for the rail (`pill` false) or a pill.
     fn tool_chips(&self, pill: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (size, radius, glyph) = if pill { ((CHIP, CHIP), 14., 20.) } else { ((RAIL_CHIP.0, self.frame.chip_h), 8., 18.) };
-        let (active, enabled) = (self.drawing.tools.active, !self.ocr_mode);
+        let (active, enabled) = (self.drawing.tools.active, !self.session.ocr_mode);
         let entries = self.sequence().into_iter().map(|e| match e {
             Entry::Sep if pill => sep(CHIP, self.layout.floating()).into_any_element(),
             Entry::Sep => sep_rail().into_any_element(),
@@ -285,62 +302,80 @@ impl Editor {
             .child(self.on(delete, Command::Delete, cx))
     }
 
-    /// ctxPanel's flow, item by item, with what it measures on one line; None while there
-    /// is nothing to show.
-    fn options(&self, window: &Window, cx: &mut Context<Self>) -> Option<(Vec<AnyElement>, f32)> {
+    /// ctxPanel's flow in `room` across, item by item with each one's size; None while
+    /// there is nothing to show.
+    fn options(&self, room: f32, window: &Window, cx: &mut Context<Self>) -> Option<Vec<Sized>> {
         use SessionCommand::*;
+        const TOOL_REDACT: &str = "editorToolRedact";
         let floating = self.layout.floating();
-        let (ocr, selected, tool) = (self.ocr_mode, !self.drawing.selection().is_empty(), self.drawing.tools.active);
+        let (ocr, selected, tool) = (self.session.ocr_mode, !self.drawing.selection().is_empty(), self.drawing.tools.active);
         let group = self.active_group().filter(|_| floating && !ocr);
-        let bar = if ocr { None } else { self.props_bar(cx) };
-        let offers_redact = !ocr && !selected && matches!(tool, Tool::Blur | Tool::Pixelate);
+        let bar = if ocr { None } else { self.props_bar(room, cx) };
+        // The button stays while its list hangs off it.
+        let offers_redact = (!ocr && !selected && matches!(tool, Tool::Blur | Tool::Pixelate)) || self.review.as_ref().is_some_and(|(_, of)| *of == TOOL_REDACT);
         let crop = !ocr && tool == Tool::Crop && self.crop.is_some() && !self.crop_drag;
         if !(ocr || bar.is_some() || offers_redact || crop || (floating && (group.is_some() || selected))) {
             return None;
         }
-        let (mut items, mut width) = (Vec::new(), 0.);
-        let mut push = |e: AnyElement, w: f32| {
-            width += w + if items.is_empty() { 0. } else { 6. };
-            items.push(e);
-        };
+        let high = if floating { CHIP } else { 34. };
+        let mut items: Vec<Sized> = Vec::new();
         if floating {
             let name = self.focus_info().0;
             let w = text_width(window, &name, FONT_S + 1., BOLD, None).ceil() + 14.;
-            push(txt(FONT_S + 1.).h(px(CHIP)).pl(px(10.)).pr(px(4.)).flex().flex_none().items_center().whitespace_nowrap().font_weight(BOLD).child(name).into_any_element(), w);
+            items.push((txt(FONT_S + 1.).h(px(CHIP)).pl(px(10.)).pr(px(4.)).flex().flex_none().items_center().whitespace_nowrap().font_weight(BOLD).child(name).into_any_element(), w, CHIP));
         }
         if let Some((_, members)) = &group {
             let chips = members.iter().map(|&t| self.chip(t.spec().icon, 20., t.spec().label_with_shortcut(), tool == t, true, (CHIP, CHIP), 14., Command::Pick(t), cx));
             let n = members.len() as f32;
-            push(div().id("editorGroupMembers").flex().flex_none().gap(px(2.)).children(chips.collect::<Vec<_>>()).into_any_element(), n * CHIP + (n - 1.) * 2.);
+            items.push((div().id("editorGroupMembers").flex().flex_none().gap(px(2.)).children(chips.collect::<Vec<_>>()).into_any_element(), n * CHIP + (n - 1.) * 2., CHIP));
             if bar.is_some() {
-                push(sep(CHIP, true).into_any_element(), 9.);
+                items.push((sep(CHIP, true).into_any_element(), 9., CHIP));
             }
         }
-        if let Some((strip, (w, _))) = bar {
-            push(div().id("editorPropsBar").flex_none().child(strip).into_any_element(), w);
+        if let Some((strip, (w, h))) = bar {
+            items.push((div().id("editorPropsBar").flex_none().child(strip).into_any_element(), w, h));
         }
         let mut press = |id, label: &'static str, icon: &'static str, variant, enabled, what| {
-            push(self.option_button(id, label, icon, variant, enabled, what, cx), button_width(window, label, !icon.is_empty(), variant));
+            let button = self.option_button(id, label, icon, variant, enabled, what, cx);
+            let button = if id == TOOL_REDACT { self.tracked(id, button, cx) } else { button };
+            items.push((button, button_width(window, label, !icon.is_empty(), variant), high));
         };
         if offers_redact {
-            press("editorToolRedact", "Auto-redact", "line-redact", Variant::Filled, !self.ocr_busy, Command::Session(AutoRedact));
+            press(TOOL_REDACT, "Auto-redact", "line-redact", Variant::Filled, !self.session.ocr_busy, Command::Session(AutoRedact(TOOL_REDACT)));
         }
         if crop {
             press("editorApplyCrop", "Apply crop", "line-crop", Variant::Filled, true, Command::ApplyCrop);
         }
         if ocr {
-            let has = self.ocr_selection;
-            press("ocr-copy", if self.ocr_busy { "Recognizing…" } else { "Copy selection" }, "edit-copy", Variant::Filled, has, Command::Session(CopyOcrSelection));
+            let has = self.session.ocr.selection().is_some();
+            press("ocr-copy", if self.session.ocr_busy { "Recognizing…" } else { "Copy selection" }, "edit-copy", Variant::Filled, has, Command::Session(CopyOcrSelection));
             press("ocr-highlight", "Highlight selection", "draw-highlight", Variant::Filled, has, Command::Session(HighlightOcrSelection));
             press("ocr-redact", "Redact selection", "edit-delete", Variant::Filled, has, Command::Session(RedactOcrSelection));
-            press("ocr-all", "Select all", "", Variant::Tonal, !self.ocr_busy, Command::Session(OcrSelectAll));
+            press("ocr-all", "Select all", "", Variant::Tonal, !self.session.ocr_busy, Command::Session(OcrSelectAll));
             press("ocr-done", "Done", "close", Variant::Ghost, true, Command::Session(ClearOcrMode));
         }
         if floating && selected && !ocr {
-            push(sep(CHIP, true).into_any_element(), 9.);
-            push(self.sel_actions(cx).into_any_element(), 3. * CHIP + 4.);
+            items.push((sep(CHIP, true).into_any_element(), 9., CHIP));
+            items.push((self.sel_actions(cx).into_any_element(), 3. * CHIP + 4., CHIP));
         }
-        Some((items, width))
+        Some(items)
+    }
+
+    /// The options laid out in `room`: the floating pill evens its lines out (flowBalanced),
+    /// the others fill them one by one. With the flow's size.
+    fn options_flow(&self, room: f32, window: &Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
+        let items = self.options(room, window, cx)?;
+        let widths: Vec<f32> = items.iter().map(|i| i.1).collect();
+        let flow = if self.layout.floating() { props::balanced(&widths, 6., room) } else { props::flow(&widths, 6., room) };
+        let mut lines: Vec<(Vec<AnyElement>, f32)> = (0..flow.lines).map(|_| (Vec::new(), 0.)).collect();
+        for ((e, _, h), (line, _)) in items.into_iter().zip(&flow.at) {
+            lines[*line].0.push(e);
+            lines[*line].1 = lines[*line].1.max(h);
+        }
+        let height = lines.iter().map(|l| l.1).sum::<f32>() + 6. * (lines.len() as f32 - 1.);
+        let rows = lines.into_iter().map(|(row, _)| div().flex().flex_none().items_center().gap(px(6.)).children(row));
+        let centred = self.layout.floating();
+        Some((div().flex().flex_col().flex_none().when(centred, |d| d.items_center()).gap(px(6.)).children(rows).into_any_element(), (flow.width, height)))
     }
 
     /// rightCluster: undo and redo, the export actions, and the frameless window's buttons.
@@ -369,7 +404,7 @@ impl Editor {
                 .into_any_element()
         };
         let upload = button("editorUpload", self.upload_label(), if floating { "line-upload" } else { "line-send" }, Variant::Filled, true).h(px(h)).rounded(px(radius));
-        let upload = if self.uploading { disabled(upload, 0.4).into_any_element() } else { self.on(upload, Command::Session(SessionCommand::Upload), cx).into_any_element() };
+        let upload = if self.session.uploading() { disabled(upload, 0.4).into_any_element() } else { self.on(upload, Command::Session(SessionCommand::Upload), cx).into_any_element() };
         let more = icon_button("editorMore", "view-more", 16., false).w(px(size.0)).h(px(h)).rounded(px(radius)).aria_label("More");
         let more = div().relative().child(self.on(more, Command::Menu(MenuKind::More), cx)).children(self.menu_view(MenuKind::More, false, cx));
         let actions = div().id("editorActionRow").role(Role::Group).aria_label("Editor actions").flex().items_center().gap(px(gap)).child(copy).child(save).child(upload).child(more);
@@ -386,7 +421,7 @@ impl Editor {
             .child(self.chip("line-redo", glyph, "Redo (Ctrl+Shift+Z)", false, self.marks.can_redo(), size, radius, Command::Redo, cx))
             .child(sep(bar, floating))
             // In the text selection mode the export actions are there but dead.
-            .child(if self.ocr_mode { disabled(actions, 0.4) } else { actions })
+            .child(if self.session.ocr_mode { disabled(actions, 0.4) } else { actions })
             .when(frameless, |d| {
                 d.child(sep(bar, floating)).child(
                     div()
@@ -510,10 +545,8 @@ impl Editor {
     /// left out, as the original leaves it out without a remover.
     fn whole_buttons(&self, compact: bool, cx: &mut Context<Self>) -> [AnyElement; 2] {
         let redact = if self.layout.floating() { "editorWholeRedact" } else { "editorPanelRedact" };
-        [
-            self.whole_button("editorWholeCopy", "Copy text", "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx),
-            self.whole_button(redact, "Auto-redact", "line-redact", !self.ocr_busy, compact, SessionCommand::AutoRedact, cx),
-        ]
+        let auto = self.whole_button(redact, "Auto-redact", "line-redact", !self.session.ocr_busy, compact, SessionCommand::AutoRedact(redact), cx);
+        [self.whole_button("editorWholeCopy", "Copy text", "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx), self.tracked(redact, auto, cx)]
     }
 
     /// wholePill's row with its labels, and icon only.
@@ -552,14 +585,25 @@ impl Editor {
     /// The options bar of the top layout.
     // shortcut: one row, clipped at the window's edge; the original lets a long row wrap
     // down over the picture (editorOptionsRows).
-    fn options_bar(&self, options: Option<Vec<AnyElement>>, frameless: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let bar = self.drag(place(Rect { x: 0., y: HEADER_H, w: self.frame.size.0, h: super::layout::OPTIONS_H }), frameless, cx).bg(rgb(SURFACE)).overflow_hidden();
-        let row = div().absolute().left(px(12.)).right(px(12.)).top_0().bottom_0().flex().items_center().gap(px(6.));
-        let row = match options {
-            Some(items) => row.children(items),
-            None => row.child(txt(FONT_S).pl(px(4.)).text_color(TEXT_TERTIARY).child("Pick a tool to see its options here.")),
+    /// The top layout's bar. It counts as one row; options that wrap grow a background of
+    /// their own down over the picture, clear of the rail.
+    fn options_bar(&self, options: Option<(AnyElement, (f32, f32))>, frameless: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        use super::layout::OPTIONS_H;
+        let (w, rail) = (self.frame.size.0, self.frame.rail.map_or(0., |r| r.w));
+        let high = options.as_ref().map_or(0., |o| o.1.1);
+        let wrapped = high + 8. > OPTIONS_H;
+        let x = if wrapped { rail } else { 0. };
+        let bar = self.drag(place(Rect { x: 0., y: HEADER_H, w, h: OPTIONS_H }), frameless, cx).bg(rgb(SURFACE));
+        let line = div().absolute().left_0().bottom_0().h(px(1.)).w(px(if wrapped { rail } else { w })).bg(ACCENT_10);
+        let rows = wrapped.then(|| {
+            let edge = div().absolute().left_0().top(px(OPTIONS_H)).bottom_0().w(px(1.)).bg(ACCENT_10);
+            self.drag(div().absolute().left(px(rail)).top_0().w(px(w - rail)).h(px(high + 8.)), frameless, cx).bg(rgb(SURFACE)).child(hairline(ACCENT_10, bottom)).child(edge).id("editorOptionsRows")
+        });
+        let slot = match options {
+            Some((flow, _)) => div().absolute().left(px(12. + x)).top(px(((OPTIONS_H - high) / 2.).round().max(4.))).child(flow),
+            None => txt(FONT_S).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().text_color(TEXT_TERTIARY).child("Pick a tool to see its options here."),
         };
-        bar.child(row).child(hairline(ACCENT_10, bottom)).id("editorOptionsBar").role(Role::Group).aria_label("Tool options")
+        bar.child(line).children(rows).child(slot).id("editorOptionsBar").role(Role::Group).aria_label("Tool options")
     }
 
     fn rail(&self, r: Rect, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -582,10 +626,10 @@ impl Editor {
 
     /// The column on the right: what is in focus, its options, the whole-picture actions
     /// and the marks.
-    fn inspector(&self, r: Rect, options: Option<Vec<AnyElement>>, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn inspector(&self, r: Rect, options: Option<AnyElement>, cx: &mut Context<Self>) -> Stateful<Div> {
         let (name, sub, glyph) = self.focus_info();
         let heading = |t: &'static str| txt(11.).font_weight(SEMI).text_color(TEXT_SECONDARY).child(t.to_uppercase());
-        let selected = !self.drawing.selection().is_empty() && !self.ocr_mode;
+        let selected = !self.drawing.selection().is_empty() && !self.session.ocr_mode;
         let head = div()
             .relative()
             .h(px(70.))
@@ -607,9 +651,9 @@ impl Editor {
             .child(hairline(ACCENT_10, bottom));
         // In the top layout the options are in their bar.
         let body = (self.layout != Layout::Top).then(|| {
-            let body = div().id("editorInspectorBody").relative().flex_none().px(px(20.)).py(px(16.)).flex().flex_wrap().items_center().gap(px(6.)).overflow_hidden();
+            let body = div().id("editorInspectorBody").relative().flex_none().px(px(20.)).py(px(16.)).overflow_hidden();
             match options {
-                Some(items) => body.role(Role::Group).aria_label("Tool options").children(items),
+                Some(flow) => body.role(Role::Group).aria_label("Tool options").child(flow),
                 None => body.child(txt(FONT_S).text_color(TEXT_TERTIARY).child("Pick a tool to see its options here.")),
             }
             .child(hairline(ACCENT_10, bottom))
@@ -682,7 +726,7 @@ impl Editor {
     }
 
     /// The floating layout's pills over the picture.
-    fn pills(&self, options: Option<Vec<AnyElement>>, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn pills(&self, options: Option<AnyElement>, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let f = self.frame.clone();
         let (sub, dot) = self.sub_line();
         let room = (f.title.w - PILL_PAD - CHIP - 12. - 18.).max(0.);
@@ -719,9 +763,8 @@ impl Editor {
         let mut all = vec![title.into_any_element(), actions.into_any_element()];
         all.extend(f.tools.map(|r| self.tool_pill(r, frameless, cx).into_any_element()));
         all.push(whole.into_any_element());
-        if let (Some((r, wrapped)), Some(items)) = (f.options, options) {
-            // On one line nothing may drop under the pill when a width is a pixel off.
-            let flow = div().absolute().inset(px(PILL_PAD)).flex().when(wrapped, |d| d.flex_wrap()).items_center().justify_center().content_center().gap(px(6.)).children(items);
+        if let (Some((r, _)), Some(flow)) = (f.options, options) {
+            let flow = div().absolute().inset(px(PILL_PAD)).flex().items_center().justify_center().child(flow);
             all.push(self.drag(pill(r), frameless, cx).child(flow).id("editorToolOptions").role(Role::Group).aria_label("Tool options").into_any_element());
         }
         all.push(status.into_any_element());
@@ -738,47 +781,80 @@ impl Render for Editor {
         let resizable = frameless && !window.is_maximized() && !window.is_fullscreen();
         let (layout, floating) = (self.layout, self.layout.floating());
         let view = window.viewport_size();
-        let (options, one_line) = self.options(window, cx).map_or((None, None), |(items, w)| (Some(items), Some(w)));
-        let seps = self.sequence().iter().map(|e| *e == Entry::Sep).collect();
-        let parts = if floating {
+        let size = (f32::from(view.width), f32::from(view.height));
+        self.sync(cx);
+        // The list follows its button, which was painted a frame ago.
+        if let Some((review, of)) = &mut self.review
+            && let Some((_, at)) = self.redact_at.iter().find(|(id, _)| id == of)
+        {
+            review.anchor = *at;
+        }
+        self.redact_at.clear();
+        let seps: Vec<bool> = self.sequence().iter().map(|e| *e == Entry::Sep).collect();
+        self.dpr = window.scale_factor();
+        let options = if floating {
             let (title, dot) = self.sub_line();
             let sub = text_width(window, &title, FONT_S, SEMI, None) + if dot { 12. } else { 0. };
-            Parts {
+            let mut parts = Parts {
                 seps,
                 title: text_width(window, &self.file_name(), 16., BOLD, None).max(sub),
                 cluster: self.cluster_width(frameless, window),
                 whole: self.whole_widths(window),
                 zoom: self.zoom_width(cx),
-                options: one_line,
-            }
+                options: None,
+            };
+            // The room for the options is what the other pills leave.
+            let room = Frame::new(layout, size, &parts).options_room();
+            let options = self.options_flow(room, window, cx);
+            parts.options = options.as_ref().map(|o| o.1);
+            self.frame = Frame::new(layout, size, &parts);
+            options
         } else {
-            Parts { seps, ..Parts::default() }
+            self.frame = Frame::new(layout, size, &Parts { seps, ..Parts::default() });
+            let rail = self.frame.rail.map_or(0., |r| r.w);
+            match layout {
+                Layout::Top => {
+                    let options = self.options_flow(size.0 - 24., window, cx);
+                    // Wrapped, they start right of the rail and so have less room.
+                    if options.as_ref().is_some_and(|o| o.1.1 + 8. > super::layout::OPTIONS_H) { self.options_flow(size.0 - 24. - rail, window, cx) } else { options }
+                }
+                _ => self.options_flow(280., window, cx),
+            }
         };
-        self.dpr = window.scale_factor();
-        self.frame = Frame::new(layout, (f32::from(view.width), f32::from(view.height)), &parts);
         let f = self.frame.clone();
         let popup = props::color_popup(&self.drawing, &self.draw_act(cx));
         let stage = self.stage_view(window, cx);
 
         let mut bars: Vec<AnyElement> = Vec::new();
         if floating {
-            bars = self.pills(options, frameless, window, cx);
+            bars = self.pills(options.map(|o| o.0), frameless, window, cx);
         } else {
             let mut options = options;
             bars.extend(f.rail.map(|r| self.rail(r, cx).into_any_element()));
             bars.extend(f.tools.map(|r| self.tool_pill(r, frameless, cx).into_any_element()));
             bars.push(self.status_bar(f.status, frameless, window, cx).into_any_element());
-            if layout == Layout::Top {
-                bars.push(self.options_bar(options.take(), frameless, cx).into_any_element());
-            }
-            bars.extend(f.inspector.map(|r| self.inspector(r, options, cx).into_any_element()));
+            let top = (layout == Layout::Top).then(|| self.options_bar(options.take(), frameless, cx).into_any_element());
+            bars.extend(f.inspector.map(|r| self.inspector(r, options.map(|o| o.0), cx).into_any_element()));
+            // After the inspector: its wrapped rows run over that column's top.
+            bars.extend(top);
             bars.push(self.header(frameless, window, cx).into_any_element());
         }
         // The colour popup hangs under the top bars on the right, clear of the inspector.
-        let popup = popup.map(|p| {
-            let (x, y) = (f.inspector.map_or(f.size.0, |i| i.x) - props::POPUP.0 - SPACING_M, if floating { f.pad.1 } else { f.stage.y + SPACING_M });
+        let popup = popup.map(|(p, (wide, _))| {
+            let (x, y) = (f.inspector.map_or(f.size.0, |i| i.x) - wide - SPACING_M, if floating { f.pad.1 } else { f.stage.y + SPACING_M });
             div().absolute().left(px(x)).top(px(y)).occlude().cursor(CursorStyle::Arrow).child(p)
         });
+
+        let entity = cx.entity();
+        let (busy, status) = (self.session.ocr_busy, self.session.status.clone());
+        let counts = unisic_annotate::ocr::sensitive_counts(&self.session.findings);
+        let redactions = self.marks.redactions();
+        let review = self.review.as_mut().map(|(r, _)| {
+            let entity = entity.clone();
+            review::render(r, &counts, &redactions, busy, &status, window, move |event, _, cx| entity.update(cx, |this, cx| this.review_event(event, cx)))
+        });
+        let library =
+            self.library.as_ref().map(|l| stickers::render(l, &self.drawing.sticker_name, window, move |event, _, cx| entity.update(cx, |this, cx| this.sticker_event(event, cx))));
 
         div()
             .id("editorShortcutScope")
@@ -802,6 +878,8 @@ impl Render for Editor {
             .children(bars)
             .children(popup)
             .children(self.menu_view(MenuKind::Shape, false, cx))
+            .children(review)
+            .children(library)
             .children(self.dialog.clone().map(|d| self.dialog_view(&d, window, cx)))
             // WindowOutline and UWindowResizer, for the window that draws its own frame.
             .when(resizable, |d| d.child(div().absolute().inset_0().border_1().border_color(alpha(ACCENT, 0.30))).children(EDGES.map(resize_zone)))

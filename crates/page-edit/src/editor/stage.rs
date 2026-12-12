@@ -1,6 +1,10 @@
 //! The stage: the picture, zoomed and panned (canvasFlick), with the pointer's gestures.
 
-use super::{layout::Layout, ops, window::Editor};
+use super::{
+    layout::Layout,
+    ops,
+    window::{Editor, SessionCommand},
+};
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Role,
     ScrollDelta, ScrollEvent, Window, canvas, div, fill, outline, point, prelude::*, px, rgb, size,
@@ -11,7 +15,7 @@ use unisic_tools::{Tool, draw};
 impl Editor {
     /// handMode: the left button pans instead of drawing.
     fn hand(&self) -> bool {
-        self.space || (self.drawing.tools.active == Tool::Select && !self.ocr_mode && self.drawing.picker().is_none())
+        self.space || (self.drawing.tools.active == Tool::Select && !self.session.ocr_mode && self.drawing.picker().is_none())
     }
 
     /// A window position from the stage's corner.
@@ -41,10 +45,18 @@ impl Editor {
             MouseButton::Middle => return self.pan = Some(e.position),
             MouseButton::Right => {
                 let at = (f32::from(e.position.x), f32::from(e.position.y));
+                // The text mode has no shape menu: the right button copies what is selected.
+                if self.session.ocr_mode {
+                    return self.session(SessionCommand::CopyOcrSelection, window, cx);
+                }
                 return self.shape_menu(at, p);
             }
             MouseButton::Left => {}
             _ => return,
+        }
+        if self.session.ocr_mode && !self.space {
+            let ocr = &mut self.session.ocr;
+            return if e.click_count == 2 { ocr.double_click(p) } else { ocr.press(p) };
         }
         // The hand everywhere, and any tool on the margin round the picture.
         if self.hand() || !self.on_picture(p) {
@@ -82,6 +94,17 @@ impl Editor {
             return cx.notify();
         }
         let (p, bounds) = (self.at(e.position), self.bounds());
+        if self.session.ocr_mode {
+            let reach = 5. / self.stage().place(&self.view).scale.max(0.05);
+            let ocr = &mut self.session.ocr;
+            let dragged = held && ocr.drag_to(p, reach);
+            // No line lights up under a selection being dragged out.
+            let hover = ocr.line_under(p).filter(|_| !ocr.dragging());
+            if dragged || std::mem::replace(&mut self.ocr_hover, hover) != hover {
+                cx.notify();
+            }
+            return;
+        }
         if self.crop_drag {
             match &mut self.crop {
                 Some((_, b)) if held => *b = [p[0].clamp(0., bounds[2]), p[1].clamp(0., bounds[3])],
@@ -105,6 +128,9 @@ impl Editor {
             return;
         }
         let (p, bounds) = (self.at(e.position), self.bounds());
+        if self.session.ocr_mode {
+            return self.session.ocr.release(p);
+        }
         self.drawing.release(&mut self.marks, bounds, p, draw::mods(&e.modifiers));
         self.take_cut();
     }
@@ -138,6 +164,8 @@ impl Editor {
         let floating = self.layout == Layout::Floating;
         let cursor = if self.pan.is_some() {
             CursorStyle::ClosedHand
+        } else if self.session.ocr_mode && !self.space {
+            if self.ocr_hover.is_some() { CursorStyle::IBeam } else { CursorStyle::Arrow }
         } else if self.hand() {
             if stage.can_pan(&view) { CursorStyle::OpenHand } else { CursorStyle::Arrow }
         } else if self.drawing.tools.active == Tool::Edit {
@@ -147,6 +175,8 @@ impl Editor {
         };
         let scale = stage.scale_of(&view);
         let (scroll, content) = (stage.clamped(&view, scale), stage.content(scale).1);
+        // The text mode: every line's band, the one under the pointer, and what is selected.
+        let ocr = self.session.ocr_mode.then(|| (self.session.ocr.segments().iter().map(|s| s.band).collect::<Vec<_>>(), self.ocr_hover, self.session.ocr.selection_bars()));
         let vignette = floating.then(|| self.vignette.clone());
         let this = cx.entity();
         let (iw, ih) = ops::size(&self.marks);
@@ -225,6 +255,19 @@ impl Editor {
                                 window.paint_quad(fill(Bounds::from_corners(to(from), to(to_)), scrim));
                             }
                             window.paint_quad(outline(Bounds::from_corners(to([l, t]), to([r, bt])), rgb(ACCENT), gpui::BorderStyle::Solid));
+                        }
+                        // shortcut: the scrim also dims the marks, which the original draws
+                        // again over it; that needs the marks as a layer of their own.
+                        if let Some((bands, hover, bars)) = &ocr {
+                            window.paint_quad(fill(at, alpha(PRIMARY, 90. / 255.)));
+                            let grown = |[l, t, r, b]: [f32; 4], x: f32, y: f32| Bounds::from_corners(to([l - x, t - y]), to([r + x, b + y]));
+                            for (k, band) in bands.iter().enumerate() {
+                                let (inside, edge) = if *hover == Some(k) { (55., 140.) } else { (22., 70.) };
+                                window.paint_quad(fill(grown(*band, 2., 1.), alpha(ACCENT, inside / 255.)).corner_radii(px(3.)).border_widths(px(1.)).border_color(alpha(ACCENT, edge / 255.)));
+                            }
+                            for bar in bars {
+                                window.paint_quad(fill(grown(*bar, 1., 1.), alpha(ACCENT, 150. / 255.)));
+                            }
                         }
                         if let Some(chrome) = &chrome {
                             draw::paint_chrome(chrome, to, window);

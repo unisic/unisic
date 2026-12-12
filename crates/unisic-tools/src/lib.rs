@@ -1,0 +1,13 @@
+//! What the capture overlay and the editor share: the tool catalog, the strip of options
+//! the active tool shows with its colour popup, and the pointer and key handling that turns
+//! them into marks.
+
+pub mod color;
+pub mod draw;
+pub mod props;
+pub mod script;
+pub mod tools;
+
+pub use draw::{Chrome, Drawing, Layer};
+pub use props::{Action, props};
+pub use tools::{Chip, TOOLS, Tool, Tools, main_row, shapes};

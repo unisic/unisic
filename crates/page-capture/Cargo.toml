@@ -10,5 +10,6 @@ unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-annotate = { path = "../unisic-annotate" }
 unisic-shell = { path = "../unisic-shell" }
+unisic-tools = { path = "../unisic-tools" }
 # Already built for gpui's displays; matching one by name needs its UUIDv5.
 uuid = { version = "1", features = ["v5"] }

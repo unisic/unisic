@@ -275,6 +275,13 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
+            // The open router: a dropped file, or Ctrl+V that no text field took.
+            .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), cx))
+            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
+                    page_edit::open::paste(cx);
+                }
+            })
             .relative()
             .size_full()
             .flex()
@@ -302,6 +309,7 @@ impl Render for Unisic {
                             .child(self.page_view.clone()),
                     ),
             )
+            .children(page_edit::open::toast(cx))
             .when(resizable, |d| {
                 d.children(
                     [
@@ -497,6 +505,7 @@ fn open_window(start: Page, cx: &mut App) {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
+                cx.observe_global::<page_edit::open::Toast>(|_, cx| cx.notify()).detach();
                 Unisic {
                     page: start,
                     page_view: start.view(&history, cx),
@@ -613,6 +622,17 @@ fn main() {
         });
         return;
     }
+    // UNISIC_GPUI_EDITOR: only an editor window, see page_edit::editor::dev.
+    if let Ok(spec) = std::env::var(page_edit::editor::dev::DEV_EDITOR) {
+        application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+            cx.on_window_closed(|cx, _| cx.quit()).detach();
+            if let Err(e) = page_edit::editor::dev::run(&spec, cx) {
+                eprintln!("{}: {e}", page_edit::editor::dev::DEV_EDITOR);
+                cx.quit();
+            }
+        });
+        return;
+    }
     let command = command.unwrap_or(Command::Show);
     // Held until exit: dropping it removes the instance socket.
     let _instance = match unisic_shell::instance::start(command) {
@@ -695,6 +715,7 @@ fn main() {
                 .detach();
             }
         }
+        page_edit::open::dev(cx);
     });
 }
 

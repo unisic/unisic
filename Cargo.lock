@@ -3560,6 +3560,7 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-shell",
+ "unisic-tools",
  "uuid",
 ]
 
@@ -3576,7 +3577,12 @@ name = "page-edit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "unisic-annotate",
+ "unisic-capture",
+ "unisic-history",
  "unisic-kit",
+ "unisic-tools",
 ]
 
 [[package]]
@@ -5299,6 +5305,17 @@ dependencies = [
  "serde_json",
  "unisic-kit",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "unisic-tools"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "image",
+ "unicode-segmentation",
+ "unisic-annotate",
+ "unisic-kit",
 ]
 
 [[package]]

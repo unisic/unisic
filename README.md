@@ -65,6 +65,8 @@ crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui 
 crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
                         dependency; the same rasterizer draws the preview and the file
 crates/unisic-history   history list + thumbnails, no gpui dependency
+crates/unisic-shell     single instance, global hotkeys, tray icon, autostart, System check;
+                        one `dispatch` that tiles, tray, hotkeys and a second launch share
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
 ```
@@ -90,8 +92,11 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor. No audio, no cursor halo or keystroke badge, no trim window, no countdown; a recording is not added to the history |
 | Clips (instant replay) | yes | page only |
 | Editor, OCR, QR, background removal | yes | page only |
-| Uploads, link shortener | yes | page only |
-| Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
+| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
+| Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
+| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run); no X11 or Windows grabs. No default bindings: the C++ app owns those chords. Only the bindings are persisted (`hotkeys.json`) |
+| Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu; autostart file `app.unisic.UnisicGpui.desktop`. Linux only; close-to-tray, autostart and the hidden tray entries are not persisted |
+| Welcome, System check | yes | both, opened from Settings. Welcome: all seven steps; only the tray, autostart and shortcut controls act, the rest waits for stored settings; no live card preview, no step fade, no first-run latch. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
 | Themes | nine palettes, system bridge, community themes | the default palette only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
@@ -132,7 +137,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   all unverified. The C++ app has years of bug reports behind each of those.
 - **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
   missing: no four-way move cursor, a window cannot hide itself on Wayland, colour
-  emoji draw blank, no native file dialogs or tray, no input-method support checked,
+  emoji draw blank, no native file dialogs, a hand-written tray, no input-method support checked,
   no accessibility tree comparable to Qt's AT-SPI bridge.
 - **Size and memory are not measured against the C++ app.** Only a debug build exists
   (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
@@ -158,12 +163,32 @@ ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted m
 `tool [#rrggbb] [width] x,y x,y; ...`), `UNISIC_GPUI_REGION_PLAIN` (save without the
 marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
-capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+capture by itself), `UNISIC_GPUI_EDITOR=<file>|WxH` (only an editor window, on a file or
+on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay's strokes
+in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
+`layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
+grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
+(quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
+files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
+`UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under
-`UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
+`UNISIC_GPUI_DATA/cache`), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
+(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>`
+(what the Servers buttons do), `UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold]` (drag a
+server to a slot and drop it, or keep it in hand), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
+does not go to this machine's loopback),
+`UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]"`
 (the Record page starts that recording when it opens; with `region`, set
 `UNISIC_GPUI_REGION` too) and `UNISIC_GPUI_RECORD_WINDOW_PID=<pid>` (the window source
 records that process's biggest window, not the active one).
+
+A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
+instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray` overrides
+that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
+`UNISIC_GPUI_HOTKEYS=portal` forces the portal backend,
+`UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
+(an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]`
+opens that dialog.
 
 ## License
 

@@ -1,109 +1,294 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
-// failure-chain switch and the edit sheet. Local state only.
-use unisic_kit::{kit::*, theme::*};
+// failure-chain switch and the edit sheet, over unisic-upload's store.
+mod draft;
+
+use draft::Draft;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, Window, div,
-    prelude::*, px, relative, rgb,
+    AnyElement, App, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Role, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
+    relative, rgb,
 };
+use std::{io, path::Path, sync::Arc, time::Duration};
+use unisic_kit::{
+    anim::*,
+    input::{Leave, Pills},
+    kit::*,
+    theme::*,
+};
+use unisic_upload::{Destination, Job, Options, Uploads};
 
 const BODY: &[&str] = &["Multipart form-data (upload the file)", "Custom JSON body"];
 
-#[derive(Clone, Copy)]
-struct Server {
-    name: &'static str,
-    curl: bool,
-    url: &'static str,
-    builtin: bool,
-    // The red chip's text when the server still needs setup.
-    setup: &'static str,
-    imgur: bool,
-    form_name: &'static str,
-    args: &'static str,
-    url_path: &'static str,
-    headers: &'static str,
-    client_id: &'static str,
-    user: &'static str,
-    s3_region: &'static str,
-    public_base: &'static str,
+// A row and the gap under it: the list's slots.
+const PITCH: f32 = 56. + 8.;
+const GLIDE: Duration = Duration::from_millis(150);
+
+// The server in hand, and the slot it was picked up from.
+struct Drag {
+    name: String,
+    from: usize,
 }
 
-const BLANK: Server = Server {
-    name: "",
-    curl: false,
-    url: "",
-    builtin: false,
-    setup: "",
-    imgur: false,
-    form_name: "file",
-    args: "",
-    url_path: "",
-    headers: "",
-    client_id: "",
-    user: "",
-    s3_region: "",
-    public_base: "",
-};
-
-// What "Add custom server" opens with.
-const NEW: Server = Server { url_path: "$json:url$", ..BLANK };
-
-// Two of the shipped builtins (UploadManager::ensureBuiltins) and one custom
-// SFTP folder.
-const SAMPLES: [Server; 3] = [
-    Server {
-        name: "catbox.moe",
-        url: "https://catbox.moe/user/api.php",
-        builtin: true,
-        form_name: "fileToUpload",
-        args: r#"{"reqtype":"fileupload"}"#,
-        url_path: "$text$",
-        ..BLANK
-    },
-    Server {
-        name: "Imgur (anonymous)",
-        url: "https://api.imgur.com/3/image",
-        builtin: true,
-        setup: "Needs a Client-ID",
-        imgur: true,
-        form_name: "image",
-        url_path: "$json:data.link$",
-        ..BLANK
-    },
-    Server {
-        name: "my-sftp",
-        curl: true,
-        url: "sftp://files.example.com/shots/",
-        public_base: "https://files.example.com/shots/",
-        ..BLANK
-    },
-];
+enum Test {
+    Idle,
+    Running(Arc<Job>),
+    Done(Result<String, String>),
+}
 
 pub struct ServersPage {
-    failure_chain: bool,
-    editing: Option<Server>,
-    body: usize,
+    uploads: Uploads,
+    editing: Option<Draft>,
+    // Counts the sheets opened. Its fields are keyed by it, so each sheet starts from
+    // the server it was opened for and not from what the last one held.
+    sheet: usize,
+    drag: Option<Drag>,
+    test: Test,
+    // Why the last Save did not go through; shown in the sheet, which stays open.
+    save_error: Option<SharedString>,
+    // What last happened outside the sheet (an import, a failed write), and
+    // whether it is an error.
+    status: Option<(SharedString, bool)>,
 }
 
 impl ServersPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        Self { failure_chain: true, editing: None, body: 0 }
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        // One small file, read where the page is built: the list is there on the first frame.
+        let uploads = Uploads::open_default().unwrap_or_else(|e| {
+            let mut uploads = Uploads::open(std::env::temp_dir().join("unisic-gpui"));
+            uploads.problem = Some(format!("No data folder ({e}). Servers are kept in the temporary folder for now."));
+            uploads
+        });
+        let problem = uploads.problem.clone().or_else(|| {
+            unisic_upload::find_curl()
+                .is_none()
+                .then(|| "The curl program was not found. Install curl: Unisic uploads through it.".to_string())
+        });
+        let mut this = Self {
+            uploads,
+            editing: None,
+            sheet: 0,
+            drag: None,
+            test: Test::Idle,
+            save_error: None,
+            status: problem.map(|p| (p.into(), true)),
+        };
+        this.dev(cx);
+        this
     }
 
-    fn server_row(&self, ix: usize, s: Server, cx: &mut Context<Self>) -> Div {
+    /// The dev switches: what a click would do, done once when the page opens.
+    fn dev(&mut self, cx: &mut Context<Self>) {
+        // UNISIC_GPUI_SERVERS_EDIT=<server name, or + for a new one> opens the edit sheet.
+        if let Ok(name) = std::env::var("UNISIC_GPUI_SERVERS_EDIT") {
+            let draft = if name == "+" { Some(Draft::new_server()) } else { self.uploads.find(&name).map(Draft::of) };
+            if let Some(draft) = draft {
+                self.open_sheet(draft, cx);
+            }
+        }
+        // UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold] drags a server to a slot (0 is
+        // the top) and lets go, or with `hold` keeps it in hand.
+        if let Ok(drag) = std::env::var("UNISIC_GPUI_SERVERS_DRAG") {
+            let mut parts = drag.split(':');
+            if let (Some(name), Some(Ok(slot))) = (parts.next(), parts.next().map(str::parse)) {
+                self.grab(name, cx);
+                self.drag_to(slot, cx);
+                if parts.next() != Some("hold") {
+                    self.release(cx);
+                }
+            }
+        }
+        // UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>
+        let Ok(action) = std::env::var("UNISIC_GPUI_SERVERS_DO") else { return };
+        match action.split_once(':').unwrap_or((&action, "")) {
+            ("test", _) => self.start_test(cx),
+            // A test, and a second later what Cancel does while it runs.
+            ("cancel", _) => {
+                self.start_test(cx);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                    let _ = this.update(cx, |this, cx| this.close_sheet(cx));
+                })
+                .detach();
+            }
+            ("save", _) => self.save(cx),
+            ("chain", _) => self.toggle_chain(cx),
+            ("delete", name) => self.remove(name, cx),
+            ("import", path) => self.import(Path::new(path), cx),
+            _ => {}
+        }
+    }
+
+    fn open_sheet(&mut self, draft: Draft, cx: &mut Context<Self>) {
+        self.cancel_test();
+        self.editing = Some(draft);
+        self.sheet += 1;
+        self.save_error = None;
+        cx.notify();
+    }
+
+    fn close_sheet(&mut self, cx: &mut Context<Self>) {
+        self.cancel_test();
+        self.editing = None;
+        cx.notify();
+    }
+
+    /// A test under way is stopped, its curl with it; its result is no longer wanted.
+    fn cancel_test(&mut self) {
+        if let Test::Running(job) = std::mem::replace(&mut self.test, Test::Idle) {
+            job.cancel();
+        }
+    }
+
+    /// A write to the store: a failure is shown, success shows in the list itself.
+    fn stored(&mut self, result: io::Result<()>, cx: &mut Context<Self>) {
+        if let Err(e) = result {
+            self.status = Some((format!("Couldn't save the upload servers: {e}").into(), true));
+        }
+        cx.notify();
+    }
+
+    fn toggle_chain(&mut self, cx: &mut Context<Self>) {
+        let options = Options { failure_chain: !self.uploads.options.failure_chain, ..self.uploads.options.clone() };
+        let result = self.uploads.set_options(options);
+        self.stored(result, cx);
+    }
+
+    fn remove(&mut self, name: &str, cx: &mut Context<Self>) {
+        // A built-in stays: its delete button is dimmed, and this is the same rule.
+        if self.uploads.find(name).is_none_or(|d| d.builtin) {
+            return;
+        }
+        let result = self.uploads.remove_destination(name);
+        self.stored(result, cx);
+    }
+
+    fn import(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.status = Some(match self.uploads.import_sxcu(path) {
+            Ok(name) => (format!("Imported “{name}”").into(), false),
+            Err(e) => (e.into(), true),
+        });
+        cx.notify();
+    }
+
+    /// The system's file dialog (on Linux the portal's FileChooser), then the import.
+    /// shortcut: gpui's dialog takes no title or file filter, so it lists every
+    /// file; a file that is not an uploader is refused by the import itself.
+    fn pick_sxcu(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = picked.await;
+            let _ = this.update(cx, |this, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.first() {
+                        this.import(path, cx);
+                    }
+                }
+                Ok(Err(e)) => {
+                    this.status = Some((format!("The file dialog could not be opened: {e}").into(), true));
+                    cx.notify();
+                }
+                // Closed without a file.
+                Ok(Ok(None)) | Err(_) => {}
+            });
+        })
+        .detach();
+    }
+
+    fn start_test(&mut self, cx: &mut Context<Self>) {
+        let Some(Ok(dest)) = self.editing.as_ref().map(Draft::build) else { return };
+        self.cancel_test();
+        let job = Arc::new(Job::default());
+        self.test = Test::Running(job.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let worker = job.clone();
+            let result = cx.background_spawn(async move { unisic_upload::test_destination(&dest, &worker) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // Only while it is still this sheet's test: closing the sheet dropped it.
+                if matches!(&this.test, Test::Running(running) if Arc::ptr_eq(running, &job)) {
+                    this.test = Test::Done(result);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = &self.editing else { return };
+        let Ok(dest) = draft.build_for_save(&self.uploads.names()) else { return };
+        let original = draft.original().to_string();
+        // In place: a renamed server keeps its rank.
+        match self.uploads.save_destination(dest, &original) {
+            Ok(()) => self.close_sheet(cx),
+            Err(e) => {
+                self.save_error = Some(format!("Couldn't save the upload servers: {e}").into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn server_row(&self, ix: usize, s: &Destination, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // The top server is the one every upload starts on.
         let default = ix == 0;
-        div()
+        let name = SharedString::from(s.name.clone());
+        // By name, not by slot: a row keeps its state while the list moves under it.
+        let id = |part: &str| ElementId::Name(format!("{part}-{name}").into());
+        let (for_grab, for_keys, for_delete, draft) = (name.clone(), name.clone(), name.clone(), Draft::of(s));
+        let held = self.drag.as_ref().is_some_and(|d| d.name == s.name);
+        let focus = window.use_keyed_state(id("grip-focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let lit = held || focus.is_focused(window);
+        let press_focus = focus.clone();
+        // The grip: drag a server to the top and it is the default, with the failure
+        // chain running down the list from there. Up and Down do the same from the keys.
+        let grip = div()
+            .id(id("grip"))
+            .relative()
+            .w(px(24.))
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+            .track_focus(&focus)
+            .role(Role::Button)
+            .aria_label(format!("Move {name}"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    window.focus(&press_focus, cx);
+                    this.grab(&for_grab, cx);
+                }),
+            )
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| match e.keystroke.key.as_str() {
+                "up" => this.move_by_key(&for_keys, false, cx),
+                "down" => this.move_by_key(&for_keys, true, cx),
+                _ => {}
+            }))
+            .fade(id("grip-fade"), 0., ANIM_FAST, move |d, _, h| {
+                let shade = if lit { 1. } else { h };
+                d.child(icon("drag-handle", 16.).text_color(mix(TEXT_TERTIARY, rgb(TEXT_PRIMARY), shade))).when(
+                    h > 0. && !held,
+                    // The tip is cut for a 40 px anchor; the grip is 24 wide.
+                    |d| d.child(div().absolute().top_0().left(px(-8.)).size(px(40.)).child(hover_tip("Drag to the top to make it the default".into(), h))),
+                )
+            });
+        let row = div()
             .h(px(56.))
             .flex()
             .items_center()
             .pl(px(5.))
             .pr(px(8.))
             .rounded(px(10.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(if held { SURFACE_TOP } else { SURFACE }))
             .border_1()
-            .border_color(alpha(ACCENT, if default { 0.55 } else { 0.10 }))
-            // Drag-to-reorder needs a drag gesture this skeleton does not have yet.
-            .child(div().w(px(24.)).h(px(40.)).flex().items_center().justify_center().cursor_grab().child(icon("drag-handle", 16.)))
+            .border_color(if held { rgb(ACCENT) } else { alpha(ACCENT, if default { 0.55 } else { 0.10 }) })
+            .child(grip)
             .child(
                 div()
                     .ml(px(4.))
@@ -114,7 +299,7 @@ impl ServersPage {
                     .justify_center()
                     .rounded(px(8.))
                     .bg(rgb(SECONDARY))
-                    .child(icon(if s.curl { "lock" } else { "globe" }, 18.)),
+                    .child(icon(if s.is_curl() { "lock" } else { "globe" }, 18.).text_color(rgb(ACCENT))),
             )
             .child(
                 div()
@@ -136,10 +321,10 @@ impl ServersPage {
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(TEXT_PRIMARY))
-                                    .child(s.name),
+                                    .child(name.clone()),
                             )
                             .when(default, |d| d.child(chip("Default", ACCENT)))
-                            .when(!s.setup.is_empty(), |d| d.child(chip(s.setup, DANGER))),
+                            .when(!s.needs().is_empty(), |d| d.child(chip(s.needs(), DANGER))),
                     )
                     .child(
                         div()
@@ -148,11 +333,12 @@ impl ServersPage {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis_middle()
-                            .child(s.url),
+                            .child(s.request_url.clone()),
                     ),
             )
-            // Sized for both buttons on every row, so Edit keeps one column at
-            // the edge whether or not the row can be deleted.
+            // Sized for both buttons on every row and laid out from the right, so Edit
+            // stands in one column at the edge whether or not the row can be deleted
+            // (a built-in server cannot).
             .child(
                 div()
                     .w(px(2. * 38. + 2.))
@@ -160,38 +346,136 @@ impl ServersPage {
                     .flex()
                     .justify_end()
                     .gap(px(2.))
-                    // Deleting a server is the backend's job.
-                    .when(!s.builtin, |d| d.child(icon_button(("delete", ix), "line-trash", 16., false)))
-                    .child(icon_button(("edit", ix), "line-pencil", 16., false).on_click(cx.listener(move |this, _, _, cx| {
-                        this.editing = Some(s);
-                        cx.notify();
-                    }))),
-            )
+                    .when(!s.builtin, |d| {
+                        d.child(
+                            icon_button(id("delete"), "line-trash", 16., false)
+                                .aria_label(format!("Delete {name}"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.remove(&for_delete, cx))),
+                        )
+                    })
+                    .child(
+                        icon_button(id("edit"), "line-pencil", 16., false)
+                            .aria_label(format!("Edit {name}"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_sheet(draft.clone(), cx))),
+                    ),
+            );
+        // QML's `move` transition: a row glides to its new slot in 150 ms, the one in
+        // hand included, which swaps slot by slot instead of chasing the pointer.
+        let slot = ix as f32;
+        row.relative().ease_to(id("glide"), slot, GLIDE, OUT_CUBIC, move |d, at| d.top(px((at - slot) * PITCH)))
     }
 
-    fn edit_sheet(&self, s: Server, page_h: f32, cx: &mut Context<Self>) -> AnyElement {
-        fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
-            this.editing = None;
+    fn grab(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(from) = self.uploads.destinations.iter().position(|d| d.name == name) {
+            self.drag = Some(Drag { name: name.into(), from });
             cx.notify();
         }
+    }
+
+    /// The server in hand goes to `slot`, in the list only: the file is written on release.
+    fn drag_to(&mut self, slot: usize, cx: &mut Context<Self>) {
+        let Some(drag) = &self.drag else { return };
+        let list = &mut self.uploads.destinations;
+        let Some(at) = list.iter().position(|d| d.name == drag.name) else { return };
+        let slot = slot.min(list.len() - 1);
+        if at != slot {
+            let held = list.remove(at);
+            list.insert(slot, held);
+            cx.notify();
+        }
+    }
+
+    fn release(&mut self, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag.take() else { return };
+        let list = &mut self.uploads.destinations;
+        if let Some(to) = list.iter().position(|d| d.name == drag.name)
+            && to != drag.from
+        {
+            // Back where it was picked up, so the store makes the move and writes it.
+            let held = list.remove(to);
+            list.insert(drag.from, held);
+            let result = self.uploads.move_destination(drag.from, to);
+            self.stored(result, cx);
+        }
+        cx.notify();
+    }
+
+    /// Up and Down on a focused grip: one slot, saved at once.
+    fn move_by_key(&mut self, name: &str, down: bool, cx: &mut Context<Self>) {
+        let Some(at) = self.uploads.destinations.iter().position(|d| d.name == name) else { return };
+        let to = if down { at + 1 } else { at.saturating_sub(1) };
+        let result = self.uploads.move_destination(at, to);
+        self.stored(result, cx);
+    }
+
+    // The result of a test upload, on top of the sheet's fields.
+    fn test_banner(&self) -> Option<Div> {
+        let (color, title, detail, link) = match &self.test {
+            Test::Idle => return None,
+            Test::Running(_) => (TEXT_SECONDARY, "Testing the upload…", "", ""),
+            Test::Done(Ok(url)) if url.is_empty() => (
+                rgb(SUCCESS),
+                "Upload worked, but no link came back. Set a public URL base so the copied link points at the uploaded file.",
+                "",
+                "",
+            ),
+            Test::Done(Ok(url)) => (rgb(SUCCESS), "Upload worked. The server answered with:", "", url.as_str()),
+            Test::Done(Err(e)) => (rgb(DANGER), "Upload failed", e.as_str(), ""),
+        };
+        let running = matches!(self.test, Test::Running(_));
+        Some(
+            div()
+                .p(px(SPACING_M - 1.))
+                .rounded(px(RADIUS_M))
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(if running { DIVIDER } else { color })
+                .flex()
+                .flex_col()
+                .gap(px(SPACING_XS))
+                .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(title))
+                .when(!link.is_empty(), |d| d.child(div().text_size(px(FONT_M)).text_color(rgb(ACCENT)).child(link.to_string())))
+                .when(!detail.is_empty(), |d| {
+                    d.child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(detail.to_string()))
+                }),
+        )
+    }
+
+    fn edit_sheet(&self, s: &Draft, page_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
+            this.close_sheet(cx);
+        }
         let http = !s.curl;
-        let field = |id: &'static str, text: &'static str, placeholder: &'static str| text_field(id, text, placeholder, "").w_full();
+        let (imgur, vgy_me, multipart) = (s.imgur(), s.vgy_me(), http && s.body == 0);
+        let (page, sheet) = (cx.weak_entity(), self.sheet);
+        let field = |id: &'static str, text: &str, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
+            text_field((id, sheet), text.to_string(), placeholder, "").w_full().on_change(typed(&page, set))
+        };
+        // QML's VarField: the variables in the text are drawn as pills.
+        let var_field = |id: &'static str, text: &str, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
+            token_field((id, sheet), text.to_string(), pills, placeholder, "").w_full().on_change(typed(&page, set))
+        };
+        let note = |text: &'static str| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text);
+        let pick = |set: fn(&mut Draft, usize)| {
+            cx.listener(move |this, &ix: &usize, _, cx| {
+                if let Some(draft) = &mut this.editing {
+                    set(draft, ix);
+                }
+                this.save_error = None;
+                cx.notify();
+            })
+        };
         let fields = div()
             .flex()
             .flex_col()
             .gap(px(SPACING_M))
-            .child(labeled("Name", "", field("name", s.name, "e.g. my-server")))
+            .children(self.test_banner())
+            // The caret lands here, so the sheet is usable from the keyboard as it opens.
+            .child(labeled("Name", "", field("name", &s.name, "e.g. my-server", |d| &mut d.name).autofocus()))
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
-                combo_box("type", &["http", "curl"], s.curl as usize)
-                    .on_select(cx.listener(|this, &ix: &usize, _, cx| {
-                        if let Some(s) = &mut this.editing {
-                            s.curl = ix == 1;
-                        }
-                        cx.notify();
-                    }))
-                    .w_full(),
+                combo_box("type", &["http", "curl"], s.curl as usize).on_select(pick(|d, ix| d.curl = ix == 1)).w_full(),
             ))
             .child(labeled(
                 "Request URL",
@@ -200,22 +484,43 @@ impl ServersPage {
                 } else {
                     "%file% is replaced by the file name. Without it the address is sent exactly as typed."
                 },
-                text_field(
+                var_field(
                     "url",
-                    s.url,
+                    &s.url,
+                    file_runs,
                     if s.curl {
                         "sftp://host/path/  or  https://host/upload/%file%"
                     } else {
                         "https://host/api/upload  or  https://host/put/%file%"
                     },
-                    "",
-                )
-                .w_full(),
+                    |d| &mut d.url,
+                ),
             ))
             .when(http, |d| {
-                d.child(labeled("Request body", "", combo_box("body", BODY, self.body).on_select(assign(cx, |s| &mut s.body)).w_full()))
-                    .child(labeled("File form field name", "", field("form-name", s.form_name, "file")))
-                    .child(labeled("Extra form fields (JSON)", "", field("args", s.args, r#"e.g. {"reqtype":"fileupload"}"#)))
+                d.child(labeled("Request body", "", combo_box("body", BODY, s.body).on_select(pick(|d, ix| d.body = ix)).w_full()))
+            })
+            .when(multipart, |d| {
+                d.child(labeled("File form field name", "", field("form-name", &s.form_name, "file", |d| &mut d.form_name)))
+            })
+            .when(http && s.body == 1, |d| {
+                d.child(labeled(
+                    "JSON body",
+                    "$base64$ is the file itself, $filename$ its name, $mime$ its type.",
+                    var_field("data", &s.data, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
+                ))
+            })
+            .when(multipart && !vgy_me, |d| {
+                d.child(labeled(
+                    "Extra form fields (JSON)",
+                    "",
+                    field("args", &s.args, r#"e.g. {"reqtype":"fileupload"}"#, |d| &mut d.args),
+                ))
+            })
+            .when(multipart && vgy_me, |d| {
+                d.child(labeled("vgy.me user key", "", field("user-key", &s.user_key, "e.g. your-user-key", |d| &mut d.user_key)))
+                    .child(note(
+                        "User key from https://vgy.me/account/details#userkeys. Required because vgy.me does not allow anonymous uploads.",
+                    ))
             })
             .child(labeled(
                 "URL extractor",
@@ -224,33 +529,41 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                token_field("url-path", s.url_path, var_runs, "$text$, $json:files[0].url$ or $regex:…$", "").w_full(),
+                var_field("url-path", &s.url_path, var_runs, "$text$, $json:files[0].url$ or $regex:…$", |d| &mut d.url_path),
             ))
-            .when(http && s.imgur, |d| {
-                d.child(labeled("Imgur Client-ID", "", field("client-id", s.client_id, "e.g. 1a2b3c4d5e6f7g8"))).child(
-                    div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(
+            .when(imgur, |d| {
+                d.child(labeled("Imgur Client-ID", "", field("client-id", &s.client_id, "e.g. 1a2b3c4d5e6f7g8", |d| &mut d.client_id)))
+                    .child(note(
                         "Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery.",
-                    ),
-                )
+                    ))
             })
-            .when(!s.imgur, |d| {
-                d.child(labeled("Headers (JSON)", "", field("headers", s.headers, r#"e.g. {"Authorization":"Bearer x"}"#)))
+            .when(!imgur, |d| {
+                d.child(labeled(
+                    "Headers (JSON)",
+                    "",
+                    field("headers", &s.headers, r#"e.g. {"Authorization":"Bearer x"}"#, |d| &mut d.headers),
+                ))
             })
             .when(s.curl, |d| {
-                d.child(labeled("Credentials", "", field("user", s.user, "user:password (curl -u)")))
+                d.child(labeled("Credentials", "", field("user", &s.user, "user:password (curl -u)", |d| &mut d.user)))
                     .child(labeled(
                         "S3 region (optional)",
                         "Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object's address unless a public URL base is set. A public object needs the store's own policy or an x-amz-acl header.",
-                        field("s3-region", s.s3_region, "e.g. eu-central-1"),
+                        field("s3-region", &s.s3_region, "e.g. eu-central-1", |d| &mut d.s3_region),
                     ))
                     .child(labeled(
                         "Public URL base (optional)",
                         "Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied.",
-                        field("public-base", s.public_base, "https://host/dir/"),
+                        field("public-base", &s.public_base, "https://host/dir/", |d| &mut d.public_base),
                     ))
             });
 
-        let complete = !s.url.is_empty();
+        // Save and Test are always there. What is missing dims them and is said in
+        // the line above, which keeps its height so the buttons do not move.
+        let testing = matches!(self.test, Test::Running(_));
+        let test_problem = s.build().err();
+        let save_problem = s.build_for_save(&self.uploads.names()).err();
+        let said = self.save_error.clone().or_else(|| save_problem.clone().map(Into::into)).unwrap_or_default();
         div()
             .absolute()
             .inset_0()
@@ -270,6 +583,14 @@ impl ServersPage {
                 div()
                     .id("sheet")
                     .occlude()
+                    // Escape closes it like every other overlay. A focused field binds the
+                    // key to its own Leave, so that is caught on the way down.
+                    .capture_action(cx.listener(|this, _: &Leave, _, cx| this.close_sheet(cx)))
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "escape" {
+                            this.close_sheet(cx);
+                        }
+                    }))
                     .w(px(520.))
                     // Grows with the content but never past the page; only the fields scroll.
                     .max_h(px((page_h - 2. * SPACING_L).max(0.)))
@@ -288,7 +609,7 @@ impl ServersPage {
                             .text_size(px(FONT_XL))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child(if s.name.is_empty() { "New server" } else { "Edit server" }),
+                            .child(if s.original().is_empty() { "New server" } else { "Edit server" }),
                     )
                     .child(
                         div()
@@ -307,28 +628,67 @@ impl ServersPage {
                             .flex_col()
                             .gap(px(SPACING_S))
                             .when(s.curl, |d| {
-                                d.child(div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(
+                                d.child(note(
                                     "A test upload really writes unisic-test.png to this server. Unisic cannot remove it again.",
                                 ))
                             })
-                            // Test upload and Save need the backend; Cancel only closes.
+                            .child(div().h(px(17.)).truncate().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(said))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .child(button("test", "Test upload", "upload-cloud", Variant::Tonal, false).when(!complete, |b| disabled(b, 0.4)))
+                                    .child(
+                                        button(
+                                            "test",
+                                            if testing { "Testing…" } else { "Test upload" },
+                                            "upload-cloud",
+                                            Variant::Tonal,
+                                            false,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)))
+                                        .when(testing || test_problem.is_some(), |b| disabled(b, 0.4)),
+                                    )
                                     .child(
                                         div()
                                             .flex()
                                             .gap(px(SPACING_M))
                                             .child(button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)))
-                                            .child(button("save", "Save", "", Variant::Filled, false).when(!complete || s.name.is_empty(), |b| disabled(b, 0.4))),
+                                            .child(
+                                                button("save", "Save", "", Variant::Filled, false)
+                                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+                                                    .when(save_problem.is_some(), |b| disabled(b, 0.4)),
+                                            ),
                                     ),
                             ),
                     ),
             )
             .into_any_element()
+    }
+}
+
+// A page that goes away takes its test upload with it.
+impl Drop for ServersPage {
+    fn drop(&mut self) {
+        self.cancel_test();
+    }
+}
+
+/// A field's `on_change`: the text goes into the draft, and the page redraws, since
+/// what is typed decides which fields apply and whether Save and Test do.
+fn typed(
+    page: &WeakEntity<ServersPage>,
+    set: fn(&mut Draft) -> &mut String,
+) -> impl Fn(&str, &mut Window, &mut App) + 'static {
+    let page = page.clone();
+    move |text, _, cx| {
+        let _ = page.update(cx, |this, cx| {
+            if let Some(draft) = &mut this.editing {
+                *set(draft) = text.into();
+                this.save_error = None;
+                cx.notify();
+            }
+        });
     }
 }
 
@@ -352,28 +712,55 @@ impl Render for ServersPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Servers"))
-                    // afterUploadCopyLink is on by default, so the longer text.
-                    .child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
-                        "Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard.",
-                    )),
+                    .child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(if self.uploads.options.copy_link {
+                        "Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard."
+                    } else {
+                        "Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl."
+                    })),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
                     .child(header_button("add", "Add custom server", "line-plus", "").on_click(cx.listener(|this, _, _, cx| {
-                        this.editing = Some(NEW);
-                        cx.notify();
+                        this.open_sheet(Draft::new_server(), cx);
                     })))
-                    // Opens the system file dialog and imports through the backend.
-                    .child(header_button("import", "Import .sxcu", "folder-open", "")),
+                    .child(
+                        header_button("import", "Import .sxcu", "folder-open", "")
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_sxcu(cx))),
+                    ),
             );
 
         fn toggle_chain(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
-            this.failure_chain ^= true;
-            cx.notify();
+            this.toggle_chain(cx);
         }
-        let rows = SAMPLES.iter().enumerate().map(|(i, &s)| self.server_row(i, s, cx)).collect::<Vec<_>>();
+        let rows =
+            self.uploads.destinations.iter().enumerate().map(|(i, s)| self.server_row(i, s, window, cx)).collect::<Vec<_>>();
+        // While a server is in hand the whole window is listened to: the slot under
+        // the pointer, not the distance travelled, so it is still right after the
+        // page scrolls under a held card.
+        let tracker = self.drag.is_some().then(|| {
+            let page = cx.weak_entity();
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let (top, moved) = (bounds.top(), page.clone());
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let slot = (f32::from(e.position.y - top) / PITCH).floor().max(0.) as usize;
+                            let _ = moved.update(cx, |this, cx| this.drag_to(slot, cx));
+                        }
+                    });
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = page.update(cx, |this, cx| this.release(cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0()
+        });
         let list = div()
             .w_full()
             .max_w(px(1120.))
@@ -382,6 +769,9 @@ impl Render for ServersPage {
             .flex()
             .flex_col()
             .gap(px(8.))
+            .children(self.status.clone().map(|(text, error)| {
+                div().text_size(px(13.)).text_color(rgb(if error { DANGER } else { SUCCESS })).child(text)
+            }))
             .child(
                 div()
                     .flex()
@@ -403,7 +793,11 @@ impl Render for ServersPage {
                                     .child("Failure Chain")
                                     .on_click(cx.listener(toggle_chain)),
                             )
-                            .child(mini_switch("chain", self.failure_chain).aria_label("Failure Chain").on_click(cx.listener(toggle_chain))),
+                            .child(
+                                mini_switch("chain", self.uploads.options.failure_chain)
+                                    .aria_label("Failure Chain")
+                                    .on_click(cx.listener(toggle_chain)),
+                            ),
                     ),
             )
             .child(
@@ -414,9 +808,14 @@ impl Render for ServersPage {
                     .child("Drag a server to the top to make it the default. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another."),
             )
             .child(div().h(px(4.)))
-            .child(div().flex().flex_col().gap(px(8.)).children(rows));
+            .when(rows.is_empty(), |d| {
+                d.child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
+                    "No upload destinations yet. Add one to send captures straight to your own server or a public host.",
+                ))
+            })
+            .child(div().relative().flex().flex_col().gap(px(8.)).children(rows).children(tracker));
 
-        let sheet = self.editing.map(|s| self.edit_sheet(s, page_h, cx));
+        let sheet = self.editing.clone().map(|s| self.edit_sheet(&s, page_h, cx));
 
         div()
             .relative()
@@ -441,16 +840,30 @@ impl Render for ServersPage {
     }
 }
 
-// Runs of (text, is_variable) in a URL extractor value: the spans UTextField
-// pills for the pattern \$(?:text|json:[^$]+|regex:[^$]+)\$.
+// The three fields' variables, in step with UploadManager::templateHelp's patterns.
+// A URL extractor: \$(?:text|json:[^$]+|regex:[^$]+)\$.
 fn var_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '$', |body| body == "text" || ["json:", "regex:"].iter().any(|p| body.len() > p.len() && body.starts_with(p)))
+}
+
+// A request URL: %file%.
+fn file_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '%', |body| body == "file")
+}
+
+// A custom JSON body: \$(?:base64|filename|mime)\$.
+fn data_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '$', |body| matches!(body, "base64" | "filename" | "mime"))
+}
+
+// Runs of (text, is_variable): the spans UTextField pills, a variable being `var`
+// between two `mark`s.
+fn token_runs(s: &str, mark: char, var: fn(&str) -> bool) -> Vec<(&str, bool)> {
     let mut runs = Vec::new();
     let (mut from, mut plain) = (0, 0);
-    while let Some(a) = s[from..].find('$').map(|i| from + i) {
-        let Some(e) = s[a + 1..].find('$').map(|i| a + 1 + i) else { break };
-        let body = &s[a + 1..e];
-        let var = body == "text" || ["json:", "regex:"].iter().any(|p| body.len() > p.len() && body.starts_with(p));
-        if !var {
+    while let Some(a) = s[from..].find(mark).map(|i| from + i) {
+        let Some(e) = s[a + 1..].find(mark).map(|i| a + 1 + i) else { break };
+        if !var(&s[a + 1..e]) {
             from = a + 1;
             continue;
         }
@@ -476,6 +889,8 @@ mod tests {
         );
         assert_eq!(super::var_runs("$5 $text$"), [("$5 ", false), ("$text$", true)]);
         assert_eq!(super::var_runs("$json:$"), [("$json:$", false)]);
+        assert_eq!(super::file_runs("https://h/50%/%file%"), [("https://h/50%/", false), ("%file%", true)]);
+        assert_eq!(super::data_runs(r#"{"a":"$base64$","b":"$text$"}"#), [(r#"{"a":""#, false), ("$base64$", true), (r#"","b":"$text$"}"#, false)]);
     }
 }
 

@@ -1,0 +1,576 @@
+// Uploads here go to a server this file starts on 127.0.0.1 and nowhere else:
+// `curl::run` refuses every other host in a test build.
+use crate::{curl::*, *};
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Clone, Debug, Default)]
+struct Seen {
+    method: String,
+    path: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+impl Seen {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+struct Server {
+    url: String,
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+/// One-request-per-connection HTTP on a free loopback port. `answer` gives the
+/// status and body; None holds the connection open without answering.
+fn serve(answer: impl Fn(&Seen) -> Option<(u16, String)> + Send + 'static) -> Server {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut parts = line.split_whitespace();
+            let mut req = Seen {
+                method: parts.next().unwrap_or("").into(),
+                path: parts.next().unwrap_or("").into(),
+                ..Default::default()
+            };
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                let Some((k, v)) = line.trim_end().split_once(':') else { break };
+                req.headers.insert(k.to_ascii_lowercase(), v.trim().into());
+            }
+            if req.headers.get("expect").is_some_and(|e| e.starts_with("100")) {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
+            req.body = vec![0; req.headers.get("content-length").and_then(|l| l.parse().ok()).unwrap_or(0)];
+            reader.read_exact(&mut req.body).unwrap();
+            let reply = answer(&req);
+            log.lock().unwrap().push(req);
+            match reply {
+                Some((status, body)) => {
+                    let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+                // Held until the client hangs up, which is what a cancel must cause.
+                None => {
+                    let _ = reader.read(&mut [0; 1]);
+                }
+            }
+        }
+    });
+    Server { url, seen }
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("unisic-upload-test-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn dest(json: serde_json::Value) -> Destination {
+    serde_json::from_value(json).unwrap()
+}
+
+fn png(name: &str) -> Payload {
+    Payload::Data { bytes: b"\x89PNG fake".to_vec(), name: name.into(), mime: "image/png".into() }
+}
+
+fn one(d: &Destination, payload: &Payload) -> Result<Uploaded, String> {
+    upload_to(std::slice::from_ref(d), std::slice::from_ref(&d.name), payload, &Job::default())
+}
+
+#[cfg(target_os = "linux")]
+fn alive(pid: u32) -> bool {
+    std::path::Path::new(&format!("/proc/{pid}")).exists()
+}
+
+// tests/UploadUrlTest.cpp: curlTarget, responseTemplate, offeredVariablesResolve
+#[test]
+fn urls_and_tokens() {
+    for (url, name, want) in [
+        ("sftp://host/dir", "a b.png", "sftp://host/dir/a%20b.png"),
+        ("sftp://host/dir/", "a b.png", "sftp://host/dir/a%20b.png"),
+        ("https://host/up/%file%?to=inbox", "a b.png", "https://host/up/a%20b.png?to=inbox"),
+        ("https://host/up/%file%", "../../etc/x.png", "https://host/up/.._.._etc_x.png"),
+        ("sftp://host/dir/", "../../etc/x.png", "sftp://host/dir/.._.._etc_x.png"),
+    ] {
+        assert_eq!(curl_target_url(url, name), want);
+    }
+    assert_eq!(request_url_with_file_name("https://api.host/v1/upload", "shot.png"), "https://api.host/v1/upload");
+
+    assert_eq!(extract_url("https://host/$json:data.id$", br#"{"data":{"id":"abc123"}}"#), "https://host/abc123");
+    let answer = br#"{"data":{"link":"https://host/x.png"},"files":[{"url":"u0"},{"url":"u1"}],"n":7}"#;
+    assert_eq!(extract_url("$text$", answer), String::from_utf8_lossy(answer));
+    assert_eq!(extract_url("$json:data.link$", answer), "https://host/x.png");
+    assert_eq!(extract_url("$json:files[1].url$", answer), "u1");
+    assert_eq!(extract_url("$json:n$", answer), "7");
+    assert_eq!(extract_url(r#"$regex:"link":"([^"]+)"$"#, answer), "https://host/x.png");
+    assert_eq!(extract_url("$json:data.link$?d=$json:n$", answer), "https://host/x.png?d=7");
+    // Nothing found is no link, never the spec itself.
+    assert_eq!(extract_url("$json:nope.deeper$", answer), "");
+    assert_eq!(extract_url("$regex:zzz(\\d+)$", answer), "");
+    assert_eq!(extract_url("$regex:(unclosed$", answer), "");
+    assert_eq!(extract_url("", answer), "");
+
+    assert_eq!(server_error_message(br#"{"error":true,"messages":{"Unauthorized":"Bad key"}}"#), "Bad key");
+    assert_eq!(server_error_message(br#"{"message":"too big"}"#), "too big");
+    assert_eq!(server_error_message(b"<html>"), "");
+}
+
+// tests/UploadUrlTest.cpp: uploadChain
+#[test]
+fn chain_and_store() {
+    let order: Vec<String> = ["a", "b", "c"].map(String::from).into();
+    assert_eq!(upload_chain("b", &order, &order, true), ["b", "a", "c"]);
+    assert_eq!(upload_chain("gone", &order, &["c".to_string()], true), ["a", "c"]);
+    assert_eq!(upload_chain("c", &order, &order, false), ["c"]);
+    assert!(upload_chain("a", &[], &[], true).is_empty());
+
+    let dir = scratch("store");
+    let mut up = Uploads::open(&dir);
+    assert!(up.problem.is_none() && up.options == Options::default());
+    assert_eq!(up.names()[0], "catbox.moe");
+    assert_eq!(up.find("Imgur (anonymous)").unwrap().needs(), "Needs a Client-ID");
+    assert_eq!(up.find("vgy.me").unwrap().needs(), "Needs a user key");
+    // No key of ours in what is written, and nobody else may read it.
+    let raw = std::fs::read_to_string(up.file()).unwrap();
+    assert!(!raw.contains("Client-ID") && !raw.contains("Authorization"), "{raw}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(up.file()).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    let scratch_dest = |name: &str, url: &str| dest(serde_json::json!({"name": name, "requestUrl": url}));
+    up.save_destination(scratch_dest("first", "https://api.imgur.com/3/image"), "").unwrap();
+    up.save_destination(scratch_dest("second", "https://vgy.me/upload"), "").unwrap();
+    up.set_active("second").unwrap();
+    assert_eq!(up.active().unwrap().name, "second");
+    let at = up.names().iter().position(|n| n == "first").unwrap();
+    up.move_destination(at, 0).unwrap();
+    assert_eq!(up.names()[..2], ["first", "second"]);
+    // A rename keeps the place, and with it the active server.
+    up.save_destination(scratch_dest("renamed", "https://api.imgur.com/3/image"), "first").unwrap();
+    assert_eq!(up.names()[0], "renamed");
+    assert!(up.find("first").is_none());
+    // Both scratch servers need setup: the first is tried, the second never.
+    let chain = up.chain_for("");
+    assert_eq!(chain[0], "renamed");
+    assert!(!chain.contains(&"second".to_string()) && chain.contains(&"catbox.moe".to_string()));
+
+    let two = ["renamed".to_string(), "second".to_string()];
+    let err = upload_to(&up.destinations, &two, &png("x.png"), &Job::default()).unwrap_err();
+    assert!(err.starts_with("renamed: ") && err.contains("; second: "), "{err}");
+    // A hand-picked server reports its own failure and stops there.
+    let err = upload_to(&up.destinations, &two[..1], &png("x.png"), &Job::default()).unwrap_err();
+    assert!(err.contains("Client-ID") && !err.contains("second"), "{err}");
+    let err = upload_to(&up.destinations, &["gone".to_string()], &png("x.png"), &Job::default()).unwrap_err();
+    assert!(err.contains("gone"), "{err}");
+
+    // What this struct does not know survives a save, and a reopen sees the same list.
+    let mut odd = scratch_dest("odd", "http://127.0.0.1:1/");
+    odd.extra.insert("responseType".into(), "json".into());
+    up.save_destination(odd.clone(), "").unwrap();
+    up.set_options(Options { shorten_url: true, ..Default::default() }).unwrap();
+    let again = Uploads::open(&dir);
+    assert_eq!(again.destinations, up.destinations);
+    assert_eq!(again.find("odd").unwrap().extra["responseType"], "json");
+    assert!(again.options.shorten_url && again.options.copy_link);
+    up.remove_destination("odd").unwrap();
+    assert!(Uploads::open(&dir).find("odd").is_none());
+
+    // A damaged file is set aside, not overwritten with the built-ins.
+    std::fs::write(up.file(), r#"[{"name": "mine", "user": "bob:hunter2""#).unwrap();
+    let broken = Uploads::open(&dir);
+    let problem = broken.problem.unwrap();
+    assert!(problem.contains("broken-") && !problem.contains("hunter2"), "{problem}");
+    assert_eq!(broken.destinations.len(), 7);
+    let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("broken-")).unwrap();
+    assert!(std::fs::read_to_string(kept.path()).unwrap().contains("hunter2"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn old_config_is_cleaned() {
+    let dir = scratch("old");
+    std::fs::write(
+        dir.join("destinations.json"),
+        r#"[{"name":"0x0.st","builtin":true,"requestUrl":"https://0x0.st"},
+            {"name":"Imgur (anonymous)","builtin":true,"requestUrl":"https://api.imgur.com/3/image",
+             "headers":{"Authorization":"Client-ID REPLACE_WITH_YOUR_IMGUR_CLIENT_ID"}},
+            {"name":"mine","requestUrl":"https://api.imgur.com/3/image","headers":{"Authorization":"Client-ID abc"}}]"#,
+    )
+    .unwrap();
+    let up = Uploads::open(&dir);
+    assert!(up.find("0x0.st").is_none());
+    assert!(up.find("Imgur (anonymous)").unwrap().headers.is_empty());
+    assert_eq!(up.find("mine").unwrap().imgur_client_id(), "abc");
+    assert_eq!(up.find("mine").unwrap().needs(), "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sxcu_import() {
+    let dir = scratch("sxcu");
+    let file = dir.join("My Host.sxcu");
+    std::fs::write(
+        &file,
+        r#"{"Version":"15.0.0","DestinationType":"ImageUploader","RequestMethod":"post",
+            "RequestURL":"https://up.example/api","Parameters":{"k":"v w"},
+            "Headers":{"X-Api-Key":"s3cret"},"Body":"MultipartFormData","Arguments":{"a":"1"},
+            "FileFormName":"img","URL":"https://up.example/{json:data.id}.png",
+            "DeletionURL":"{json:data.del}","ThumbnailURL":"{response}"}"#,
+    )
+    .unwrap();
+    let mut up = Uploads::open(&dir);
+    assert_eq!(up.import_sxcu(&file).unwrap(), "My Host");
+    let d = up.active().unwrap();
+    assert_eq!(d.name, "My Host");
+    assert_eq!(d.request_url, "https://up.example/api?k=v+w");
+    assert_eq!((d.method.as_str(), d.file_form_name.as_str()), ("POST", "img"));
+    assert_eq!(d.url_path, "https://up.example/$json:data.id$.png");
+    assert_eq!((d.deletion_url_path.as_str(), d.thumbnail_url_path.as_str()), ("$json:data.del$", "$text$"));
+    assert_eq!(d.headers["X-Api-Key"], "s3cret");
+    assert_eq!(d.extra["responseType"], "json");
+
+    // ShareX's "URL" is the response template, never the endpoint.
+    std::fs::write(&file, r#"{"URL":"https://up.example/{json:id}"}"#).unwrap();
+    assert!(up.import_sxcu(&file).unwrap_err().contains("RequestURL"));
+    std::fs::write(&file, r#"{"RequestURL":"https://x.example","RegexList":["a"],"URL":"{regex:1|1}"}"#).unwrap();
+    assert!(up.import_sxcu(&file).unwrap_err().contains("RegexList"));
+    std::fs::write(&file, "not json").unwrap();
+    assert!(up.import_sxcu(&file).unwrap_err().starts_with("Not a valid .sxcu file"));
+    assert!(up.import_sxcu(&dir.join("absent.sxcu")).unwrap_err().starts_with("Cannot open"));
+
+    std::fs::write(&file, r#"{"Name":"J","RequestURL":"https://x.example","Body":"JSON","Data":"{\"f\":\"{json:x}\"}"}"#).unwrap();
+    up.import_sxcu(&file).unwrap();
+    let d = up.active().unwrap();
+    assert_eq!((d.body.as_str(), d.url_path.as_str(), d.data.as_str()), ("json", "$text$", r#"{"f":"$json:x$"}"#));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn multipart_upload() {
+    let server = serve(|_| Some((200, r#"{"data":{"link":"https://cdn.test/page/x.png","del":"D1","thumb":"T1"}}"#.into())));
+    let d = dest(serde_json::json!({
+        "name": "local", "requestUrl": format!("{}/up/%file%?q=1", server.url), "fileFormName": "img",
+        "headers": {"Authorization": "Client-ID sekret", "X-Odd": "a\"b\r\noutput = \"/tmp/pwned\""},
+        "arguments": {"reqtype": "fileupload", "note": "a=b;c \"q\""},
+        "urlPath": "$json:data.link$", "deletionUrlPath": "https://cdn.test/del/$json:data.del$",
+        "thumbnailUrlPath": "$json:data.thumb$", "urlReplace": "/page/", "urlReplaceWith": "/dl/",
+    }));
+    let job = Job::default();
+    let done = upload_to(std::slice::from_ref(&d), &["local".into()], &png("my \"shot\".png"), &job).unwrap();
+    assert_eq!(done.url, "https://cdn.test/dl/x.png");
+    assert_eq!(done.delete_url, "https://cdn.test/del/D1");
+    assert_eq!((done.thumbnail_url.as_str(), done.server.as_str()), ("T1", "local"));
+    assert!(done.failed.is_empty());
+    assert_eq!(job.progress(), Some(1.0));
+
+    let seen = server.seen.lock().unwrap()[0].clone();
+    assert_eq!((seen.method.as_str(), seen.path.as_str()), ("POST", "/up/my%20shot.png?q=1"));
+    assert_eq!(seen.headers["authorization"], "Client-ID sekret");
+    // The newline was dropped, so the rest stayed inside the header's value.
+    assert_eq!(seen.headers["x-odd"], "a\"boutput = \"/tmp/pwned\"");
+    assert!(seen.headers["content-type"].starts_with("multipart/form-data; boundary="));
+    let body = seen.text();
+    assert!(body.contains("name=\"reqtype\"\r\n\r\nfileupload\r\n"), "{body}");
+    assert!(body.contains("name=\"note\"\r\n\r\na=b;c \"q\"\r\n"), "{body}");
+    assert!(body.contains("name=\"img\"; filename=\"my shot.png\"\r\nContent-Type: image/png\r\n\r\n\u{FFFD}PNG fake\r\n"), "{body}");
+}
+
+#[test]
+fn file_upload_and_test_image() {
+    let server = serve(|_| Some((200, " https://cdn.test/t.png \n".into())));
+    let d = dest(serde_json::json!({"name": "t", "requestUrl": server.url, "urlPath": "$text$", "method": "PUT"}));
+    assert_eq!(test_destination(&d, &Job::default()).unwrap(), "https://cdn.test/t.png");
+    let seen = server.seen.lock().unwrap()[0].clone();
+    assert_eq!(seen.method, "PUT");
+    // The generated image arrives whole, and is one.
+    let at = seen.body.windows(8).position(|w| w == b"\x89PNG\r\n\x1a\n").unwrap();
+    let image = image::load_from_memory(&seen.body[at..]).unwrap();
+    assert_eq!((image.width(), image.height()), (64, 64));
+    assert!(seen.text().contains("filename=\"unisic-test.png\""));
+
+    let dir = scratch("file");
+    let file = dir.join("clip one.txt");
+    std::fs::write(&file, "hello file").unwrap();
+    let done = one(&d, &Payload::File(file.clone())).unwrap();
+    assert_eq!(done.url, "https://cdn.test/t.png");
+    let body = server.seen.lock().unwrap()[1].text();
+    assert!(body.contains("filename=\"clip one.txt\"\r\nContent-Type: text/plain\r\n\r\nhello file\r\n"), "{body}");
+
+    // regularFileOnly: a folder, a missing file and a link are refused before curl runs.
+    let before = server.seen.lock().unwrap().len();
+    assert!(one(&d, &Payload::File(dir.clone())).unwrap_err().starts_with("Cannot read"));
+    assert!(one(&d, &Payload::File(dir.join("absent"))).unwrap_err().starts_with("Cannot read"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&file, dir.join("link.txt")).unwrap();
+        assert!(one(&d, &Payload::File(dir.join("link.txt"))).unwrap_err().starts_with("Cannot read"));
+    }
+    assert_eq!(server.seen.lock().unwrap().len(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn json_body_upload() {
+    let server = serve(|_| Some((201, r#"{"content":{"download_url":"https://raw.test/x.png"}}"#.into())));
+    let d = dest(serde_json::json!({
+        "name": "gh", "requestUrl": format!("{}/repo/contents/%file%", server.url), "method": "put", "body": "json",
+        "headers": {"Authorization": "Bearer tok"},
+        "data": r#"{"message":"Upload $filename$","type":"$mime$","content":"$base64$"}"#,
+        "urlPath": "$json:content.download_url$",
+    }));
+    assert_eq!(one(&d, &png("a.png")).unwrap().url, "https://raw.test/x.png");
+    let seen = server.seen.lock().unwrap()[0].clone();
+    assert_eq!((seen.method.as_str(), seen.path.as_str()), ("PUT", "/repo/contents/a.png"));
+    assert_eq!(seen.headers["content-type"], "application/json");
+    assert_eq!(seen.text(), r#"{"message":"Upload a.png","type":"image/png","content":"iVBORyBmYWtl"}"#);
+    // The staged body does not outlive the transfer.
+    let prefix = format!("unisic-upload-{}-", std::process::id());
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix) && e.path().is_file())
+        .collect();
+    // Other tests stage files at the same moment; none of them is a JSON body.
+    assert!(left.iter().all(|e| !std::fs::read_to_string(e.path()).unwrap_or_default().contains("iVBORyBmYWtl")));
+}
+
+#[test]
+fn curl_destinations() {
+    // A plain PUT whose address ends in the file name, the answer parsed (buzzheavier's shape).
+    let server = serve(|_| Some((200, r#"{"data":{"id":"abc"}}"#.into())));
+    let put = dest(serde_json::json!({
+        "name": "put", "type": "curl", "requestUrl": format!("{}/%file%", server.url),
+        "urlPath": "https://host.test/$json:data.id$", "headers": {"X-Token": "t0k"}, "user": "bob:hunter2",
+    }));
+    assert_eq!(one(&put, &png("a b.png")).unwrap().url, "https://host.test/abc");
+    let seen = server.seen.lock().unwrap()[0].clone();
+    assert_eq!((seen.method.as_str(), seen.path.as_str()), ("PUT", "/a%20b.png"));
+    assert_eq!(seen.body, b"\x89PNG fake");
+    assert_eq!(seen.headers["x-token"], "t0k");
+    assert_eq!(seen.headers["authorization"], "Basic Ym9iOmh1bnRlcjI=");
+
+    // A folder: the name is appended, the link comes from the public base.
+    let folder = dest(serde_json::json!({
+        "name": "dav", "type": "curl", "requestUrl": format!("{}/shots/", server.url), "publicUrlBase": "https://pub.test/s/",
+    }));
+    assert_eq!(one(&folder, &png("a b.png")).unwrap().url, "https://pub.test/s/a%20b.png");
+    assert_eq!(server.seen.lock().unwrap()[1].path, "/shots/a%20b.png");
+    // Neither an extractor nor a base: uploaded, and no link to give.
+    let bare = Destination { public_url_base: String::new(), ..folder.clone() };
+    assert_eq!(one(&bare, &png("x.png")).unwrap().url, "");
+
+    // S3: a SigV4-signed PUT with the picture's type; the object's address is the link.
+    let s3 = dest(serde_json::json!({
+        "name": "s3", "type": "curl", "requestUrl": format!("{}/bucket/", server.url), "user": "AKIDEXAMPLE:secretkey", "s3Region": "eu-west-1",
+    }));
+    assert_eq!(one(&s3, &png("o.png")).unwrap().url, format!("{}/bucket/o.png", server.url));
+    let seen = server.seen.lock().unwrap()[3].clone();
+    let auth = &seen.headers["authorization"];
+    assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/") && auth.contains("/eu-west-1/s3/aws4_request"), "{auth}");
+    assert!(!auth.contains("secretkey"));
+    assert_eq!(seen.headers["content-type"], "image/png");
+    // Signed requests do not leave this machine over plain http.
+    let plain = Destination { request_url: "http://bucket.example/".into(), ..s3.clone() };
+    assert_eq!(one(&plain, &png("o.png")).unwrap_err(), "An S3 address must start with https://");
+
+    // Schemes: a file server address may be ftp or sftp, never a local file.
+    let local = Destination { request_url: "file:///tmp/".into(), ..bare.clone() };
+    assert!(one(&local, &png("x.png")).is_err());
+    assert!(!std::path::Path::new("/tmp/x.png").exists() || cfg!(windows));
+}
+
+// Nothing of the destination is on the command line, where any local user reads it.
+#[test]
+fn secrets_stay_off_argv() {
+    let secret = "s3kr1t-value";
+    let file = std::path::Path::new("/nonexistent/in.png");
+    let http = dest(serde_json::json!({
+        "name": "h", "requestUrl": format!("https://h.test/up?key={secret}"), "headers": {"Authorization": secret},
+        "arguments": {"userkey": secret},
+    }));
+    let sftp = dest(serde_json::json!({
+        "name": "s", "type": "curl", "requestUrl": "sftp://h.test/dir", "user": format!("bob:{secret}"), "insecure": true,
+    }));
+    let s3 = Destination { request_url: "https://b.test/".into(), s3_region: "auto".into(), ..sftp.clone() };
+    for d in [&http, &sftp, &s3] {
+        let request = build(d, file, "in.png", "image/png", false).unwrap();
+        assert!(request.args.iter().all(|a| !a.contains(secret) && !a.contains("h.test")), "{:?}", request.args);
+        assert!(request.config.contains(secret));
+        assert_eq!(request.args.contains(&"--insecure".to_string()), d.name == "s" && d.s3_region.is_empty());
+        // And what a caller may log of it shows no secret either.
+        assert!(!redact(&request.config).contains(secret), "{}", redact(&request.config));
+    }
+    let strict = Destination { insecure: false, ..sftp };
+    assert!(!build(&strict, file, "in.png", "image/png", false).unwrap().args.contains(&"--insecure".to_string()));
+}
+
+#[test]
+fn errors_quote_the_server() {
+    let server = serve(|seen| {
+        Some(match seen.path.as_str() {
+            "/json" => (400, r#"{"error":true,"messages":{"Unauthorized":"The userkey is not valid"}}"#.into()),
+            "/text" => (413, "File too large, 5 MB at most".into()),
+            // A file server address gets the file name appended.
+            "/s3/x.png" => (403, "<Error><Code>SignatureDoesNotMatch</Code><Message>Check your key</Message></Error>".into()),
+            "/flag" => (200, r#"{"error":true,"message":"quota reached"}"#.into()),
+            _ => (200, "<html>welcome</html>".into()),
+        })
+    });
+    let at = |path: &str| dest(serde_json::json!({"name": path, "requestUrl": format!("{}{path}", server.url), "urlPath": "$json:url$"}));
+    let err = one(&at("/json"), &png("x.png")).unwrap_err();
+    assert!(err.contains("400") && err.ends_with(": The userkey is not valid"), "{err}");
+    let err = one(&at("/text"), &png("x.png")).unwrap_err();
+    assert!(err.contains("413") && err.ends_with(": File too large, 5 MB at most"), "{err}");
+    let s3 = Destination { kind: "curl".into(), s3_region: "auto".into(), user: "k:s".into(), url_path: String::new(), ..at("/s3") };
+    let err = one(&s3, &png("x.png")).unwrap_err();
+    assert!(err.contains("403") && err.ends_with(": SignatureDoesNotMatch: Check your key"), "{err}");
+    assert_eq!(one(&at("/flag"), &png("x.png")).unwrap_err(), "Server reported error: quota reached");
+    assert_eq!(
+        one(&at("/page"), &png("x.png")).unwrap_err(),
+        "Upload succeeded but no URL found in response: <html>welcome</html>"
+    );
+    // The progress bar is not part of an error.
+    assert!(!one(&at("/text"), &png("x.png")).unwrap_err().contains('#'));
+    // Nobody listening: curl's own words.
+    let dead = dest(serde_json::json!({"name": "dead", "requestUrl": "http://127.0.0.1:1/", "urlPath": "$text$"}));
+    let err = one(&dead, &png("x.png")).unwrap_err();
+    assert!(err.to_lowercase().contains("connect"), "{err}");
+    // And a host that is not this machine is never contacted from a test.
+    let far = dest(serde_json::json!({"name": "far", "requestUrl": "https://example.com/", "urlPath": "$text$"}));
+    assert!(one(&far, &png("x.png")).unwrap_err().starts_with("Refused"));
+}
+
+#[test]
+fn failure_chain_and_links() {
+    let server = serve(|_| Some((200, "https://cdn.test/ok.png".into())));
+    let dir = scratch("chain");
+    let mut up = Uploads::open(&dir);
+    // Only local servers: the built-in public hosts must not be in any chain here.
+    for name in up.names() {
+        up.remove_destination(&name).unwrap();
+    }
+    up.save_destination(dest(serde_json::json!({"name": "dead", "requestUrl": "http://127.0.0.1:1/", "urlPath": "$text$"})), "").unwrap();
+    up.save_destination(dest(serde_json::json!({"name": "live", "requestUrl": server.url, "urlPath": "$text$"})), "").unwrap();
+    let file = dir.join("shot.png");
+    std::fs::write(&file, "png").unwrap();
+
+    let links = upload_file_with(&up, &file, &Job::default()).unwrap();
+    assert_eq!((links.url.as_str(), links.server.as_str(), links.link()), ("https://cdn.test/ok.png", "live", "https://cdn.test/ok.png"));
+    assert!(links.copy && links.short_url.is_empty());
+    assert!(links.note.starts_with("dead failed, uploaded to live. dead: "), "{}", links.note);
+
+    // Chain off: the active server's own error, and the other one is not asked.
+    up.set_options(Options { failure_chain: false, ..Default::default() }).unwrap();
+    let asked = server.seen.lock().unwrap().len();
+    let err = upload_file_with(&up, &file, &Job::default()).unwrap_err();
+    assert!(!err.starts_with("dead: ") && err.to_lowercase().contains("connect"), "{err}");
+    assert_eq!(server.seen.lock().unwrap().len(), asked);
+
+    // A shortener that cannot be reached (refused here: it is not local) costs only
+    // the short form. No copy when the user turned that off.
+    up.set_active("live").unwrap();
+    up.set_options(Options { shorten_url: true, copy_link: false, ..Default::default() }).unwrap();
+    let links = upload_file_with(&up, &file, &Job::default()).unwrap();
+    assert_eq!(links.link(), "https://cdn.test/ok.png");
+    assert!(!links.copy && links.note.starts_with("is.gd could not shorten the link"), "{}", links.note);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn shortener() {
+    assert_eq!(parse_shorten_reply("isgd", true, b"https://is.gd/AbC12\n").unwrap(), "https://is.gd/AbC12");
+    assert_eq!(parse_shorten_reply("tinyurl", true, b"https://tinyurl.com/2xyz").unwrap(), "https://tinyurl.com/2xyz");
+    // The other service's host, plain http, a bare host, a page, a failed request.
+    for (service, ok, body) in [
+        ("isgd", true, &b"https://tinyurl.com/2xyz"[..]),
+        ("isgd", true, b"http://is.gd/AbC12"),
+        ("isgd", true, b"https://is.gd/"),
+        ("isgd", true, b"<html>https://is.gd/AbC12</html>"),
+        ("isgd", true, b"https://is.gd/a\nhttps://is.gd/b"),
+        ("isgd", false, b"https://is.gd/AbC12"),
+        ("tinyurl", true, b"Error"),
+    ] {
+        assert_eq!(parse_shorten_reply(service, ok, body), Err(String::new()), "{}", String::from_utf8_lossy(body));
+    }
+    assert_eq!(parse_shorten_reply("isgd", false, b"Error: Please enter a valid URL"), Err("Please enter a valid URL".into()));
+
+    let server = serve(|seen| Some(if seen.path.contains("bad") { (400, "Error: no".into()) } else { (200, "https://is.gd/q1".into()) }));
+    let api = format!("{}/create.php?format=simple&", server.url);
+    assert_eq!(shorten_at(&api, "isgd", "https://cdn.test/a b.png?x=1&y=2").unwrap(), "https://is.gd/q1");
+    let seen = server.seen.lock().unwrap()[0].clone();
+    assert_eq!((seen.method.as_str(), seen.path.as_str()), ("GET", "/create.php?format=simple&url=https%3A%2F%2Fcdn.test%2Fa%20b.png%3Fx%3D1%26y%3D2"));
+    assert_eq!(shorten_at(&api, "isgd", "bad").unwrap_err(), "no");
+    assert!(shorten("isgd", "https://cdn.test/x").unwrap_err().starts_with("Refused"));
+}
+
+#[test]
+fn cancel_kills_curl() {
+    // Answers nothing: the transfer hangs until it is canceled.
+    let server = serve(|_| None);
+    let d = dest(serde_json::json!({"name": "slow", "requestUrl": server.url, "urlPath": "$text$"}));
+    let job = Arc::new(Job::default());
+    let (worker_job, dests) = (job.clone(), vec![d.clone(), Destination { name: "next".into(), ..d }]);
+    let names = ["slow".to_string(), "next".to_string()];
+    let worker = std::thread::spawn(move || upload_to(&dests, &names, &png("x.png"), &worker_job));
+    while server.seen.lock().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pid = job.pid();
+    assert_ne!(pid, 0);
+    #[cfg(target_os = "linux")]
+    assert!(alive(pid));
+    job.cancel();
+    assert_eq!(worker.join().unwrap().unwrap_err(), "Upload canceled");
+    // Reaped, not just signalled, and the next server of the chain was not started.
+    #[cfg(target_os = "linux")]
+    assert!(!alive(pid));
+    assert_eq!(job.pid(), pid);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(server.seen.lock().unwrap().len(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_curl_left_after_success_or_failure() {
+    let server = serve(|seen| Some(if seen.path == "/no" { (500, "boom".into()) } else { (200, "https://cdn.test/x".into()) }));
+    for path in ["/yes", "/no"] {
+        let d = dest(serde_json::json!({"name": "d", "requestUrl": format!("{}{path}", server.url), "urlPath": "$text$"}));
+        let job = Job::default();
+        let sent = upload_to(std::slice::from_ref(&d), &["d".into()], &png("x.png"), &job);
+        assert_eq!(sent.is_ok(), path == "/yes");
+        assert!(job.pid() != 0 && !alive(job.pid()));
+    }
+}
+
+#[test]
+fn curl_lookup_and_config() {
+    let dir = scratch("path");
+    let name = format!("tool{}", std::env::consts::EXE_SUFFIX);
+    std::fs::write(dir.join(&name), "").unwrap();
+    let path = std::env::join_paths([dir.join("empty"), dir.clone()]).unwrap();
+    assert_eq!(find_in(&path, "tool"), Some(dir.join(&name)));
+    assert_eq!(find_in(&path, "absent"), None);
+    assert_eq!(config_line("header", "a: \"b\\c\"\r\nurl = x"), "header = \"a: \\\"b\\\\c\\\"url = x\"\n");
+    assert_eq!(mime_for("A.JPG"), "image/jpeg");
+    assert_eq!(mime_for("noext"), "application/octet-stream");
+    let _ = std::fs::remove_dir_all(&dir);
+}

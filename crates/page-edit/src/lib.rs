@@ -1,4 +1,7 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
+pub mod editor;
+pub mod open;
+
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
     ClickEvent, Context, Div, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
@@ -39,6 +42,19 @@ impl EditPage {
             stroke_width: 3,
             text_size: 7,
             strip_top: [0.],
+        }
+    }
+
+    /// The column's picks as the editor takes them.
+    fn defaults(&self) -> editor::Defaults {
+        let px_of = |list: &[&str], at: usize| list[at].trim_end_matches(" px").parse().unwrap_or(4.);
+        editor::Defaults {
+            layout: editor::Layout::ALL[self.layout],
+            stroke_color: SWATCHES[self.stroke_color],
+            stroke_width: px_of(STROKE_WIDTHS, self.stroke_width),
+            text_size: px_of(TEXT_SIZES, self.text_size),
+            reset_colors: self.reset_colors,
+            reset_tools: self.reset_tools,
         }
     }
 
@@ -134,6 +150,8 @@ impl EditPage {
 
 impl Render for EditPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The one place the editor's defaults are wired: a settings store would feed this.
+        cx.set_global(self.defaults());
         let lh = qt_line(window);
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
@@ -188,7 +206,8 @@ impl Render for EditPage {
                     )
                     .child(
                         header_button("paste", "Paste", "line-clipboard", "Ctrl V")
-                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V"),
+                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
+                            .on_click(|_, _, cx| open::paste(cx)),
                     ),
             )
             .child(
@@ -203,7 +222,7 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur"))
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur").on_click(|_, _, cx| open::open_dialog(cx)))
                             .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end")),
                     ),
             )

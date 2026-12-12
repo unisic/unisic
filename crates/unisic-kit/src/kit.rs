@@ -10,7 +10,7 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, Entity, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
+    App, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
     Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
     retain_all, rgb, svg,
 };
@@ -344,7 +344,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
 /// top edge leaves no room, fading in with `h` over a few pixels of travel. Add it as the
 /// anchor's child; it takes no input.
 // shortcut: no 320 ms arming delay; add it if tips start flashing while the pointer crosses a toolbar.
-fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
+pub fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
     // Anchored at the chip's centre and padded by half a chip plus the gap on both sides,
     // so switching the anchor at the window edge lands the tip the same distance below.
     let tip = div().py(px(24. + 4. * h)).opacity(h).child(
@@ -567,18 +567,29 @@ impl RenderOnce for Handle {
 }
 
 /// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while
-/// there are fewer than four. The recorder itself is not ported; the add button shows
-/// its idle state.
-pub fn shortcut_list(id: impl Into<ElementId>, list: &str, name: &'static str) -> Stateful<Div> {
+/// there are fewer than four. The add button is UShortcutRecorder in its addStyle:
+/// `recording` is Some while it listens, with its focus and the modifiers held so far
+/// ("Meta+Shift"). The host records the chord; `on_add` starts or stops the listening,
+/// `on_remove` gets the index of the chip whose × was clicked.
+pub fn shortcut_list(
+    id: impl Into<ElementId>,
+    list: &str,
+    name: &'static str,
+    recording: Option<(&FocusHandle, &str)>,
+    on_add: impl Fn(&mut Window, &mut App) + 'static,
+    on_remove: impl Fn(&usize, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
     let keys: Vec<SharedString> =
         list.split(", ").filter(|s| !s.is_empty()).map(|s| s.to_string().into()).collect();
     let n = keys.len();
+    let on_remove = Rc::new(on_remove);
     div()
         .id(id)
         .flex()
         .flex_wrap()
         .gap(px(6.))
         .children(keys.into_iter().enumerate().map(|(i, k)| {
+            let on_remove = on_remove.clone();
             // QML: text at 10, close button 20 wide at 2 from the right, all inside the border.
             div()
                 .id(("chip", i))
@@ -600,28 +611,36 @@ pub fn shortcut_list(id: impl Into<ElementId>, list: &str, name: &'static str) -
                     icon_button("remove", "close", 10., false)
                         .size(px(20.))
                         .aria_label("Remove this binding")
-                        .aria_description(name),
+                        .aria_description(name)
+                        .on_click(move |_, window, cx| on_remove(&i, window, cx)),
                 )
         }))
         .when(n < 4, |d| {
-            d.child(
-                div()
-                    .id("add")
-                    .h(px(32.))
-                    .px(px(13.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(RADIUS_M))
-                    .border_1()
-                    .border_color(ACCENT_55)
-                    .hover(|s| s.bg(ACCENT_10))
-                    .cursor_pointer()
-                    .role(Role::Button)
-                    .aria_description(name)
-                    .text_size(px(FONT_S + 1.))
-                    .text_color(rgb(ACCENT))
-                    .child(if n == 0 { "+ Add shortcut" } else { "+ Add alternative" }),
-            )
+            let label: SharedString = match recording {
+                Some((_, "")) => "Press shortcut...".into(),
+                Some((_, held)) => format!("{held}+...").into(),
+                None if n == 0 => "+ Add shortcut".into(),
+                None => "+ Add alternative".into(),
+            };
+            let add = div()
+                .id("add")
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIUS_M))
+                .cursor_pointer()
+                .role(Role::Button)
+                .aria_description(name)
+                .text_size(px(FONT_S + 1.))
+                .text_color(rgb(ACCENT))
+                .on_click(move |_, window, cx| on_add(window, cx));
+            d.child(match recording {
+                // 2 px border inside the box: the text stays where the idle one was.
+                Some((focus, _)) => add.track_focus(focus).w(px(150.)).bg(alpha(ACCENT, 0.16)).border_2().border_color(rgb(ACCENT)),
+                None => add.px(px(13.)).border_1().border_color(ACCENT_55).hover(|s| s.bg(ACCENT_10)),
+            }
+            .child(label))
         })
 }
 

@@ -3559,6 +3559,8 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-shell",
+ "unisic-tools",
  "uuid",
 ]
 
@@ -3575,7 +3577,12 @@ name = "page-edit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "unisic-annotate",
+ "unisic-capture",
+ "unisic-history",
  "unisic-kit",
+ "unisic-tools",
 ]
 
 [[package]]
@@ -3604,7 +3611,9 @@ name = "page-servers"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "serde_json",
  "unisic-kit",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -3613,6 +3622,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "unisic-kit",
+ "unisic-shell",
 ]
 
 [[package]]
@@ -5247,6 +5257,8 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-shell",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -5280,6 +5292,47 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-plasma",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "unisic-shell"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dirs",
+ "gpui",
+ "libc",
+ "resvg",
+ "serde",
+ "serde_json",
+ "unisic-kit",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "unisic-tools"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "image",
+ "unicode-segmentation",
+ "unisic-annotate",
+ "unisic-kit",
+]
+
+[[package]]
+name = "unisic-upload"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "dirs",
+ "image",
+ "libc",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

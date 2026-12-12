@@ -1,0 +1,562 @@
+//! Upload destinations and the uploads themselves, after unisic/src/upload/UploadManager:
+//! `destinations.json` (a .sxcu-like list), .sxcu import, the request, and what the
+//! server's answer is turned into. No UI, and every call here blocks: run it off the
+//! UI thread. Nothing reaches the network unless one of the upload, test or shorten
+//! functions is called.
+mod curl;
+mod extract;
+mod redact;
+mod sxcu;
+#[cfg(test)]
+mod tests;
+
+pub use curl::{Job, Payload, Uploaded, find_curl, parse_shorten_reply, shorten, test_destination, upload_to};
+pub use extract::{extract_token, extract_url, server_error_message};
+pub use redact::{MARKER, redact, redact_with};
+
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::{
+    fs, io,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+// Up to 0.7 of the C++ app the Imgur builtin shipped with this in its Authorization
+// header. No Client-ID is compiled in, ever: it names the application, so one shipped
+// ID puts every user on one daily cap and its owner answers for strangers' uploads.
+const IMGUR_PLACEHOLDER_ID: &str = "REPLACE_WITH_YOUR_IMGUR_CLIENT_ID";
+
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+/// One entry of `destinations.json`. Keys this struct does not know are kept in
+/// `extra`, so a file written by the C++ app or by hand survives a save.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Destination {
+    pub name: String,
+    /// "http" (also when empty) or "curl": FTP, SFTP, a plain PUT, S3.
+    #[serde(rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    pub request_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub file_form_name: String,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub headers: Map<String, Value>,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub arguments: Map<String, Value>,
+    /// "json": `data` is the body, with $base64$, $filename$ and $mime$ filled in.
+    /// Anything else is multipart/form-data with the file part.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub data: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url_path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub deletion_url_path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub thumbnail_url_path: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url_replace: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url_replace_with: String,
+    /// curl only: `user:password`, or `access-key:secret-key` with `s3_region`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub user: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub public_url_base: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub s3_region: String,
+    /// curl only: skip SFTP host-key verification.
+    #[serde(skip_serializing_if = "is_false")]
+    pub insecure: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub builtin: bool,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Destination {
+    pub fn is_curl(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("curl")
+    }
+
+    fn host(&self) -> String {
+        host_of(&self.request_url)
+    }
+
+    pub fn is_imgur(&self) -> bool {
+        self.host() == "api.imgur.com"
+    }
+
+    /// The Client-ID out of the Authorization header, empty when unset or still the
+    /// placeholder old configs carry.
+    pub fn imgur_client_id(&self) -> String {
+        let auth = self.headers.get("Authorization").map(extract::leaf).unwrap_or_default();
+        let auth = auth.trim();
+        match auth.get(..10) {
+            Some(p) if p.eq_ignore_ascii_case("Client-ID ") => Some(auth[10..].trim()).filter(|id| *id != IMGUR_PLACEHOLDER_ID),
+            _ => None,
+        }
+        .unwrap_or_default()
+        .to_string()
+    }
+
+    pub fn is_vgy_me(&self) -> bool {
+        let host = self.host();
+        host == "vgy.me" || host.ends_with(".vgy.me")
+    }
+
+    pub fn vgy_me_user_key(&self) -> String {
+        self.arguments
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("userkey"))
+            .map(|(_, v)| extract::leaf(v).trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// What the server still needs before it can take an upload: the red chip's text
+    /// on the Servers page. Empty when it is ready.
+    pub fn needs(&self) -> &'static str {
+        if self.is_imgur() && self.imgur_client_id().is_empty() {
+            "Needs a Client-ID"
+        } else if self.is_vgy_me() && self.vgy_me_user_key().is_empty() {
+            "Needs a user key"
+        } else {
+            ""
+        }
+    }
+}
+
+/// The host of an address, lower case, without the brackets of an IPv6 literal.
+pub(crate) fn host_of(address: &str) -> String {
+    url::Url::parse(address.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_matches(['[', ']']).to_ascii_lowercase()))
+        .unwrap_or_default()
+}
+
+/// Whether `address` points at this machine's own loopback, which a plain-http S3
+/// store (MinIO) may use.
+pub fn is_local_address(address: &str) -> bool {
+    is_loopback(&host_of(address))
+}
+
+pub(crate) fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Quotes and control characters would break multipart headers, a JSON body and
+/// curl's config; path separators would let the name climb out of the target folder.
+pub(crate) fn sanitize_file_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .filter(|c| *c != '"' && !c.is_control())
+        .map(|c| if c == '/' || c == '\\' { '_' } else { c })
+        .collect();
+    let name = name.trim();
+    if name.is_empty() { "upload.bin".into() } else { name.into() }
+}
+
+// QUrl::toPercentEncoding: everything but the unreserved characters.
+const NAME_SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+pub(crate) fn encode(text: &str) -> String {
+    utf8_percent_encode(text, NAME_SET).to_string()
+}
+
+/// `%file%` in a request URL replaced by the percent-encoded file name. Without the
+/// token the address is returned as typed: an API endpoint is posted to as it stands.
+pub fn request_url_with_file_name(request_url: &str, file_name: &str) -> String {
+    request_url.replace("%file%", &encode(&sanitize_file_name(file_name)))
+}
+
+/// Where a curl destination puts the file: `%file%` replaced, or the name appended,
+/// which is what an FTP or SFTP folder wants.
+pub fn curl_target_url(request_url: &str, file_name: &str) -> String {
+    if request_url.contains("%file%") {
+        return request_url_with_file_name(request_url, file_name);
+    }
+    format!("{}/{}", request_url.trim_end_matches('/'), encode(&sanitize_file_name(file_name)))
+}
+
+/// The servers a chained upload tries, in order. `order` is the list as shown (its top
+/// is the default), `ready` the servers that need no setup. The first goes in even
+/// when it is not ready, so its own error is the one the user reads.
+pub fn upload_chain(primary: &str, order: &[String], ready: &[String], chain: bool) -> Vec<String> {
+    let Some(first) = order.iter().find(|n| *n == primary).or(order.first()) else { return Vec::new() };
+    let mut names = vec![first.clone()];
+    if chain {
+        for n in order {
+            if ready.contains(n) && !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+    }
+    names
+}
+
+/// The upload options the C++ app keeps in its settings (`upload/...`). Stored in
+/// `upload.json` beside the destinations until the settings crate takes them over:
+/// `Uploads::set_options` is the one place to wire.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Options {
+    /// When the default server fails, the next one down the list gets the upload.
+    pub failure_chain: bool,
+    /// Put the link on the clipboard after an upload. Read by whoever owns one.
+    pub copy_link: bool,
+    /// Shorten the link through `shortener`, a third party. Off unless the user asks.
+    pub shorten_url: bool,
+    /// "tinyurl", anything else is is.gd.
+    pub shortener: String,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { failure_chain: true, copy_link: true, shorten_url: false, shortener: "isgd".into() }
+    }
+}
+
+/// The name the user knows a shortener by.
+pub fn shortener_name(service: &str) -> &'static str {
+    if service == "tinyurl" { "TinyURL" } else { "is.gd" }
+}
+
+/// The destinations file and the options. The top of the list is the active server.
+#[derive(Clone, Debug)]
+pub struct Uploads {
+    dir: PathBuf,
+    pub destinations: Vec<Destination>,
+    pub options: Options,
+    /// Something the user must hear about from loading: a damaged file that was set
+    /// aside, or a file that could not be written.
+    pub problem: Option<String>,
+}
+
+/// UNISIC_GPUI_DATA when set, else ~/.local/share/app.unisic.UnisicGpui (the platform's
+/// data folder elsewhere): our own, never the C++ Unisic's ~/.config/unisic.
+pub fn data_dir() -> io::Result<PathBuf> {
+    std::env::var_os("UNISIC_GPUI_DATA")
+        .map(PathBuf::from)
+        .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))
+        .ok_or_else(|| io::Error::other("no data folder"))
+}
+
+/// Atomic, and owner-only from the first byte: the file holds logins and API keys.
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// A file left group- or world-readable by an older build or a copy is tightened.
+fn lock_to_owner(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o777 != 0o600) {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+    }
+    let _ = path;
+}
+
+fn builtin(name: &str, kind: &str, request_url: &str, form: &str, url_path: &str) -> Destination {
+    let post = if kind == "http" { "POST" } else { "" };
+    Destination {
+        name: name.into(),
+        kind: kind.into(),
+        request_url: request_url.into(),
+        method: post.into(),
+        file_form_name: form.into(),
+        url_path: url_path.into(),
+        builtin: true,
+        ..Default::default()
+    }
+}
+
+fn args(pairs: &[(&str, &str)]) -> Map<String, Value> {
+    pairs.iter().map(|(k, v)| (k.to_string(), Value::from(*v))).collect()
+}
+
+/// The servers the C++ app ships (UploadManager::ensureBuiltins), all of them real
+/// public hosts. None carries a key: Imgur and vgy.me wait for the user's own.
+fn builtins() -> Vec<Destination> {
+    vec![
+        Destination {
+            arguments: args(&[("reqtype", "fileupload")]),
+            ..builtin("catbox.moe", "http", "https://catbox.moe/user/api.php", "fileToUpload", "$text$")
+        },
+        Destination {
+            deletion_url_path: "https://imgur.com/delete/$json:data.deletehash$".into(),
+            ..builtin("Imgur (anonymous)", "http", "https://api.imgur.com/3/image", "image", "$json:data.link$")
+        },
+        builtin("uguu.se (48h)", "http", "https://uguu.se/upload", "files[]", "$json:files[0].url$"),
+        Destination {
+            arguments: args(&[("reqtype", "fileupload"), ("time", "72h")]),
+            ..builtin(
+                "litterbox (72h)",
+                "http",
+                "https://litterbox.catbox.moe/resources/internals/api.php",
+                "fileToUpload",
+                "$text$",
+            )
+        },
+        Destination {
+            // The API answers with a viewer page; this is the direct download.
+            url_replace: "tmpfiles.org/".into(),
+            url_replace_with: "tmpfiles.org/dl/".into(),
+            ..builtin("tmpfiles.org (1h)", "http", "https://tmpfiles.org/api/v1/upload", "file", "$json:data.url$")
+        },
+        // An anonymous PUT whose address ends in the file name; the answer holds the id.
+        builtin("buzzheavier.com", "curl", "https://w.buzzheavier.com/%file%", "", "https://buzzheavier.com/$json:data.id$"),
+        Destination {
+            deletion_url_path: "$json:delete$".into(),
+            ..builtin("vgy.me", "http", "https://vgy.me/upload", "file", "$json:image$")
+        },
+    ]
+}
+
+impl Uploads {
+    /// Loads `dir/destinations.json` and `dir/upload.json`, adds the built-in servers
+    /// that are missing and writes the file when that changed it. Never fails: what
+    /// went wrong is in `problem`.
+    pub fn open(dir: impl Into<PathBuf>) -> Self {
+        let mut this = Self { dir: dir.into(), destinations: Vec::new(), options: Options::default(), problem: None };
+        this.load();
+        if let Ok(raw) = fs::read(this.options_file())
+            && let Ok(options) = serde_json::from_slice(&raw)
+        {
+            this.options = options;
+        }
+        if this.ensure_builtins()
+            && let Err(e) = this.persist()
+        {
+            this.problem = Some(format!("Couldn't save the upload servers: {e}"));
+        }
+        this
+    }
+
+    pub fn open_default() -> io::Result<Self> {
+        Ok(Self::open(data_dir()?))
+    }
+
+    pub fn file(&self) -> PathBuf {
+        self.dir.join("destinations.json")
+    }
+
+    fn options_file(&self) -> PathBuf {
+        self.dir.join("upload.json")
+    }
+
+    fn load(&mut self) {
+        let path = self.file();
+        lock_to_owner(&path);
+        let Ok(raw) = fs::read(&path) else { return };
+        if raw.trim_ascii().is_empty() {
+            return;
+        }
+        match serde_json::from_slice(&raw) {
+            Ok(list) => self.destinations = list,
+            Err(_) => {
+                // Set aside, or the next save would replace every custom server and
+                // its stored login with the built-ins alone. The reason is not shown:
+                // serde quotes the offending value, which may be a key.
+                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let aside = self.dir.join(format!("destinations.json.broken-{secs}"));
+                let _ = fs::rename(&path, &aside);
+                self.problem = Some(format!(
+                    "The upload servers file was damaged. It was kept as {} and only the built-in servers were loaded.",
+                    aside.display()
+                ));
+            }
+        }
+    }
+
+    fn persist(&self) -> io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        let json = serde_json::to_vec_pretty(&self.destinations).map_err(io::Error::other)?;
+        write_private(&self.file(), &json)
+    }
+
+    fn ensure_builtins(&mut self) -> bool {
+        let mut changed = false;
+        for b in builtins() {
+            if self.find(&b.name).is_none() {
+                self.destinations.push(b);
+                changed = true;
+            }
+        }
+        // 0x0.st was a builtin of the C++ app up to 0.7.1b and only ever failed.
+        let before = self.destinations.len();
+        self.destinations.retain(|d| !(d.builtin && d.name == "0x0.st"));
+        changed |= before != self.destinations.len();
+        // A config from 0.7 or older carries the placeholder Client-ID.
+        for d in self.destinations.iter_mut().filter(|d| d.builtin && d.is_imgur()) {
+            if d.headers.get("Authorization").is_some_and(|v| extract::leaf(v).contains(IMGUR_PLACEHOLDER_ID)) {
+                d.headers.remove("Authorization");
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.destinations.iter().map(|d| d.name.clone()).collect()
+    }
+
+    pub fn find(&self, name: &str) -> Option<&Destination> {
+        self.destinations.iter().find(|d| d.name == name)
+    }
+
+    /// Adds `dest`, or replaces the server called `replacing` (its name before an edit
+    /// renamed it; empty for `dest.name`) in place, so it keeps its rank.
+    pub fn save_destination(&mut self, dest: Destination, replacing: &str) -> io::Result<()> {
+        if dest.name.is_empty() {
+            return Err(io::Error::other("a server needs a name"));
+        }
+        let target = if replacing.is_empty() { dest.name.as_str() } else { replacing };
+        match self.destinations.iter().position(|d| d.name == target) {
+            Some(at) => self.destinations[at] = dest,
+            None => self.destinations.push(dest),
+        }
+        self.persist()
+    }
+
+    /// Reorders the list. Moving a server to index 0 makes it the active one.
+    pub fn move_destination(&mut self, from: usize, to: usize) -> io::Result<()> {
+        if from == to || from >= self.destinations.len() || to >= self.destinations.len() {
+            return Ok(());
+        }
+        let dest = self.destinations.remove(from);
+        self.destinations.insert(to, dest);
+        self.persist()
+    }
+
+    /// The active server by name: it moves to the top.
+    pub fn set_active(&mut self, name: &str) -> io::Result<()> {
+        match self.destinations.iter().position(|d| d.name == name) {
+            Some(at) => self.move_destination(at, 0),
+            None => Ok(()),
+        }
+    }
+
+    pub fn active(&self) -> Option<&Destination> {
+        self.destinations.first()
+    }
+
+    pub fn remove_destination(&mut self, name: &str) -> io::Result<()> {
+        let before = self.destinations.len();
+        self.destinations.retain(|d| d.name != name);
+        if before == self.destinations.len() { Ok(()) } else { self.persist() }
+    }
+
+    /// Imports a ShareX custom uploader and makes it the active server. Returns its
+    /// name, or why the file cannot be used.
+    pub fn import_sxcu(&mut self, path: &Path) -> Result<String, String> {
+        let raw = fs::read(path).map_err(|_| format!("Cannot open {}", path.display()))?;
+        let fallback = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let dest = sxcu::to_destination(&raw, &fallback)?;
+        let name = dest.name.clone();
+        let saved = self.save_destination(dest, "").and_then(|()| self.set_active(&name));
+        saved.map(|()| name).map_err(|e| format!("Couldn't save the upload servers: {e}"))
+    }
+
+    pub fn set_options(&mut self, options: Options) -> io::Result<()> {
+        self.options = options;
+        fs::create_dir_all(&self.dir)?;
+        write_private(&self.options_file(), &serde_json::to_vec_pretty(&self.options).map_err(io::Error::other)?)
+    }
+
+    /// What an upload tries: `primary` (a server picked for this upload; "" for the
+    /// active one), then, with the failure chain on, every other server that needs
+    /// no setup.
+    pub fn chain_for(&self, primary: &str) -> Vec<String> {
+        let ready: Vec<String> = self.destinations.iter().filter(|d| d.needs().is_empty()).map(|d| d.name.clone()).collect();
+        upload_chain(primary, &self.names(), &ready, self.options.failure_chain)
+    }
+}
+
+/// What an upload gave back, for the history entry and the clipboard.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Links {
+    /// The link as the server gave it. Empty for a file server with no public address.
+    pub url: String,
+    pub delete_url: String,
+    pub thumbnail_url: String,
+    /// The shortened link, when shortening is on and worked.
+    pub short_url: String,
+    /// The server that took the upload.
+    pub server: String,
+    /// The options said to copy `link()`. This crate has no clipboard.
+    pub copy: bool,
+    /// What the user should be told besides success: the servers that failed before
+    /// this one, a shortener that did not answer. Empty when there is nothing.
+    pub note: String,
+}
+
+impl Links {
+    /// The link to hand out: the short one when there is one.
+    pub fn link(&self) -> &str {
+        if self.short_url.is_empty() { &self.url } else { &self.short_url }
+    }
+}
+
+/// Uploads `path` the way a capture is uploaded: to the active server of the default
+/// store, down the failure chain when that is on, the link shortened when that is on.
+/// This is the upload hook of the after-capture pipeline and of the history.
+/// `job` reports progress and cancels; `&Job::default()` when neither is needed.
+pub fn upload_file(path: &Path, job: &Job) -> Result<Links, String> {
+    let uploads = Uploads::open_default().map_err(|e| e.to_string())?;
+    upload_file_with(&uploads, path, job)
+}
+
+/// `upload_file` over a store the caller already holds.
+pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Links, String> {
+    let done = upload_to(&uploads.destinations, &uploads.chain_for(""), &Payload::File(path.into()), job)?;
+    let mut links = Links {
+        url: done.url,
+        delete_url: done.delete_url,
+        thumbnail_url: done.thumbnail_url,
+        server: done.server,
+        ..Default::default()
+    };
+    if let Some(first) = done.failed.first() {
+        // Why the server the user picked failed: the link lives on another host.
+        let names = uploads.chain_for("");
+        let names = names[..done.failed.len().min(names.len())].join(", ");
+        links.note = format!("{names} failed, uploaded to {}. {first}", links.server);
+    }
+    // An empty link is copied nowhere: it would only wipe the clipboard.
+    links.copy = uploads.options.copy_link && !links.url.is_empty();
+    let web = ["http://", "https://"].iter().any(|s| links.url.to_ascii_lowercase().starts_with(s));
+    if uploads.options.shorten_url && web {
+        let service = &uploads.options.shortener;
+        match shorten(service, &links.url) {
+            Ok(short) => links.short_url = short,
+            // Costs only the short form: the full link goes on.
+            Err(e) => {
+                let sep = if links.note.is_empty() { "" } else { " " };
+                links.note += &format!("{sep}{} could not shorten the link ({e}). The full link is used.", shortener_name(service));
+            }
+        }
+    }
+    Ok(links)
+}

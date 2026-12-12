@@ -2,12 +2,19 @@
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
 const COMPACT: bool = true;
 
+use unisic_capture::Target;
 use unisic_kit::{kit::*, theme::*};
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, LineCap, LineJoin,
+    App, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Font, FontWeight, Global, LineCap, LineJoin,
     PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
     TextRun, Window, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
 };
+use std::time::Duration;
+
+/// Set while a full screen shot is taken: the main window then draws nothing, see `shoot`.
+pub struct HiddenForCapture(pub bool);
+
+impl Global for HiddenForCapture {}
 
 pub struct CapturePage {
     // Kolejnosc jak AppContext::finishCapture: zapis, schowek, upload, link, edytor.
@@ -16,6 +23,11 @@ pub struct CapturePage {
     cursor: bool,
     strip_top: [f32; 1],
     destination: usize,
+    busy: bool,
+    // The last capture: Ok(where it went) or Err(why not).
+    status: Option<Result<SharedString, SharedString>>,
+    // This session's captures, newest first: (file name, meta line).
+    shots: Vec<(SharedString, SharedString)>,
 }
 
 // The servers ServersPage lists, and what the face says under each name.
@@ -25,7 +37,71 @@ const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl comman
 impl CapturePage {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         // Domyslne wartosci z unisic/src/Settings.h.
-        Self { steps: [true, true, false, true, true], delay: 0, cursor: false, strip_top: [0.], destination: 0 }
+        Self {
+            steps: [true, true, false, true, true],
+            delay: 0,
+            cursor: false,
+            strip_top: [0.],
+            destination: 0,
+            busy: false,
+            status: None,
+            shots: Vec::new(),
+        }
+    }
+
+    fn shoot(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        // AppContext::hideOwnWindowForCapture: hide for a full screen shot, and only while
+        // this window has focus; the click itself says it is on screen and not minimized.
+        // gpui has no hide on Wayland, so the transparent client-decorated window draws
+        // nothing instead. Not for Window: KWin would then capture this window, blank.
+        let hide = target == Target::FullScreen && window.is_window_active();
+        if hide {
+            cx.set_global(HiddenForCapture(true));
+            window.refresh();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            if hide {
+                // kSelfHideSettleMs: let the compositor show a frame without us.
+                cx.background_executor().timer(Duration::from_millis(180)).await;
+            }
+            let shot = cx.background_executor().spawn(async move { unisic_capture::capture(target) }).await;
+            // Through the window, not the page: the page may be gone by now, the window must come back.
+            if hide {
+                let _ = cx.update(|window, cx| {
+                    cx.set_global(HiddenForCapture(false));
+                    window.refresh();
+                });
+            }
+            let saved = match shot {
+                Ok(image) => cx
+                    .background_executor()
+                    .spawn(async move {
+                        let dir = unisic_capture::default_folder().ok_or("no Pictures folder")?;
+                        let path =
+                            unisic_capture::save_new(&image, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                        Ok::<_, String>((path, image.width(), image.height()))
+                    })
+                    .await,
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.status = Some(match saved {
+                    Ok((path, w, h)) => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        this.shots.insert(0, (name.into(), format!("Just now · {w}×{h}").into()));
+                        Ok(format!("Saved to {}", path.display()).into())
+                    }
+                    Err(e) => Err(e.into()),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -66,9 +142,13 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(txt(13.).text_color(TEXT_SECONDARY).child(
-                        "Screenshots open in the editor, where you annotate, then save, copy or upload.",
-                    )),
+                    .child(match &self.status {
+                        None => txt(13.).text_color(TEXT_SECONDARY).child(
+                            "Screenshots open in the editor, where you annotate, then save, copy or upload.",
+                        ),
+                        Some(Ok(note)) => txt(13.).text_color(rgb(SUCCESS)).child(note.clone()),
+                        Some(Err(note)) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
+                    }),
             )
             .child(
                 div()
@@ -86,7 +166,14 @@ impl Render for CapturePage {
         ];
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let t = SourceTile { title, sub: sub.into(), hotkey, bindable: true, sub_lines: 2, enabled: true };
-            source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT)
+            let tile =
+                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
+            let target = match id {
+                "fullScreen" => Target::FullScreen,
+                "window" => Target::ActiveWindow,
+                _ => return tile,
+            };
+            tile.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.shoot(target.clone(), window, cx)))
         });
 
         let more: [(&str, &str, &str, &str, &[&str]); 4] = [
@@ -100,12 +187,10 @@ impl Render for CapturePage {
             action_tile(id, t, card_w, COMPACT, window)
         });
 
-        let recent = RECENT.map(|(name, meta, badge)| Recent {
-            name: name.into(),
-            meta: meta.into(),
-            badge: badge.into(),
-            video: false,
-        });
+        let ours = self.shots.iter().map(|(name, meta)| (name.clone(), meta.clone(), SharedString::default()));
+        let mock = RECENT.into_iter().map(|(name, meta, badge)| (name.into(), meta.into(), badge.into()));
+        let recent: Vec<Recent> =
+            ours.chain(mock).map(|(name, meta, badge)| Recent { name, meta, badge, video: false }).collect();
         let col = div()
             .flex()
             .flex_col()

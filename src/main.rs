@@ -254,6 +254,9 @@ impl Render for Unisic {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The compositor may refuse client decorations; then it draws the title bar
         // and the buttons, like Main.qml with useSystemDecoration on.
+        if cx.try_global::<page_capture::HiddenForCapture>().is_some_and(|h| h.0) {
+            return div().id("unisic").track_focus(&self.focus);
+        }
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
         div()

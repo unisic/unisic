@@ -3444,6 +3444,7 @@ name = "page-capture"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "unisic-capture",
  "unisic-kit",
 ]
 

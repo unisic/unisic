@@ -65,10 +65,10 @@ pub fn mix(a: impl Into<Rgba>, b: impl Into<Rgba>, t: f32) -> Rgba {
     Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
 }
 
-/// QML's "transparent", which is transparent BLACK: a fade from it to `_c` passes
-/// through a darker shade before it lightens, and the original's hover does exactly that.
-pub fn clear(_c: Rgba) -> Rgba {
-    Rgba { r: 0., g: 0., b: 0., a: 0. }
+/// `c` fully transparent: the start of a fade-in that keeps its hue instead of
+/// passing through black, which a fade from "transparent" would.
+pub fn clear(c: Rgba) -> Rgba {
+    Rgba { a: 0., ..c }
 }
 
 /// `x` eased by `ease` toward `on`, read off a linear 0..1 walk: one tween drives a

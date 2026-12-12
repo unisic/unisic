@@ -5046,6 +5046,7 @@ dependencies = [
  "dirs",
  "image",
  "jiff",
+ "percent-encoding",
  "rustix",
  "zbus 5.19.0",
 ]

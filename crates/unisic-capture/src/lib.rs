@@ -2,6 +2,7 @@
 // Everything here blocks; call it off the UI thread.
 
 mod kwin;
+mod portal;
 
 use std::{
     fmt, fs,
@@ -45,7 +46,8 @@ impl std::error::Error for CaptureError {}
 
 type Backend = fn(&zbus::blocking::Connection, &Target) -> Result<Image, String>;
 
-const BACKENDS: [(&str, Backend); 1] = [("KWin ScreenShot2", kwin::capture)];
+const BACKENDS: [(&str, Backend); 2] =
+    [("KWin ScreenShot2", kwin::capture), ("xdg-desktop-portal Screenshot", portal::capture)];
 
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
     let bus = zbus::blocking::connection::Builder::session()

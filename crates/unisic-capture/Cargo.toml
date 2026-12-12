@@ -7,5 +7,6 @@ edition.workspace = true
 dirs = "6"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 jiff = "0.2.46"
+percent-encoding = "2.3.2"
 rustix = { version = "1.1.6", features = ["event"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }

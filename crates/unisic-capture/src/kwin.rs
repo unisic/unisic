@@ -15,7 +15,7 @@ use zbus::{
     zvariant::{Fd, OwnedValue, Value},
 };
 
-const APP_ID: &str = "app.unisic.UnisicGpui";
+pub const APP_ID: &str = "app.unisic.UnisicGpui";
 
 pub fn capture(bus: &Connection, target: &Target) -> Result<Image, String> {
     let (mut reader, writer) = io::pipe().map_err(|e| format!("pipe: {e}"))?;

@@ -23,7 +23,8 @@ Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
 `Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
 `Cargo.toml`; cargo fetches it. No system libraries beyond what GPUI itself
 links (Wayland/X11, Vulkan, fontconfig); in particular no Qt, PipeWire, Tesseract or
-ffmpeg.
+ffmpeg libraries. Two programs are used when present: `ffmpeg` to write a still as GIF,
+`zip` for the History page's ZIP export; `wl-copy` is the clipboard fallback.
 
 ```sh
 unisic-gpui --fullscreen --output shot.png
@@ -118,10 +119,10 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   assume this side wins until a release build has been compared.
 - **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
   rather than by grapheme, the Settings search field is static, the Window tile
-  captures the app's own window, a single monitor cannot be captured through the portal
-  or GNOME, emoji in overlay text draw blank, scrolling capture loses track above roughly
+  captures the app's own window outside KWin (on KWin it takes the window that was
+  active before ours), emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame, a control
-  disabled from outside still shrinks when pressed, a CLI capture shows in a running app only after a restart.
+  disabled from outside still shrinks when pressed.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
 

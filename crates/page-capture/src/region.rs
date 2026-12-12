@@ -7,7 +7,7 @@ use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Entity,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
     Point, RenderImage, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, rgb, size,
+    WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, size,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};
@@ -328,6 +328,7 @@ impl Session {
         self.edit_commit();
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let r = screen.selection.rect;
+        crate::remember_region(&screen.name, screen.geometry, screen.size.0, [r.left, r.top, r.width(), r.height()], cx);
         let mut crop = crop(&screen.image, screen.size.0, r);
         dev::save_plain(&crop);
         let (w, h) = crop.dimensions();

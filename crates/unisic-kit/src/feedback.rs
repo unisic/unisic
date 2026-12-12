@@ -1,0 +1,98 @@
+// The toast of unisic/qml/Main.qml and UHoverTip: transient words over the window.
+use crate::theme::*;
+use gpui::{
+    AnyView, App, AppContext as _, Context, Div, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px, rgb,
+};
+use std::time::Duration;
+
+#[derive(Default)]
+struct Toast {
+    text: SharedString,
+    // Which toast is up, so an older one's timer does not take down a newer one.
+    seq: u64,
+}
+
+impl Global for Toast {}
+
+/// App.showToast: `text` at the bottom of the main window for four seconds. An
+/// `important` one is a problem the user was shown, so the log keeps it.
+pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) {
+    let text = text.into();
+    if important {
+        eprintln!("unisic-gpui: Toast: {text}");
+    }
+    let toast = cx.default_global::<Toast>();
+    toast.seq += 1;
+    toast.text = text;
+    let seq = toast.seq;
+    cx.refresh_windows();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_secs(4)).await;
+        cx.update(|cx| {
+            let toast = cx.default_global::<Toast>();
+            if toast.seq == seq {
+                toast.text = SharedString::default();
+                cx.refresh_windows();
+            }
+        });
+    })
+    .detach();
+}
+
+/// The toast, for the window's root to draw over everything; None while there is none.
+pub fn toast_layer(window: &Window, cx: &App) -> Option<Div> {
+    let text = cx.try_global::<Toast>().map(|t| t.text.clone()).filter(|t| !t.is_empty())?;
+    let room = f32::from(window.viewport_size().width) - 80.;
+    Some(
+        div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
+            div()
+                .id("toast")
+                .max_w(px(room))
+                .min_h(px(46.))
+                .px(px(21.))
+                .py(px(11.))
+                .flex()
+                .items_center()
+                .rounded(px(23.))
+                .bg(rgb(SURFACE_HI))
+                .border_1()
+                .border_color(DIVIDER)
+                .shadow(crate::kit::drop_shadow(alpha(0, 0.45 * 0.6), 4., 14.))
+                .text_size(px(FONT_M))
+                .text_color(rgb(TEXT_PRIMARY))
+                .text_center()
+                .line_clamp(3)
+                .child(text),
+        ),
+    )
+}
+
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(340.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(RADIUS_S))
+            .bg(TOOLTIP_BG)
+            .border_1()
+            .border_color(alpha(0xFFFFFF, 0.07 * 0.18))
+            .shadow(crate::kit::drop_shadow(alpha(0, 0.45 * 0.45), 2., 10.))
+            .font_family(FONT_FAMILY)
+            .font_weight(FontWeight::NORMAL)
+            .text_size(px(FONT_S))
+            .text_color(rgb(TOOLTIP_TEXT))
+            .child(self.0.clone())
+    }
+}
+
+/// UHoverTip: `.tooltip(tip("Copy link"))` on anything with an id, after 320 ms of hover.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
+
+/// UHoverTip's delay.
+pub const TIP_DELAY: Duration = Duration::from_millis(320);

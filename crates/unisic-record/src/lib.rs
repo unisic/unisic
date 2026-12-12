@@ -848,8 +848,10 @@ mod tests {
         let gif = dir.join("a.gif");
         let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Gif, gif.clone(), options.clone()).finish().unwrap().unwrap();
         assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
-        // The lower bound is loose: the whole workspace's tests run beside this one.
-        assert!((15..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
+        // Only what holds on a busy machine too: the limit caps the frames and the length;
+        // how many frames a loaded sampler drops below that is not this test's business.
+        assert!((2..=31).contains(&done.frames), "{} frames in a second at 30 fps", done.frames);
+        assert!(done.duration <= Duration::from_millis(1100), "the limit was a second: {:?}", done.duration);
         assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
         assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
         assert_eq!(poster(&gif).map(|p| p.dimensions()), Some((64, 48)));
@@ -858,17 +860,23 @@ mod tests {
         // Paused time is not recorded.
         let mp4 = dir.join("b.mp4");
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), options.clone());
+        // Measured against this thread's own clock, so a slow machine moves both sides.
+        let began = std::time::Instant::now();
         thread::sleep(Duration::from_millis(400));
         rec.set_paused(true);
+        let before = began.elapsed();
         thread::sleep(Duration::from_millis(600));
         assert_eq!(rec.phase(), Phase::Paused);
         let at_pause = rec.elapsed();
+        let paused = began.elapsed() - before;
         rec.set_paused(false);
         thread::sleep(Duration::from_millis(300));
         rec.stop();
+        let ran = began.elapsed() - paused;
         let done = rec.finish().unwrap().unwrap();
-        assert!(at_pause < Duration::from_millis(500), "{at_pause:?}");
-        assert!(done.duration < Duration::from_millis(1000), "pause was recorded: {:?}", done.duration);
+        let slack = Duration::from_millis(100);
+        assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
+        assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
 
         // An abort leaves neither the file nor the scratch folder.

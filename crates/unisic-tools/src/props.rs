@@ -4,8 +4,7 @@
 use crate::{Drawing, Tool};
 use gpui::{
     AnyElement, App, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px, rgb,
-};
+    prelude::*, px, };
 use std::rc::Rc;
 use unisic_annotate::Head;
 use unisic_kit::{combo::combo_box, kit::*, theme::*};

@@ -10,9 +10,9 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
-    Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
-    retain_all, rgb, svg,
+    App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Rgba, Role, SharedString, Stateful, Svg, TextRun,
+    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
 
@@ -35,8 +35,8 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .text_color(rgb(TEXT_PRIMARY))
 }
 
-pub fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
+pub fn drop_shadow(color: impl Into<Rgba>, y: f32, blur: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.), px(y), color.into().into()).blur_radius(px(blur))]
 }
 
 fn thumb() -> Div {
@@ -274,7 +274,7 @@ pub fn button(
             d.border_1().border_color(if variant == Variant::Outline {
                 alpha(ACCENT, 0.14)
             } else {
-                DIVIDER
+                DIVIDER.rgba()
             })
         })
         .when(variant == Variant::Filled, |d| {
@@ -440,7 +440,7 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>
         .flex_none()
         .rounded_full()
         .border_1()
-        .border_color(if checked { rgb(ACCENT) } else { DIVIDER })
+        .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
         .cursor_pointer()
         .ease_to(id, f32::from(u8::from(checked)), ANIM_MED, LINEAR, move |d, t| {
             let x = eased_toward(checked, t, SWITCH_EASE);
@@ -488,24 +488,112 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
                             .left(px(2. + 15. * x))
                             .size(px(knob))
                             .rounded_full()
-                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY }),
+                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY.rgba() }),
                     ),
             )
         },
     )
 }
 
-/// USlider, 220x30 by default; `ratio` is the filled share, 0 to 1.
-pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
-    let ratio = ratio.clamp(0., 1.);
-    div()
-        .id(id)
-        .relative()
-        .w(px(220.))
-        .h(px(30.))
-        .flex_none()
-        .cursor_pointer()
-        .child(
+/// USlider, 220x30 by default; `ratio` is the filled share, 0 to 1. A press and a
+/// drag move it; `.on_change` hears the new share, and without it the slider keeps
+/// the share itself.
+pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Slider {
+    Slider {
+        base: div().id(id).relative().w(px(220.)).h(px(30.)).flex_none().cursor_pointer(),
+        ratio: ratio.clamp(0., 1.),
+        on_change: None,
+    }
+}
+
+#[derive(IntoElement)]
+pub struct Slider {
+    base: Stateful<Div>,
+    ratio: f32,
+    on_change: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
+}
+
+impl Slider {
+    /// Called with the share, 0 to 1, on a press and on every step of a drag. The
+    /// owner passes the share back as `ratio` on its next render.
+    pub fn on_change(mut self, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(f));
+        self
+    }
+}
+
+impl Styled for Slider {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
+        self.base.style()
+    }
+}
+
+#[derive(Default)]
+struct SliderState {
+    held: bool,
+    // Where the pointer last put it: shown while held, so the handle does not wait
+    // for the owner's round trip, and afterwards when nobody listens.
+    ratio: Option<f32>,
+}
+
+/// The share of the track, 10 px in from each end of the slider, that `x` points at.
+fn slider_ratio(x: f32, left: f32, width: f32) -> f32 {
+    if width <= 20. { 0. } else { ((x - left - 10.) / (width - 20.)).clamp(0., 1.) }
+}
+
+impl RenderOnce for Slider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Slider { base, ratio, on_change } = self;
+        let state = window.use_keyed_state("slider", cx, |_, _| SliderState::default());
+        let (held, own) = (state.read(cx).held, state.read(cx).ratio);
+        let ratio = if held || on_change.is_none() { own.unwrap_or(ratio) } else { ratio };
+        // The pointer is followed from the window, not from the slider's own
+        // listeners, so a drag keeps going when it leaves the 30 px strip.
+        let pointer = canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds, hitbox, window, _| {
+                let put = {
+                    let (state, on_change) = (state.clone(), on_change.clone());
+                    move |x: Pixels, held: bool, window: &mut Window, cx: &mut App| {
+                        let r = slider_ratio(f32::from(x), f32::from(bounds.left()), f32::from(bounds.size.width));
+                        state.update(cx, |s, cx| {
+                            *s = SliderState { held, ratio: Some(r) };
+                            cx.notify();
+                        });
+                        if let Some(f) = &on_change {
+                            f(r, window, cx);
+                        }
+                    }
+                };
+                let down = put.clone();
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Bubble && e.button == MouseButton::Left && hitbox.is_hovered(window) {
+                        down(e.position.x, true, window, cx);
+                    }
+                });
+                if !held {
+                    return;
+                }
+                let release = state.clone();
+                window.on_mouse_event(move |e: &MouseUpEvent, _, _, cx| {
+                    if e.button == MouseButton::Left {
+                        release.update(cx, |s, cx| {
+                            s.held = false;
+                            cx.notify();
+                        });
+                    }
+                });
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        // A release outside the window never arrives; the next move tells.
+                        put(e.position.x, e.pressed_button == Some(MouseButton::Left), window, cx);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
+        base.child(
             div()
                 .absolute()
                 .left(px(10.))
@@ -522,47 +610,16 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Stateful<Div> {
                         .bg(rgb(SURFACE_HI))
                         .child(div().h_full().w(relative(ratio)).rounded(px(2.5)).bg(rgb(ACCENT))),
                 )
-                .child(Handle { ratio }),
+                .child(thumb().absolute().left(relative(ratio)).ease_to(
+                    "scale",
+                    if held { 1.15 } else { 1. },
+                    ANIM_FAST,
+                    LINEAR,
+                    // Grows about its centre, as Item.scale does.
+                    |t, s| t.size(px(20. * s)).top(px(15. - 10. * s)).ml(px(-10. * s)),
+                )),
         )
-}
-
-/// USlider's handle, which grows to 1.15 while the pointer holds the slider. The value
-/// itself does not follow the drag yet.
-#[derive(IntoElement)]
-struct Handle {
-    ratio: f32,
-}
-
-impl RenderOnce for Handle {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let held = window.use_keyed_state("handle", cx, |_, _| false);
-        let hold = |held: &Entity<bool>, v: bool| {
-            let held = held.clone();
-            move |cx: &mut App| held.update(cx, |h, cx| if *h != v { *h = v; cx.notify() })
-        };
-        let (down, up, out) = (hold(&held, true), hold(&held, false), hold(&held, false));
-        div()
-            .id("press")
-            .absolute()
-            .left(px(-10.))
-            .right(px(-10.))
-            .top_0()
-            .bottom_0()
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| down(cx))
-            .on_mouse_up(MouseButton::Left, move |_, _, cx| up(cx))
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| out(cx))
-            .child(
-                div().absolute().left(px(10.)).right(px(10.)).top_0().bottom_0().child(
-                    thumb().absolute().left(relative(self.ratio)).ease_to(
-                        "scale",
-                        if *held.read(cx) { 1.15 } else { 1. },
-                        ANIM_FAST,
-                        LINEAR,
-                        // Grows about its centre, as Item.scale does.
-                        |t, s| t.size(px(20. * s)).top(px(15. - 10. * s)).ml(px(-10. * s)),
-                    ),
-                ),
-            )
+        .child(pointer)
     }
 }
 
@@ -1053,7 +1110,7 @@ pub fn interactive(mut d: Stateful<Div>, enabled: bool) -> Animated<Stateful<Div
     }
 }
 
-fn tile_name(title: &str, sub: &str, hotkey: &[&str]) -> String {
+fn tile_name(title: &str, sub: &str, hotkey: &[String]) -> String {
     if hotkey.is_empty() {
         format!("{title}, {sub}")
     } else {
@@ -1061,13 +1118,13 @@ fn tile_name(title: &str, sub: &str, hotkey: &[&str]) -> String {
     }
 }
 
-/// What an ActionTile shows. `hotkey` holds the keys of one shortcut, [] for none.
+/// What an ActionTile shows. `hotkey` holds the keys of one shortcut (settings::keys), none for no shortcut.
 pub struct Tile {
     pub icon: &'static str,
     pub icon_color: Rgba,
     pub title: &'static str,
     pub sub: SharedString,
-    pub hotkey: &'static [&'static str],
+    pub hotkey: Vec<String>,
     pub enabled: bool,
 }
 
@@ -1103,7 +1160,7 @@ pub fn action_tile(
         .border_1()
         .border_color(ACCENT_10)
         .role(Role::Button)
-        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled))
         .child(
             div()
@@ -1141,7 +1198,7 @@ pub fn action_tile(
 pub struct SourceTile {
     pub title: &'static str,
     pub sub: SharedString,
-    pub hotkey: &'static [&'static str],
+    pub hotkey: Vec<String>,
     pub bindable: bool,
     pub sub_lines: usize,
     pub enabled: bool,
@@ -1161,7 +1218,7 @@ pub fn source_tile(
     let k = (art_w / 220.).min(art_h / 132.).min(1.);
     let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
     let hotkey_row = if !t.hotkey.is_empty() {
-        hotkey_row.children(t.hotkey.iter().map(|&k| kbd(k)))
+        hotkey_row.children(t.hotkey.iter().map(|k| kbd(k.clone())))
     } else if t.bindable {
         hotkey_row
             .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
@@ -1192,7 +1249,7 @@ pub fn source_tile(
         .border_1()
         .border_color(ACCENT_10)
         .role(Role::Button)
-        .aria_label(tile_name(t.title, &t.sub, t.hotkey))
+        .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled))
         .child(
             div()
@@ -1437,6 +1494,58 @@ pub fn header_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slider_share_follows_the_pointer_along_the_track() {
+        // A 220 px slider at x = 100: the track runs from 110 to 310.
+        assert_eq!(slider_ratio(110., 100., 220.), 0.);
+        assert_eq!(slider_ratio(210., 100., 220.), 0.5);
+        assert_eq!(slider_ratio(310., 100., 220.), 1.);
+        // Past either end, where a drag may go, and on a slider with no track.
+        assert_eq!(slider_ratio(0., 100., 220.), 0.);
+        assert_eq!(slider_ratio(900., 100., 220.), 1.);
+        assert_eq!(slider_ratio(5., 0., 20.), 0.);
+    }
+
+    struct Sliders {
+        heard: f32,
+    }
+
+    impl Render for Sliders {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let hear = cx.listener(|this, r: &f32, _, cx| {
+                this.heard = *r;
+                cx.notify();
+            });
+            div()
+                .size_full()
+                .child(slider("owned", self.heard).on_change(move |r, window, cx| hear(&r, window, cx)))
+                .child(disabled(div().child(slider("off", 0.)), 0.5))
+        }
+    }
+
+    // The real pointer path, in gpui's headless window: the first slider sits at
+    // the window's origin, 220 by 30, the second under it behind `disabled`.
+    #[gpui::test]
+    fn slider_follows_a_press_and_a_drag(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, point};
+        let (view, cx) = cx.add_window_view(|_, _| Sliders { heard: 0. });
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        let none = Modifiers::default();
+        cx.simulate_mouse_down(at(60., 15.), MouseButton::Left, none);
+        assert_eq!(view.read_with(cx, |v, _| v.heard), 0.25);
+        // Off the strip and past its end: the drag still leads.
+        cx.simulate_mouse_move(at(160., 200.), Some(MouseButton::Left), none);
+        assert_eq!(view.read_with(cx, |v, _| v.heard), 0.75);
+        cx.simulate_mouse_move(at(900., 200.), Some(MouseButton::Left), none);
+        assert_eq!(view.read_with(cx, |v, _| v.heard), 1.);
+        cx.simulate_mouse_up(at(900., 200.), MouseButton::Left, none);
+        // Released: a passing pointer moves nothing, and a disabled slider hears no press.
+        cx.simulate_mouse_move(at(60., 15.), None, none);
+        cx.simulate_mouse_down(at(60., 45.), MouseButton::Left, none);
+        cx.simulate_mouse_up(at(60., 45.), MouseButton::Left, none);
+        assert_eq!(view.read_with(cx, |v, _| v.heard), 1.);
+    }
 
     #[test]
     fn recent_grid_follows_gridview() {

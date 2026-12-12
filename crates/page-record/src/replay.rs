@@ -4,13 +4,13 @@
 
 use crate::session;
 use gpui::{App, AppContext, Entity, Global};
+use unisic_kit::settings;
 use page_edit::open::show_toast;
 use std::{sync::Arc, time::Duration};
 use unisic_record::{
-    Options, Output, Phase, Recorder,
+    Output, Phase, Recorder,
     audio::Audio,
     source::{self, Backend, Target},
-    trim,
 };
 
 /// The lengths both pages offer, in seconds.
@@ -22,10 +22,6 @@ pub struct Replay {
     saving: bool,
     /// The length the running ring was started with; a change applies from its next start.
     ring_seconds: u32,
-    /// Settings: instantReplaySeconds, clipSystemAudio, clipMicrophone, with their defaults.
-    pub seconds: u32,
-    pub system_audio: bool,
-    pub microphone: bool,
 }
 
 impl Replay {
@@ -34,18 +30,24 @@ impl Replay {
     }
 
     /// What a clip saved now would hold: the running ring's length, capped by the setting.
-    pub fn clip_seconds(&self) -> u32 {
-        if self.ring_seconds > 0 { self.seconds.min(self.ring_seconds) } else { self.seconds }
+    pub fn clip_seconds(&self, cx: &App) -> u32 {
+        let seconds = seconds(cx);
+        if self.ring_seconds > 0 { seconds.min(self.ring_seconds) } else { seconds }
     }
 
     /// The running ring is shorter than the length now chosen.
-    pub fn length_pending(&self) -> bool {
-        self.ring_seconds > 0 && self.seconds > self.ring_seconds
+    pub fn length_pending(&self, cx: &App) -> bool {
+        self.ring_seconds > 0 && seconds(cx) > self.ring_seconds
     }
 
     pub fn ring_seconds(&self) -> u32 {
         self.ring_seconds
     }
+}
+
+/// Settings::instantReplaySeconds.
+fn seconds(cx: &App) -> u32 {
+    settings::int(cx, "instantReplaySeconds").clamp(10, 3600) as u32
 }
 
 struct Handle(Entity<Replay>);
@@ -57,7 +59,7 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
     if let Some(handle) = cx.try_global::<Handle>() {
         return handle.0.clone();
     }
-    let replay = cx.new(|_| Replay { recorder: None, starting: false, saving: false, ring_seconds: 0, seconds: 30, system_audio: true, microphone: false });
+    let replay = cx.new(|_| Replay { recorder: None, starting: false, saving: false, ring_seconds: 0 });
     cx.set_global(Handle(replay.clone()));
     replay
 }
@@ -70,11 +72,19 @@ pub fn start(cx: &mut App) {
     if replay.read(cx).active() {
         return;
     }
-    let (seconds, system, microphone) = replay.update(cx, |r, cx| {
+    replay.update(cx, |r, cx| {
         r.starting = true;
         cx.notify();
-        (r.seconds, r.system_audio, r.microphone)
     });
+    // The ring takes the recording settings, with the clips' own sound switches.
+    let mut options = crate::options(cx);
+    options.audio = Audio {
+        system: settings::flag(cx, "clipSystemAudio"),
+        microphone: settings::flag(cx, "clipMicrophone"),
+        mic_source: options.audio.mic_source,
+        ..Audio::default()
+    };
+    let seconds = options.replay_secs;
     cx.spawn(async move |cx| {
         let started = async {
             let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
@@ -82,12 +92,6 @@ pub fn start(cx: &mut App) {
             let scale = monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64;
             let target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale };
             let clips = unisic_capture::default_folder().ok_or("no pictures folder")?;
-            let options = Options {
-                replay_secs: seconds,
-                // shortcut: Settings' includeCursor, off by default; fill it from the settings crate.
-                audio: Audio { system, microphone, ..Audio::default() },
-                ..Options::default()
-            };
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
             Ok::<_, String>(Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps), Output::Replay, clips, options))
         }
@@ -159,13 +163,11 @@ pub fn save(cx: &mut App) {
         let saved = cx
             .background_spawn(async move {
                 // shortcut: no game in the name; GameDetector is not ported.
-                let path = recorder.save_replay("")?;
-                let size = trim::probe(&path).unwrap_or_default();
-                Ok::<_, String>((path, size.width, size.height))
+                recorder.save_replay("")
             })
             .await;
-        if let Ok((path, width, height)) = &saved {
-            session::remember_file(path.clone(), "video", *width, *height, cx).await;
+        if let Ok(path) = &saved {
+            session::remember_file(path.clone(), "video", "replay", cx).await;
         }
         cx.update(|cx| {
             replay.update(cx, |r, cx| {
@@ -173,7 +175,7 @@ pub fn save(cx: &mut App) {
                 cx.notify();
             });
             match saved {
-                Ok((path, ..)) => {
+                Ok(path) => {
                     eprintln!("unisic-gpui: clip saved {}", path.display());
                     show_toast(format!("Saved {}", path.display()), cx)
                 }
@@ -185,10 +187,8 @@ pub fn save(cx: &mut App) {
 }
 
 /// True for a history entry that is a saved clip.
-/// shortcut: told by the name the ring gives its clips; the history has no "origin"
-/// field yet, add one there and a renamed clip stays a clip.
 pub fn is_clip(entry: &unisic_history::Entry) -> bool {
-    entry.kind == "video" && entry.file.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Unisic_Replay_"))
+    entry.category() == "replay"
 }
 
 /// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>]]": the ring records that

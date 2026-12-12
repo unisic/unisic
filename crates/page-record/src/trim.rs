@@ -31,7 +31,7 @@ const DOCK_H: f32 = 146.;
 const TRACK_H: f32 = 64.;
 const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 const SPEED_NAMES: &[&str] = &["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"];
-const HAIRLINE: gpui::Rgba = alpha(ACCENT, 0.10);
+const HAIRLINE: Tint = ACCENT_10;
 
 const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["Space"], "Play or pause"),
@@ -118,8 +118,6 @@ enum Drag {
     Handle { start: bool },
     Playhead,
     Crop { press: f32, pos: f64 },
-    Position,
-    Gain(usize),
 }
 
 struct Saving {
@@ -500,8 +498,8 @@ impl Trim {
                     done.map(|()| trim::probe(&file).unwrap_or_default())
                 })
                 .await;
-            if let Ok(saved) = &done {
-                session::remember_file(output.clone(), kind, saved.width, saved.height, cx).await;
+            if done.is_ok() {
+                session::remember_file(output.clone(), kind, "", cx).await;
             }
             let _ = this.update(cx, |this, cx| {
                 let Some(saving) = this.saving.take() else { return };
@@ -736,7 +734,6 @@ impl Trim {
     fn moved(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (x, y) = (f32::from(at.x), f32::from(at.y));
         let t = self.time_at(x, window);
-        let win_w = f32::from(window.viewport_size().width);
         let Some(drag) = self.drag.clone() else { return };
         match drag {
             Drag::Scrub | Drag::Playhead => self.scrub_to(t),
@@ -771,15 +768,6 @@ impl Trim {
                 let slack = if horizontal { pw - cw as f32 * fit } else { ph - ch as f32 * fit };
                 if slack > 0. {
                     self.edit.crop_pos = (pos + f64::from(((if horizontal { x } else { y }) - press) / slack)).clamp(0., 1.);
-                }
-            }
-            // Both sliders keep 10 px of each end for the thumb.
-            Drag::Position => self.edit.crop_pos = (f64::from((x - (win_w - 20. - 150.) - 10.) / 130.).clamp(0., 1.) * 100.).round() / 100.,
-            Drag::Gain(i) => {
-                let ratio = f64::from((x - (win_w - INSPECTOR_W + 21.) - 10.) / (GAIN_W - 20.)).clamp(0., 1.);
-                if let Some(gain) = self.edit.gains.get_mut(i) {
-                    *gain = (ratio * 2. / 0.05).round() * 0.05;
-                    *gain = (*gain * 100.).round() / 100.;
                 }
             }
         }
@@ -1165,13 +1153,17 @@ impl Trim {
             this.edit.short_side = ix;
             cx.notify();
         }));
-        let slide = |id: gpui::ElementId, ratio: f64, w: f32, drag: fn(usize) -> Drag, i: usize, cx: &mut Context<Self>| {
-            kit::slider(id, ratio as f32).w(px(w)).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| this.press(drag(i), e.position, window, cx)),
-            )
+        // The kit's slider reports its share on a press and on every step of a drag.
+        let slide = |id: gpui::ElementId, ratio: f64, w: f32, set: fn(&mut Edit, usize, f64), i: usize, cx: &mut Context<Self>| {
+            let this = cx.weak_entity();
+            kit::slider(id, ratio as f32).w(px(w)).on_change(move |ratio, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    set(&mut this.edit, i, f64::from(ratio));
+                    cx.notify();
+                });
+            })
         };
-        let position = slide("crop-pos".into(), self.edit.crop_pos, 150., |_| Drag::Position, 0, cx);
+        let position = slide("crop-pos".into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., 0, cx);
         let position = kit::inspector_row("Position", "", position);
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
@@ -1215,7 +1207,19 @@ impl Trim {
                     }
                     cx.notify();
                 }));
-                let slider = slide(("gain", i).into(), gain / 2., GAIN_W, Drag::Gain, i, cx);
+                let slider = slide(
+                    ("gain", i).into(),
+                    gain / 2.,
+                    GAIN_W,
+                    |edit, i, ratio| {
+                        if let Some(gain) = edit.gains.get_mut(i) {
+                            // Steps of 5%.
+                            *gain = ((ratio * 2. / 0.05).round() * 5.).round() / 100.;
+                        }
+                    },
+                    i,
+                    cx,
+                );
                 let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
                 let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { "off".to_string() });
                 let row = div().w_full().flex().items_center().gap(px(8.));

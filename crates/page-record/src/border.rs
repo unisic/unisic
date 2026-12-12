@@ -5,7 +5,7 @@
 use crate::session::{self, Session};
 use gpui::{
     Animation, AnimationExt, AsyncApp, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, Render, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, canvas, div, point, prelude::*, px, rgb, size,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, canvas, div, point, prelude::*, px, size,
 };
 use page_capture::region::{self, Place};
 use std::{cell::Cell, rc::Rc, time::Duration};

@@ -6,9 +6,12 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-settings = { path = "../unisic-settings" }
 # Everything below is in the tree already (zbus and gpui pull it in).
 async-channel = "2"
 dirs = "6"
+# The desktop shortcut stores are told apart from the user's own entries by pattern.
+regex = "1"
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]

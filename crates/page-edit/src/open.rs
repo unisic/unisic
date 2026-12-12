@@ -3,64 +3,28 @@
 //! toast that says why not.
 
 use crate::editor::{self, ops};
-use gpui::{App, ClipboardEntry, FontWeight, Global, PathPromptOptions, div, prelude::*, px, rgb};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
-use unisic_kit::{kit::*, theme::*};
+use gpui::{App, ClipboardEntry, PathPromptOptions, prelude::*};
+use std::path::{Path, PathBuf};
 
-/// The sentence at the bottom of the main window, and which showing of it this is.
-#[derive(Default)]
-pub struct Toast {
-    text: String,
-    serial: u64,
-}
-
-impl Global for Toast {}
-
-const TOAST_TIME: Duration = Duration::from_millis(3200);
-
+/// The sentence at the bottom of the main window: the kit's toast, the one every crate shares.
 pub fn show_toast(text: impl Into<String>, cx: &mut App) {
-    let toast = cx.default_global::<Toast>();
-    (toast.text, toast.serial) = (text.into(), toast.serial + 1);
-    let serial = toast.serial;
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(TOAST_TIME).await;
-        cx.update(|cx| {
-            // A later toast has its own timer.
-            if cx.global::<Toast>().serial == serial {
-                cx.global_mut::<Toast>().text.clear();
-            }
-        });
-    })
-    .detach();
+    unisic_kit::feedback::show_toast(cx, text.into(), false)
 }
 
-/// The toast as the main window's last child; it redraws by observing the `Toast` global.
-pub fn toast(cx: &App) -> Option<impl IntoElement + use<>> {
-    let text = cx.try_global::<Toast>().map(|t| t.text.clone()).filter(|t| !t.is_empty())?;
-    Some(
-        div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
-            div()
-                .min_h(px(46.))
-                .max_w(relative_width())
-                .px(px(22.))
-                .py(px(12.))
-                .flex()
-                .items_center()
-                .rounded(px(23.))
-                .bg(rgb(SURFACE_HI))
-                .border_1()
-                .border_color(DIVIDER)
-                .shadow(drop_shadow(SHADOW, 4., 24.))
-                .child(txt(FONT_M).font_weight(FontWeight::MEDIUM).child(text)),
-        ),
-    )
+/// Where a recording goes (AppContext::openTrimRecording): the trim window, named by the
+/// crate that has it, which sits above this one.
+struct Recordings(fn(PathBuf, &mut App));
+
+impl gpui::Global for Recordings {}
+
+pub fn set_recordings(open: fn(PathBuf, &mut App), cx: &mut App) {
+    cx.set_global(Recordings(open));
 }
 
-fn relative_width() -> gpui::DefiniteLength {
-    gpui::relative(0.9)
+/// A video, or a GIF that moves.
+pub fn is_recording(path: &Path) -> bool {
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    matches!(ext.as_str(), "mp4" | "webm" | "mkv" | "mov") || (ext == "gif" && frames_over_one(path))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -104,6 +68,12 @@ fn refusal_text(path: &Path, why: Refusal) -> String {
 
 /// Opens `path` in the editor as the file it edits, or says why not.
 pub fn open_path(path: PathBuf, cx: &mut App) {
+    if let Some(open) = cx.try_global::<Recordings>().map(|r| r.0)
+        && path.is_file()
+        && is_recording(&path)
+    {
+        return open(path, cx);
+    }
     cx.spawn(async move |cx| {
         let loading = path.clone();
         let loaded = cx.background_spawn(async move { check(&loading).map_err(|why| refusal_text(&loading, why)).and_then(|()| ops::load(&loading).map_err(|_| refusal_text(&loading, Refusal::Type))) }).await;
@@ -120,7 +90,7 @@ pub fn open_dropped(paths: &[PathBuf], cx: &mut App) {
     if paths.is_empty() {
         return show_toast("Nothing to open in that drop", cx);
     }
-    let openable: Vec<&PathBuf> = paths.iter().filter(|p| check(p).is_ok()).collect();
+    let openable: Vec<&PathBuf> = paths.iter().filter(|p| check(p).is_ok() || (p.is_file() && is_recording(p))).collect();
     let Some(&chosen) = openable.first() else {
         let folder = paths.iter().any(|p| p.is_dir());
         return show_toast(if folder { "Unisic opens files, not folders" } else { "Unisic cannot edit this file type" }, cx);

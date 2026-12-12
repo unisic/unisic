@@ -41,6 +41,7 @@ gpui_platform = { version = "0.3.0", features = ["wayland"] }
 unisic-kit = { path = "crates/unisic-kit" }
 unisic-capture = { path = "crates/unisic-capture" }
 unisic-history = { path = "crates/unisic-history" }
+unisic-settings = { path = "crates/unisic-settings" }
 unisic-upload = { path = "crates/unisic-upload" }
 unisic-shell = { path = "crates/unisic-shell" }
 page-capture = { path = "crates/page-capture" }

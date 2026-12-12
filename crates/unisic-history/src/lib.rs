@@ -282,6 +282,19 @@ impl Store {
     }
 }
 
+/// Delete, as the History page and the capture card do it: the entries leave the
+/// default store and their files go to the trash. Returns the ids that went; a starred
+/// entry stays, and a file the trash will not take stays on disk, said on stderr.
+pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
+    let removed = Store::default_location()?.remove(ids)?;
+    for entry in removed.iter().filter(|e| e.file.exists()) {
+        if let Err(e) = trash::delete(&entry.file) {
+            eprintln!("unisic-gpui: {}: not moved to the trash: {e}", entry.file.display());
+        }
+    }
+    Ok(removed.iter().map(Entry::id).collect())
+}
+
 /// Adds a capture just saved at `file` to the default store. A failure is printed on
 /// stderr and never fails the capture, which is on disk already; the entry then comes
 /// back without a thumbnail, for this session only.

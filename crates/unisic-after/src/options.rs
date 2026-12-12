@@ -42,8 +42,12 @@ pub struct Options {
     pub popup_secs: u32,
     /// capturePopupMargin
     pub popup_margin: u32,
-    /// capturePopupStyle: casual or compact.
+    /// capturePopupStyle: casual, compact, small, minimal or thumbnail.
     pub popup_style: String,
+    /// hiddenNotifActions: ids of the card's actions that are switched off, comma separated.
+    pub popup_hidden_actions: String,
+    /// notificationActionOrder: ids of the card's actions, first to last; the rest follow.
+    pub popup_action_order: String,
     /// capture/lastRegion: the screen's name, then x, y, width, height in that
     /// screen's logical pixels.
     pub last_region: Option<(String, [i32; 4])>,
@@ -79,7 +83,9 @@ impl Options {
             "popup_position" => self.popup_position = one_of(&["top-left", "top-right", "bottom-left", "bottom-right"])?,
             "popup_secs" => self.popup_secs = value.parse().map_err(|_| bad())?,
             "popup_margin" => self.popup_margin = value.parse().map_err(|_| bad())?,
-            "popup_style" => self.popup_style = one_of(&["casual", "compact"])?,
+            "popup_style" => self.popup_style = one_of(&["casual", "compact", "small", "minimal", "thumbnail"])?,
+            "popup_hidden_actions" => self.popup_hidden_actions = value.into(),
+            "popup_action_order" => self.popup_action_order = value.into(),
             // "<screen>|x,y,w,h", as the original keeps it.
             "last_region" => {
                 let (screen, rect) = value.split_once('|').ok_or_else(bad)?;
@@ -126,6 +132,8 @@ impl Default for Options {
             popup_secs: 8,
             popup_margin: 8,
             popup_style: "casual".into(),
+            popup_hidden_actions: String::new(),
+            popup_action_order: String::new(),
             last_region: None,
         }
     }

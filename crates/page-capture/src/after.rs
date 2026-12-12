@@ -39,11 +39,19 @@ fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>)
 }
 
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
-fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
     let png = save::encode(image, "png", 100).map_err(|e| format!("Could not copy the capture: {e}"))?.bytes;
     match clipboard::copy_image(png.clone()) {
         Ok(_) => Ok(None),
         Err(_) => Ok(Some(png)),
+    }
+}
+
+/// The other half of `copy_step`, on the UI thread.
+pub(crate) fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
+    if let Some(png) = png {
+        // No backend of ours here (Windows, macOS, X11): the platform clipboard.
+        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));
     }
 }
 
@@ -91,15 +99,15 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
                 cx.default_global::<CaptureOptions>().0.counter += 1;
             }
         }
-        if let Some(png) = png {
-            // No backend of ours here (Windows, macOS, X11): the platform clipboard.
-            cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));
-        }
+        copy_fallback(png, cx);
         if options.upload {
             upload_hook(&capture, cx);
         }
         if options.open_editor {
             open_in_editor_hook(&capture, cx);
+        }
+        if options.popup {
+            crate::card::show(capture, cx.entity(), &options, cx);
         }
     });
     (!problems.is_empty()).then(|| problems.join("; "))

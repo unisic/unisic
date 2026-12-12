@@ -5,6 +5,7 @@ const COMPACT: bool = true;
 const SHOW_EMPTY: bool = false;
 
 pub mod after;
+pub mod card;
 pub mod region;
 pub mod scroll;
 mod selection;
@@ -72,6 +73,20 @@ fn recapture(screen: &str, rect: [i32; 4]) -> Result<Image, String> {
     let monitors = region::freeze().map_err(|e| e.to_string())?;
     let monitor = monitors.iter().find(|m| m.name == screen).ok_or("The screen that region was on is no longer connected")?;
     crop_logical(monitor, rect)
+}
+
+/// Deletes history entries: out of the store, the files to the trash, then out of `history`.
+pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
+    let ids: Vec<_> = entries.iter().map(Entry::id).collect();
+    let gone = cx.background_spawn(async move { unisic_history::delete(&ids) });
+    cx.spawn(async move |cx| match gone.await {
+        Ok(gone) => history.update(cx, |list, cx| {
+            list.retain(|e| !gone.contains(&e.id()));
+            cx.notify();
+        }),
+        Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+    })
+    .detach();
 }
 
 #[derive(Clone, PartialEq)]
@@ -197,6 +212,8 @@ impl CapturePage {
             _ => None,
         };
         self.busy = true;
+        // The last capture's card would be in this one.
+        card::dismiss(cx);
         let owner = window.window_handle().window_id();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {

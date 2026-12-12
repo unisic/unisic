@@ -24,6 +24,28 @@ static void setClickThrough(QQuickWindow *win, bool on)
         win->setFlag(Qt::WindowTransparentForInput, on);
 }
 
+// WDA_EXCLUDEFROMCAPTURE arrived in Windows 10 version 2004, build 19041.
+// Before it SetWindowDisplayAffinity still succeeds but applies WDA_MONITOR,
+// which films the window as a black box, so success alone proves nothing.
+// RtlGetVersion, because GetVersionEx reports 8.1 to an exe whose manifest
+// does not list Windows 10 (same check as AudioCapture_win.cpp).
+static bool excludeFromCaptureSupported()
+{
+    static const bool supported = [] {
+        using GetVersion = LONG(WINAPI *)(OSVERSIONINFOW *);
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const auto get = ntdll ? reinterpret_cast<GetVersion>(
+                                     reinterpret_cast<void *>(GetProcAddress(ntdll, "RtlGetVersion")))
+                               : nullptr;
+        OSVERSIONINFOW info{};
+        info.dwOSVersionInfoSize = sizeof(info);
+        return get && get(&info) == 0
+               && (info.dwMajorVersion > 10
+                   || (info.dwMajorVersion == 10 && info.dwBuildNumber >= 19041));
+    }();
+    return supported;
+}
+
 RecordBorderController::RecordBorderController(QObject *parent) : QObject(parent) {}
 
 void RecordBorderController::setWindow(QQuickWindow *win)
@@ -32,9 +54,11 @@ void RecordBorderController::setWindow(QQuickWindow *win)
     // The frame and its badge are for the user, never for the file: a region
     // frame sits outside the crop anyway, and a full-screen recording's badge
     // would otherwise be in every frame. winId() creates the native window.
-    m_hiddenFromCapture =
-        SetWindowDisplayAffinity(reinterpret_cast<HWND>(win->winId()), WDA_EXCLUDEFROMCAPTURE);
-    if (!m_hiddenFromCapture)
+    // On an older build the frame stays capturable and the full-screen badge
+    // is not shown (m_hiddenFromCapture false).
+    m_hiddenFromCapture = excludeFromCaptureSupported()
+        && SetWindowDisplayAffinity(reinterpret_cast<HWND>(win->winId()), WDA_EXCLUDEFROMCAPTURE);
+    if (excludeFromCaptureSupported() && !m_hiddenFromCapture)
         qWarning("Record frame: cannot leave it out of captures (error %lu)", GetLastError());
 }
 

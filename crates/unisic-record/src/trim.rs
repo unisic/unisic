@@ -366,6 +366,9 @@ pub struct Export {
     pub name: String,
     pub quality_percent: u32,
     pub gif_quality: u32,
+    /// Settings::videoEncoder. Only an explicit "vaapi" or "nvenc" that this ffmpeg has is
+    /// used; "auto" and the rest encode in software, as the original's trim does.
+    pub encoder: String,
 }
 
 impl Export {
@@ -410,7 +413,7 @@ impl Export {
     fn steps(&self, output: &Path, palette: &Path) -> Vec<Vec<String>> {
         let spans = self.spans();
         let (first, last) = (spans[0], spans[spans.len() - 1]);
-        let tail = video_tail(self.size, self.crop, self.short_side);
+        let mut tail = video_tail(self.size, self.crop, self.short_side);
         let reframed = tail != EVEN_CROP;
         let (input, output) = (self.path.to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
         if is_gif(&self.path) {
@@ -444,12 +447,17 @@ impl Export {
         // -ss and -t before -i: ffmpeg seeks to the keyframe before the first cut, so a cut
         // late in a long file does not decode all of it; later spans count from that frame.
         let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-t", &format!("{:.3}", last.1 - first.0), "-i", &input]);
-        // shortcut: software encoders only, the VAAPI and NVENC choice arrives with the settings crate.
+        let vaapi = !webm && self.encoder == "vaapi" && ffmpeg::hw_available("vaapi");
+        if vaapi {
+            args.splice(0..0, strings(&["-vaapi_device", "/dev/dri/renderD128"]));
+            tail.push_str(",format=nv12,hwupload");
+        }
         let codec: Vec<String> = if webm {
             let crf = ffmpeg::crf_from_percent(self.quality_percent).to_string();
             strings(&["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-row-mt", "1"])
         } else {
-            ffmpeg::video_args(false, self.quality_percent).split_off(2)
+            // Past its own filter arguments: the tail above is this export's filter.
+            ffmpeg::video_args(false, self.quality_percent, &self.encoder).split_off(if vaapi { 4 } else { 2 })
         };
         if spans.len() == 1 {
             args.extend(strings(&["-vf", &tail]));

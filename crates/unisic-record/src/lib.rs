@@ -94,6 +94,8 @@ pub struct Options {
     pub audio: audio::Audio,
     /// How much an instant replay keeps, 10 to 3600 s.
     pub replay_secs: u32,
+    /// Settings::videoEncoder: "auto", "software", "nvenc" or "vaapi".
+    pub video_encoder: String,
 }
 
 impl Default for Options {
@@ -116,6 +118,7 @@ impl Default for Options {
             countdown_secs: 0,
             audio: audio::Audio::default(),
             replay_secs: 30,
+            video_encoder: "auto".into(),
         }
     }
 }
@@ -591,7 +594,14 @@ fn run(
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
     let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
     args.extend(sound.inputs.iter().cloned());
-    args.extend(if replay { replay::video_args(options.video_quality_percent) } else { ffmpeg::lossless_args(true) });
+    args.extend(if replay {
+        let hw = replay::hardware_encoder(&options.video_encoder);
+        // Which one runs is the first question when a ring misbehaves.
+        eprintln!("unisic-record: instant replay encodes with {}", if hw.is_empty() { "software" } else { hw });
+        replay::video_args(options.video_quality_percent, hw)
+    } else {
+        ffmpeg::lossless_args(true)
+    });
     if !sound.filters.is_empty() {
         args.extend(["-filter_complex".to_string(), sound.filters.join(";")]);
     }
@@ -770,7 +780,7 @@ fn run(
         ]
     } else {
         let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent));
+        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent, ffmpeg::resolve_encoder(&options.video_encoder, output == Output::WebM)));
         if sound.has_audio() {
             args.extend(strings(&["-map", "0:v:0"]));
             args.extend(audio::final_args(output == Output::WebM, &sound.titles));

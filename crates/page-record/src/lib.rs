@@ -131,6 +131,7 @@ pub fn options(cx: &App) -> Options {
             separate_tracks: flag("separateAudioTracks"),
         },
         replay_secs: int("instantReplaySeconds"),
+        video_encoder: settings::text(cx, "videoEncoder"),
         ..defaults
     }
 }

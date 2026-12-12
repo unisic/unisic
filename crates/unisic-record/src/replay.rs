@@ -15,13 +15,41 @@ pub fn segment_count(seconds: u32) -> usize {
     (seconds.clamp(10, 3600) as usize / 2 + 2).clamp(3, 1802)
 }
 
+/// replayHardwareEncoder: the ring's hardware H.264 encoder, or "" for software. The ring
+/// encodes for as long as it runs, so "auto" takes the first that really encodes here, and
+/// an explicit choice is used only when it encodes too: a broken one would stop the ring.
+pub fn hardware_encoder(choice: &str) -> &'static str {
+    match choice {
+        "nvenc" if ffmpeg::hw_works("nvenc") => "nvenc",
+        "vaapi" if ffmpeg::hw_works("vaapi") => "vaapi",
+        "auto" => ["nvenc", "vaapi", "amf", "qsv"].into_iter().find(|id| ffmpeg::hw_works(id)).unwrap_or(""),
+        _ => "",
+    }
+}
+
 /// The video encoder of the ring: fast H.264, since it runs for hours beside a game.
-/// shortcut: software only; the original's NVENC, VAAPI, AMF and Quick Sync choice comes
-/// with the settings crate's videoEncoder.
-pub(crate) fn video_args(quality_percent: u32) -> Vec<String> {
+/// `hw` as `hardware_encoder` names it. None reorders frames or queues deep (that
+/// deadlocks against -shortest at the start), and each turns a forced keyframe into an
+/// IDR frame, since every segment must decode alone.
+pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
     let crf = ffmpeg::crf_from_percent(quality_percent).to_string();
-    // 4:2:0 needs even sides.
-    let mut args = strings(&["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2"]);
+    let qp = ffmpeg::crf_from_percent(quality_percent).clamp(1, 40).to_string();
+    // 4:2:0 needs even sides. The tags say what the pixels are: BT.601 limited range.
+    let even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+    let tags = "setparams=range=tv:colorspace=smpte170m";
+    let hardware = match hw {
+        "nvenc" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-zerolatency", "1", "-rc", "vbr", "-cq", &crf, "-b:v", "0", "-forced-idr", "1"]))),
+        "amf" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
+        "vaapi" => Some((format!("{even},format=nv12,{tags},hwupload"), strings(&["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", &qp, "-bf", "0", "-async_depth", "1"]))),
+        "qsv" => Some((format!("{even},format=nv12,{tags}"), strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-q:v", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
+        _ => None,
+    };
+    if let Some((filter, codec)) = hardware {
+        let mut args = strings(&["-vf", &filter]);
+        args.extend(codec);
+        return args;
+    }
+    let mut args = strings(&["-vf", even]);
     args.extend(if ffmpeg::has_encoder("libx264") || ffmpeg::encoders().is_empty() {
         // zerolatency: no frame reordering or lookahead, which deadlock against -shortest at the start.
         strings(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", &crf])

@@ -19,6 +19,7 @@ use unisic_kit::{
     combo::combo_box,
     input::text_field,
     kit::{self, Variant},
+    settings,
     theme::*,
 };
 use unisic_record::preview::Player;
@@ -170,7 +171,11 @@ pub struct Trim {
 impl Trim {
     fn new(path: PathBuf, probe: Probe, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let gif = trim::is_gif(&path);
-        let edit = Edit::new(probe.duration);
+        // TrimWindow.qml: the frame and the size start from Settings' clipAspect and clipShortSide.
+        let mut edit = Edit::new(probe.duration);
+        let (aspect, short) = (settings::text(cx, "clipAspect"), settings::int(cx, "clipShortSide"));
+        edit.aspect = ASPECTS.iter().position(|a| a.0 == aspect).unwrap_or(0);
+        edit.short_side = SIZES.iter().position(|s| s.0 as i32 == short).unwrap_or(0);
         let player = Player::new(&path, (probe.width, probe.height), probe.frame_duration, (1280, 720));
         player.seek(0.);
         let focus = cx.focus_handle();
@@ -467,9 +472,9 @@ impl Trim {
             size: (self.probe.width, self.probe.height),
             short_side: SIZES[self.edit.short_side].0,
             name: self.name.trim().to_string(),
-            // shortcut: the original's defaults, until the settings crate carries videoQualityPercent and gifQuality.
-            quality_percent: 50,
-            gif_quality: 2,
+            quality_percent: settings::int(cx, "videoQualityPercent").max(0) as u32,
+            gif_quality: settings::int(cx, "gifQuality").max(0) as u32,
+            encoder: settings::text(cx, "videoEncoder"),
         };
         let output = {
             let mut taken = EXPORTING.lock().unwrap();

@@ -71,6 +71,11 @@
     <binary>unisic</binary>
   </provides>
   <releases>
+    <release version="0.8.11" date="2026-12-12">
+      <description>
+        <p>A picture can be dragged out of the editor into another app, the main window and the editor go full screen with F11, and the screenshot toolbar can open a selection straight into text recognition. Step markers can point, the highlighter can underline text, and Spotlight can blur around its hole. An MP4 recording with a hardware encoder and instant replay on a still screen use far less CPU, and a full-screen recording shows a REC badge where it stays out of the video. Clicking another app's notification no longer opens Unisic, and Fedora test builds update to the release again.</p>
+      </description>
+    </release>
     <release version="0.8.10" date="2026-12-06">
       <description>
         <p>Unisic speaks Simplified Chinese, and every page has the look of the new Capture page, with a search field in the header. The editor gains stickers, a spotlight, cutting out a strip, rotate and resize, background removal on your own computer, auto-redact of sensitive text, two layouts and work on several shapes at once. Instant replay gets its own Clips page and settings: it can start by itself while a game runs, keep up to an hour, encode on the graphics card, and save clips you cut, crop and name in the trim window. Any file or the clipboard can be uploaded, a watched folder uploads new files by itself, S3 storage works as a server, links can be shortened, and a capture can be printed or moved to the trash after its upload. A taken hotkey is shown on Settings, Hotkeys instead of a message at every start, and the portable app starts on Ubuntu without libopengl0. Text recognition reads with PaddleOCR on Linux and the recognizer built into Windows on Windows. On COSMIC, recording works and the selection overlay covers every monitor.</p>

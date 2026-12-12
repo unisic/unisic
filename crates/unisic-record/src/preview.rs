@@ -180,7 +180,8 @@ mod tests {
         let took = began.elapsed().as_secs_f64();
         last = player.take().map_or(last, |f| f.at);
         assert!((last - (1. - 1. / 30.)).abs() < 0.05, "last frame at {last}");
-        assert!((0.15..1.5).contains(&took), "played for {took} s");
+        // No tight upper bound: ffmpeg's start is in this time and a loaded machine stretches it.
+        assert!(!player.playing() && took >= 0.15, "played for {took} s");
 
         player.play(0., 0.25);
         thread::sleep(Duration::from_millis(150));

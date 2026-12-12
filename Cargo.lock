@@ -5075,6 +5075,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-history"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "image",
+ "jiff",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "unisic-kit"
 version = "0.1.0"
 dependencies = [

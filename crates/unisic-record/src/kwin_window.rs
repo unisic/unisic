@@ -19,6 +19,8 @@ struct Reply {
 
 #[zbus::interface(name = "app.unisic.KWinWindowGeometry")]
 impl Reply {
+    // The original's method name, lower case; zbus would export "Report".
+    #[zbus(name = "report")]
     fn report(&self, x: i32, y: i32, w: i32, h: i32, uuid: String, #[zbus(header)] header: zbus::message::Header<'_>) {
         // Any client on the session bus can call this: take only KWin's answer.
         if header.sender().map(|s| s.as_str()) != Some(self.kwin.as_str()) {

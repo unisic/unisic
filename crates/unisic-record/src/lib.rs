@@ -358,6 +358,10 @@ fn run(
 ) -> Result<Option<Finished>, String> {
     // Before the source: a share dialog answered for nothing is worse than an early no.
     ffmpeg::find()?;
+    // Also before the source: a folder that is not there would only show after the whole recording.
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
 
     let mut source = open()?;

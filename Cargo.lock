@@ -5805,7 +5805,7 @@ name = "unisic-log"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "jiff",
+ "jiff 0.2.46",
  "libc",
  "regex",
 ]

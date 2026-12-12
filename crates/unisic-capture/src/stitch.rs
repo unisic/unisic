@@ -498,6 +498,10 @@ pub struct ScrollStitcher {
     /// Largest pinned bands seen in this capture: an overlay pinned to the view stays for all of it.
     pin_top: i32,
     pin_bottom: i32,
+    /// Rows of `prev` near its top or bottom edge that changed in place when it came in:
+    /// a picture that loaded, or a bar that had just pinned itself there. The next frame
+    /// tells which, so they wait for it.
+    pending: Vec<i32>,
     frame_count: i32,
 }
 
@@ -645,6 +649,18 @@ impl ScrollStitcher {
             self.tail = rows_of(&self.prev, h - foot_rows, h);
         }
 
+        // What changed in place at an edge of prev and now scrolled on with the page was
+        // content; what stayed is a bar that appeared mid-capture and belongs in no row.
+        if !self.pending.is_empty() {
+            let prev = self.prev.clone();
+            for y in std::mem::take(&mut self.pending) {
+                let r = self.pos + y;
+                if y >= head_rows && y < h - foot_rows && r >= self.top && r < self.bottom {
+                    self.write_row(r, &prev, y);
+                }
+            }
+        }
+
         let pos = self.pos + s.dy;
         let a_top = pos + head_rows;
         let a_bottom = pos + h - foot_rows;
@@ -681,7 +697,12 @@ impl ScrollStitcher {
         // into the page would stay.
         for &y in &s.stale_rows {
             let r = pos + y;
-            if y >= head_rows && y < h - foot_rows && r >= self.top && r < self.bottom {
+            if y < head_rows || y >= h - foot_rows {
+                continue;
+            }
+            if y < h / 4 || y >= h - h / 4 {
+                self.pending.push(y);
+            } else if r >= self.top && r < self.bottom {
                 self.write_row(r, &frame, y);
             }
         }
@@ -753,6 +774,14 @@ impl ScrollStitcher {
         out.extend_from_slice(&self.head);
         out.extend_from_slice(body);
         out.extend_from_slice(&self.tail);
+        // No later frame said what the last one's edge rows were; content is the usual case.
+        for &y in &self.pending {
+            let r = self.pos + y;
+            if r >= self.top && r < self.bottom {
+                let at = self.head.len() + (r - self.top) as usize * rb;
+                out[at..at + rb].copy_from_slice(&self.prev.as_raw()[y as usize * rb..][..rb]);
+            }
+        }
         Image::from_raw(self.width(), self.height(), out)
     }
 
@@ -976,6 +1005,31 @@ mod tests {
         paste(&mut expect, &copy(&doc, 0, 0, w, body), hdr as i64);
         paste(&mut expect, &copy(&frame(y), 0, vh - ftr, w, ftr), (hdr + body) as i64);
         assert_eq!(s.image(), Some(expect));
+    }
+
+    /// A bar that pins itself to the top only once the page has scrolled past it (the
+    /// file header of a repository page). It covers page rows from then on and must not be
+    /// painted into them.
+    #[test]
+    fn header_that_pins_itself_mid_capture_stays_out() {
+        let (w, vh, hdr) = (350, 260, 36);
+        let doc = document(w, 1200);
+        let frame = |y: u32, pinned: bool| {
+            let mut f = copy(&doc, 0, y, w, vh);
+            if pinned {
+                fill(&mut f, 0, 0, w as i32, hdr as i32, rgb(30, 30, 60));
+                glyphs(&mut f, 15, 22, "Pinned file header", rgb(255, 255, 255));
+            }
+            f
+        };
+        let mut s = ScrollStitcher::new();
+        s.add_frame(frame(0, false));
+        let mut y = 0;
+        for (i, d) in [40, 75, 12, 120, 60, 33].into_iter().enumerate() {
+            y += d;
+            assert_eq!(s.add_frame(frame(y, i >= 2)), R::Stitched, "step {i}");
+        }
+        assert_eq!(s.image(), Some(copy(&doc, 0, 0, w, y + vh)));
     }
 
     /// What a web page pins to the view without a full-width band at the frame edge: a

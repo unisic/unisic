@@ -1,7 +1,7 @@
 // The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
-// shortcut: the Welcome dialog (UWelcome.qml) is not ported; Dialog gets a variant when it is.
+// The Welcome tour's body is in welcome.rs; both share the overlay and its keys.
 
-use gpui::{AnyElement, App, ClipboardItem, MouseButton, div, prelude::*, px, rgb};
+use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px, rgb};
 use unisic_kit::kit::{Variant, button};
 use unisic_kit::theme::*;
 
@@ -10,9 +10,10 @@ use crate::Shell;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
     SystemCheck,
+    Welcome,
 }
 
-// RuntimeTools::required. The QtMultimedia and OCR rows have no counterpart here yet.
+// RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
 const TOOLS: [(&str, &[&str]); 6] = [
     ("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]),
     ("wl-clipboard", &["wl-copy"]),
@@ -33,7 +34,36 @@ fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
         let detail = if missing.is_empty() { "Found.".into() } else { format!("Missing from this install: {}.", missing.join(", ")) };
         (label, missing.is_empty(), detail)
     };
-    TOOLS.into_iter().map(row).collect()
+    let mut rows: Vec<_> = TOOLS.into_iter().map(row).collect();
+    let packs = tessdata();
+    let langs = packs.iter().any(|p| p != "osd" && p != "equ");
+    rows.push((
+        "OCR language pack",
+        langs,
+        if langs { "Found - text recognition (OCR) is ready." } else { "Missing. OCR is built in but no Tesseract language pack is installed. Install one, e.g. \"tesseract-langpack-eng\"." }.into(),
+    ));
+    if langs {
+        let osd = packs.iter().any(|p| p == "osd");
+        rows.push((
+            "OCR auto-language (osd)",
+            osd,
+            if osd { "Found - OCR detects the script of each capture automatically." } else { "Missing from this install. The Tesseract \"osd\" pack is required for OCR script detection." }.into(),
+        ));
+    }
+    rows
+}
+
+/// Installed Tesseract packs by name.
+// shortcut: looks in the usual tessdata folders instead of asking Tesseract, which is
+// not linked here; ask the OCR engine once it is ported.
+fn tessdata() -> Vec<String> {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("TESSDATA_PREFIX").into_iter().map(Into::into).collect();
+    dirs.extend(["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/local/share/tessdata"].map(Into::into));
+    if let Ok(versions) = std::fs::read_dir("/usr/share/tesseract-ocr") {
+        dirs.extend(versions.flatten().map(|v| v.path().join("tessdata")));
+    }
+    let files = dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten());
+    files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".traineddata")?.to_owned())).collect()
 }
 
 /// Plain English keys on purpose: it is pasted into bug reports.
@@ -59,19 +89,66 @@ pub fn show(dialog: Dialog, cx: &mut App) {
 
 fn set(dialog: Option<Dialog>, cx: &mut App) {
     if cx.has_global::<Shell>() {
-        cx.global_mut::<Shell>().dialog = dialog;
+        let shell = cx.global_mut::<Shell>();
+        shell.dialog = dialog;
+        shell.step = 0;
         cx.refresh_windows();
     }
 }
 
-/// UNISIC_GPUI_DIALOG=system-check opens it at startup, for a look without a click.
-pub(crate) fn from_env() -> Option<Dialog> {
-    (std::env::var("UNISIC_GPUI_DIALOG").ok()? == "system-check").then_some(Dialog::SystemCheck)
+/// UNISIC_GPUI_DIALOG=system-check or welcome[:<step>] opens it at startup, for a
+/// look without a click.
+pub(crate) fn from_env() -> (Option<Dialog>, usize) {
+    let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
+    match spec.split_once(':').unwrap_or((&spec, "0")) {
+        ("system-check", _) => (Some(Dialog::SystemCheck), 0),
+        ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
+        _ => (None, 0),
+    }
 }
 
-/// The open dialog with its scrim, to lay over the whole window as the last child.
-pub fn overlay(cx: &App) -> Option<AnyElement> {
-    let Dialog::SystemCheck = cx.try_global::<Shell>()?.dialog?;
+fn key(dialog: Dialog, e: &KeyDownEvent, cx: &mut App) {
+    // A listening recorder owns every key, Escape included.
+    if cx.global::<Shell>().hotkeys.recording.is_some() {
+        return;
+    }
+    match (dialog, e.keystroke.key.as_str()) {
+        (_, "escape") => set(None, cx),
+        (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
+        (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
+        _ => return,
+    }
+    cx.stop_propagation();
+}
+
+/// The open dialog, to lay over the whole window as the last child.
+pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let shell = cx.try_global::<Shell>()?;
+    let dialog = shell.dialog?;
+    let focus = shell.dialog_focus.clone();
+    // Modal: keys go to the dialog, except while a shortcut recorder inside it listens.
+    if shell.hotkeys.recording.is_none() && !focus.contains_focused(window, cx) {
+        window.focus(&focus, cx);
+    }
+    let shell = cx.global::<Shell>();
+    let body = match dialog {
+        Dialog::SystemCheck => system_check(),
+        Dialog::Welcome => crate::welcome::body(shell).into_any_element(),
+    };
+    Some(
+        div()
+            .id("dialog")
+            .track_focus(&focus)
+            .on_key_down(move |e, _, cx| key(dialog, e, cx))
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(body)
+            .into_any_element(),
+    )
+}
+
+fn system_check() -> AnyElement {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let rows = report(&path).into_iter().map(|(label, ok, detail)| {
         div()
@@ -136,22 +213,16 @@ pub fn overlay(cx: &App) -> Option<AnyElement> {
                 }))
                 .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| set(None, cx))),
         );
-    // shortcut: closes on a press outside or "Got it", not on Escape; the dialog takes
-    // no focus. Give it a focus handle when the kit grows a shared modal.
-    Some(
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(SPACING_XL))
-            .bg(MODAL_SCRIM)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| set(None, cx))
-            .child(card)
-            .into_any_element(),
-    )
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(SPACING_XL))
+        .bg(MODAL_SCRIM)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| set(None, cx))
+        .child(card)
+        .into_any_element()
 }
 
 #[cfg(test)]

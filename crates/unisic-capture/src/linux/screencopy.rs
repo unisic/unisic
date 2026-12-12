@@ -150,6 +150,10 @@ struct State {
 /// Hands the compositor a buffer for frame `n` to copy into.
 fn copy(state: &mut State, frame: &ZwlrScreencopyFrameV1, n: usize, qh: &QueueHandle<State>) {
     let shot = &mut state.shots[n];
+    // A second copy on one frame is a protocol error that kills the connection.
+    if shot.file.is_some() || shot.done.is_some() {
+        return;
+    }
     let Some((format, width, height, stride)) = shot.buffer else {
         let offered = shot.other_format.map_or("none".into(), |f| format!("{f:?}"));
         shot.done = Some(Err(format!("no 8-bit RGB shm buffer offered (got {offered})")));

@@ -6,8 +6,8 @@ the product; this is a port in progress that copies its interface 1:1 and is rep
 its subsystems one at a time.
 
 **State today:** all seven pages are drawn, and screenshots work (full screen, active
-window, region) with a capture history. Everything else on the pages is a faithful
-skeleton: the controls are there and respond, but recording, the editor, uploads, global
+window, region with annotation tools, scrolling capture on KDE) with a capture history.
+Everything else on the pages is a faithful skeleton: the controls are there and respond, but recording, the editor, uploads, global
 hotkeys and persisted settings are not behind them yet. Do not use it in place of Unisic.
 
 ## Build and run
@@ -18,7 +18,10 @@ cargo run                       # the window
 cargo test --workspace
 ```
 
-Needs a Rust toolchain with edition 2024. No system libraries beyond what GPUI itself
+Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
+[unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
+`Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
+`Cargo.toml`; cargo fetches it. No system libraries beyond what GPUI itself
 links (Wayland/X11, Vulkan, fontconfig); in particular no Qt, PipeWire, Tesseract or
 ffmpeg.
 
@@ -26,9 +29,10 @@ ffmpeg.
 unisic-gpui --fullscreen --output shot.png
 unisic-gpui --window     --output shot.png
 unisic-gpui --region     --output shot.png
+unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
 ```
 
-Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region).
+Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
 
 Captures from the tiles go to `~/Pictures/Unisic-gpui`, the history to
 `~/.local/share/app.unisic.UnisicGpui/` (`history.json` + `thumbs/`). Both are separate
@@ -39,7 +43,9 @@ from the real Unisic's folders on purpose, so the two can live side by side.
 ```
 src/                    the shell: window chrome, navigation rail, header, CLI
 crates/unisic-kit       theme tokens and the shared controls (the QML kit's counterpart)
-crates/unisic-capture   screenshots, no gpui dependency
+crates/unisic-capture   screenshots and the scrolling-capture stitcher, no gpui dependency
+crates/unisic-annotate  annotation model, undo/redo and rasterizer (tiny-skia), no gpui
+                        dependency; the same rasterizer draws the preview and the file
 crates/unisic-history   history list + thumbnails, no gpui dependency
 crates/page-*           one crate per page: capture, record, clips, edit, history,
                         servers, settings
@@ -51,17 +57,19 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 
 | Area | C++ / Qt Quick | This port |
 |---|---|---|
-| Language, UI | C++20, Qt 6, QML | Rust, GPUI (GPU-rendered, no QML, no scripting layer) |
+| Language, UI | C++20, Qt 6, QML | Rust, GPUI from our own fork (GPU-rendered, no QML, no scripting layer) |
 | Build | CMake, about 20 system `-devel` packages | `cargo build`, crates only |
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
 | X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
-| Region overlay | layer-shell, annotate before the shot | layer-shell, select only: no annotation tools, no magnifier, no window snapping |
+| Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
+| Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
+| Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |
 | Settings | persisted, export/import | controls drawn, nothing persisted |
-| Recording, GIF, clips, scrolling capture | yes | pages only |
+| Recording, GIF, clips | yes | pages only |
 | Editor, OCR, QR, background removal | yes | page only |
 | Uploads, link shortener | yes | page only |
 | Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
@@ -89,9 +97,13 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 ## Where it is worse
 
 - **It does a fraction of the job.** See the table: of the capture, annotate, share and
-  record workflow, only "capture and save" exists.
+  record workflow, only "capture, annotate on the overlay and save" exists.
+- **It depends on a fork of GPUI.** One commit on top of 0.3.0 today, but it is ours to
+  rebase whenever GPUI moves.
 - **Barely tested in use.** Verified on one machine, KDE Plasma on Wayland, mostly by
-  checking image sizes. Dragging a region with the mouse, the portal path after the
+  checking image sizes and screenshots of a scripted overlay. Real pointer input on the
+  overlay (drawing, toolbar clicks, hover tips, the pressed-button animation), scrolling
+  capture in a real application, text input through an input method, the portal path after the
   last refactor, GNOME, wlroots, niri, X11, Windows, fractional and mixed scales are
   all unverified. The C++ app has years of bug reports behind each of those.
 - **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
@@ -105,7 +117,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 - **Known defects:** the slider does not follow a drag, Backspace deletes by `char`
   rather than by grapheme, the Settings search field is static, the Window tile
   captures the app's own window, a single monitor cannot be captured through the portal
-  or GNOME, a CLI capture shows in a running app only after a restart.
+  or GNOME, emoji in overlay text draw blank, scrolling capture loses track above roughly
+  3000 px/s and can keep a bar that pins itself in the very last frame, a control
+  disabled from outside still shrinks when pressed, a CLI capture shows in a running app only after a restart.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
 
@@ -115,7 +129,12 @@ Environment variables for driving the app without input, used to verify changes:
 `UNISIC_GPUI_PAGE`, `UNISIC_GPUI_PANE`, `UNISIC_GPUI_OPEN`, `UNISIC_GPUI_FOCUS`,
 `UNISIC_GPUI_TYPE` (start on a page, pane, open flyout, focused field, typed text),
 `UNISIC_GPUI_REGION="x,y,w,h[@screen]"` and `UNISIC_GPUI_REGION_CANCEL=<ms>` (confirm or
-cancel a region with no pointer), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+cancel a region with no pointer), `UNISIC_GPUI_REGION_FAKE="WxH,ms"` (the overlay in an
+ordinary window over a generated picture), `UNISIC_GPUI_REGION_DRAW` (scripted marks:
+`tool [#rrggbb] [width] x,y x,y; ...`), `UNISIC_GPUI_REGION_PLAIN` (save without the
+marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scrolling
+test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
+capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders).
 
 ## License

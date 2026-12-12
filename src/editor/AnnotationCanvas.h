@@ -352,6 +352,7 @@ public:
     // baseKey: m_base.cacheKey() of the image that was OCR'd; boxes of a base a
     // transform has since replaced are dropped (0 = the current base).
     void setGlyphBoxes(const QVector<OcrWord> &words, qint64 baseKey = 0);
+    bool glyphBoxesReady() const { return m_glyphBoxesReady; }
     Q_INVOKABLE void nudgeSelection(qreal dx, qreal dy);
     Q_INVOKABLE void selectAll();
     // Preset the selection (image px, clamped to the image) — the overlay's

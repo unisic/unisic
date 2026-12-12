@@ -5198,6 +5198,7 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Open editor"); onClicked: App.devTestEditor() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor zoom"); onClicked: App.devTestEditorZoom() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor layouts"); onClicked: App.devTestEditorLayouts() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Editor full screen"); onClicked: App.devTestEditorFullScreen() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Editor chrome"); onClicked: App.devTestEditorChrome() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape groups"); onClicked: App.devTestShapeGroups() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape menu"); onClicked: App.devTestShapeMenu() }
@@ -5301,6 +5302,9 @@ Item {
                         UButton { compact: true; variant: "tonal"; text: qsTr("Shape edit"); onClicked: App.devTestShapeEdit() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Magnifier"); onClicked: App.devTestMagnify() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Spotlight"); onClicked: App.devTestSpotlight() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Step pointer"); onClicked: App.devTestStepPointer() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Underline highlight"); onClicked: App.devTestUnderline() }
+                        UButton { compact: true; variant: "tonal"; text: qsTr("Read text from overlay"); onClicked: App.devTestReadText() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Rotate and resize"); onClicked: App.devTestImageTransform() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Cut out a strip"); onClicked: App.devTestCutOut() }
                         UButton { compact: true; variant: "tonal"; text: qsTr("Stickers"); onClicked: App.devTestStickers() }

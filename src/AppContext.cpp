@@ -1622,32 +1622,35 @@ void AppContext::captureRegionWithTool(int initialTool)
         m_overlay->pickAnnotatedImage([this, inhibited](const QImage &img) {
             m_captureInFlight = false;
             endCaptureIsolation();
-            if (!img.isNull() && m_overlay->takeReadTextRequested()) {
-                // Read text (#159): the shot goes to the editor's text pick
-                // only, so none of the after-capture actions run.
-                m_nextCaptureTask = {};
-                clearCliCapture(tr("Capture canceled"));
-                openEditor(img, {}, 0, true);
-            } else if (!img.isNull()) {
-                // Persist the rect for re-capture BEFORE finishCapture so a
-                // task preset that uploads/deletes still leaves the region.
-                const QRect r = m_overlay->lastRegionLogical();
-                if (!r.isEmpty())
-                    m_settings->setLastCaptureRegion(
-                        QStringLiteral("%1|%2,%3,%4,%5")
-                            .arg(m_overlay->lastRegionScreen())
-                            .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
-                finishCapture(img, inhibited, m_overlay->takeCopyRequested());
-            }
-            else
-            {
-                m_nextCaptureTask = {};
-                clearCliCapture(tr("Capture canceled"));
-            }
+            deliverOverlayShot(img, inhibited);
         }, initialTool == AnnotationCanvas::Measure ? OverlayController::Purpose::Measure
                                                   : OverlayController::Purpose::Shot,
            initialTool);
     });
+}
+
+void AppContext::deliverOverlayShot(const QImage &img, bool inhibited)
+{
+    if (!img.isNull() && m_overlay->takeReadTextRequested()) {
+        // Read text (#159): the shot goes to the editor's text pick
+        // only, so none of the after-capture actions run.
+        m_nextCaptureTask = {};
+        clearCliCapture(tr("Capture canceled"));
+        openEditor(img, {}, 0, true);
+    } else if (!img.isNull()) {
+        // Persist the rect for re-capture BEFORE finishCapture so a
+        // task preset that uploads/deletes still leaves the region.
+        const QRect r = m_overlay->lastRegionLogical();
+        if (!r.isEmpty())
+            m_settings->setLastCaptureRegion(
+                QStringLiteral("%1|%2,%3,%4,%5")
+                    .arg(m_overlay->lastRegionScreen())
+                    .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
+        finishCapture(img, inhibited, m_overlay->takeCopyRequested());
+    } else {
+        m_nextCaptureTask = {};
+        clearCliCapture(tr("Capture canceled"));
+    }
 }
 
 void AppContext::captureScreenUnderCursor()

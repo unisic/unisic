@@ -19,14 +19,14 @@
         <translation>无法将 %1 移到回收站，文件仍在磁盘上</translation>
     </message>
     <message>
-        <location line="+3818"/>
+        <location line="+3821"/>
         <location line="+2063"/>
         <location line="+20"/>
         <source>Copied to clipboard</source>
         <translation>已复制到剪贴板</translation>
     </message>
     <message>
-        <location line="-5345"/>
+        <location line="-5348"/>
         <location line="+25"/>
         <source>Nothing to recognize</source>
         <translation>没有可识别的内容</translation>
@@ -82,14 +82,14 @@
         <translation>Dev: 形状编辑：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="+5994"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="+834"/>
-        <location line="+3736"/>
+        <location filename="../src/AppContext.cpp" line="+5997"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="+1038"/>
+        <location line="+3816"/>
         <source>Quit</source>
         <translation>退出</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-3724"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-3804"/>
         <source>Dev: language: %1</source>
         <translation>Dev: 语言：%1</translation>
     </message>
@@ -109,12 +109,12 @@
         <translation>Dev: 已播放截图音效 “%1”</translation>
     </message>
     <message>
-        <location line="-1021"/>
+        <location line="-1225"/>
         <source>Dev: capture on release: %1</source>
         <translation>Dev: 释放时截图：%1</translation>
     </message>
     <message>
-        <location filename="../src/AppContext.cpp" line="-7015"/>
+        <location filename="../src/AppContext.cpp" line="-7018"/>
         <source>Opened a terminal to install the update.</source>
         <translation>已打开终端以安装更新。</translation>
     </message>
@@ -129,7 +129,7 @@
         <translation>读取按键需要访问输入设备。运行 “%1”，然后注销并重新登录。</translation>
     </message>
     <message>
-        <location line="+353"/>
+        <location line="+356"/>
         <location line="+2"/>
         <location line="+94"/>
         <location line="+2"/>
@@ -170,7 +170,7 @@
         <translation>录制单个窗口需要窗口选择器，而此桌面不提供该功能，请改为录制屏幕或区域。</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="+1237"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="+1441"/>
         <source>no screen</source>
         <translation>无屏幕</translation>
     </message>
@@ -205,7 +205,7 @@
         <translation>已找到，OCR 会自动识别每张截图的文字体系。</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-2581"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-2785"/>
         <source>Dev: custom theme: %1</source>
         <translation>Dev: 自定义主题：%1</translation>
     </message>
@@ -215,7 +215,7 @@
         <translation>Dev: 诊断信息已复制（%1 个字符）</translation>
     </message>
     <message>
-        <location line="+1811"/>
+        <location line="+2015"/>
         <source>Dev: OCR auto language: %1 (installed: %2; %3; map: %4)</source>
         <translation>Dev: OCR 自动语言：%1（已安装：%2；%3；映射：%4）</translation>
     </message>
@@ -265,7 +265,7 @@
         <translation>Dev: 卡片当前已静音（全屏 / 勿扰模式抑制生效中）</translation>
     </message>
     <message>
-        <location line="+1652"/>
+        <location line="+1721"/>
         <source>Dev: added a test history entry</source>
         <translation>Dev: 已添加一条测试历史记录</translation>
     </message>
@@ -276,7 +276,7 @@
     </message>
     <message>
         <location line="+11"/>
-        <location line="+268"/>
+        <location line="+279"/>
         <source>Dev: couldn&apos;t save the test image</source>
         <translation>Dev: 无法保存测试图片</translation>
     </message>
@@ -462,7 +462,7 @@
         <translation>已上传，链接已复制</translation>
     </message>
     <message>
-        <location line="-4067"/>
+        <location line="-4070"/>
         <source>Unisic %1 is available - updating automatically</source>
         <translation>Unisic %1 已发布，正在自动更新</translation>
     </message>
@@ -518,7 +518,7 @@
         <location line="+166"/>
         <location line="+40"/>
         <location line="+94"/>
-        <location line="+57"/>
+        <location line="+60"/>
         <location line="+89"/>
         <location line="+77"/>
         <location filename="../src/main.cpp" line="+358"/>
@@ -527,11 +527,11 @@
         <translation>已有一个截图正在进行</translation>
     </message>
     <message>
-        <location line="-296"/>
+        <location line="-299"/>
         <location line="+31"/>
-        <location line="+52"/>
-        <location line="+16"/>
-        <location line="+2421"/>
+        <location line="+61"/>
+        <location line="+14"/>
+        <location line="+2417"/>
         <source>Capture canceled</source>
         <translation>截图已取消</translation>
     </message>
@@ -562,7 +562,7 @@
         <translation>将在 %1 秒后开始录制…</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-5949"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-6233"/>
         <source>Dev: clipboard paste: %1</source>
         <translation>Dev: 剪贴板粘贴：%1</translation>
     </message>
@@ -728,7 +728,22 @@
         <translation>Dev: 放大镜：%1</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+105"/>
+        <source>Dev: step pointer: %1</source>
+        <translation>Dev: 步骤指针：%1</translation>
+    </message>
+    <message>
+        <location line="+81"/>
+        <source>Dev: underline: %1</source>
+        <translation>Dev: 下划线：%1</translation>
+    </message>
+    <message>
+        <location line="+53"/>
+        <source>Dev: read text: %1</source>
+        <translation>Dev: 读取文本：%1</translation>
+    </message>
+    <message>
+        <location line="+7"/>
         <source>Dev: spotlight: %1</source>
         <translation>Dev: 聚光灯：%1</translation>
     </message>
@@ -799,7 +814,12 @@
         <translation>Dev: 游戏图片：%1</translation>
     </message>
     <message>
-        <location line="+498"/>
+        <location line="+352"/>
+        <source>Dev: editor full screen: %1</source>
+        <translation>Dev: 编辑器全屏：%1</translation>
+    </message>
+    <message>
+        <location line="+215"/>
         <source>Dev: editor layouts %1</source>
         <translation>Dev: 编辑器布局：%1</translation>
     </message>
@@ -839,9 +859,9 @@
         <translation>Dev: 截图页面布局：%1</translation>
     </message>
     <message>
-        <location line="+116"/>
+        <location line="+127"/>
         <source>Dev: editor drag payload: %1</source>
-        <translation>Dev：编辑器拖拽内容：%1</translation>
+        <translation>Dev: 编辑器拖拽内容：%1</translation>
     </message>
     <message>
         <location line="+40"/>
@@ -889,7 +909,7 @@
         <translation>Dev: 原生快捷键：%1</translation>
     </message>
     <message>
-        <location line="+1477"/>
+        <location line="+1490"/>
         <source>Dev: scrolling hand-off: %1</source>
         <translation>Dev: 滚动交接：%1</translation>
     </message>
@@ -924,7 +944,7 @@
         <translation>主窗口可见</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-5331"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-5424"/>
         <source>Dev: OCR highlight + redact: FAIL (%1)</source>
         <translation>Dev: OCR 高亮与涂黑：失败（%1）</translation>
     </message>
@@ -1061,7 +1081,7 @@
         <translation>Dev: 编辑器缩放 %1</translation>
     </message>
     <message>
-        <location line="+1235"/>
+        <location line="+1304"/>
         <source>Dev: leave filename field %1</source>
         <translation>Dev: 离开文件名字段 %1</translation>
     </message>
@@ -1076,7 +1096,7 @@
         <translation>Dev: 通知拖动载荷：%1</translation>
     </message>
     <message>
-        <location line="+53"/>
+        <location line="+64"/>
         <source>Dev: copy last capture: %1</source>
         <translation>Dev: 复制上次截图：%1</translation>
     </message>
@@ -1122,7 +1142,7 @@
         <translation>无法保存到 %1</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="-4881"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-5165"/>
         <source>Dev: hide while capturing: %1</source>
         <translation>Dev: 截图时隐藏：%1</translation>
     </message>
@@ -1249,7 +1269,7 @@
         <translation>无法编码截图</translation>
     </message>
     <message>
-        <location line="-4002"/>
+        <location line="-4005"/>
         <source>It installs itself in the background. Click to open Unisic.</source>
         <translation>更新会在后台自动安装。点击打开 Unisic。</translation>
     </message>
@@ -1300,7 +1320,7 @@
         <translation>选区太小，无法进行滚动截图</translation>
     </message>
     <message>
-        <location line="+425"/>
+        <location line="+428"/>
         <source>No window to record. Click the window first, then start the recording.</source>
         <translation>没有可录制的窗口。请先点击该窗口，再开始录制。</translation>
     </message>
@@ -1446,7 +1466,7 @@
         <translation>Dev: 音频剪辑编辑：%1</translation>
     </message>
     <message>
-        <location line="+1111"/>
+        <location line="+1315"/>
         <source>Dev: installer update: checking…</source>
         <translation>Dev: 安装器更新：正在检查…</translation>
     </message>
@@ -1461,7 +1481,7 @@
         <translation>Dev: 安装器更新：失败（%1）</translation>
     </message>
     <message>
-        <location line="+2247"/>
+        <location line="+2327"/>
         <source>memory only</source>
         <translation>仅在内存中</translation>
     </message>
@@ -1867,7 +1887,7 @@
         <translation>已从 %1 移除 Unisic 快捷键</translation>
     </message>
     <message>
-        <location filename="../src/diag/SmokeTests.cpp" line="+1540"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="+1553"/>
         <source>Dev: desktop shortcuts: %1</source>
         <translation>Dev: 桌面快捷键：%1</translation>
     </message>
@@ -1966,7 +1986,7 @@
     </message>
     <message>
         <location line="+279"/>
-        <location filename="../src/diag/SmokeTests.cpp" line="-1569"/>
+        <location filename="../src/diag/SmokeTests.cpp" line="-1582"/>
         <source>Capture monitor</source>
         <translation>截取显示器</translation>
     </message>
@@ -2129,25 +2149,25 @@
     </message>
     <message>
         <location line="+17"/>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="+31"/>
-        <location line="+50"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="+37"/>
+        <location line="+61"/>
         <source>Could not disable autostart: cannot remove %1</source>
         <translation>无法禁用开机启动：无法删除 %1</translation>
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="-52"/>
-        <location line="+57"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="-63"/>
+        <location line="+68"/>
         <source>Could not enable autostart: cannot write %1</source>
         <translation>无法启用开机启动：无法写入 %1</translation>
     </message>
     <message>
-        <location filename="../src/platform/DesktopShell_win.cpp" line="-163"/>
+        <location filename="../src/platform/DesktopShell_win.cpp" line="-180"/>
         <source>%1 changed while it was being archived</source>
         <translation>%1 在归档过程中发生了变化</translation>
     </message>
     <message>
-        <location line="+103"/>
+        <location line="+109"/>
         <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
         <translation>登录时启动已在任务管理器中关闭。请在那里的启动应用中重新启用 Unisic。</translation>
     </message>
@@ -3399,7 +3419,7 @@
 <context>
     <name>EditorSession</name>
     <message>
-        <location filename="../src/editor/EditorSession.cpp" line="+165"/>
+        <location filename="../src/editor/EditorSession.cpp" line="+187"/>
         <source>Saved (overwrote %1)</source>
         <translation>已保存（覆盖了 %1）</translation>
     </message>
@@ -3413,7 +3433,7 @@
         <translation>保存失败</translation>
     </message>
     <message>
-        <location line="-192"/>
+        <location line="-212"/>
         <source>Removing the background…</source>
         <translation>正在移除背景…</translation>
     </message>
@@ -3428,7 +3448,7 @@
         <translation>背景已移除</translation>
     </message>
     <message>
-        <location line="+87"/>
+        <location line="+107"/>
         <source>Saved as %1</source>
         <translation>已另存为 %1</translation>
     </message>
@@ -3590,12 +3610,12 @@
     </message>
     <message>
         <location line="+2"/>
-        <location line="+337"/>
+        <location line="+350"/>
         <source>Image</source>
         <translation>图片</translation>
     </message>
     <message>
-        <location line="-337"/>
+        <location line="-350"/>
         <source>Selected shape</source>
         <translation>所选形状</translation>
     </message>
@@ -3620,7 +3640,7 @@
         <translation>在图片下方选择工具</translation>
     </message>
     <message>
-        <location line="+209"/>
+        <location line="+222"/>
         <source>Overwrite file?</source>
         <translation>覆盖文件？</translation>
     </message>
@@ -3963,7 +3983,7 @@
         <translation>更多保存选项</translation>
     </message>
     <message>
-        <location line="-1525"/>
+        <location line="-1538"/>
         <source>Save as PNG</source>
         <translation>保存为 PNG</translation>
     </message>
@@ -3986,7 +4006,7 @@
         <translation>保存为 WebP</translation>
     </message>
     <message>
-        <location line="+1534"/>
+        <location line="+1547"/>
         <source>Uploading…</source>
         <translation>正在上传…</translation>
     </message>
@@ -4010,12 +4030,12 @@
         <translation>选择文本…</translation>
     </message>
     <message>
-        <location line="-1568"/>
+        <location line="-1581"/>
         <source>Save as…</source>
         <translation>保存为…</translation>
     </message>
     <message>
-        <location line="+2616"/>
+        <location line="+2629"/>
         <source>Zoom out (Ctrl+-)</source>
         <translation>缩小（Ctrl+-）</translation>
     </message>
@@ -4044,7 +4064,7 @@
         <translation>放大（Ctrl++）</translation>
     </message>
     <message>
-        <location line="-2647"/>
+        <location line="-2660"/>
         <source>Save as GIF</source>
         <translation>保存为 GIF</translation>
     </message>
@@ -4055,7 +4075,7 @@
     </message>
     <message>
         <location line="-44"/>
-        <location line="+1345"/>
+        <location line="+1358"/>
         <source>Recognizing…</source>
         <translation>正在识别…</translation>
     </message>
@@ -4283,7 +4303,7 @@
     </message>
     <message>
         <location line="+112"/>
-        <location line="+1004"/>
+        <location line="+1008"/>
         <location line="+51"/>
         <location line="+42"/>
         <location line="+158"/>
@@ -4291,7 +4311,7 @@
         <translation>无法启动 ffmpeg。是否已安装？</translation>
     </message>
     <message>
-        <location line="-1238"/>
+        <location line="-1242"/>
         <source>Recording encoder crashed</source>
         <translation>录制编码器崩溃了</translation>
     </message>
@@ -4311,7 +4331,7 @@
         <translation>pw-record 无法捕获所选应用的音频</translation>
     </message>
     <message>
-        <location line="+210"/>
+        <location line="+214"/>
         <source>Recording encoder is not running</source>
         <translation>录制编码器未运行</translation>
     </message>
@@ -5617,13 +5637,13 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+220"/>
-        <location line="+115"/>
+        <location line="+118"/>
         <source>No image to recognize</source>
         <translation>没有可识别的图像</translation>
     </message>
     <message>
         <location line="-73"/>
-        <location line="+138"/>
+        <location line="+141"/>
         <source>OCR language data for &quot;%1&quot; not found. Install the Tesseract language packs</source>
         <translation>未找到“%1”的 OCR 语言数据。请安装 Tesseract 语言包</translation>
     </message>
@@ -6093,9 +6113,14 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <location filename="../src/capture/ScrollCaptureController.cpp" line="+285"/>
         <location line="+36"/>
-        <location line="+15"/>
+        <location line="+19"/>
         <source>Scrolling capture failed: %1</source>
         <translation>滚动截图失败：%1</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>could not start the screen stream</source>
+        <translation>无法启动屏幕流</translation>
     </message>
 </context>
 <context>
@@ -6304,12 +6329,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+170"/>
-        <location line="+3932"/>
+        <location line="+3936"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location line="-3930"/>
+        <location line="-3934"/>
         <source>Language of the Unisic interface.</source>
         <translation>Unisic 界面的语言。</translation>
     </message>
@@ -6430,12 +6455,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="-1934"/>
-        <location line="+3513"/>
+        <location line="+3514"/>
         <source>Capture delay</source>
         <translation>截图延迟</translation>
     </message>
     <message>
-        <location line="-3511"/>
+        <location line="-3512"/>
         <source>Waits this long before taking the capture.</source>
         <translation>截图前等待这么长时间。</translation>
     </message>
@@ -6456,12 +6481,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+2221"/>
-        <location line="+1261"/>
+        <location line="+1262"/>
         <source>Capture sound</source>
         <translation>截图音效</translation>
     </message>
     <message>
-        <location line="-1259"/>
+        <location line="-1260"/>
         <source>Plays a short sound when a screenshot is taken.</source>
         <translation>截图时播放一段短音效。</translation>
     </message>
@@ -6761,12 +6786,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location line="+77"/>
-        <location line="+1208"/>
+        <location line="+1209"/>
         <source>Recording sound</source>
         <translation>录制提示音</translation>
     </message>
     <message>
-        <location line="-1206"/>
+        <location line="-1207"/>
         <source>Plays a short sound when a recording or GIF is finished.</source>
         <translation>录制或 GIF 完成时播放一段短提示音。</translation>
     </message>
@@ -7127,7 +7152,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location line="-493"/>
-        <location line="+587"/>
+        <location line="+588"/>
         <source>Measure</source>
         <translation>测量</translation>
     </message>
@@ -7147,7 +7172,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>放大镜</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+8"/>
         <source>Eyedropper</source>
         <translation>取色器</translation>
     </message>
@@ -7176,8 +7201,8 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>OCR 自动语言</translation>
     </message>
     <message>
-        <location line="-3220"/>
-        <location line="+3221"/>
+        <location line="-3224"/>
+        <location line="+3225"/>
         <source>OCR engine</source>
         <translation>OCR 引擎</translation>
     </message>
@@ -7193,7 +7218,7 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="-208"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="-507"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="-511"/>
         <source>Edit an image</source>
         <translation>编辑图片</translation>
     </message>
@@ -7367,12 +7392,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location line="-1781"/>
-        <location line="+3523"/>
+        <location line="+3527"/>
         <source>Capture on release</source>
         <translation>松开即截图</translation>
     </message>
     <message>
-        <location line="-3521"/>
+        <location line="-3525"/>
         <source>Takes the screenshot the moment you release the selection.</source>
         <translation>松开选区的那一刻就截图。</translation>
     </message>
@@ -7549,12 +7574,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
     </message>
     <message>
         <location line="+5"/>
-        <location line="+3603"/>
+        <location line="+3604"/>
         <source>Copy diagnostics</source>
         <translation>复制诊断信息</translation>
     </message>
     <message>
-        <location line="-3602"/>
+        <location line="-3603"/>
         <source>Diagnostics copied</source>
         <translation>已复制诊断信息</translation>
     </message>
@@ -7776,12 +7801,12 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>光标旁的放大镜会显示你所在的确切像素。</translation>
     </message>
     <message>
-        <location line="+3344"/>
+        <location line="+3345"/>
         <source>External action</source>
         <translation>外部操作</translation>
     </message>
     <message>
-        <location line="-2951"/>
+        <location line="-2952"/>
         <source>Uses the input device selected below. Mixed with system audio when both are enabled. GIFs have no audio.</source>
         <translation>使用下方选择的输入设备。两者都启用时会与系统音频混合。GIF 没有音频。</translation>
     </message>
@@ -7828,7 +7853,7 @@ Applies to the next capture.</source>
 应用于下一次截图。</translation>
     </message>
     <message>
-        <location line="+1335"/>
+        <location line="+1336"/>
         <source>Template variables</source>
         <translation>模板变量</translation>
     </message>
@@ -7838,7 +7863,7 @@ Applies to the next capture.</source>
         <translation>外部操作超时</translation>
     </message>
     <message>
-        <location line="-1861"/>
+        <location line="-1862"/>
         <source>Run one program after each capture. Use $input for the capture file and $output for an optional result file. Commands are launched directly, without a shell.</source>
         <translation>每次截图后运行一个程序。用 $input 表示截图文件，用 $output 表示可选的结果文件。命令会被直接启动，不经过 shell。</translation>
     </message>
@@ -8705,12 +8730,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1558"/>
+        <location line="+1559"/>
         <source>Watched folder</source>
         <translation>监视文件夹</translation>
     </message>
     <message>
-        <location line="-1556"/>
+        <location line="-1557"/>
         <source>Uploads every new file that lands in this folder. Empty is off.</source>
         <translation>上传进入此文件夹的每个新文件。留空表示关闭。</translation>
     </message>
@@ -8928,12 +8953,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+123"/>
-        <location line="+2077"/>
+        <location line="+2078"/>
         <source>Background removal</source>
         <translation>背景移除</translation>
     </message>
     <message>
-        <location line="-2073"/>
+        <location line="-2074"/>
         <source>&quot;Remove background&quot; in the editor&apos;s More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory.</source>
         <translation>编辑器“更多”菜单中的“移除背景”会用 BiRefNet lite 模型抠出主体。它在本机运行，不会上传任何内容。每次运行需要几秒钟和约 2 GB 内存。</translation>
     </message>
@@ -8999,12 +9024,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+147"/>
-        <location line="+1497"/>
+        <location line="+1498"/>
         <source>Image conversion</source>
         <translation>图片转换</translation>
     </message>
     <message>
-        <location line="-1493"/>
+        <location line="-1494"/>
         <source>Re-encodes pictures into another format on the way in, on the way out, or when one turns out too big. The quality slider above applies to every conversion.</source>
         <translation>在导入、导出，或文件过大时，把图片重新编码为另一种格式。上面的质量滑块对所有转换都生效。</translation>
     </message>
@@ -9083,7 +9108,7 @@ Applies to the next capture.</source>
         <translation>与保存的文件相同</translation>
     </message>
     <message>
-        <location line="+1455"/>
+        <location line="+1456"/>
         <source>Watermark preview</source>
         <translation>水印预览</translation>
     </message>
@@ -9092,7 +9117,7 @@ Applies to the next capture.</source>
         <translation type="vanished">应用当前水印设置的示例截图。</translation>
     </message>
     <message>
-        <location line="-3288"/>
+        <location line="-3289"/>
         <source>A sample capture, stamped by the same code your screenshots go through.</source>
         <translation>示例截图，由处理你截图的同一段代码加盖。</translation>
     </message>
@@ -9276,12 +9301,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+534"/>
+        <location line="+535"/>
         <source>Copy last capture</source>
         <translation>复制上次截图</translation>
     </message>
     <message>
-        <location line="-532"/>
+        <location line="-533"/>
         <source>Hotkey: puts the most recent screenshot back on the clipboard.</source>
         <translation>快捷键：把最近一张截图放回剪贴板。</translation>
     </message>
@@ -9292,7 +9317,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-2069"/>
-        <location line="+2666"/>
+        <location line="+2667"/>
         <source>Instant replay</source>
         <translation>即时回放</translation>
     </message>
@@ -9301,7 +9326,7 @@ Applies to the next capture.</source>
         <translation type="vanished">启动滚动回放缓冲区；之后每次按下会保存最近一段时长的片段。</translation>
     </message>
     <message>
-        <location line="-508"/>
+        <location line="-509"/>
         <source>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</source>
         <translation>第一次按下会打开屏幕共享门户并启动限定长度的编码环形缓冲。它运行期间，每次按下都会保存最近一段设定时长的片段，且不会停止采集。</translation>
     </message>
@@ -9704,7 +9729,7 @@ Applies to the next capture.</source>
         <translation>编辑器布局</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+2"/>
         <source>Editor chrome</source>
         <translation>编辑器界面</translation>
     </message>
@@ -9779,9 +9804,9 @@ Applies to the next capture.</source>
         <translation>复制为</translation>
     </message>
     <message>
-        <location line="-3310"/>
+        <location line="-3311"/>
         <location line="+550"/>
-        <location line="+2761"/>
+        <location line="+2762"/>
         <source>Watermark</source>
         <translation>水印</translation>
     </message>
@@ -9801,7 +9826,7 @@ Applies to the next capture.</source>
         <translation>QR 预览</translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="+51"/>
         <source>OCR highlight + redact</source>
         <translation>OCR 高亮与遮蔽</translation>
     </message>
@@ -9856,7 +9881,7 @@ Applies to the next capture.</source>
         <translation>切换开机启动</translation>
     </message>
     <message>
-        <location line="-214"/>
+        <location line="-218"/>
         <source>Running…</source>
         <translation>运行中…</translation>
     </message>
@@ -10095,12 +10120,12 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="-486"/>
-        <location line="+2930"/>
+        <location line="+2931"/>
         <source>Separate audio tracks</source>
         <translation>独立音轨</translation>
     </message>
     <message>
-        <location line="-4931"/>
+        <location line="-4932"/>
         <location line="+4413"/>
         <source>Clips</source>
         <translation>剪辑</translation>
@@ -10388,7 +10413,12 @@ Applies to the next capture.</source>
         <translation>编辑器缩放</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+2"/>
+        <source>Editor full screen</source>
+        <translation>编辑器全屏</translation>
+    </message>
+    <message>
+        <location line="+6"/>
         <source>Leave filename field</source>
         <translation>离开文件名字段</translation>
     </message>
@@ -10709,6 +10739,21 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+1"/>
+        <source>Step pointer</source>
+        <translation>步骤指针</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Underline highlight</source>
+        <translation>文本下划线</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Read text from overlay</source>
+        <translation>从叠加层读取文本</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Rotate and resize</source>
         <translation>旋转与调整大小</translation>
     </message>
@@ -10805,7 +10850,7 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="-265"/>
-        <location filename="../qml/pages/SettingsPage.qml" line="-577"/>
+        <location filename="../qml/pages/SettingsPage.qml" line="-581"/>
         <source>GIF of the full screen</source>
         <translation>整个屏幕的 GIF</translation>
     </message>

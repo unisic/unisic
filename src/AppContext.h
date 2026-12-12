@@ -373,6 +373,7 @@ public:
     // Lays an editor out as panels and as floating pills and checks neither
     // covers the fitted image or spills the text tool's options.
     Q_INVOKABLE void devTestEditorLayouts();
+    Q_INVOKABLE void devTestEditorFullScreen();
     Q_INVOKABLE void devTestEditorChrome();
     Q_INVOKABLE void devTestShapeGroups();
     // Right click on a shape in a real editor opens its menu (see shapeMenuCheck).
@@ -446,6 +447,9 @@ public:
     Q_INVOKABLE void devTestShapeEdit();
     Q_INVOKABLE void devTestMagnify();
     Q_INVOKABLE void devTestSpotlight();
+    Q_INVOKABLE void devTestStepPointer();
+    Q_INVOKABLE void devTestUnderline();
+    Q_INVOKABLE void devTestReadText();
     Q_INVOKABLE void devTestImageTransform();
     Q_INVOKABLE void devTestCutOut();
     Q_INVOKABLE void devTestStickers();
@@ -1042,6 +1046,12 @@ private:
     // stands in for: one entry per OverlayController purpose, and a toolbar that
     // stays on the mock screen in every configured position.
     QString overlayPreviewCheck();
+    // Read text (#159): the overlay's button arms the text pick only with a
+    // selection, and the shot opens the editor in it with no after-capture action.
+    QString readTextCheck();
+    // Underline highlight through the editor's own glyph request (OCR on a
+    // worker), not injected boxes. Async: done gets the PASS/FAIL line.
+    void underlineCheck(std::function<void(const QString &)> done);
     // History search/filter model: seeds three entries covering every filter
     // dimension, asserts each filter, then removes them again.
     QString historyFilterCheck();
@@ -1140,7 +1150,7 @@ private:
     QString desktopShortcutsCheck();
     QString scrollStitchCheck() const;
     QString scrollHandoffCheck();
-    QString editorDragCheck();
+    void editorDragCheck(std::function<void(const QString &)> done);
     // Idle gate for the automatic post-update restart: empty = safe to
     // restart, else a comma-joined list of what blocks it (recording, open
     // editors, visible window…).
@@ -1152,6 +1162,9 @@ private:
     // forceCopy: the overlay was confirmed with Ctrl+C (Spectacle semantics) -
     // copy to the clipboard even when auto-copy is off.
     void finishCapture(const QImage &img, bool inhibited, bool forceCopy = false);
+    // What the region overlay's confirm hands on: the editor's text pick for
+    // Read text (#159), else the after-capture actions; a null image cancels.
+    void deliverOverlayShot(const QImage &img, bool inhibited);
     // Shared player behind playCaptureSound/playRecordingSound: resolves a
     // bundled or user sound id and spawns pw-play/paplay/aplay.
     void playSoundId(const QString &id);

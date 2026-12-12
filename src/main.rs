@@ -321,7 +321,8 @@ impl Render for Unisic {
 
 const USAGE: &str = "usage: unisic-gpui [--fullscreen | --window | --region | --scroll] --output <path>
   exits 0 when saved, 1 when the capture or the save failed, 2 on bad arguments,
-  3 when the region selection or the scrolling capture was cancelled";
+  3 when the region selection or the scrolling capture was cancelled
+       unisic-gpui --export-settings <file> | --import-settings <file>";
 
 /// Exit code of `--region` and `--scroll` when cancelled (Escape).
 const CANCELLED: i32 = 3;
@@ -434,6 +435,10 @@ fn install_desktop_file() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // --export-settings and --import-settings: batch modes, no window.
+    if let Some(code) = unisic_settings::cli(&args) {
+        std::process::exit(code);
+    }
     let cli = parse_cli(&args).unwrap_or_else(|e| {
         eprintln!("unisic-gpui: {e}\n{USAGE}");
         std::process::exit(2)

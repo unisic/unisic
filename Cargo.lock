@@ -5065,6 +5065,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-settings",
 ]
 
 [[package]]
@@ -5083,6 +5084,14 @@ name = "unisic-kit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+]
+
+[[package]]
+name = "unisic-settings"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde_json",
 ]
 
 [[package]]

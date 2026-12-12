@@ -220,7 +220,11 @@ impl Editor {
                 .items_center()
                 .rounded(px(RADIUS_S))
                 .when(menu.index == Some(n), |d| d.bg(ACCENT_14))
-                .map(|d| if item.enabled { d.cursor_pointer().hover(|d| d.bg(ACCENT_14)) } else { d.opacity(0.4) })
+                .map(|d| if item.enabled { d.cursor_pointer() } else { d.opacity(0.4) })
+                .hover_fade({
+                    let enabled = item.enabled;
+                    move |d| if enabled { d.bg(ACCENT_14) } else { d }
+                })
                 .when(icons, |d| d.child(div().w(px(27.)).flex_none().when(!item.icon.is_empty(), |d| d.child(icon(item.icon, 16.)))))
                 .child(txt(FONT_S + 1.).flex_1().whitespace_nowrap().child(item.label))
                 .when(!item.hint.is_empty(), |d| d.child(txt(FONT_S).pl(px(24.)).whitespace_nowrap().text_color(TEXT_TERTIARY).child(item.hint)))

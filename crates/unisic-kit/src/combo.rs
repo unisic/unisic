@@ -2,7 +2,7 @@
 // whole window (deferred), stays inside it by UFlyout's rule, and only one is open at
 // a time. The page owns the options and the selected index; the kit owns open/closed.
 use crate::{
-    anim::{Tween, mix},
+    anim::{AnimateExt, Tween, mix},
     kit::{icon, text_field},
     theme::*,
 };
@@ -460,11 +460,8 @@ impl RenderOnce for ComboBox {
                 .role(Role::ListItem)
                 .aria_label(label)
                 .when(highlight == Some(ix), |d| d.bg(rgb(TERTIARY)))
-                .when(open, |d| {
-                    d.hover(|s| s.bg(rgb(TERTIARY)))
-                        .cursor_pointer()
-                        .on_click(move |_, window, cx| pick(&row_state, &row_select, ix, window, cx))
-                })
+                .when(open, |d| d.cursor_pointer().on_click(move |_, window, cx| pick(&row_state, &row_select, ix, window, cx)))
+                .hover_fade(move |s| if open { s.bg(rgb(TERTIARY)) } else { s })
                 .child(
                     div()
                         .flex_1()

@@ -294,7 +294,7 @@ impl Editor {
             .justify_center()
             .rounded(px(r))
             .cursor_pointer()
-            .hover(|d| d.bg(ACCENT_18))
+            .hover_fade(|d| d.bg(ACCENT_18))
             .child(icon("line-trash", 18.).text_color(rgb(DANGER)));
         div()
             .id("editorSelActions")
@@ -477,7 +477,7 @@ impl Editor {
             .justify_center()
             .rounded(px(r))
             .cursor_pointer()
-            .hover(|d| d.bg(rgb(SURFACE_TOP)))
+            .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
             .map(|d| if floating { d.text_size(px(FONT_S + 1.)).font_weight(FontWeight::EXTRA_BOLD) } else { d.font_family(FONT_MONO).text_size(px(FONT_S)) })
             .child(percent);
         // TextChip.
@@ -496,7 +496,8 @@ impl Editor {
                 .text_size(px(FONT_S))
                 .font_weight(MEDIUM)
                 .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
-                .map(|d| if active { d.bg(rgb(SECONDARY)) } else { d.hover(|d| d.bg(rgb(SURFACE_TOP))) })
+                .when(active, |d| d.bg(rgb(SECONDARY)))
+                .hover_fade(move |d| if active { d } else { d.bg(rgb(SURFACE_TOP)) })
                 .child(label);
             self.on(chip, command, cx)
         };
@@ -536,10 +537,10 @@ impl Editor {
         let pill = self.layout.floating();
         let b = div().id(id).role(Role::Button).aria_label(text).flex().flex_none().items_center().whitespace_nowrap().text_size(px(FONT_S + 1.));
         let b = if pill {
-            b.h(px(CHIP)).pl(px(12.)).pr(px(14.)).gap(px(8.)).rounded(px(14.)).font_weight(BOLD).hover(|d| d.bg(ACCENT_18)).child(icon(glyph, 18.).text_color(rgb(ACCENT)))
+            b.h(px(CHIP)).pl(px(12.)).pr(px(14.)).gap(px(8.)).rounded(px(14.)).font_weight(BOLD).hover_fade(|d| d.bg(ACCENT_18)).child(icon(glyph, 18.).text_color(rgb(ACCENT)))
         } else {
             let edge = div().absolute().inset_0().rounded(px(8.)).border_1().border_color(ACCENT_12);
-            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(8.)).font_weight(MEDIUM).bg(rgb(PRIMARY)).hover(|d| d.bg(rgb(SURFACE_TOP))).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
+            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(8.)).font_weight(MEDIUM).bg(rgb(PRIMARY)).hover_fade(|d| d.bg(rgb(SURFACE_TOP))).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
         };
         let b = b.child(text);
         if enabled { self.on(b.cursor_pointer(), command, cx).into_any_element() } else { b.opacity(0.4).into_any_element() }
@@ -693,7 +694,11 @@ impl Editor {
                     .gap(px(8.))
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .map(|d| if a.selected { d.bg(rgb(SECONDARY)) } else { d.hover(|d| d.bg(rgb(SURFACE_TOP))) })
+                    .when(a.selected, |d| d.bg(rgb(SECONDARY)))
+                    .hover_fade({
+                        let selected = a.selected;
+                        move |d| if selected { d } else { d.bg(rgb(SURFACE_TOP)) }
+                    })
                     .child(icon(glyph, 16.))
                     .child(txt(FONT_S + 1.).flex_1().min_w_0().truncate().when(a.selected, |d| d.font_weight(SEMI)).child(name))
                     .when(ca > 0, |d| d.child(div().size(px(10.)).flex_none().rounded(px(3.)).bg(gpui::rgba(u32::from_be_bytes([cr, cg, cb, ca])))))

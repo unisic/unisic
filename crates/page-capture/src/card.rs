@@ -564,7 +564,7 @@ impl Render for Card {
                         .text_color(rgb(TEXT_PRIMARY))
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .hover(|s| s.bg(alpha(ACCENT, 0.16)))
+                        .hover_fade(|s| s.bg(alpha(ACCENT, 0.16)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.upload(Some(pick.clone()), cx);

@@ -349,7 +349,7 @@ pub(crate) fn body(shell: &Shell) -> Div {
                     .right(px(SPACING_XL))
                     .text_size(px(FONT_S))
                     .text_color(TEXT_TERTIARY)
-                    .hover(|d| d.text_color(TEXT_SECONDARY))
+                    .hover_fade(|d| d.text_color(TEXT_SECONDARY))
                     .cursor_pointer()
                     .on_click(|_, _, cx| crate::dialogs::close(cx))
                     .child("Skip setup"),

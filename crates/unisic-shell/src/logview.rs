@@ -3,7 +3,7 @@
 
 use gpui::{ClipboardItem, Context, FontWeight, MouseButton, ScrollHandle, SharedString, Task, Window, div, prelude::*, px};
 use unisic_kit::input::text_field;
-use unisic_kit::kit::{Variant, button, disabled};
+use unisic_kit::kit::{AnimateExt, Variant, button, disabled};
 use unisic_kit::theme::*;
 
 pub(crate) struct LogView {
@@ -130,7 +130,7 @@ impl Render for LogView {
                     .border_1()
                     .border_color(if on { rgb(ACCENT) } else { DIVIDER.rgba() })
                     .bg(rgb(if on { ACCENT } else { SURFACE }))
-                    .when(!on, |d| d.hover(|d| d.bg(rgb(SURFACE_HI))))
+                    .hover_fade(move |d| if on { d } else { d.bg(rgb(SURFACE_HI)) })
                     .text_size(px(FONT_S))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if on { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() })

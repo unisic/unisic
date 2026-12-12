@@ -164,8 +164,13 @@ impl SettingsPage {
                         .border_1()
                         .map(|d| match (held, off) {
                             (true, _) => d.bg(alpha(ACCENT, 0.3)).border_color(rgb(ACCENT)),
-                            (_, true) => d.border_color(alpha(TEXT_PRIMARY, 0.12 * 0.7)).opacity(0.5).hover(|d| d.bg(alpha(ACCENT, 0.14)).border_color(rgb(ACCENT))),
-                            _ => d.bg(rgb(SURFACE_HI)).border_color(DIVIDER).hover(|d| d.bg(alpha(ACCENT, 0.22)).border_color(rgb(ACCENT))),
+                            (_, true) => d.border_color(alpha(TEXT_PRIMARY, 0.12 * 0.7)).opacity(0.5),
+                            _ => d.bg(rgb(SURFACE_HI)).border_color(DIVIDER),
+                        })
+                        .hover_fade(move |d| match (held, off) {
+                            (true, _) => d,
+                            (_, true) => d.bg(alpha(ACCENT, 0.14)).border_color(rgb(ACCENT)),
+                            _ => d.bg(alpha(ACCENT, 0.22)).border_color(rgb(ACCENT)),
                         })
                         .cursor_pointer()
                         .child(icon(icon_name, icon_size).map(|i| if off { i.text_color(TEXT_TERTIARY).opacity(0.65) } else { i }))

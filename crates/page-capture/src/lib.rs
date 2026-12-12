@@ -759,9 +759,11 @@ impl Render for CapturePage {
                             return d.opacity(0.5);
                         }
                         // The same door the tray's "Re-capture last region" uses.
-                        d.cursor_pointer()
-                            .hover(|s| s.bg(rgb(SURFACE_TOP)))
-                            .on_click(|_: &ClickEvent, _, cx| unisic_shell::dispatch(Action::Recapture, cx))
+                        d.cursor_pointer().on_click(|_: &ClickEvent, _, cx| unisic_shell::dispatch(Action::Recapture, cx))
+                    })
+                    .hover_fade({
+                        let none = region_size.is_none();
+                        move |s| if none { s } else { s.bg(rgb(SURFACE_TOP)) }
                     })
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
                     .child(field_label("Repeat last region").flex_1().min_w_0().truncate())

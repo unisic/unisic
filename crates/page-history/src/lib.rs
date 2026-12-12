@@ -533,8 +533,12 @@ impl HistoryPage {
                         .text_size(px(FONT_M))
                         .text_color(rgb(TEXT_PRIMARY))
                         .when(!item.enabled, |d| d.opacity(0.4))
+                        .hover_fade({
+                            let enabled = item.enabled;
+                            move |s| if enabled { s.bg(rgb(TERTIARY)) } else { s }
+                        })
                         .when(item.enabled, |d| {
-                            d.cursor_pointer().hover(|s| s.bg(rgb(TERTIARY))).on_click(cx.listener(move |this, _, _, cx| {
+                            d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.menu = None;
                                 this.run(act, &entry, cx);
@@ -1343,7 +1347,7 @@ fn seg_width(window: &Window) -> f32 {
 // QML inset minus the 1 px border.
 
 // FilterToggle.
-fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str, checked: bool) -> Stateful<Div> {
+fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str, checked: bool) -> unisic_kit::anim::Animated<Stateful<Div>> {
     div()
         .id(id)
         .h(px(36.))
@@ -1359,13 +1363,14 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
-        .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_TOP))))
+        .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY))
+        .hover_fade(move |s| if checked { s } else { s.bg(rgb(SURFACE_TOP)) })
         .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() }))
         .child(label)
 }
 
 // UMenuButton, flat and icon-only at 30 px, menu closed.
-fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
+fn menu_button(id: impl Into<ElementId>, enabled: bool) -> unisic_kit::anim::Animated<Stateful<Div>> {
     div()
         .id(id)
         .size(px(30.))
@@ -1374,7 +1379,8 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(alpha(ACCENT, 0.18))))
+        .when(enabled, |d| d.cursor_pointer())
+        .hover_fade(move |s| if enabled { s.bg(alpha(ACCENT, 0.18)) } else { s })
         .when(!enabled, |d| d.opacity(0.4))
         .child(icon("view-more", 18.))
 }

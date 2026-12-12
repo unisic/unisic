@@ -117,6 +117,37 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
     ) -> Animated<Self> {
         Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)) }
     }
+
+    /// gpui's `hover`, faded: the background, border and text colours `hover` sets are
+    /// reached in animFast from the ones the element has at rest, and left the same way.
+    /// The element's own id names the animation, so it needs one before this call.
+    fn hover_fade(mut self, hover: impl FnOnce(StyleRefinement) -> StyleRefinement + 'static) -> Animated<Self>
+    where
+        Self: Styled + InteractiveElement,
+    {
+        let id = self.interactivity().element_id.clone();
+        debug_assert!(id.is_some(), "hover_fade on an element without an id");
+        self.fade(id.unwrap_or(ElementId::Name("hover".into())), 0., Duration::ZERO, move |mut e, _, h| {
+            let to = hover(StyleRefinement::default());
+            let solid = |f: &Option<gpui::Fill>| f.as_ref().and_then(|f| f.color()).and_then(|b| b.as_solid()).map(Rgba::from);
+            let s = e.style();
+            if let Some(to) = solid(&to.background) {
+                s.background = Some(mix(solid(&s.background).unwrap_or(clear(to)), to, h).into());
+            }
+            if let Some(to) = to.border_color.map(Rgba::from) {
+                s.border_color = Some(mix(s.border_color.map_or(clear(to), Rgba::from), to, h).into());
+            }
+            if let Some(to) = to.text.color.map(Rgba::from) {
+                // Text with no colour of its own inherits one this element cannot see.
+                match s.text.color.map(Rgba::from) {
+                    Some(from) => s.text.color = Some(mix(from, to, h).into()),
+                    None if h > 0. => s.text.color = Some(to.into()),
+                    None => {}
+                }
+            }
+            e
+        })
+    }
 }
 
 impl<E: IntoElement + 'static> AnimateExt for E {}

@@ -12,7 +12,7 @@ use gpui_platform::application;
 use pages::Page;
 use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
 use unisic_capture::Target;
-use unisic_kit::{kit, theme::*};
+use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_shell::{Action, instance::{Command, Start}};
 
 actions!(
@@ -115,12 +115,13 @@ impl Unisic {
             )
             .child(
                 div()
+                    .id("version")
                     .occlude()
                     .px(px(6.))
                     .py(px(2.))
                     .rounded(px(4.))
                     .bg(alpha(ACCENT, 0.08))
-                    .hover(|s| s.bg(alpha(ACCENT, 0.18)))
+                    .hover_fade(|s| s.bg(alpha(ACCENT, 0.18)))
                     .cursor_pointer()
                     .font_family(FONT_MONO)
                     .text_size(px(11.))

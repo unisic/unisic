@@ -414,14 +414,12 @@ fn game_card(
         )
         .child(
             div()
+                .id("edge")
                 .absolute()
                 .size_full()
                 .rounded(px(10.))
                 .when(checked, |d| d.border_2().border_color(rgb(ACCENT)))
-                .when(!checked, |d| {
-                    d.border_1().border_color(alpha(ACCENT, 0.14)).hover(|s| {
-                        s.bg(alpha(TEXT_PRIMARY, 0.06)).border_color(alpha(ACCENT, 0.40))
-                    })
-                }),
+                .when(!checked, |d| d.border_1().border_color(alpha(ACCENT, 0.14)))
+                .hover_fade(move |s| if checked { s } else { s.bg(alpha(TEXT_PRIMARY, 0.06)).border_color(alpha(ACCENT, 0.40)) }),
         )
 }

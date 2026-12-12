@@ -757,7 +757,7 @@ impl SettingsPage {
             }
             let id = app.id;
             chip.cursor_pointer()
-                .when(!checked, |d| d.hover(|d| d.bg(rgb(SURFACE_HI))))
+                .hover_fade(move |d| if checked { d } else { d.bg(rgb(SURFACE_HI)) })
                 .on_click(move |_, _, cx| {
                     settings::update(cx, |s| {
                         let mut apps = s.record_app_audio_apps();
@@ -971,7 +971,7 @@ impl SettingsPage {
             )
     }
 
-    fn nav_item(&self, tab: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn nav_item(&self, tab: usize, cx: &mut Context<Self>) -> unisic_kit::anim::Animated<Stateful<Div>> {
         let (label, icon_name) = TABS[tab];
         let active = self.tab == tab;
         div()
@@ -984,7 +984,7 @@ impl SettingsPage {
             .pl(px(12.))
             .rounded(px(RADIUS_S))
             .when(active, |d| d.bg(rgb(SECONDARY)))
-            .when(!active, |d| d.hover(|d| d.bg(rgb(SURFACE_TOP))))
+            .hover_fade(move |d| if active { d } else { d.bg(rgb(SURFACE_TOP)) })
             .cursor_pointer()
             .child(icon(icon_name, 16.))
             .child(
@@ -1006,7 +1006,7 @@ impl SettingsPage {
             }))
     }
 
-    fn nav_section(&self, ix: usize, title: &'static str, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn nav_section(&self, ix: usize, title: &'static str, active: bool, cx: &mut Context<Self>) -> unisic_kit::anim::Animated<Stateful<Div>> {
         div()
             .id(("section", ix))
             .relative()
@@ -1016,7 +1016,7 @@ impl SettingsPage {
             .items_center()
             .pl(px(38.))
             .rounded(px(RADIUS_S))
-            .hover(|d| d.bg(rgb(SURFACE_TOP)))
+            .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
             .cursor_pointer()
             .when(active, |d| {
                 d.child(div().absolute().left(px(28.)).top(px(6.)).w(px(2.)).h(px(18.)).rounded(px(1.)).bg(rgb(ACCENT)))
@@ -1720,8 +1720,9 @@ impl SettingsPage {
                                     .child(label),
                             )
                             .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
+                            .hover_fade(move |d| if locked { d } else { d.bg(ACCENT_18) })
                             .when(!locked, |d| {
-                                d.hover(|d| d.bg(ACCENT_18)).cursor_pointer().on_click(move |_, _, cx| {
+                                d.cursor_pointer().on_click(move |_, _, cx| {
                                     let Some(shell) = cx.try_global::<Shell>() else { return };
                                     let mut options = shell.options.clone();
                                     if hidden {
@@ -1905,7 +1906,7 @@ impl SettingsPage {
                         .border_1()
                         .border_color(DIVIDER)
                         .bg(rgb(SURFACE))
-                        .hover(|d| d.bg(rgb(SURFACE_HI)))
+                        .hover_fade(|d| d.bg(rgb(SURFACE_HI)))
                         .text_size(px(FONT_S))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(TEXT_SECONDARY)
@@ -2005,7 +2006,7 @@ impl SettingsPage {
                 .items_center()
                 .text_size(px(FONT_M))
                 .text_color(TEXT_SECONDARY)
-                .hover(|d| d.text_color(rgb(ACCENT)))
+                .hover_fade(|d| d.text_color(rgb(ACCENT)))
                 .cursor_pointer()
                 .on_click(|_, _, cx| {
                     dialogs::show(dialogs::Dialog::Notes, cx);
@@ -2201,7 +2202,7 @@ impl SettingsPage {
                         .bg(rgb(SURFACE))
                         .border_1()
                         .border_color(ACCENT_10)
-                        .hover(|d| d.bg(rgb(SURFACE_TOP)))
+                        .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
                         .cursor_pointer()
                         .child(
                             div()

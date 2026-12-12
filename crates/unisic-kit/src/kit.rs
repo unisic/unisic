@@ -8,6 +8,7 @@ pub use crate::{
     combo::*,
     input::{TextField, TextInput, bind_text_keys, header_search, text_field, token_field},
 };
+pub use crate::anim::AnimateExt;
 use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
@@ -712,11 +713,13 @@ pub fn shortcut_list(
                 .text_size(px(FONT_S + 1.))
                 .text_color(rgb(ACCENT))
                 .on_click(move |_, window, cx| on_add(window, cx));
+            let idle = recording.is_none();
             d.child(match recording {
                 // 2 px border inside the box: the text stays where the idle one was.
                 Some((focus, _)) => add.track_focus(focus).w(px(150.)).bg(alpha(ACCENT, 0.16)).border_2().border_color(rgb(ACCENT)),
-                None => add.px(px(13.)).border_1().border_color(ACCENT_55).hover(|s| s.bg(ACCENT_10)),
+                None => add.px(px(13.)).border_1().border_color(ACCENT_55),
             }
+            .hover_fade(move |s| if idle { s.bg(ACCENT_10) } else { s })
             .child(label))
         })
 }
@@ -898,7 +901,7 @@ pub fn setting_row(
 }
 
 /// The "?" badge beside a setting's label.
-pub fn help_badge(id: impl Into<ElementId>) -> Stateful<Div> {
+pub fn help_badge(id: impl Into<ElementId>) -> Animated<Stateful<Div>> {
     div()
         .id(id)
         .size(px(16.))
@@ -910,7 +913,7 @@ pub fn help_badge(id: impl Into<ElementId>) -> Stateful<Div> {
         .border_1()
         .border_color(TEXT_TERTIARY)
         .text_color(TEXT_TERTIARY)
-        .hover(|s| s.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
+        .hover_fade(|s| s.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
         .cursor_pointer()
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -1080,7 +1083,7 @@ pub fn page_title(text: impl Into<SharedString>) -> Stateful<Div> {
 
 /// Link: accent text; the 4 px padding cancelled by the margin is MouseArea's
 /// -4 margin, a larger hit area.
-pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated<Stateful<Div>> {
     div()
         .id(id)
         .role(Role::Link)
@@ -1090,7 +1093,7 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful
         .text_size(px(FONT_S))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(ACCENT))
-        .hover(|s| s.text_color(rgb(ACCENT_LIGHTER)))
+        .hover_fade(|s| s.text_color(rgb(ACCENT_LIGHTER)))
         .cursor_pointer()
         .child(text.into())
 }

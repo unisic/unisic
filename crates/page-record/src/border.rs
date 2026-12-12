@@ -9,7 +9,7 @@ use gpui::{
 };
 use page_capture::region::{self, Place};
 use std::{cell::Cell, rc::Rc, time::Duration};
-use unisic_kit::{kit, theme::*};
+use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_record::Phase;
 
 pub struct Border {
@@ -72,7 +72,7 @@ fn clock(secs: u64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
 }
 
-fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> unisic_kit::anim::Animated<gpui::Stateful<gpui::Div>> {
     div()
         .id(id)
         .size(px(22.))
@@ -81,7 +81,7 @@ fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> gp
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(|d| d.bg(alpha(REC_BADGE_TEXT, 0.18)))
+        .hover_fade(|d| d.bg(alpha(REC_BADGE_TEXT, 0.18)))
         .active(|d| d.bg(alpha(REC_BADGE_TEXT, 0.32)))
         .aria_label(label)
         .child(kit::icon(icon, 14.).text_color(rgb(REC_BADGE_TEXT)))

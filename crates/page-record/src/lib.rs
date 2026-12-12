@@ -555,7 +555,7 @@ fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
 }
 
 /// UFilterChip of the kit, as a toggle.
-fn filter_chip(id: SharedString, label: String, checked: bool) -> Stateful<Div> {
+fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::anim::Animated<Stateful<Div>> {
     div()
         .id(id)
         .role(gpui::Role::CheckBox)
@@ -572,7 +572,8 @@ fn filter_chip(id: SharedString, label: String, checked: bool) -> Stateful<Div> 
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
-        .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY).hover(|s| s.bg(rgb(SURFACE_HI))))
+        .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY))
+        .hover_fade(move |s| if checked { s } else { s.bg(rgb(SURFACE_HI)) })
         .child(label)
 }
 

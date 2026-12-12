@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Item, Mods, Point, Shape};
+use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Head, Item, Mods, Point, SIZE, Shape};
 use unisic_capture::image::Frame;
 
 pub(super) struct Drawing {
@@ -23,6 +23,12 @@ pub(super) struct Drawing {
     pub spot_round: bool,
     /// Whether Measure draws a size box instead of a distance (measureMode).
     pub measure_box: bool,
+    pub head: Head,
+    /// Whether a rectangle, an ellipse or a callout gets its inside tinted.
+    pub fill: bool,
+    pub step_size: f32,
+    /// The width typed so far with the digit keys.
+    typed: Option<u32>,
     /// The mark being dragged out, its screen and where it was pressed.
     current: Option<(usize, Point, Item)>,
     /// The text or callout being typed into, and its screen. Not a mark until committed.
@@ -38,7 +44,7 @@ pub(super) struct Drawing {
 
 impl Default for Drawing {
     fn default() -> Self {
-        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, measure_box: false, current: None, editing: None, selected: None, grab: None, rev: 0 }
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, measure_box: false, head: Head::Filled, fill: false, step_size: SIZE, typed: None, current: None, editing: None, selected: None, grab: None, rev: 0 }
     }
 }
 
@@ -46,6 +52,13 @@ impl Drawing {
     fn color(&self) -> Color {
         self.color.unwrap_or(if self.tools.active == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR })
     }
+}
+
+/// A digit typed with a tool that has a width: it goes on the number being typed while
+/// that stays a width (1 to 64), else it starts a new one.
+fn type_width(typed: Option<u32>, digit: u32) -> Option<u32> {
+    let v = typed.map_or(digit, |t| t * 10 + digit);
+    Some(if v > 64 { digit } else { v }).filter(|&v| v > 0)
 }
 
 /// The overlay's last layer: the drawing's rev and the selection it was made for, and when.
@@ -58,6 +71,7 @@ const DRAG_FRAME: Duration = Duration::from_millis(33);
 impl Session {
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         self.edit_commit();
+        self.drawing.typed = None;
         match action {
             Action::Pick(tool) => self.drawing.tools.pick(tool),
             Action::Shapes => self.drawing.tools.toggle_shapes(),
@@ -69,6 +83,9 @@ impl Session {
             Action::Width(w) => self.drawing.width = w,
             Action::SpotRound(round) => self.drawing.spot_round = round,
             Action::MeasureBox(boxed) => self.drawing.measure_box = boxed,
+            Action::Head(head) => self.drawing.head = head,
+            Action::Fill(fill) => self.drawing.fill = fill,
+            Action::StepSize(size) => self.drawing.step_size = size,
         }
         cx.notify();
     }
@@ -78,6 +95,17 @@ impl Session {
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
         let m = &key.modifiers;
         if matches!(key.key.as_str(), "delete" | "backspace") && self.delete_selected() {
+            cx.notify();
+            return true;
+        }
+        // shortcut: the digits are the width field, as there is no text field on the overlay
+        // to type it in; replace with an editable combo when the kit has one.
+        if !m.modified()
+            && self.drawing.tools.active.has_width()
+            && let Some(digit) = key.key.parse::<u32>().ok().filter(|d| *d < 10)
+        {
+            self.drawing.typed = type_width(self.drawing.typed, digit);
+            self.drawing.width = self.drawing.typed.map_or(self.drawing.width, |w| w as f32);
             cx.notify();
             return true;
         }
@@ -167,6 +195,7 @@ impl Session {
     /// outside the selection, as in AnnotationCanvas; only the part inside is kept) and a
     /// press on any other screen does nothing. Whether the press was taken.
     pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64)) -> bool {
+        self.drawing.typed = None;
         // A click away from the text being typed ends it, and only that.
         if self.edit_commit() {
             return true;
@@ -226,7 +255,12 @@ impl Session {
             _ => return true,
         };
         let width = if tool == Tool::Step { 2. } else { self.drawing.width };
-        self.drawing.current = Some((index, p, Item::new(shape, color, width)));
+        let mut item = Item::new(shape, color, width);
+        (item.fill, item.head) = (self.drawing.fill && tool.has_fill(), self.drawing.head);
+        if tool == Tool::Step {
+            item.size = self.drawing.step_size;
+        }
+        self.drawing.current = Some((index, p, item));
         self.drawing.rev += 1;
         true
     }
@@ -314,6 +348,9 @@ impl Overlay {
             width: s.drawing.width,
             spot_round: s.drawing.spot_round,
             measure_box: s.drawing.measure_box,
+            head: s.drawing.head,
+            fill: s.drawing.fill,
+            step_size: s.drawing.step_size,
         };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {
@@ -364,5 +401,17 @@ impl Overlay {
             let _ = window.drop_image(old);
         }
         Some(image)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::type_width;
+
+    #[test]
+    fn digits_type_a_width() {
+        let typed = |keys: &[u32]| keys.iter().fold(None, |t, &d| type_width(t, d));
+        assert_eq!((typed(&[1]), typed(&[1, 3]), typed(&[6, 4]), typed(&[0]), typed(&[1, 0])), (Some(1), Some(13), Some(64), None, Some(10)));
+        assert_eq!((typed(&[6, 5]), typed(&[1, 3, 2]), typed(&[0, 7])), (Some(5), Some(2), Some(7)), "past 64 a new number starts");
     }
 }

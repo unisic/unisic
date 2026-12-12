@@ -9,6 +9,7 @@ use gpui::{
     prelude::*, px, rgb,
 };
 use std::rc::Rc;
+use unisic_annotate::Head;
 use unisic_kit::{kit::*, theme::*};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -23,6 +24,9 @@ pub enum Action {
     Width(f32),
     SpotRound(bool),
     MeasureBox(bool),
+    Head(Head),
+    Fill(bool),
+    StepSize(f32),
 }
 
 type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -44,6 +48,10 @@ const PROPS_GAP: f32 = 6.;
 const WIDTHS: [f32; 14] = [1., 2., 3., 4., 6., 8., 10., 12., 16., 20., 24., 32., 48., 64.];
 const WIDTH_LABELS: [&str; 14] =
     ["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
+/// UValueCombo's step marker sizes.
+const STEP_SIZES: [f32; 12] = [16., 18., 20., 22., 26., 32., 40., 48., 56., 64., 80., 96.];
+const STEP_LABELS: [&str; 12] = ["16 px", "18 px", "20 px", "22 px", "26 px", "32 px", "40 px", "48 px", "56 px", "64 px", "80 px", "96 px"];
+const HEADS: [Head; 3] = [Head::Filled, Head::Open, Head::Both];
 
 pub struct State<'a> {
     pub tools: &'a Tools,
@@ -54,6 +62,9 @@ pub struct State<'a> {
     pub width: f32,
     pub spot_round: bool,
     pub measure_box: bool,
+    pub head: Head,
+    pub fill: bool,
+    pub step_size: f32,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -234,17 +245,39 @@ fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32)
             .child(icon_button_inert("more-colors", "color-picker", 16.).size(px(30.)).aria_label("More colors"));
         cells.push((strip.into_any_element(), (SWATCHES.len() as f32 * (26. + PROPS_GAP) + 30., 30.)));
     }
-    if tool.has_width() {
-        let at = WIDTHS.iter().position(|&w| w == state.width).unwrap_or(3);
+    // A value combo under its caption (UValueCombo, 86 wide).
+    let value_combo = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| {
         let act = act.clone();
-        let combo = combo_box("stroke-width", &WIDTH_LABELS, at)
-            .w(px(86.))
-            .h(px(28.))
-            .aria_label("Stroke width")
-            .on_select(move |&i, w, cx| act(Action::Width(WIDTHS[i]), w, cx));
-        let caption = txt(10.).text_color(TEXT_TERTIARY).child("Stroke");
+        let combo = combo_box(id, labels, at).w(px(86.)).h(px(28.)).aria_label(name).on_select(move |&i, w, cx| act(action(i), w, cx));
+        let caption = txt(10.).text_color(TEXT_TERTIARY).child(caption);
         let cell = div().flex().flex_col().items_center().gap(px(2.)).child(caption).child(combo);
-        cells.push((cell.into_any_element(), (86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)));
+        (cell.into_any_element(), (86., (10. * LINE_HEIGHT).ceil() + 2. + 28.))
+    };
+    if tool.has_width() {
+        // shortcut: the combo lists presets only, so a typed width between two of them shows
+        // in the caption over the preset below it; give the kit an editable combo to fix that.
+        let at = WIDTHS.iter().rposition(|&w| w <= state.width).unwrap_or(0);
+        let caption = if WIDTHS[at] == state.width { "Stroke".into() } else { format!("Stroke {} px", state.width) };
+        cells.push(value_combo("stroke-width", "Stroke width", caption, &WIDTH_LABELS, at, |i| Action::Width(WIDTHS[i])));
+    }
+    if tool == Tool::Arrow {
+        let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
+        let act = act.clone();
+        let combo = combo_box("arrow-head", &["Filled head", "Open head", "Double head"], at)
+            .w(px(150.))
+            .h(px(28.))
+            .aria_label("Arrow head")
+            .on_select(move |&i, w, cx| act(Action::Head(HEADS[i]), w, cx));
+        cells.push((combo.into_any_element(), (150., 28.)));
+    }
+    if tool == Tool::Step {
+        let at = STEP_SIZES.iter().position(|&s| s == state.step_size).unwrap_or(3);
+        cells.push(value_combo("step-size", "Step marker size", "Size".into(), &STEP_LABELS, at, |i| Action::StepSize(STEP_SIZES[i])));
+    }
+    if tool.has_fill() {
+        let (act, fill) = (act.clone(), state.fill);
+        let chip = tool_chip("fill-color", ICON, "Fill shapes", fill).on_click(move |_, w, cx| act(Action::Fill(!fill), w, cx));
+        cells.push((chip.into_any_element(), (CHIP, CHIP)));
     }
     if cells.is_empty() {
         return None;

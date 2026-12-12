@@ -74,6 +74,10 @@ impl Tool {
         !matches!(self, Tool::Select | Tool::Edit | Tool::Step | Tool::Blur | Tool::Spotlight | Tool::Text | Tool::Eyedropper | Tool::SmartErase)
     }
 
+    pub fn has_fill(self) -> bool {
+        matches!(self, Tool::Rect | Tool::Ellipse | Tool::Callout)
+    }
+
     pub fn for_key(key: &str) -> Option<Tool> {
         let mut chars = key.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };

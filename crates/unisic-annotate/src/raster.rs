@@ -2,7 +2,7 @@
 
 mod effects;
 
-use crate::{Color, FILL_ALPHA, Item, Point, Shape, arrow_parts, callout_tail_height, step_leader, step_radius, text};
+use crate::{Color, FILL_ALPHA, Head, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
@@ -40,13 +40,24 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
         }
         Shape::Line(a, b) => stroke(pixmap, polyline(&[*a, *b]), &paint, &round, at),
         Shape::Arrow(tail, tip) => {
+            let both = item.head == Head::Both;
             let (shaft, head) = arrow_parts(*tail, *tip, w);
+            let (back_shaft, back) = if both { arrow_parts(*tip, *tail, w) } else { (None, None) };
+            // With a head at each end the shaft stops short of both, and needs room for the two.
+            let shaft = match (shaft, back_shaft) {
+                (Some((_, end)), Some((_, start))) if crate::dist(*tail, *tip) > arrow_head_len(w) * 1.8 => Some((start, end)),
+                (shaft, _) if !both => shaft,
+                _ => None,
+            };
             if let Some((a, b)) = shaft {
                 let flat = Stroke { line_cap: LineCap::Butt, ..round.clone() };
                 stroke(pixmap, polyline(&[a, b]), &paint, &flat, at);
             }
-            if let Some(head) = head {
-                fill(pixmap, polygon(&head), &paint, at);
+            for h in [head, back].into_iter().flatten() {
+                match item.head {
+                    Head::Open => stroke(pixmap, polyline(&[h[1], h[0], h[2]]), &paint, &round, at),
+                    _ => fill(pixmap, polygon(&h), &paint, at),
+                }
             }
         }
         Shape::Rect(a, b) | Shape::Ellipse(a, b) | Shape::Callout { a, b, .. } => {
@@ -304,6 +315,27 @@ mod tests {
         assert_eq!(px(&img, 50, 60), DEFAULT_COLOR);
         // Flat cap: nothing before the tail.
         assert_eq!(px(&img, 8, 60), [255; 4]);
+    }
+
+    #[test]
+    fn arrow_heads_open_and_at_both_ends() {
+        let arrow = |head| {
+            let mut a = item(Shape::Arrow([10., 60.], [110., 60.]), 4.);
+            a.head = head;
+            drawn(&[a], [0., 0.])
+        };
+        let (filled, open, both) = (arrow(Head::Filled), arrow(Head::Open), arrow(Head::Both));
+        // Inside the head, past the shaft's end: only a filled head has ink there.
+        assert_eq!((px(&filled, 100, 61), px(&open, 100, 61), px(&both, 100, 61)), (DEFAULT_COLOR, [255; 4], DEFAULT_COLOR));
+        assert_eq!((px(&open, 100, 55), px(&open, 100, 65), px(&open, 50, 60)), (DEFAULT_COLOR, DEFAULT_COLOR, DEFAULT_COLOR), "its two strokes and the shaft");
+        // The tail: a head there only with both, and then the shaft starts after it.
+        assert_eq!((px(&filled, 20, 64), px(&open, 20, 64), px(&both, 20, 64)), ([255; 4], [255; 4], DEFAULT_COLOR));
+        assert_eq!((px(&both, 12, 60), px(&both, 60, 60), px(&both, 8, 60)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
+        // Too short for two heads and a shaft: the heads alone.
+        let mut short = item(Shape::Arrow([40., 60.], [70., 60.]), 4.);
+        short.head = Head::Both;
+        let short = drawn(&[short], [0., 0.]);
+        assert_eq!((px(&short, 43, 60), px(&short, 67, 60), px(&short, 55, 70)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
     }
 
     #[test]

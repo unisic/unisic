@@ -19,7 +19,7 @@ use super::{
     tools::{TOOLS, Tool},
 };
 use gpui::Context;
-use unisic_annotate::Mods;
+use unisic_annotate::{Head, Mods};
 use unisic_capture::{CaptureError, Image, Monitor};
 
 const DEV_FAKE: &str = "UNISIC_GPUI_REGION_FAKE";
@@ -59,6 +59,12 @@ pub(super) struct Stroke {
     pub boxed: bool,
     /// `delete`: the Delete key after the drag.
     pub delete: bool,
+    pub fill: bool,
+    pub head: Option<Head>,
+    /// `size=N`: the step marker size.
+    pub size: Option<f32>,
+    /// `type=13`: these keys pressed once the tool is picked, to type a width.
+    pub typed: Option<String>,
     pub text: Option<String>,
 }
 
@@ -78,7 +84,7 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
         .find(|s| s.id == id)
         .map(|s| s.tool)
         .ok_or_else(|| format!("no tool {id:?}"))?;
-    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, text };
+    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, fill: false, head: None, size: None, typed: None, text };
     for w in words {
         if w == "drag" {
             stroke.drag = true;
@@ -88,6 +94,16 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
             stroke.boxed = true;
         } else if w == "delete" {
             stroke.delete = true;
+        } else if w == "fill" {
+            stroke.fill = true;
+        } else if w == "open" {
+            stroke.head = Some(Head::Open);
+        } else if w == "both" {
+            stroke.head = Some(Head::Both);
+        } else if let Some(v) = w.strip_prefix("size=") {
+            stroke.size = Some(v.parse().map_err(|_| format!("bad size {w:?}"))?);
+        } else if let Some(v) = w.strip_prefix("type=") {
+            stroke.typed = Some(v.to_owned());
         } else if w == "shift" {
             stroke.mods.shift = true;
         } else if w == "alt" {
@@ -123,6 +139,12 @@ impl Session {
             self.drawing.width = stroke.width.unwrap_or(self.drawing.width);
             self.drawing.spot_round |= stroke.round;
             self.drawing.measure_box |= stroke.boxed;
+            self.drawing.fill = stroke.fill;
+            self.drawing.head = stroke.head.unwrap_or(self.drawing.head);
+            self.drawing.step_size = stroke.size.unwrap_or(self.drawing.step_size);
+            for key in stroke.typed.iter().flat_map(|t| t.chars()) {
+                self.tool_key(&gpui::Keystroke { modifiers: Default::default(), key: key.to_string(), key_char: None }, cx);
+            }
             let points: Vec<_> = stroke.points.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
             // A step marker per point; any other tool drags from the first point through the rest.
             if stroke.tool == Tool::Step && !stroke.drag {
@@ -164,7 +186,7 @@ mod tests {
     fn draw_spec() {
         let s = parse_draw("rect #ff0000 4 10,10 200,120; step 60.5,60 ; arrow").unwrap();
         assert_eq!(s.len(), 3);
-        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, text: None });
+        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false, boxed: false, delete: false, fill: false, head: None, size: None, typed: None, text: None });
         assert_eq!(s[1].points, [(60.5, 60.)]);
         assert_eq!(s[2].tool, Tool::Arrow);
         assert!(parse_draw("step drag 5,5 60,40").unwrap()[0].drag);

@@ -99,6 +99,17 @@ impl Shape {
     }
 }
 
+/// arrowHeadStyle, in its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Head {
+    #[default]
+    Filled,
+    /// Two strokes instead of the triangle.
+    Open,
+    /// A filled head at each end.
+    Both,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub shape: Shape,
@@ -108,6 +119,8 @@ pub struct Item {
     pub size: f32,
     /// Rect, ellipse and callout: the inside tinted with the colour.
     pub fill: bool,
+    /// An arrow's head.
+    pub head: Head,
 }
 
 /// The keys held during a drag: Shift constrains, Alt draws from the centre.
@@ -141,7 +154,7 @@ pub fn constrain(snap: Snap, origin: Point, p: Point) -> Point {
 
 impl Item {
     pub fn new(shape: Shape, color: Color, width: f32) -> Item {
-        Item { shape, color, width, size: SIZE, fill: false }
+        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled }
     }
 
     /// Moves the end of a drag that began at `start` to `p`. A stroke keeps samples at

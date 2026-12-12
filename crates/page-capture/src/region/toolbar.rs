@@ -5,7 +5,7 @@
 
 use super::tools::{Chip, Tool, Tools, main_row, shapes};
 use gpui::{
-    AnyElement, App, CursorStyle, Div, FontWeight, MouseButton, Rgba, Window, div, linear_color_stop, linear_gradient,
+    AnyElement, App, CursorStyle, DispatchPhase, Div, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient,
     prelude::*, px, rgb,
 };
 use std::rc::Rc;
@@ -199,7 +199,23 @@ pub fn toolbar(
         .opacity(0.97)
         .cursor(CursorStyle::Arrow)
         // The overlay listens on the whole window; a press here must not start a selection.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // By bounds, not by hover: a disabled chip occludes the bar under it, and gpui calls
+        // nothing hovered after a key press until the pointer moves. First child, so the
+        // chips still get the press.
+        .child(
+            canvas(
+                |_, _, _| {},
+                |bounds, _, window, _| {
+                    window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
+                            cx.stop_propagation();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
         .child(
             div()
                 .flex()

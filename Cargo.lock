@@ -1629,12 +1629,12 @@ dependencies = [
  "futures",
  "getrandom 0.3.4",
  "gpui-macros",
- "gpui_http_client 0.3.0",
+ "gpui_http_client",
  "gpui_refineable",
- "gpui_scheduler 0.3.0",
+ "gpui_scheduler",
  "gpui_shared_string",
  "gpui_sum_tree",
- "gpui_util 0.3.0",
+ "gpui_util",
  "heapless",
  "icu_segmenter",
  "image",
@@ -1713,28 +1713,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui_http_client"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d2edae5a297bdf0a19a91d7d6ec370d85ae18cd966690c3aa004d5578b4c85b"
-dependencies = [
- "anyhow",
- "bytes",
- "futures",
- "http",
- "http-body",
- "parking_lot",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "url",
-]
-
-[[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7efcdfacb024cdf0e542353fb81900d74208ccf616cae844d9e7442a106d42d1"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -1749,8 +1729,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40c66e5c761edd470af0006b280667165bc660767e4baf1f426eed6315ee7c52"
 dependencies = [
  "anyhow",
  "async-task",
@@ -1764,7 +1742,7 @@ dependencies = [
  "etagere",
  "futures",
  "gpui",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util",
  "image",
  "libc",
  "log",
@@ -1789,8 +1767,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68f752d40996a598e51779e512495de347f1e7320c496da2e203b7fc663e5bfd"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -1811,8 +1787,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "661f1ddbc3dd778f083f4bdffc931dfc13ad02c6d4c1b6b434c4b85dbcf12f51"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1824,9 +1798,9 @@ dependencies = [
  "filedescriptor",
  "futures",
  "gpui",
- "gpui_http_client 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_http_client",
  "gpui_renderer_wgpu",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util",
  "libc",
  "log",
  "notify-rust",
@@ -1851,8 +1825,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c824aeadb7d718d6407c7cb61912844a89e948085419446b641af737657d3afd"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1867,8 +1839,8 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform_apple",
- "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_scheduler",
+ "gpui_util",
  "image",
  "itertools",
  "log",
@@ -1891,18 +1863,16 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d7d976cfb355527f06b3b5733649b0f0403dbf4187b8fb4c28bd2ce835cf5fa"
 dependencies = [
  "anyhow",
  "async-channel",
  "console_error_panic_hook",
  "futures",
  "gpui",
- "gpui_http_client 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_http_client",
  "gpui_renderer_wgpu",
- "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_scheduler",
+ "gpui_util",
  "js-sys",
  "log",
  "parking_lot",
@@ -1922,8 +1892,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95287a8a84146797f782a341fabb59650cb433cb24c5b02711406c3a5b30b700"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1932,8 +1900,8 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_renderer_d3d11",
- "gpui_scheduler 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_scheduler",
+ "gpui_util",
  "image",
  "itertools",
  "log",
@@ -1958,14 +1926,12 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447"
 dependencies = [
  "anyhow",
  "etagere",
  "find-msvc-tools",
  "gpui",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util",
  "itertools",
  "log",
  "parking_lot",
@@ -1975,15 +1941,13 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e18c61ed6fc8c58788a14d847138a601f80e35298c7a51c03e5063624ab1a60"
 dependencies = [
  "anyhow",
  "bytemuck",
  "cosmic-text",
  "etagere",
  "gpui",
- "gpui_util 0.3.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "gpui_util",
  "itertools",
  "js-sys",
  "log",
@@ -2003,21 +1967,6 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-dependencies = [
- "async-task",
- "backtrace",
- "flume",
- "futures",
- "parking_lot",
- "rand 0.9.5",
- "web-time",
-]
-
-[[package]]
-name = "gpui_scheduler"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "888a4074ecd3f9269c411edfa8b57a91cc2c3c10ea241c24d82dcf7ca06eb62d"
 dependencies = [
  "async-task",
  "backtrace",
@@ -2049,18 +1998,6 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-dependencies = [
- "anyhow",
- "log",
- "rustc-hash 2.1.4",
- "which",
-]
-
-[[package]]
-name = "gpui_util"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a095d367b36e56d5923ca5fbae008dc35a9b59d18469e00b5847a1a1ca5d90aa"
 dependencies = [
  "anyhow",
  "log",

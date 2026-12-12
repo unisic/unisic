@@ -2582,7 +2582,7 @@ const RECORDING: &[Group] = &[
                 "VP9 (WebM) has no hardware encoder here and takes several times longer than MP4. Switch the format to MP4 on the Record page for fast, hardware-accelerated saves.",
                 Ctl::None,
             )
-            .needs("videoFormat=webm"),
+            .shown("videoFormat=webm"),
         ],
     },
     Group {
@@ -2813,7 +2813,7 @@ const CLIPS: &[Group] = &[
                 "Indicator style",
                 "Pill: icon, title and the file name. Compact: icon and title. Dot: the icon alone. Tinted: the pill with its edge and title in the colour of what happened.",
                 Ctl::Combo(INDICATOR, 0, 220.),
-            ).set(Bind::Ids("clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])),
+            ).set(Bind::Ids("clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])).shown("clipIndicator"),
             row(
                 "line-record",
                 "Recording dot",
@@ -2822,7 +2822,7 @@ const CLIPS: &[Group] = &[
             )
             .more().set(Bind::Flag("clipStatusDot")),
             row("line-position", "Dot corner", "", Ctl::Combo(CORNER, 1, 220.))
-                .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).needs("clipStatusDot"),
+                .set(Bind::Ids("clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])).shown("clipStatusDot"),
             row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
         ],
     },
@@ -3182,35 +3182,35 @@ const NOTIFICATIONS: &[Group] = &[
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup"),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup"),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
                 "Gap between the capture card and the edge of the screen.",
                 Ctl::Combo(EDGE, 1, 120.),
             )
-            .more().set(Bind::Value("capturePopupMargin")),
+            .more().set(Bind::Value("capturePopupMargin")).shown("showCapturePopup"),
             row(
                 "line-timer",
                 "Hide after",
                 "How long the capture card stays on screen. 0 keeps it open.",
                 Ctl::Combo(HIDE_AFTER, 3, 120.),
             )
-            .more().set(Bind::Value("capturePopupDurationSec")),
+            .more().set(Bind::Value("capturePopupDurationSec")).shown("showCapturePopup"),
             row(
                 "line-moon",
                 "Hide during fullscreen and Do Not Disturb",
                 "Mutes capture cards while a fullscreen app or DND is active.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("muteOnFullscreen")),
+            .more().set(Bind::Flag("muteOnFullscreen")).shown("showCapturePopup"),
         ],
     },
     Group {

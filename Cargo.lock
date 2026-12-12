@@ -3430,6 +3430,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-tools",
  "uuid",
 ]
 
@@ -5083,6 +5084,16 @@ name = "unisic-kit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+]
+
+[[package]]
+name = "unisic-tools"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "image",
+ "unisic-annotate",
+ "unisic-kit",
 ]
 
 [[package]]

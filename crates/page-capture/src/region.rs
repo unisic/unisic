@@ -17,7 +17,6 @@ use uuid::Uuid;
 mod dev;
 mod drawing;
 mod toolbar;
-mod tools;
 
 pub use dev::freeze;
 
@@ -48,7 +47,7 @@ struct Session {
     _closed: Subscription,
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
-    drawing: drawing::Drawing,
+    drawing: unisic_tools::Drawing,
     /// Where the selection was when the session ended in a scrolling capture.
     spot: Rc<Cell<Option<crate::scroll::Spot>>>,
     /// Picking for a scrolling capture: confirm starts it.
@@ -210,7 +209,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: None }
+                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: Default::default() }
             })
         }
     };

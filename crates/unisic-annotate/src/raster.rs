@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn step_marker_has_a_ring_and_a_number() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add_step([60., 60.], DEFAULT_COLOR);
         let img = drawn(a.items(), [0., 0.]);
         let r = step_radius(crate::SIZE);

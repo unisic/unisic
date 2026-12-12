@@ -324,16 +324,40 @@ impl Item {
 }
 
 /// The items and their undo and redo stacks. A snapshot keeps the step counter, so undoing
-/// a marker hands its number to the next one.
+/// a marker hands its number to the next one, and the base: whatever the items lie on (the
+/// editor's picture, nothing on the overlay), so a crop is one more step of the same history.
 #[derive(Default)]
-pub struct Annotations {
+pub struct Annotations<B = ()> {
     items: Vec<Item>,
     steps: u32,
-    undo: Vec<(Vec<Item>, u32)>,
-    redo: Vec<(Vec<Item>, u32)>,
+    base: B,
+    undo: Vec<(Vec<Item>, u32, B)>,
+    redo: Vec<(Vec<Item>, u32, B)>,
 }
 
-impl Annotations {
+impl<B: Clone> Annotations<B> {
+    pub fn on(base: B) -> Self {
+        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new() }
+    }
+
+    pub fn base(&self) -> &B {
+        &self.base
+    }
+
+    /// A new base with the items that go on it, as one undo step.
+    pub fn rebase(&mut self, base: B, items: Vec<Item>) {
+        self.push_undo();
+        (self.base, self.items) = (base, items);
+    }
+
+    /// Every mark to change in place, as one undo step when `undoable`.
+    pub fn edit_all(&mut self, undoable: bool) -> &mut Vec<Item> {
+        if undoable {
+            self.push_undo();
+        }
+        &mut self.items
+    }
+
     pub fn items(&self) -> &[Item] {
         &self.items
     }
@@ -390,15 +414,15 @@ impl Annotations {
 
     pub fn undo(&mut self) -> bool {
         let Some(s) = self.undo.pop() else { return false };
-        self.redo.push((std::mem::take(&mut self.items), self.steps));
-        (self.items, self.steps) = s;
+        self.redo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
+        (self.items, self.steps, self.base) = s;
         true
     }
 
     pub fn redo(&mut self) -> bool {
         let Some(s) = self.redo.pop() else { return false };
-        self.undo.push((std::mem::take(&mut self.items), self.steps));
-        (self.items, self.steps) = s;
+        self.undo.push((std::mem::take(&mut self.items), self.steps, self.base.clone()));
+        (self.items, self.steps, self.base) = s;
         true
     }
 
@@ -414,7 +438,7 @@ impl Annotations {
         if self.undo.len() == HISTORY {
             self.undo.remove(0);
         }
-        self.undo.push((self.items.clone(), self.steps));
+        self.undo.push((self.items.clone(), self.steps, self.base.clone()));
         self.redo.clear();
     }
 }
@@ -485,7 +509,7 @@ mod tests {
         assert!(step.hit([60., 60.]) && !step.hit([68., 68.]) && !step.hit([150., 50.]));
         assert!(Item::new(Shape::Blur([0., 0.], [40., 40.]), DEFAULT_COLOR, 2.).hit([20., 20.]));
 
-        let mut marks = Annotations::default();
+        let mut marks = <Annotations>::default();
         marks.add(Item::new(Shape::Blur([0., 0.], [100., 100.]), DEFAULT_COLOR, 2.));
         marks.add(line([0., 50.], [100., 50.]));
         assert_eq!((marks.hit([50., 52.]), marks.hit([50., 80.]), marks.hit([150., 80.])), (Some(1), Some(0), None));
@@ -522,7 +546,7 @@ mod tests {
 
     #[test]
     fn a_drag_and_a_delete_are_one_undo_step_each() {
-        let mut marks = Annotations::default();
+        let mut marks = <Annotations>::default();
         marks.add(line([0., 0.], [10., 10.]));
         marks.add(line([20., 0.], [30., 10.]));
         for (i, dx) in [5., 9.].into_iter().enumerate() {
@@ -546,7 +570,7 @@ mod tests {
 
     #[test]
     fn undo_redo_keep_step_numbers() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add_step([10., 10.], DEFAULT_COLOR);
         a.add_step([20., 10.], DEFAULT_COLOR);
         assert!(a.undo());
@@ -570,7 +594,7 @@ mod tests {
 
     #[test]
     fn dragged_step_keeps_its_source_and_a_click_does_not() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         a.add(step([10., 10.], [12., 12.]));
         a.add(step([10., 10.], [90., 40.]));
         assert_eq!(a.items()[0].shape, Shape::Step { at: [10., 10.], n: 1, source: None });
@@ -593,7 +617,7 @@ mod tests {
 
     #[test]
     fn tiny_drags_are_dropped() {
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         assert!(!a.add(line([5., 5.], [6., 7.])));
         assert!(a.add(line([5., 5.], [8., 7.])));
         assert!(!a.can_redo() && a.can_undo());
@@ -645,7 +669,7 @@ mod tests {
         assert_eq!(loupe([60., 40.], [100., 60.]).shape, Shape::Magnify { a: [40., 30.], b: [120., 70.], src: Some([60., 40., 100., 60.]) });
         // Pushed back inside, and never larger than the bounds.
         assert_eq!(loupe([10., 10.], [-20., 90.]).shape, Shape::Magnify { a: [0., 0.], b: [20., 100.], src: Some([0., 10., 10., 90.]) });
-        let mut a = Annotations::default();
+        let mut a = <Annotations>::default();
         assert!(!a.add(loupe([50., 50.], [53., 80.])), "a source under 4 px is no loupe");
         assert!(a.add(loupe([50., 50.], [60., 80.])));
     }

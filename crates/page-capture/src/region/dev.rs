@@ -14,10 +14,8 @@
 //!
 //! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
 
-use super::{
-    Session, scale,
-    tools::{TOOLS, Tool},
-};
+use super::{Session, scale};
+use unisic_tools::{TOOLS, Tool};
 use gpui::Context;
 use unisic_annotate::{Head, Mods};
 use unisic_capture::{CaptureError, Image, Monitor};
@@ -161,7 +159,7 @@ impl Session {
                 self.delete_selected();
             }
             if let Some(text) = &stroke.text {
-                self.edit_type(text);
+                self.drawing.edit_type(text);
                 self.edit_commit();
             }
         }

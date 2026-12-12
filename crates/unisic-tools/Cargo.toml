@@ -1,0 +1,11 @@
+[package]
+name = "unisic-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+unisic-kit = { path = "../unisic-kit" }
+unisic-annotate = { path = "../unisic-annotate" }
+# For gpui's RenderImage frames; the crate gpui already builds.
+image = { version = "0.25.10", default-features = false }

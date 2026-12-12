@@ -14,6 +14,7 @@ pub mod dialogs;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
+mod store;
 pub mod tray;
 pub mod welcome;
 
@@ -58,6 +59,24 @@ pub enum Action {
 }
 
 impl Action {
+    /// The chords the original ships (HotkeyDefaults.h and Settings.h), "" for none.
+    /// Never registered by themselves: on a desktop that also runs the original they
+    /// are its keys. A binding exists only once the user records one.
+    pub fn default_keys(self) -> &'static str {
+        let windows = cfg!(windows);
+        match self {
+            Action::CaptureFullscreen => if windows { "Ctrl+Shift+Print" } else { "Meta+Shift+1" },
+            Action::CaptureRegion => if windows { "Print, Ctrl+Print" } else { "Meta+Shift+2" },
+            Action::CaptureWindow => if windows { "Alt+Print" } else { "Meta+Shift+3" },
+            Action::RecordVideo => if windows { "Shift+Print" } else { "Meta+Shift+R" },
+            Action::OcrRegion => if windows { "Meta+Shift+O" } else { "Meta+Shift+T" },
+            Action::CopyLast => if windows { "Meta+Shift+L" } else { "Meta+Shift+C" },
+            Action::StopRecording => if windows { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" },
+            Action::RecordGif => "Meta+Shift+G",
+            _ => "",
+        }
+    }
+
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
     /// original's fixed emergency stop: it has no row and stays unbound here, since the
     /// real Unisic owns Ctrl+Escape on the same desktop.
@@ -221,6 +240,12 @@ pub struct Shell {
     /// What the Welcome tour edits that belongs to the settings crate.
     pub welcome: welcome::Prefs,
     dialog: Option<dialogs::Dialog>,
+    /// The first-run dialogs latch themselves on close; one opened from Settings does not.
+    mark_seen: bool,
+    show_welcome: bool,
+    system_check_seen: bool,
+    /// The ScreenCast portal answers, asked when the Welcome tour opens.
+    recording_available: bool,
     step: usize,
     dialog_focus: gpui::FocusHandle,
     tray: Option<tray::Tray>,
@@ -229,16 +254,41 @@ pub struct Shell {
 
 impl Global for Shell {}
 
+impl Shell {
+    pub(crate) fn save(&self) {
+        store::save(&store::Stored {
+            options: self.options.clone(),
+            prefs: self.welcome.clone(),
+            show_welcome: self.show_welcome,
+            system_check_seen: self.system_check_seen,
+        });
+    }
+}
+
 /// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
-    let options = Options { close_to_tray: true, autostart: autostart::enabled(), tray_hidden: Vec::new() };
+    let store::Stored { options, prefs: welcome, show_welcome, system_check_seen } = store::load();
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
     let (dialog, step) = dialogs::from_env();
-    let (welcome, dialog_focus) = (welcome::Prefs::default(), cx.focus_handle());
-    cx.set_global(Shell { options, hotkeys, tray_shown: false, welcome, dialog, step, dialog_focus, tray, handler: Rc::new(handler) });
+    cx.set_global(Shell {
+        options,
+        hotkeys,
+        tray_shown: false,
+        welcome,
+        dialog,
+        mark_seen: false,
+        show_welcome,
+        system_check_seen,
+        recording_available: true,
+        step,
+        dialog_focus: cx.focus_handle(),
+        tray,
+        handler: Rc::new(handler),
+    });
+    dialogs::first_run(cx);
     hotkeys::observe_recording(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
@@ -278,6 +328,7 @@ pub fn set_options(options: Options, cx: &mut App) {
         tray.set_hidden(&options.tray_hidden);
     }
     shell.options = options;
+    shell.save();
     cx.refresh_windows();
 }
 

@@ -83,17 +83,87 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
     out
 }
 
+/// Opens a dialog on request (Settings): closing it latches nothing.
 pub fn show(dialog: Dialog, cx: &mut App) {
-    set(Some(dialog), cx);
+    open(dialog, false, cx);
 }
 
-fn set(dialog: Option<Dialog>, cx: &mut App) {
-    if cx.has_global::<Shell>() {
-        let shell = cx.global_mut::<Shell>();
-        shell.dialog = dialog;
-        shell.step = 0;
-        cx.refresh_windows();
+fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
+    if !cx.has_global::<Shell>() {
+        return;
     }
+    let recording = dialog != Dialog::Welcome || recording_available();
+    let shell = cx.global_mut::<Shell>();
+    (shell.dialog, shell.mark_seen, shell.step, shell.recording_available) = (Some(dialog), mark_seen, 0, recording);
+    cx.refresh_windows();
+}
+
+/// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
+/// check once if something is missing. Not on a start hidden in the tray, and not on
+/// a dev run (UNISIC_GPUI_DIALOG=first-run asks for it there).
+pub(crate) fn first_run(cx: &mut App) {
+    let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
+    if !asked && !crate::desktop_enabled("first-run") {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+        cx.update(|cx| {
+            let shell = cx.global::<Shell>();
+            if cx.windows().is_empty() || shell.dialog.is_some() {
+            } else if shell.show_welcome {
+                open(Dialog::Welcome, true, cx);
+            } else if !shell.system_check_seen && has_warnings() {
+                open(Dialog::SystemCheck, true, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Closes the open dialog. A first-run one latches, and the Welcome tour hands over
+/// to the System check when something is missing.
+pub(crate) fn close(cx: &mut App) {
+    if !cx.has_global::<Shell>() {
+        return;
+    }
+    let shell = cx.global_mut::<Shell>();
+    let closed = shell.dialog.take();
+    if shell.mark_seen {
+        match closed {
+            Some(Dialog::Welcome) => {
+                shell.show_welcome = false;
+                if !shell.system_check_seen && has_warnings() {
+                    shell.dialog = Some(Dialog::SystemCheck);
+                }
+            }
+            Some(Dialog::SystemCheck) => shell.system_check_seen = true,
+            None => {}
+        }
+        shell.save();
+    }
+    cx.refresh_windows();
+}
+
+fn has_warnings() -> bool {
+    report(&std::env::var_os("PATH").unwrap_or_default()).iter().any(|row| !row.1)
+}
+
+/// App.recordingAvailable: the ScreenCast portal is there.
+#[cfg(target_os = "linux")]
+fn recording_available() -> bool {
+    let version = zbus::blocking::Connection::session().and_then(|bus| {
+        let portal = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
+        let args = ("org.freedesktop.portal.ScreenCast", "version");
+        bus.call_method(Some(portal.0), portal.1, Some("org.freedesktop.DBus.Properties"), "Get", &args)
+    });
+    version.is_ok()
+}
+
+// shortcut: no recording backend off Linux to ask; the note about the portal stays hidden.
+#[cfg(not(target_os = "linux"))]
+fn recording_available() -> bool {
+    true
 }
 
 /// UNISIC_GPUI_DIALOG=system-check or welcome[:<step>] opens it at startup, for a
@@ -113,7 +183,7 @@ fn key(dialog: Dialog, e: &KeyDownEvent, cx: &mut App) {
         return;
     }
     match (dialog, e.keystroke.key.as_str()) {
-        (_, "escape") => set(None, cx),
+        (_, "escape") => close(cx),
         (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
         (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
         _ => return,
@@ -142,6 +212,8 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .on_key_down(move |e, _, cx| key(dialog, e, cx))
             .absolute()
             .inset_0()
+            // The tour leaves the title bar free (Main.qml: topMargin chromeTop).
+            .when(dialog == Dialog::Welcome, |d| d.top(px(CHROME_TOP)))
             .occlude()
             .child(body)
             .into_any_element(),
@@ -211,7 +283,7 @@ fn system_check() -> AnyElement {
                 .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(diagnostics(&path)));
                 }))
-                .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| set(None, cx))),
+                .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
         );
     div()
         .size_full()
@@ -220,7 +292,7 @@ fn system_check() -> AnyElement {
         .justify_center()
         .p(px(SPACING_XL))
         .bg(MODAL_SCRIM)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| set(None, cx))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .child(card)
         .into_any_element()
 }

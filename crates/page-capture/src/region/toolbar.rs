@@ -21,6 +21,7 @@ pub enum Action {
     Cancel,
     Color(u32),
     Width(f32),
+    SpotRound(bool),
 }
 
 type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -50,6 +51,7 @@ pub struct State<'a> {
     /// What the active tool draws with, 0xRRGGBB.
     pub color: u32,
     pub width: f32,
+    pub spot_round: bool,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -197,24 +199,33 @@ fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
 }
 
-/// ToolPropsBar's overlay variant as far as this port goes: the swatches, the colour picker
-/// (inert until there is a colour dialog) and, for a tool with a width, its combo under the
-/// "Stroke" caption. With its size, for the pill's.
+/// ToolPropsBar's overlay variant as far as this port goes, cell by cell with a divider
+/// between: the spotlight's shape, the swatches and the colour picker (inert until there is
+/// a colour dialog), and for a tool with a width its combo under the "Stroke" caption.
+/// With its size, for the pill's.
 fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32))> {
-    if !tool.has_stroke() {
-        return None;
+    let mut cells: Vec<(AnyElement, (f32, f32))> = Vec::new();
+    if tool == Tool::Spotlight {
+        let shape = |icon, label: &'static str, round: bool| {
+            let act = act.clone();
+            tool_chip(icon, ICON, label, state.spot_round == round).on_click(move |_, w, cx| act(Action::SpotRound(round), w, cx))
+        };
+        let chips = div().flex().gap(px(4.)).child(shape("line-rect", "Rectangle", false)).child(shape("line-ellipse", "Ellipse", true));
+        cells.push((chips.into_any_element(), (2. * CHIP + 4., CHIP)));
     }
-    let dots = SWATCHES.iter().enumerate().map(|(i, &c)| {
-        let act = act.clone();
-        color_dot(("swatch", i), c, c == state.color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
-    });
-    let mut strip = div()
-        .flex()
-        .items_center()
-        .gap(px(PROPS_GAP))
-        .children(dots)
-        .child(icon_button_inert("more-colors", "color-picker", 16.).size(px(30.)).aria_label("More colors"));
-    let mut size = (SWATCHES.len() as f32 * (26. + PROPS_GAP) + 30., 30.);
+    if tool.has_stroke() {
+        let dots = SWATCHES.iter().enumerate().map(|(i, &c)| {
+            let act = act.clone();
+            color_dot(("swatch", i), c, c == state.color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
+        });
+        let strip = div()
+            .flex()
+            .items_center()
+            .gap(px(PROPS_GAP))
+            .children(dots)
+            .child(icon_button_inert("more-colors", "color-picker", 16.).size(px(30.)).aria_label("More colors"));
+        cells.push((strip.into_any_element(), (SWATCHES.len() as f32 * (26. + PROPS_GAP) + 30., 30.)));
+    }
     if tool.has_width() {
         let at = WIDTHS.iter().position(|&w| w == state.width).unwrap_or(3);
         let act = act.clone();
@@ -224,8 +235,17 @@ fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32)
             .aria_label("Stroke width")
             .on_select(move |&i, w, cx| act(Action::Width(WIDTHS[i]), w, cx));
         let caption = txt(10.).text_color(TEXT_TERTIARY).child("Stroke");
-        strip = strip.child(divider()).child(div().flex().flex_col().items_center().gap(px(2.)).child(caption).child(combo));
-        size = (size.0 + 2. * PROPS_GAP + 1. + 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.);
+        let cell = div().flex().flex_col().items_center().gap(px(2.)).child(caption).child(combo);
+        cells.push((cell.into_any_element(), (86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)));
+    }
+    if cells.is_empty() {
+        return None;
+    }
+    let mut strip = div().flex().items_center().gap(px(PROPS_GAP));
+    let mut size = (-(2. * PROPS_GAP + 1.), 0f32);
+    for (i, (cell, (w, h))) in cells.into_iter().enumerate() {
+        strip = strip.when(i > 0, |s| s.child(divider())).child(cell);
+        size = (size.0 + w + 2. * PROPS_GAP + 1., size.1.max(h));
     }
     Some((strip.into_any_element(), size))
 }

@@ -1,5 +1,7 @@
 //! drawAnnot's paint rules on tiny-skia, in image pixels at DPR 1.
 
+mod effects;
+
 use crate::{Color, Item, Point, Shape, arrow_parts, step_leader, step_radius};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 use resvg::usvg;
@@ -8,15 +10,20 @@ use std::sync::{Arc, OnceLock};
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
 /// top-left pixel is at `origin` in item coordinates.
 pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, items: impl IntoIterator<Item = &'a Item>) {
-    let mut items = items.into_iter().peekable();
-    if items.peek().is_none() {
+    let items: Vec<&Item> = items.into_iter().collect();
+    if items.is_empty() {
         return;
     }
     premultiply(rgba);
+    // The picture before any mark, for the marks that sample it.
+    let base = items.iter().any(|i| effects::samples_base(&i.shape)).then(|| rgba.to_vec());
+    let base = base.as_deref().and_then(|b| sk::PixmapRef::from_bytes(b, width, height));
     if let Some(mut pixmap) = PixmapMut::from_bytes(rgba, width, height) {
         let at = Transform::from_translate(-origin[0], -origin[1]);
+        effects::spotlights(&mut pixmap, &items, at);
         for item in items {
             draw(&mut pixmap, item, at);
+            effects::draw(&mut pixmap, item, at, base, origin);
         }
     }
     demultiply(rgba);
@@ -63,6 +70,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             stroke(pixmap, circle, &self::paint([255, 255, 255, 230]), &Stroke { width: 2., ..Default::default() }, at);
             draw_number(pixmap, *c, r, *n, at);
         }
+        Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } => {}
     }
 }
 
@@ -307,6 +315,73 @@ mod tests {
         assert_eq!(px(&img, 55, 64), DEFAULT_COLOR);
         assert_eq!(px(&img, 6, 60), [255; 4]);
         assert_eq!(drawn(&[step(None)], [0., 0.]), drawn(&[step(Some([82., 61.]))], [0., 0.]), "no leader under the circle");
+    }
+
+    fn painted(f: impl Fn(u32, u32) -> u8, items: &[Item]) -> Vec<u8> {
+        let mut img: Vec<u8> = (0..W * W).flat_map(|i| [f(i % W, i / W), 0, 0, 255]).collect();
+        composite(&mut img, W, W, [0., 0.], items);
+        img
+    }
+
+    #[test]
+    fn blur_smooths_the_picture_and_not_the_marks() {
+        let halves = |x, _| if x < 60 { 0 } else { 250 };
+        let blur = item(Shape::Blur([20., 20.], [100., 100.]), 4.);
+        let img = painted(halves, &[item(Shape::Line([0., 60.], [120., 60.]), 6.), blur.clone()]);
+        let mid = px(&img, 60, 50)[0];
+        assert!((90..160).contains(&mid), "the edge is smeared: {mid}");
+        assert!(px(&img, 22, 50)[0] < 40 && px(&img, 98, 50)[0] > 210);
+        assert_eq!(px(&img, 10, 30), [0, 0, 0, 255]);
+        assert_eq!(px(&img, 10, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 30, 60)[1], 0, "the line under the blur is covered by blurred picture");
+        let small = painted(halves, &[item(Shape::Blur([58., 20.], [62., 100.]), 4.)]);
+        assert_eq!(px(&small, 60, 50)[0], 250, "4 px or less is left alone");
+        let moved = { let mut i = painted(halves, &[]); composite(&mut i, W, W, [0., 0.], &[blur]); i };
+        assert_eq!(px(&moved, 60, 50)[0], mid);
+    }
+
+    #[test]
+    fn pixelate_cells_follow_the_width() {
+        let ramp = |x, _| (x * 2) as u8;
+        let img = painted(ramp, &[item(Shape::Pixelate([0., 0.], [120., 120.]), 4.)]);
+        // Width 4 gives 12 px cells, each the colour of its middle pixel.
+        assert_eq!(px(&img, 0, 5)[0], px(&img, 11, 90)[0]);
+        assert_eq!(px(&img, 12, 5)[0], px(&img, 23, 5)[0]);
+        assert_eq!((px(&img, 3, 3)[0], px(&img, 14, 3)[0]), (12, 36));
+        let fine = painted(ramp, &[item(Shape::Pixelate([0., 0.], [120., 120.]), 1.)]);
+        assert_eq!((px(&fine, 7, 3)[0], px(&fine, 8, 3)[0]), (8, 24), "never under 8 px");
+    }
+
+    #[test]
+    fn spotlights_share_one_dim() {
+        let spot = |a, b, round| item(Shape::Spotlight { a, b, round }, 4.);
+        let img = drawn(&[spot([20., 20.], [70., 70.], false), spot([50., 50.], [100., 100.], true)], [0., 0.]);
+        let dim = [105, 105, 105, 255];
+        assert_eq!(px(&img, 10, 10), dim);
+        assert_eq!(px(&img, 30, 30), [255; 4]);
+        assert_eq!(px(&img, 60, 60), [255; 4], "where two overlap the picture is not dimmed again");
+        assert_eq!(px(&img, 80, 80), [255; 4]);
+        assert_eq!(px(&img, 97, 97), dim, "the corner of a round one");
+        // The dim lies under the other marks, whatever the order.
+        let under = drawn(&[item(Shape::Line([0., 5.], [120., 5.]), 4.), spot([20., 20.], [70., 70.], false)], [0., 0.]);
+        assert_eq!(px(&under, 100, 5), DEFAULT_COLOR);
+    }
+
+    #[test]
+    fn magnifier_blows_its_source_up() {
+        let dot = |x: u32, y: u32| if (58..62).contains(&x) && (58..62).contains(&y) { 200 } else { 0 };
+        let mut loupe = item(Shape::Magnify { a: [50., 50.], b: [70., 70.], src: None }, 2.);
+        let dragging = painted(dot, &[loupe.clone()]);
+        assert_eq!(px(&dragging, 52, 50), DEFAULT_COLOR);
+        assert_eq!(px(&dragging, 57, 57), [0, 0, 0, 255], "only a frame while the source is picked");
+        let edge = (50..70).filter(|&x| px(&dragging, x, 50) == DEFAULT_COLOR).count();
+        assert!((6..18).contains(&edge), "dashed: {edge} of 20");
+        loupe.place([0., 0., 120., 120.]);
+        let img = painted(dot, &[loupe]);
+        // The 4 px dot is 8 px in the loupe, hard-edged.
+        assert_eq!((px(&img, 55, 60)[0], px(&img, 56, 60)[0], px(&img, 63, 60)[0], px(&img, 64, 60)[0]), (0, 200, 200, 0));
+        assert_eq!(px(&img, 40, 60), DEFAULT_COLOR);
+        assert_eq!(px(&img, 30, 60), [0, 0, 0, 255]);
     }
 
     #[test]

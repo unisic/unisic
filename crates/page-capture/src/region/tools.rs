@@ -70,16 +70,17 @@ impl Tool {
         matches!(
             self,
             Tool::Select | Tool::Pen | Tool::Line | Tool::Arrow | Tool::Rect | Tool::Ellipse | Tool::Highlight | Tool::Step
+                | Tool::Blur | Tool::Pixelate | Tool::Magnify | Tool::Spotlight
         )
     }
 
     /// Whether ToolPropsBar shows it a stroke colour, and a width (ToolCatalog's props).
     pub fn has_stroke(self) -> bool {
-        self.works() && self != Tool::Select
+        self.works() && !matches!(self, Tool::Select | Tool::Blur | Tool::Pixelate | Tool::Spotlight)
     }
 
     pub fn has_width(self) -> bool {
-        self.has_stroke() && self != Tool::Step
+        self.works() && !matches!(self, Tool::Select | Tool::Step | Tool::Blur | Tool::Spotlight)
     }
 
     pub fn for_key(key: &str) -> Option<Tool> {
@@ -178,7 +179,7 @@ mod tests {
         t.pick(Tool::Pen);
         t.toggle_shapes();
         assert_eq!(t.active, Tool::Arrow);
-        t.pick(Tool::Blur);
+        t.pick(Tool::Text);
         assert_eq!(t.active, Tool::Arrow, "a tool this port lacks stays unpicked");
     }
 
@@ -186,6 +187,7 @@ mod tests {
     fn props_follow_the_catalog() {
         assert!(Tool::Pen.has_width() && Tool::Highlight.has_width() && Tool::Ellipse.has_width());
         assert!(Tool::Step.has_stroke() && !Tool::Step.has_width());
-        assert!(!Tool::Select.has_stroke() && !Tool::Blur.has_stroke());
+        assert!(!Tool::Select.has_stroke() && !Tool::Blur.has_stroke() && !Tool::Blur.has_width());
+        assert!(Tool::Pixelate.has_width() && !Tool::Pixelate.has_stroke() && Tool::Magnify.has_stroke());
     }
 }

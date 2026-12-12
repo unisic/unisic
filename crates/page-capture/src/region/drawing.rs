@@ -19,6 +19,8 @@ pub(super) struct Drawing {
     /// None until the user picks one, so the highlighter can bring its own yellow.
     pub color: Option<Color>,
     pub width: f32,
+    /// Whether a spotlight is an ellipse (spotlightShape).
+    pub spot_round: bool,
     /// The mark being dragged out, its screen and where it was pressed.
     current: Option<(usize, Point, Item)>,
     /// Bumped on every change to the marks, so an overlay knows its layer is stale.
@@ -27,7 +29,7 @@ pub(super) struct Drawing {
 
 impl Default for Drawing {
     fn default() -> Self {
-        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, current: None, rev: 0 }
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, current: None, rev: 0 }
     }
 }
 
@@ -55,6 +57,7 @@ impl Session {
             Action::Cancel => return self.finish(Ok(None), cx),
             Action::Color(c) => self.drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]),
             Action::Width(w) => self.drawing.width = w,
+            Action::SpotRound(round) => self.drawing.spot_round = round,
         }
         cx.notify();
     }
@@ -101,6 +104,10 @@ impl Session {
             Tool::Arrow => Shape::Arrow(p, p),
             Tool::Rect => Shape::Rect(p, p),
             Tool::Ellipse => Shape::Ellipse(p, p),
+            Tool::Blur => Shape::Blur(p, p),
+            Tool::Pixelate => Shape::Pixelate(p, p),
+            Tool::Spotlight => Shape::Spotlight { a: p, b: p, round: self.drawing.spot_round },
+            Tool::Magnify => Shape::Magnify { a: p, b: p, src: None },
             Tool::Step => Shape::Step { at: p, n: screen.marks.next_step(), source: Some(p) },
             _ => return true,
         };
@@ -125,6 +132,8 @@ impl Session {
     pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
         let Some((index, start, mut item)) = self.drawing.current.take() else { return false };
         item.release_at(start, at(p), mods);
+        let r = self.screens[index].selection.rect;
+        item.place([r.left, r.top, r.right, r.bottom].map(|v| v as f32));
         self.screens[index].marks.add(item);
         self.drawing.rev += 1;
         true
@@ -156,6 +165,7 @@ impl Overlay {
             can_redo: marks.can_redo(),
             color: u32::from_be_bytes([0, r, g, b]),
             width: s.drawing.width,
+            spot_round: s.drawing.spot_round,
         };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {

@@ -14,3 +14,11 @@ Run helper: /tmp/tools3-run.sh NAME "DRAW" [REGION] -> /tmp/tools3/NAME.png
    DRAW grammar: `step drag x,y x,y`.
 2. Shift/Alt: annotate::constrain + Item::drag_to(start, p, Mods). DRAW words `shift`, `alt`.
    Not ported: Pen+Shift straight segments.
+3. Blur/pixelate/spotlight/magnify in raster/effects.rs. Facts: blur = base region smooth-scaled
+   to 1/10, 1/5, full (no params, rect must be > 4 px); pixelate cell = max(8, int(width)*3), nearest;
+   spotlight = one shared dim rgba(0,0,0,150) under all marks, holes united, rect or ellipse
+   (spotlightShape, two ToolChips in the props bar); magnify = drag picks source (dashed frame), placed
+   loupe is 2x centred on source clamped to bounds, nearest when enlarging, halo rgba(0,0,0,90)
+   width+2 under a colour border, miter. Effects read the picture without marks (m_base).
+   Difference: our base is the selection crop, so an effect at the selection's edge sees nothing outside.
+   DRAW word `round`. Props: blur none, pixelate width, magnify stroke+width, spotlight shape.

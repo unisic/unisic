@@ -34,6 +34,43 @@ pub enum Shape {
     /// A numbered circle at `at`. Dragged away from where it was pressed, it keeps a
     /// leader back to that `source` point.
     Step { at: Point, n: u32, source: Option<Point> },
+    Blur(Point, Point),
+    /// Its cell is max(8, 3 * width).
+    Pixelate(Point, Point),
+    /// A hole in the dim that every spotlight shares, a box or the ellipse in it.
+    Spotlight { a: Point, b: Point, round: bool },
+    /// While dragged the box is the source and `src` is None; placed, the box is the loupe
+    /// showing `src` (left, top, right, bottom).
+    Magnify { a: Point, b: Point, src: Option<[f32; 4]> },
+}
+
+/// What Shift does to a drag.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Snap {
+    /// Only the 8 px grid.
+    Grid,
+    /// The nearest 45 degrees, at the same length.
+    Angle,
+    Square,
+}
+
+impl Shape {
+    fn snap(&self) -> Snap {
+        match self {
+            Shape::Line(..) | Shape::Arrow(..) => Snap::Angle,
+            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } => Snap::Square,
+            _ => Snap::Grid,
+        }
+    }
+
+    /// The two corners a drag spans, for the shapes made that way.
+    fn corners_mut(&mut self) -> Option<(&mut Point, &mut Point)> {
+        match self {
+            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => Some((a, b)),
+            Shape::Blur(a, b) | Shape::Pixelate(a, b) | Shape::Spotlight { a, b, .. } | Shape::Magnify { a, b, .. } => Some((a, b)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,13 +88,17 @@ pub struct Mods {
 }
 
 /// shiftConstrainedPoint: the pointer snapped to an 8 px grid, then a line kept at its
-/// length on the nearest 45 degrees, or a box made square (`square`).
-pub fn constrain(square: bool, origin: Point, p: Point) -> Point {
+/// length on the nearest 45 degrees, or a box made square.
+pub fn constrain(snap: Snap, origin: Point, p: Point) -> Point {
     let p = p.map(|v| (v / 8.).round() * 8.);
     let (dx, dy) = (p[0] - origin[0], p[1] - origin[1]);
-    if square {
-        let side = dx.abs().max(dy.abs());
-        return [origin[0] + side.copysign(dx), origin[1] + side.copysign(dy)];
+    match snap {
+        Snap::Grid => return p,
+        Snap::Square => {
+            let side = dx.abs().max(dy.abs());
+            return [origin[0] + side.copysign(dx), origin[1] + side.copysign(dy)];
+        }
+        Snap::Angle => {}
     }
     let len = dx.hypot(dy);
     if len < 0.001 {
@@ -73,19 +114,21 @@ impl Item {
     /// least a third of its width apart, so a fast mouse does not pile up points.
     pub fn drag_to(&mut self, start: Point, p: Point, mods: Mods) {
         let min = (self.width / 3.).max(0.75);
-        let square = !matches!(self.shape, Shape::Line(..) | Shape::Arrow(..));
+        let snap = self.shape.snap();
+        if let Some((a, b)) = self.shape.corners_mut() {
+            *b = if mods.shift { constrain(snap, start, p) } else { p };
+            // Alt (as in Figma): the press point is the middle, its corner mirrors the pointer.
+            *a = if mods.alt { [2. * start[0] - b[0], 2. * start[1] - b[1]] } else { start };
+            return;
+        }
         match &mut self.shape {
             Shape::Pen(points) | Shape::Highlight(points) => {
                 if points.last().is_none_or(|&last| dist(last, p) >= min) {
                     points.push(p);
                 }
             }
-            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => {
-                *b = if mods.shift { constrain(square, start, p) } else { p };
-                // Alt (as in Figma): the press point is the middle, its corner mirrors the pointer.
-                *a = if mods.alt { [2. * start[0] - b[0], 2. * start[1] - b[1]] } else { start };
-            }
             Shape::Step { at, .. } => *at = p,
+            _ => {}
         }
     }
 
@@ -106,9 +149,23 @@ impl Item {
 
     /// A drag shape shorter than 3 px is a slipped click, not a shape.
     pub fn is_tiny(&self) -> bool {
-        match self.shape {
-            Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => dist(a, b) < 3.,
-            _ => false,
+        let mut shape = self.shape.clone();
+        matches!(self.shape, Shape::Magnify { src: None, .. }) || shape.corners_mut().is_some_and(|(a, b)| dist(*a, *b) < 3.)
+    }
+
+    /// Ends a drag inside `bounds` (left, top, right, bottom). The magnifier's drag picked
+    /// its source: the mark becomes the loupe, twice as large, centred on the source and
+    /// kept inside the bounds. A source under 4 px stays unplaced, so `add` drops it.
+    pub fn place(&mut self, bounds: [f32; 4]) {
+        let Shape::Magnify { a, b, src } = &mut self.shape else { return };
+        let side = |i: usize| {
+            let (lo, hi) = (a[i].min(b[i]).max(bounds[i]), a[i].max(b[i]).min(bounds[i + 2]));
+            let size = (2. * (hi - lo)).min(bounds[i + 2] - bounds[i]);
+            let at = ((lo + hi - size) / 2.).min(bounds[i + 2] - size).max(bounds[i]);
+            (hi - lo >= 4.).then_some((lo, hi, at, at + size))
+        };
+        if let (Some((l, r, x0, x1)), Some((t, btm, y0, y1))) = (side(0), side(1)) {
+            (*a, *b, *src) = ([x0, y0], [x1, y1], Some([l, t, r, btm]));
         }
     }
 }
@@ -310,12 +367,13 @@ mod tests {
         let near = |a: Point, b: Point| dist(a, b) < 1e-3;
         // (131, 52) snaps to (128, 56): 21 degrees goes to 0 at the same length, 42 to 45.
         let len = 118f32.hypot(46.);
-        assert!(near(constrain(false, [10., 10.], [131., 52.]), [10. + len, 10.]));
-        assert!(near(constrain(false, [0., 0.], [80., 72.]), [80f32.hypot(72.) / 2f32.sqrt(); 2]));
-        assert!(near(constrain(false, [0., 0.], [-3., -81.]), [0., -80.]));
-        assert_eq!(constrain(true, [10., 10.], [131., 52.]), [128., 128.]);
-        assert_eq!(constrain(true, [100., 100.], [60., 131.]), [64., 136.]);
-        assert_eq!(constrain(false, [8., 8.], [9., 9.]), [8., 8.]);
+        assert!(near(constrain(Snap::Angle, [10., 10.], [131., 52.]), [10. + len, 10.]));
+        assert!(near(constrain(Snap::Angle, [0., 0.], [80., 72.]), [80f32.hypot(72.) / 2f32.sqrt(); 2]));
+        assert!(near(constrain(Snap::Angle, [0., 0.], [-3., -81.]), [0., -80.]));
+        assert_eq!(constrain(Snap::Square, [10., 10.], [131., 52.]), [128., 128.]);
+        assert_eq!(constrain(Snap::Square, [100., 100.], [60., 131.]), [64., 136.]);
+        assert_eq!(constrain(Snap::Angle, [8., 8.], [9., 9.]), [8., 8.]);
+        assert_eq!(constrain(Snap::Grid, [8., 8.], [21., 3.]), [24., 0.]);
 
         let mut r = Item { shape: Shape::Rect([50., 50.], [50., 50.]), color: DEFAULT_COLOR, width: 2. };
         r.drag_to([50., 50.], [70., 60.], Mods { shift: false, alt: true });
@@ -328,6 +386,21 @@ mod tests {
         let mut l = Item { shape: Shape::Arrow([0., 0.], [0., 0.]), color: DEFAULT_COLOR, width: 2. };
         l.drag_to([0., 0.], [3., 81.], Mods { shift: true, alt: false });
         assert!(matches!(l.shape, Shape::Arrow(a, b) if a == [0., 0.] && near(b, [0., 80.])));
+    }
+
+    #[test]
+    fn magnifier_drag_becomes_a_loupe_twice_its_source() {
+        let loupe = |a: Point, b: Point| {
+            let mut m = Item { shape: Shape::Magnify { a, b, src: None }, color: DEFAULT_COLOR, width: 2. };
+            m.place([0., 0., 200., 100.]);
+            m
+        };
+        assert_eq!(loupe([60., 40.], [100., 60.]).shape, Shape::Magnify { a: [40., 30.], b: [120., 70.], src: Some([60., 40., 100., 60.]) });
+        // Pushed back inside, and never larger than the bounds.
+        assert_eq!(loupe([10., 10.], [-20., 90.]).shape, Shape::Magnify { a: [0., 0.], b: [20., 100.], src: Some([0., 10., 10., 90.]) });
+        let mut a = Annotations::default();
+        assert!(!a.add(loupe([50., 50.], [53., 80.])), "a source under 4 px is no loupe");
+        assert!(a.add(loupe([50., 50.], [60., 80.])));
     }
 
     #[test]

@@ -102,6 +102,13 @@ mkdir -p "$out_dir/share/unisic/models"
 cp "$repo_dir"/third_party/paddleocr/PP-OCRv6_*_tiny.onnx "$out_dir/share/unisic/models/"
 cp "$repo_dir/third_party/paddleocr/LICENSE" "$out_dir/share/unisic/LICENSE.paddleocr"
 cp "$repo_dir/third_party/paddleocr/NOTICE" "$out_dir/share/unisic/NOTICE.paddleocr"
+# onnxruntime.dll is redistributed above, so its MIT notice goes with it, and
+# its third-party notices where the MSYS2 package installed them.
+cp "$repo_dir/third_party/onnxruntime/LICENSE" "$out_dir/share/unisic/LICENSE.onnxruntime"
+ort_notices="$(find "$prefix/share/licenses" -ipath '*onnxruntime*' -iname 'ThirdPartyNotices*' 2>/dev/null | head -n 1)"
+if [ -n "$ort_notices" ]; then
+    cp "$ort_notices" "$out_dir/share/unisic/ThirdPartyNotices.onnxruntime.txt"
+fi
 
 # Runtime-loaded pieces the linker cannot vouch for.
 for f in bin/platforms/qwindows.dll bin/qml/QtQuick/Controls bin/tls bin/ffmpeg.exe bin/ffprobe.exe \

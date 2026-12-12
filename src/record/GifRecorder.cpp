@@ -1605,6 +1605,10 @@ void GifRecorder::sampleFrame()
     }
     if (encoded.isEmpty())
         return;
+    // New content stays owed until a write succeeds: the pacing gate below can
+    // reject this tick, and the next one sees the same seq (fresh == false).
+    if (fresh)
+        m_holdDirty = true;
 
     // Cursor overlay. Drain every sample (not just the newest): the one-euro
     // filter is a time series, so skipping samples would change the smoothing.

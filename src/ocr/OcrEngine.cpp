@@ -296,7 +296,10 @@ OcrBoxResult runOcrBoxes(QImage img, QString langs, bool autoScript, QString eng
     // or when it found nothing (see runOcr).
     if (engine == QLatin1String("paddle") || engine == QLatin1String("windows")) {
         QString why;
-        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr, &why))
+        // After Windows OCR an empty read goes on to Tesseract, like Windows
+        // OCR's own empty read; as the chosen engine an empty read is the answer.
+        if (runPaddle(paddle, img, *cancelled, &r.words, nullptr, &why)
+            && (engine == QLatin1String("paddle") || !r.words.isEmpty()))
             return r;
         r.words.clear();
         if (cancelled->load())
@@ -432,7 +435,10 @@ OcrResult runOcr(QImage img, QString langs, bool autoScript, QString engine,
     // text it does not see as text) gets a second reader before Tesseract.
     if (engine == QLatin1String("paddle") || engine == QLatin1String("windows")) {
         QString why;
-        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text, &why))
+        // After Windows OCR an empty read goes on to Tesseract, like Windows
+        // OCR's own empty read; as the chosen engine an empty read is the answer.
+        if (runPaddle(paddle, img, *cancelled, nullptr, &r.text, &why)
+            && (engine == QLatin1String("paddle") || !r.text.isEmpty()))
             return r;
         r.text.clear();
         if (cancelled->load())

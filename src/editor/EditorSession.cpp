@@ -10,6 +10,8 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QUrl>
 #include <QDateTime>
 
@@ -106,26 +108,48 @@ QString EditorSession::dragUri()
     const QString source = filePath();
     if (m_edits == 0 && !source.isEmpty() && QFileInfo::exists(source))
         return QUrl::fromLocalFile(source).toString(QUrl::FullyEncoded);
+    if (!m_dragFile.isEmpty() && m_dragEdits == m_edits && QFileInfo::exists(m_dragFile))
+        return QUrl::fromLocalFile(m_dragFile).toString(QUrl::FullyEncoded);
+    if (m_dragEncoding)
+        return {}; // dragUriReady follows, the finished handler re-checks the edits
 
-    if (m_dragFile.isEmpty() || m_dragEdits != m_edits || !QFileInfo::exists(m_dragFile)) {
-        if (!m_dragDir)
-            m_dragDir = std::make_unique<QTemporaryDir>(); // 0700, removed with the session
-        if (!m_dragDir->isValid())
-            return {};
-        // Named like the picture, since a file manager or a mail client keeps the name.
-        const QString name = source.isEmpty()
-            ? FilenameTemplate::expand(QString(), 0, QDateTime::currentDateTime()) + QStringLiteral(".png")
-            : FilenameTemplate::withExtension(QFileInfo(source).fileName(), QStringLiteral("png"));
-        const QString f = m_dragDir->filePath(name);
-        // quality 80 = zlib level 1: this runs on the GUI thread as the drag starts.
-        if (!composited().save(f, "PNG", 80))
-            return {};
-        if (!m_dragFile.isEmpty() && m_dragFile != f)
-            QFile::remove(m_dragFile);
-        m_dragFile = f;
-        m_dragEdits = m_edits;
+    if (!m_dragDir)
+        m_dragDir = std::make_shared<QTemporaryDir>(); // 0700, removed with the session
+    if (!m_dragDir->isValid()) {
+        QMetaObject::invokeMethod(this, [this] { emit dragUriReady(QString()); }, Qt::QueuedConnection);
+        return {};
     }
-    return QUrl::fromLocalFile(m_dragFile).toString(QUrl::FullyEncoded);
+    // Named like the picture, since a file manager or a mail client keeps the name.
+    const QString name = source.isEmpty()
+        ? FilenameTemplate::expand(QString(), 0, QDateTime::currentDateTime()) + QStringLiteral(".png")
+        : FilenameTemplate::withExtension(QFileInfo(source).fileName(), QStringLiteral("png"));
+    const QString f = m_dragDir->filePath(name);
+    const QImage img = composited(); // the render stays here: the canvas is GUI-thread
+    const quint64 edits = m_edits;
+    m_dragEncoding = true;
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, f, edits] {
+        const bool ok = watcher->result();
+        watcher->deleteLater();
+        m_dragEncoding = false;
+        if (ok) {
+            if (!m_dragFile.isEmpty() && m_dragFile != f)
+                QFile::remove(m_dragFile);
+            m_dragFile = f;
+            m_dragEdits = edits;
+        }
+        // An edit landed while encoding: this file is stale, encode again.
+        const QString uri = ok ? dragUri() : QString();
+        if (!ok || !uri.isEmpty())
+            emit dragUriReady(uri);
+    });
+    // quality 80 = zlib level 1, so the drag starts soon after the press.
+    watcher->setFuture(QtConcurrent::run([img, f, dir = m_dragDir]() mutable {
+        const bool ok = img.save(f, "PNG", 80);
+        dir.reset(); // before finished is reported, so the session's close removes it
+        return ok;
+    }));
+    return {};
 }
 
 QString EditorSession::save()

@@ -52,7 +52,9 @@ public:
     Q_INVOKABLE void copyToClipboard();
     // text/uri-list payload for dragging the picture out (#151): the file it
     // came from while nothing changed, else the edited picture as a PNG in a
-    // private temp dir, rewritten only after a new edit. Empty on failure.
+    // private temp dir, rewritten only after a new edit. That PNG is encoded
+    // on a worker: while it is not ready this returns "" and dragUriReady
+    // follows (with "" on failure).
     Q_INVOKABLE QString dragUri();
     Q_INVOKABLE void upload();
     Q_INVOKABLE void print();                 // the image as edited, through the print dialog
@@ -80,6 +82,7 @@ public:
 
 signals:
     void statusTextChanged();
+    void dragUriReady(const QString &uri);
 
 private:
     QImage composited() const;
@@ -107,7 +110,10 @@ private:
     QString m_ocrError;
     quint64 m_edits = 0;           // canvas edits (coalesced ones too), a staleness guard
     // dragUri()'s temp copy: one file, dropped with the session.
-    std::unique_ptr<QTemporaryDir> m_dragDir;
+    // Shared with the encoding worker, so the dir outlives a session closed
+    // while it still writes there.
+    std::shared_ptr<QTemporaryDir> m_dragDir;
     QString m_dragFile;
     quint64 m_dragEdits = 0;
+    bool m_dragEncoding = false;   // one worker at a time
 };

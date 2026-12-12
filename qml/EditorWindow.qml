@@ -258,17 +258,30 @@ Window {
 
     // Pulling the Copy button away drags the picture into another app (#151):
     // the same picture Copy would put on the clipboard, handed over as a file.
-    // The payload is built here, once the gesture is a drag, because it may
-    // write a temp PNG. Drag.active is set imperatively, so it is cleared
-    // first: a finished drag can leave it true, and true -> true starts nothing.
+    // The payload is asked for here, once the gesture is a drag; an edited
+    // picture is encoded on a worker first, so the drag starts when
+    // dragUriReady lands, if the button is still held. Drag.active is set
+    // imperatively, so it is cleared first: a finished drag can leave it true,
+    // and true -> true starts nothing.
+    property bool _dragOutPending: false
     function dragOut() {
         commitPendingText()
+        _dragOutPending = true
         const uri = editorSession.dragUri()
-        if (uri === "")
+        if (uri !== "")
+            startDragOut(uri)
+    }
+    function startDragOut(uri) {
+        if (!_dragOutPending || uri === "")
             return
+        _dragOutPending = false
         dragOutProxy.Drag.mimeData = { "text/uri-list": uri }
         dragOutProxy.Drag.active = false
         dragOutProxy.Drag.active = true
+    }
+    Connections {
+        target: editorSession
+        function onDragUriReady(uri) { editorWindow.startDragOut(uri) }
     }
     Item {
         id: dragOutProxy
@@ -281,14 +294,17 @@ Window {
     component DragOutHandler: DragHandler {
         target: null
         acceptedButtons: Qt.LeftButton
-        onActiveChanged: if (active) editorWindow.dragOut()
+        onActiveChanged: if (active) editorWindow.dragOut(); else editorWindow._dragOutPending = false
     }
 
     // F11 toggles full screen (#154), back to maximized when it came from there.
+    // Straight from full screen to maximized, KWin ends the window normal
+    // (measured: Maximized, then Windowed); leaving full screen first does not.
     property bool _wasMaximized: false
     function toggleFullScreen() {
         if (visibility === Window.FullScreen) {
-            if (_wasMaximized) showMaximized(); else showNormal()
+            showNormal()
+            if (_wasMaximized) showMaximized()
         } else {
             _wasMaximized = visibility === Window.Maximized
             showFullScreen()

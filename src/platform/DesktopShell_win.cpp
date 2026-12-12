@@ -286,14 +286,20 @@ void AppContext::printImage(const QImage &img, const QString &title)
 // A Store install's startup task, read once at start and after every switch on
 // a worker, because the WinRT calls block. Error until the first read lands.
 static std::atomic<int> g_storeTaskState{StoreStartup::Error};
+// GUI thread only. Bumped per request, so a read that started before a switch
+// and lands after it cannot put back the state the switch replaced.
+static quint64 g_storeTaskGeneration = 0;
 
 static void runStoreStartupTask(AppContext *ctx, int want)
 {
     auto *watcher = new QFutureWatcher<int>(qApp);
     QPointer<AppContext> self(ctx);
-    QObject::connect(watcher, &QFutureWatcher<int>::finished, qApp, [watcher, self, want] {
+    const quint64 generation = ++g_storeTaskGeneration;
+    QObject::connect(watcher, &QFutureWatcher<int>::finished, qApp, [watcher, self, want, generation] {
         const int state = watcher->result();
         watcher->deleteLater();
+        if (generation != g_storeTaskGeneration)
+            return;
         g_storeTaskState = state;
         if (!self)
             return;
@@ -325,6 +331,17 @@ void AppContext::refreshAutostartIfStale()
 {
     if (UpdateChecker::runsFromStorePackage()) {
         runStoreStartupTask(this, -1); // no stale path here: the package names the exe
+        // Task Manager can switch the task on or off behind our back (and the
+        // DisabledByUser toast sends the user there): read it again whenever
+        // Unisic comes back to the front, never on a timer.
+        static bool watching = false;
+        if (!watching) {
+            watching = true;
+            connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState st) {
+                if (st == Qt::ApplicationActive)
+                    runStoreStartupTask(this, -1);
+            });
+        }
         return;
     }
     // Self-heal a stale command (the portable folder moved, a reinstall to

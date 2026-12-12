@@ -320,11 +320,15 @@ void ScrollCaptureController::wireGrabber(IScreenGrabber *grabber)
         qWarning() << "Scroll capture grabber error:" << e;
         m_app->showToast(tr("Scrolling capture failed: %1").arg(e), true);
         // Queued: the grabber may still be inside its own start() or callback.
+        // A dead stream keeps repeating its last frame, so no clean rows can
+        // come from under the badge: keep what was stitched, collect nothing.
         QTimer::singleShot(0, this, [this] {
+            if (!m_active)
+                return;
             if (m_stitcher.stitchedImage().isNull())
                 cancel();
             else
-                finish();
+                completeFinish(false);
         });
     });
 }
@@ -333,7 +337,7 @@ void ScrollCaptureController::failStart()
 {
     if (!m_active)
         return;
-    m_app->showToast(tr("Scrolling capture failed: %1").arg(QStringLiteral("could not start the screen stream")), true);
+    m_app->showToast(tr("Scrolling capture failed: %1").arg(tr("could not start the screen stream")), true);
     QTimer::singleShot(0, this, &ScrollCaptureController::cancel);
 }
 

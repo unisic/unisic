@@ -249,8 +249,9 @@ jobs:
     #
     # Needs the repository secrets MSSTORE_TENANT_ID, MSSTORE_SELLER_ID,
     # MSSTORE_CLIENT_ID and MSSTORE_CLIENT_SECRET (a Microsoft Entra app with
-    # the Manager role in Partner Center) and the variable MSSTORE_PRODUCT_ID
-    # (docs/dev/packaging.md). Without all five the job says so and passes,
+    # the Manager role in Partner Center) and the variables MSSTORE_PRODUCT_ID,
+    # MSSTORE_IDENTITY_NAME, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY_NAME
+    # (docs/dev/packaging.md). Without all of them the job says so and passes,
     # so a fork's release is not red. Microsoft's certification still decides
     # when the update goes live.
     needs:
@@ -269,6 +270,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
       IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+      PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+      PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
       TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID != '' && 'set' || '' }}
       SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID != '' && 'set' || '' }}
       CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID != '' && 'set' || '' }}
@@ -277,15 +280,17 @@ jobs:
       - uses: actions/checkout@v4
 
       # The Store has one channel, so it gets stable versions only: the same
-      # test the release job uses to mark a pre-release. IDENTITY_NAME is
-      # checked because without it windows.yml packed the test identity.
+      # test the release job uses to mark a pre-release. The three identity
+      # variables are checked because without any of them windows.yml packed
+      # its test identity, which the Store refuses.
       - name: Decide whether to submit
         id: gate
         shell: pwsh
         run: |
           $dev = Select-String -Path resources/app.unisic.Unisic.metainfo.xml -Quiet `
               -Pattern "<release version=`"$([regex]::Escape($env:VERSION))`"[^>]*type=`"development`""
-          $missing = 'PRODUCT_ID', 'IDENTITY_NAME', 'TENANT_ID', 'SELLER_ID', 'CLIENT_ID', 'CLIENT_SECRET' |
+          $missing = 'PRODUCT_ID', 'IDENTITY_NAME', 'PUBLISHER', 'PUBLISHER_DISPLAY_NAME',
+                     'TENANT_ID', 'SELLER_ID', 'CLIENT_ID', 'CLIENT_SECRET' |
               Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
           if ($env:VERSION -match '[a-zA-Z]' -or $dev) {
             Write-Host "::notice::$($env:VERSION) is a pre-release, not submitted to the Store"

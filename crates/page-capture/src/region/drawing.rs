@@ -7,7 +7,10 @@ use super::{
     tools::{Tool, Tools},
 };
 use gpui::{AnyElement, App, Context, Keystroke, RenderImage, Window};
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Item, Point, Shape};
 use unisic_capture::image::Frame;
 
@@ -34,8 +37,12 @@ impl Drawing {
     }
 }
 
-/// The overlay's last layer: the drawing's rev and the selection it was made for.
-pub(super) type Layer = Option<((u64, crate::selection::Rect), Arc<RenderImage>)>;
+/// The overlay's last layer: the drawing's rev and the selection it was made for, and when.
+pub(super) type Layer = Option<((u64, crate::selection::Rect), Instant, Arc<RenderImage>)>;
+
+/// A drag remakes the layer at most this often (30 a second); pointer moves in between
+/// show the last one.
+const DRAG_FRAME: Duration = Duration::from_millis(33);
 
 impl Session {
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -157,24 +164,29 @@ impl Overlay {
 
     /// The selection with the marks burned in, laid over the frozen image, so the overlay
     /// shows exactly what confirm saves. Remade when the marks or the selection change.
-    // shortcut: redraws the whole selection each frame of a drag, which may lag on a full
-    // 4K selection; redraw only the dragged item's bounds if that shows.
+    // shortcut: redraws the whole selection, at most 30 times a second during a drag;
+    // redraw only the dragged item's bounds if a full 4K selection still lags.
     pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<Arc<RenderImage>> {
         let s = self.session.read(cx);
         let screen = &s.screens[self.index];
         let current = s.drawing.current.as_ref().filter(|(i, _)| *i == self.index).map(|(_, item)| item);
         let r = screen.selection.rect;
         if !screen.selection.exists() || (screen.marks.is_empty() && current.is_none()) {
-            if let Some((_, old)) = self.layer.take() {
+            if let Some((_, _, old)) = self.layer.take() {
                 let _ = window.drop_image(old);
             }
             return None;
         }
         let key = (s.drawing.rev, r);
-        if let Some((k, image)) = &self.layer
-            && *k == key
-        {
-            return Some(image.clone());
+        if let Some((k, made, image)) = &self.layer {
+            if *k == key {
+                return Some(image.clone());
+            }
+            if current.is_some() && k.1 == r && made.elapsed() < DRAG_FRAME {
+                // The next frame catches up, so a drag that stops still ends up exact.
+                window.request_animation_frame();
+                return Some(image.clone());
+            }
         }
         let mut image = crop(&screen.image, screen.size.0, r);
         let (w, h) = image.dimensions();
@@ -183,7 +195,7 @@ impl Overlay {
             p.0.swap(0, 2);
         }
         let image = Arc::new(RenderImage::new([Frame::new(image)]));
-        if let Some((_, old)) = self.layer.replace((key, image.clone())) {
+        if let Some((_, _, old)) = self.layer.replace((key, Instant::now(), image.clone())) {
             let _ = window.drop_image(old);
         }
         Some(image)

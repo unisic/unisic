@@ -82,8 +82,10 @@ pub fn capture_outputs(only: Option<&str>) -> Result<Vec<(String, Image, [i32; 4
     Ok(parts)
 }
 
+type Connected = (Connection, GlobalList, EventQueue<State>, State, Vec<WlOutput>);
+
 /// Our own connection with every output's name and layout read.
-fn connect() -> Result<(Connection, GlobalList, EventQueue<State>, State, Vec<WlOutput>), String> {
+fn connect() -> Result<Connected, String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();

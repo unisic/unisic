@@ -1,0 +1,216 @@
+//! The floating capture toolbar of OverlayWindow.qml: the tool chips with the Shapes group
+//! folded into one, undo and redo, Capture and cancel, and the sub-row the active tool opens.
+//! It follows the selection: below it, above when there is no room, and over its bottom
+//! edge when neither fits.
+
+use super::tools::{Chip, Tool, Tools, main_row, shapes};
+use gpui::{
+    AnyElement, App, CursorStyle, Div, FontWeight, MouseButton, Rgba, Window, div, linear_color_stop, linear_gradient,
+    prelude::*, px, rgb,
+};
+use std::rc::Rc;
+use unisic_kit::{kit::*, theme::*};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Action {
+    Pick(Tool),
+    Shapes,
+    Undo,
+    Redo,
+    Confirm,
+    Cancel,
+}
+
+const CHIP: f32 = 40.;
+const GAP: f32 = 5.;
+/// overlayIconSize's default.
+const ICON: f32 = 24.;
+/// The pill is its column plus 24 wide and 14 high.
+const PAD: (f32, f32) = (12., 7.);
+const ROW_GAP: f32 = 4.;
+const ICON_BUTTON: f32 = 38.;
+/// From the selection, and the least from the screen edge.
+const MARGIN: f32 = 12.;
+const EDGE: f32 = 8.;
+
+pub struct State<'a> {
+    pub tools: &'a Tools,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
+/// on a `screen`, all in logical pixels (toolbarX, toolbarY with "follow").
+pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+    let clamp = |v: f32, bar: f32, size: f32| v.min(size - bar - EDGE).max(EDGE);
+    let x = clamp((sel[0] + sel[2] - bar.0) / 2., bar.0, screen.0);
+    let (below, above) = (sel[3] + MARGIN, sel[1] - bar.1 - MARGIN);
+    let y = if below + bar.1 <= screen.1 - EDGE {
+        below
+    } else if above >= EDGE {
+        above
+    } else {
+        clamp(screen.1 - bar.1 - EDGE, bar.1, screen.1)
+    };
+    (x.round(), y.round())
+}
+
+/// How many lines a Flow of these item widths wraps into at `width`.
+fn lines(items: &[f32], width: f32) -> usize {
+    let (mut lines, mut x) = (1, 0.);
+    for &w in items {
+        if x > 0. && x + w > width {
+            lines += 1;
+            x = 0.;
+        }
+        x += w + GAP;
+    }
+    lines
+}
+
+fn natural(items: &[f32]) -> f32 {
+    items.iter().sum::<f32>() + GAP * items.len().saturating_sub(1) as f32
+}
+
+fn flow_height(lines: usize) -> f32 {
+    lines as f32 * CHIP + (lines - 1) as f32 * GAP
+}
+
+pub fn toolbar(
+    sel: [f32; 4],
+    screen: (f32, f32),
+    state: State,
+    window: &Window,
+    act: impl Fn(Action, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let act = Rc::new(act);
+    let on = |a: Action| {
+        let act = act.clone();
+        move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| act(a, window, cx)
+    };
+    let tools = state.tools;
+    let chip = |icon: &'static str, label: String, active: bool, enabled: bool, a: Action| -> AnyElement {
+        let c = tool_chip(icon, ICON, label, active);
+        if enabled { c.on_click(on(a)).into_any_element() } else { disabled(c, 0.35).into_any_element() }
+    };
+    let tool_chip_for = |t: Tool| {
+        let s = t.spec();
+        let label = match s.key {
+            Some(k) => format!("{} ({})", s.label, k.to_ascii_uppercase()),
+            None => s.label.to_string(),
+        };
+        chip(s.icon, label, tools.active == t, t.works(), Action::Pick(t))
+    };
+
+    // The main row's Flow: the tools, undo, redo and a divider in a chip-tall slot.
+    let mut flow: Vec<AnyElement> = main_row()
+        .map(|c| match c {
+            Chip::Tool(t) => tool_chip_for(t),
+            Chip::Shapes => chip("shapes", "Shapes tool group".into(), tools.shapes_active(), true, Action::Shapes),
+        })
+        .collect();
+    flow.push(chip("edit-undo", "Undo".into(), false, state.can_undo, Action::Undo));
+    flow.push(chip("edit-redo", "Redo".into(), false, state.can_redo, Action::Redo));
+    let mut flow_items = vec![CHIP; flow.len()];
+    flow.push(div().w(px(1.)).h(px(CHIP)).flex().items_center().child(divider()).into_any_element());
+    flow_items.push(1.);
+
+    // UButton compact: 14 px sides, a 16 px icon, 7 px gap, 13 px semibold text.
+    let capture_w = (14. + 16. + 7. + text_width(window, "Capture", FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();
+    let max_bar = (screen.0 - 40.).max(200.);
+    let ends = 2. * ICON_BUTTON + capture_w + 3. * GAP;
+    let flow_w = natural(&flow_items).min(max_bar - ends).max(45.);
+    let flow_lines = lines(&flow_items, flow_w);
+    let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
+
+    // The sub-row: the Shapes group's chips and a divider.
+    let sub: Vec<AnyElement> = if tools.shapes_active() {
+        shapes().map(tool_chip_for).chain([divider().into_any_element()]).collect()
+    } else {
+        Vec::new()
+    };
+    let sub_items: Vec<f32> = (0..sub.len()).map(|i| if i + 1 == sub.len() { 1. } else { CHIP }).collect();
+    let sub_w = natural(&sub_items).min(max_bar);
+    let sub_h = if sub.is_empty() { 0. } else { flow_height(lines(&sub_items, sub_w)) + ROW_GAP };
+
+    let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
+    let (x, y) = place(sel, bar, screen);
+    let shadow = Rgba { a: SHADOW.a * 0.6, ..SHADOW };
+    div()
+        .id("capture-toolbar")
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(bar.0))
+        .h(px(bar.1))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(ROW_GAP))
+        .rounded(px(27.))
+        .bg(linear_gradient(180., linear_color_stop(lighter(PRIMARY, 1.25), 0.), linear_color_stop(rgb(PRIMARY), 1.)))
+        .border_1()
+        .border_color(DIVIDER)
+        .shadow(drop_shadow(shadow, 5., 28.))
+        .opacity(0.97)
+        .cursor(CursorStyle::Arrow)
+        // The overlay listens on the whole window; a press here must not start a selection.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(GAP))
+                .child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
+                // Scrolling capture comes with its own slice.
+                .child(icon_button_inert("scroll", "chevron-down", 15.))
+                .child(button("capture", "Capture", "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
+                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),
+        )
+        .when(!sub.is_empty(), |d| {
+            d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub))
+        })
+        .into_any_element()
+}
+
+fn divider() -> Div {
+    div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: (f32, f32) = (1920., 1080.);
+    const BAR: (f32, f32) = (900., 54.);
+
+    #[test]
+    fn below_the_selection_and_centred() {
+        assert_eq!(place([500., 200., 1100., 600.], BAR, SCREEN), (350., 612.));
+    }
+
+    #[test]
+    fn flips_above_when_the_bottom_is_short() {
+        assert_eq!(place([500., 300., 1100., 1050.], BAR, SCREEN), (350., 234.));
+    }
+
+    #[test]
+    fn overlaps_the_bottom_edge_of_a_full_height_selection() {
+        assert_eq!(place([0., 30., 1920., 1080.], BAR, SCREEN), (510., 1018.));
+    }
+
+    #[test]
+    fn stays_on_the_screen_sideways() {
+        assert_eq!(place([0., 100., 50., 200.], BAR, SCREEN).0, 8.);
+        assert_eq!(place([1880., 100., 1920., 200.], BAR, SCREEN).0, 1920. - 900. - 8.);
+    }
+
+    #[test]
+    fn flow_wraps_like_qt() {
+        assert_eq!(lines(&[40.; 5], 220.), 1);
+        assert_eq!(lines(&[40.; 5], 219.), 2);
+        assert_eq!(lines(&[40.; 5], 40.), 5);
+        assert_eq!(natural(&[40., 40., 1.]), 91.);
+    }
+}

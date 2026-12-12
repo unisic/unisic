@@ -35,7 +35,7 @@ pub fn icon(name: &'static str, size: f32) -> Svg {
         .text_color(rgb(TEXT_PRIMARY))
 }
 
-fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
+pub fn drop_shadow(color: Rgba, y: f32, blur: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(y), color.into()).blur_radius(px(blur))]
 }
 
@@ -338,10 +338,14 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         })))
 }
 
-/// ToolChip, 40x40: the editor and capture tool buttons.
-pub fn tool_chip(icon_name: &'static str, active: bool) -> Animated<Stateful<Div>> {
+/// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name;
+/// there is no hover tip. Disable with `disabled(c, 0.35)`.
+pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
     div()
         .id(icon_name)
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_toggled(toggled(active))
         .size(px(40.))
         .flex()
         .flex_none()
@@ -349,7 +353,7 @@ pub fn tool_chip(icon_name: &'static str, active: bool) -> Animated<Stateful<Div
         .justify_center()
         .rounded(px(RADIUS_M))
         .cursor_pointer()
-        .child(icon(icon_name, 18.).text_color(rgb(if active {
+        .child(icon(icon_name, icon_size).text_color(rgb(if active {
             TEXT_ON_ACCENT
         } else {
             TEXT_PRIMARY

@@ -360,9 +360,9 @@ fn parse_cli(args: &[String]) -> Result<Option<(Option<Target>, PathBuf)>, Strin
 fn cli_region(output: PathBuf) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
-    application().with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+    application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         cx.spawn(async move |cx| {
-            let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+            let frozen = cx.background_spawn(async { page_capture::region::freeze() }).await;
             cx.update(|cx| match frozen {
                 Err(e) => {
                     eprintln!("unisic-gpui: {e}");

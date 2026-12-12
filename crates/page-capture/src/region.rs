@@ -14,6 +14,13 @@ use unisic_capture::{Image, Monitor, image::Frame};
 use unisic_kit::theme::*;
 use uuid::Uuid;
 
+mod dev;
+mod drawing;
+mod toolbar;
+mod tools;
+
+pub use dev::freeze;
+
 /// The confirmed crop, None when cancelled.
 type Done = Box<dyn FnOnce(Picked, &mut App)>;
 
@@ -39,6 +46,7 @@ struct Session {
     _closed: Subscription,
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
+    drawing: drawing::Drawing,
 }
 
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
@@ -66,7 +74,7 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default() }
     });
 
     // gpui opens windows in a task, so the session goes on from one too.
@@ -162,7 +170,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
         }
     };
     #[cfg(target_os = "linux")]
-    if cx.update(|cx| cx.compositor_name()) == "Wayland" {
+    if cx.update(|cx| cx.compositor_name()) == "Wayland" && dev::fake().is_none() {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
         let kind = WindowKind::LayerShell(LayerShellOptions {
             namespace: "unisic-overlay".into(),
@@ -180,7 +188,8 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
             Err(e) => eprintln!("unisic-gpui: {name}: no layer shell ({e}), the overlay goes fullscreen"),
         }
     }
-    let opened = cx.update(|cx| cx.open_window(options(WindowKind::Normal, WindowBounds::Fullscreen(bounds)), build()));
+    let bounds = if dev::fake().is_some() { WindowBounds::Windowed(Bounds::new(bounds.origin, logical)) } else { WindowBounds::Fullscreen(bounds) };
+    let opened = cx.update(|cx| cx.open_window(options(WindowKind::Normal, bounds), build()));
     opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))
 }
 
@@ -203,6 +212,7 @@ impl Session {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let crop = crop(&screen.image, screen.size.0, screen.selection.rect);
+        dev::save_plain(&crop);
         self.finish(Ok(Some(crop)), cx);
     }
 
@@ -229,7 +239,7 @@ const DEV_CANCEL: &str = "UNISIC_GPUI_REGION_CANCEL";
 
 /// Whether a dev hook is set; the Capture page then starts a region on its own.
 pub fn dev_mode() -> bool {
-    std::env::var_os(DEV_REGION).is_some() || std::env::var_os(DEV_CANCEL).is_some()
+    std::env::var_os(DEV_REGION).is_some() || std::env::var_os(DEV_CANCEL).is_some() || dev::fake().is_some()
 }
 
 /// UNISIC_GPUI_REGION="x,y,w,h[@screen]" selects that logical rectangle on the named
@@ -251,7 +261,8 @@ fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
         })
         .detach();
     };
-    after(1500, cx, |s, cx| s.finish(Ok(None), cx));
+    let fake_ms = dev::fake().map(|(_, ms)| ms);
+    after(fake_ms.map_or(1500, |ms| ms + 1100), cx, |s, cx| s.finish(Ok(None), cx));
     if let Some(spec) = region {
         match parse_region(&spec) {
             Some((rect, name)) => session.update(cx, |s, _| {
@@ -270,7 +281,10 @@ fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
             }),
             None => eprintln!("UNISIC_GPUI_REGION: want x,y,w,h[@screen], got {spec:?}"),
         }
-        after(400, cx, |s, cx| s.confirm(cx));
+        if let Ok(spec) = std::env::var(dev::DEV_DRAW) {
+            session.update(cx, |s, cx| s.dev_draw(&spec, cx));
+        }
+        after(fake_ms.unwrap_or(400), cx, |s, cx| s.confirm(cx));
     }
     if let Some(ms) = cancel {
         after(ms.parse().unwrap_or(300), cx, |s, cx| s.finish(Ok(None), cx));
@@ -356,6 +370,9 @@ impl Overlay {
     }
 
     fn key_down(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.session.update(cx, |s, cx| s.tool_key(&e.keystroke, cx)) {
+            return;
+        }
         let step = if e.keystroke.modifiers.shift { 10 } else { 1 };
         self.session.update(cx, |s, cx| match e.keystroke.key.as_str() {
             "escape" => s.finish(Ok(None), cx),
@@ -392,6 +409,7 @@ impl Render for Overlay {
             Hit::Inside => CursorStyle::OpenHand,
             Hit::Outside => CursorStyle::Crosshair,
         };
+        let bar = shown.map(|sel| self.toolbar(sel, window, cx));
         let this = cx.entity();
         div()
             .id("region-overlay")
@@ -453,6 +471,7 @@ impl Render for Overlay {
                         ),
                 ),
             )
+            .children(bar)
     }
 }
 

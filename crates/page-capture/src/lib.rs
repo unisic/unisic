@@ -89,7 +89,7 @@ impl CapturePage {
                 });
             };
             let Some(target) = target else {
-                let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+                let frozen = cx.background_spawn(async { region::freeze() }).await;
                 if hide {
                     unhide(cx);
                 }

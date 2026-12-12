@@ -1,0 +1,118 @@
+//! Dev switches next to UNISIC_GPUI_REGION and UNISIC_GPUI_REGION_CANCEL (see dev_hooks):
+//!
+//! UNISIC_GPUI_REGION_FAKE="WxH[,ms]" puts a generated W x H image in an ordinary window in
+//! place of the frozen screens, so a shot of that window holds only our own pixels. The
+//! scripted confirm then waits `ms` (3000), and the overlay's cap follows it.
+//!
+//! UNISIC_GPUI_REGION_DRAW="rect #ff0000 4 10,10 200,120; pen 5,5 40,30; step 60,60; arrow"
+//! draws after the scripted selection and before its confirm: per entry a tool id, an
+//! optional colour and width, then points in the overlay's logical pixels. An entry with
+//! no points only picks the tool.
+//!
+//! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
+
+use super::{
+    Session,
+    tools::{TOOLS, Tool},
+};
+use gpui::Context;
+use unisic_capture::{CaptureError, Image, Monitor};
+
+const DEV_FAKE: &str = "UNISIC_GPUI_REGION_FAKE";
+pub(super) const DEV_DRAW: &str = "UNISIC_GPUI_REGION_DRAW";
+const DEV_PLAIN: &str = "UNISIC_GPUI_REGION_PLAIN";
+
+/// The fake screen's size and how long it stays up.
+pub(super) fn fake() -> Option<((u32, u32), u64)> {
+    let spec = std::env::var(DEV_FAKE).ok()?;
+    let (size, ms) = spec.split_once(',').map_or((spec.as_str(), "3000"), |(s, ms)| (s, ms));
+    let (w, h) = size.split_once('x')?;
+    Some(((w.trim().parse().ok()?, h.trim().parse().ok()?), ms.trim().parse().ok()?))
+}
+
+/// The monitors to select on: every screen frozen, or the fake one.
+pub fn freeze() -> Result<Vec<Monitor>, CaptureError> {
+    let Some(((w, h), _)) = fake() else { return unisic_capture::capture_monitors() };
+    // Colour ramps under a 64 px grid: easy to tell apart from any real screen.
+    let image = Image::from_fn(w, h, |x, y| {
+        let line = x % 64 == 0 || y % 64 == 0;
+        let v = |n: u32, of: u32| (40 + n * 160 / of.max(1)) as u8;
+        if line { unisic_capture::image::Rgba([235, 235, 245, 255]) } else { unisic_capture::image::Rgba([v(x, w), v(y, h), 150, 255]) }
+    });
+    Ok(vec![Monitor { name: "fake".into(), geometry: [0, 0, w as i32, h as i32], image }])
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Stroke {
+    pub tool: Tool,
+    pub color: Option<[u8; 4]>,
+    pub width: Option<f32>,
+    pub points: Vec<(f64, f64)>,
+}
+
+pub(super) fn parse_draw(spec: &str) -> Result<Vec<Stroke>, String> {
+    spec.split(';').filter(|e| !e.trim().is_empty()).map(parse_stroke).collect()
+}
+
+fn parse_stroke(entry: &str) -> Result<Stroke, String> {
+    let mut words = entry.split_whitespace();
+    let id = words.next().unwrap_or_default();
+    let tool = TOOLS
+        .iter()
+        .find(|s| s.id == id)
+        .map(|s| s.tool)
+        .ok_or_else(|| format!("no tool {id:?}"))?;
+    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new() };
+    for w in words {
+        if let Some(hex) = w.strip_prefix('#') {
+            let v = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6).ok_or_else(|| format!("bad colour {w:?}"))?;
+            stroke.color = Some([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]);
+        } else if let Some((x, y)) = w.split_once(',') {
+            let p = (x.parse(), y.parse());
+            let (Ok(x), Ok(y)) = p else { return Err(format!("bad point {w:?}")) };
+            stroke.points.push((x, y));
+        } else {
+            stroke.width = Some(w.parse().map_err(|_| format!("bad width {w:?}"))?);
+        }
+    }
+    Ok(stroke)
+}
+
+impl Session {
+    pub(super) fn dev_draw(&mut self, spec: &str, cx: &mut Context<Self>) {
+        let strokes = match parse_draw(spec) {
+            Ok(strokes) => strokes,
+            Err(e) => return eprintln!("{DEV_DRAW}: {e}"),
+        };
+        for stroke in strokes {
+            self.drawing.tools.pick(stroke.tool);
+        }
+        cx.notify();
+    }
+}
+
+/// Saves the crop as it was before the drawing went in, when asked to.
+pub(super) fn save_plain(image: &Image) {
+    if let Some(path) = std::env::var_os(DEV_PLAIN)
+        && let Err(e) = unisic_capture::save_png(image, std::path::Path::new(&path))
+    {
+        eprintln!("{DEV_PLAIN}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draw_spec() {
+        let s = parse_draw("rect #ff0000 4 10,10 200,120; step 60.5,60 ; arrow").unwrap();
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)] });
+        assert_eq!(s[1].points, [(60.5, 60.)]);
+        assert_eq!(s[2].tool, Tool::Arrow);
+        assert!(parse_draw("blob 1,1").is_err());
+        assert!(parse_draw("pen #ff00 1,1").is_err());
+        assert!(parse_draw("pen 1,x").is_err());
+    }
+}

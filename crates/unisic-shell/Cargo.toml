@@ -7,6 +7,7 @@ edition.workspace = true
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-settings = { path = "../unisic-settings" }
+unisic-log = { path = "../unisic-log" }
 # Everything below is in the tree already (zbus and gpui pull it in).
 async-channel = "2"
 dirs = "6"

@@ -210,6 +210,19 @@ pub const ACCENT_LIGHTER: u32 = slot(TOKENS, 0xE0C1F0);
 pub const TERTIARY_LIGHTER: u32 = slot(TOKENS + 1, 0x4B449C);
 pub const DANGER_LIGHTER: u32 = slot(TOKENS + 2, 0xFF8A9B);
 
+// Theme.releaseNew and the rest, the release note categories: [on a dark theme, on a light one].
+pub const RELEASE_NEW: [u32; 2] = [0x3FB950, 0x1A7F37];
+pub const RELEASE_FIXED: [u32; 2] = [0x58A6FF, 0x0969DA];
+pub const RELEASE_IMPROVED: [u32; 2] = [0xA371F7, 0x8250DF];
+pub const RELEASE_CHANGED: [u32; 2] = [0xD29922, 0x9A6700];
+pub const RELEASE_REMOVED: [u32; 2] = [0xF85149, 0xCF222E];
+
+/// A release note category's colour in the theme in use.
+// shortcut: a community theme cannot set these five, add them to the palette if one asks.
+pub fn release(colors: [u32; 2]) -> Rgba {
+    rgb(colors[if is_dark() { 0 } else { 1 }])
+}
+
 // Tints the Settings page names by their alpha.
 pub const ACCENT_10: Tint = Tint(ACCENT, 0.10);
 pub const ACCENT_12: Tint = Tint(ACCENT, 0.12);

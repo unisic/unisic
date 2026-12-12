@@ -166,7 +166,14 @@ pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
         .py(px(SPACING_L))
         .rounded(px(RADIUS_M))
         // A game-like scene: the pill must hold up on a dark, busy picture.
-        .bg(linear_gradient(180., linear_color_stop(alpha(TERTIARY, 0.30), 0.), linear_color_stop(alpha(SECONDARY, 0.16), 1.)))
+        .bg(rgb(BACKGROUND_DEEP))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(RADIUS_M))
+                .bg(linear_gradient(180., linear_color_stop(alpha(TERTIARY, 0.30), 0.), linear_color_stop(alpha(SECONDARY, 0.16), 1.))),
+        )
         .border_1()
         .border_color(DIVIDER)
         .flex()

@@ -1,0 +1,7 @@
+[package]
+name = "unisic-after"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jiff = "0.2.46"

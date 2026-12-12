@@ -344,7 +344,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
 /// top edge leaves no room, fading in with `h` over a few pixels of travel. Add it as the
 /// anchor's child; it takes no input.
 // shortcut: no 320 ms arming delay; add it if tips start flashing while the pointer crosses a toolbar.
-fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
+pub fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
     // Anchored at the chip's centre and padded by half a chip plus the gap on both sides,
     // so switching the anchor at the window edge lands the tip the same distance below.
     let tip = div().py(px(24. + 4. * h)).opacity(h).child(

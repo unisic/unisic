@@ -4,14 +4,30 @@ mod draft;
 
 use draft::Draft;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, PathPromptOptions, SharedString, WeakEntity, Window, div,
-    prelude::*, px, relative, rgb,
+    AnyElement, App, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Role, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
+    relative, rgb,
 };
-use std::{io, path::Path, sync::Arc};
-use unisic_kit::{kit::*, theme::*};
+use std::{io, path::Path, sync::Arc, time::Duration};
+use unisic_kit::{
+    anim::*,
+    input::{Leave, Pills},
+    kit::*,
+    theme::*,
+};
 use unisic_upload::{Destination, Job, Options, Uploads};
 
 const BODY: &[&str] = &["Multipart form-data (upload the file)", "Custom JSON body"];
+
+// A row and the gap under it: the list's slots.
+const PITCH: f32 = 56. + 8.;
+const GLIDE: Duration = Duration::from_millis(150);
+
+// The server in hand, and the slot it was picked up from.
+struct Drag {
+    name: String,
+    from: usize,
+}
 
 enum Test {
     Idle,
@@ -25,6 +41,7 @@ pub struct ServersPage {
     // Counts the sheets opened. Its fields are keyed by it, so each sheet starts from
     // the server it was opened for and not from what the last one held.
     sheet: usize,
+    drag: Option<Drag>,
     test: Test,
     // Why the last Save did not go through; shown in the sheet, which stays open.
     save_error: Option<SharedString>,
@@ -50,6 +67,7 @@ impl ServersPage {
             uploads,
             editing: None,
             sheet: 0,
+            drag: None,
             test: Test::Idle,
             save_error: None,
             status: problem.map(|p| (p.into(), true)),
@@ -67,7 +85,19 @@ impl ServersPage {
                 self.open_sheet(draft, cx);
             }
         }
-        // UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|default:<name>|import:<path>
+        // UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold] drags a server to a slot (0 is
+        // the top) and lets go, or with `hold` keeps it in hand.
+        if let Ok(drag) = std::env::var("UNISIC_GPUI_SERVERS_DRAG") {
+            let mut parts = drag.split(':');
+            if let (Some(name), Some(Ok(slot))) = (parts.next(), parts.next().map(str::parse)) {
+                self.grab(name, cx);
+                self.drag_to(slot, cx);
+                if parts.next() != Some("hold") {
+                    self.release(cx);
+                }
+            }
+        }
+        // UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>
         let Ok(action) = std::env::var("UNISIC_GPUI_SERVERS_DO") else { return };
         match action.split_once(':').unwrap_or((&action, "")) {
             ("test", _) => self.start_test(cx),
@@ -83,7 +113,6 @@ impl ServersPage {
             ("save", _) => self.save(cx),
             ("chain", _) => self.toggle_chain(cx),
             ("delete", name) => self.remove(name, cx),
-            ("default", name) => self.make_default(name, cx),
             ("import", path) => self.import(Path::new(path), cx),
             _ => {}
         }
@@ -130,11 +159,6 @@ impl ServersPage {
             return;
         }
         let result = self.uploads.remove_destination(name);
-        self.stored(result, cx);
-    }
-
-    fn make_default(&mut self, name: &str, cx: &mut Context<Self>) {
-        let result = self.uploads.set_active(name);
         self.stored(result, cx);
     }
 
@@ -209,24 +233,62 @@ impl ServersPage {
         }
     }
 
-    fn server_row(&self, ix: usize, s: &Destination, cx: &mut Context<Self>) -> Div {
+    fn server_row(&self, ix: usize, s: &Destination, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // The top server is the one every upload starts on.
         let default = ix == 0;
         let name = SharedString::from(s.name.clone());
-        let (for_default, for_delete, draft) = (name.clone(), name.clone(), Draft::of(s));
-        div()
+        // By name, not by slot: a row keeps its state while the list moves under it.
+        let id = |part: &str| ElementId::Name(format!("{part}-{name}").into());
+        let (for_grab, for_keys, for_delete, draft) = (name.clone(), name.clone(), name.clone(), Draft::of(s));
+        let held = self.drag.as_ref().is_some_and(|d| d.name == s.name);
+        let focus = window.use_keyed_state(id("grip-focus"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
+        let lit = held || focus.is_focused(window);
+        let press_focus = focus.clone();
+        // The grip: drag a server to the top and it is the default, with the failure
+        // chain running down the list from there. Up and Down do the same from the keys.
+        let grip = div()
+            .id(id("grip"))
+            .relative()
+            .w(px(24.))
+            .h(px(40.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+            .track_focus(&focus)
+            .role(Role::Button)
+            .aria_label(format!("Move {name}"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    window.focus(&press_focus, cx);
+                    this.grab(&for_grab, cx);
+                }),
+            )
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| match e.keystroke.key.as_str() {
+                "up" => this.move_by_key(&for_keys, false, cx),
+                "down" => this.move_by_key(&for_keys, true, cx),
+                _ => {}
+            }))
+            .fade(id("grip-fade"), 0., ANIM_FAST, move |d, _, h| {
+                let shade = if lit { 1. } else { h };
+                d.child(icon("drag-handle", 16.).text_color(mix(TEXT_TERTIARY, rgb(TEXT_PRIMARY), shade))).when(
+                    h > 0. && !held,
+                    // The tip is cut for a 40 px anchor; the grip is 24 wide.
+                    |d| d.child(div().absolute().top_0().left(px(-8.)).size(px(40.)).child(hover_tip("Drag to the top to make it the default".into(), h))),
+                )
+            });
+        let row = div()
             .h(px(56.))
             .flex()
             .items_center()
             .pl(px(5.))
             .pr(px(8.))
             .rounded(px(10.))
-            .bg(rgb(SURFACE))
+            .bg(rgb(if held { SURFACE_TOP } else { SURFACE }))
             .border_1()
-            .border_color(alpha(ACCENT, if default { 0.55 } else { 0.10 }))
-            // shortcut: no drag-to-reorder, the star button moves a server to the top;
-            // upgrade when the kit has a drag gesture.
-            .child(div().w(px(24.)).h(px(40.)).flex().items_center().justify_center().child(icon("drag-handle", 16.)))
+            .border_color(if held { rgb(ACCENT) } else { alpha(ACCENT, if default { 0.55 } else { 0.10 }) })
+            .child(grip)
             .child(
                 div()
                     .ml(px(4.))
@@ -237,7 +299,7 @@ impl ServersPage {
                     .justify_center()
                     .rounded(px(8.))
                     .bg(rgb(SECONDARY))
-                    .child(icon(if s.is_curl() { "lock" } else { "globe" }, 18.)),
+                    .child(icon(if s.is_curl() { "lock" } else { "globe" }, 18.).text_color(rgb(ACCENT))),
             )
             .child(
                 div()
@@ -271,39 +333,79 @@ impl ServersPage {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis_middle()
-                            // The address may carry a login or a key in its query.
-                            .child(unisic_upload::redact(&s.request_url)),
+                            .child(s.request_url.clone()),
                     ),
             )
-            // Every row has all three, so each keeps its column: one that does not
-            // apply (the default's star, a built-in's delete) is dimmed, not gone.
+            // Sized for both buttons on every row and laid out from the right, so Edit
+            // stands in one column at the edge whether or not the row can be deleted
+            // (a built-in server cannot).
             .child(
                 div()
+                    .w(px(2. * 38. + 2.))
                     .flex_none()
                     .flex()
+                    .justify_end()
                     .gap(px(2.))
-                    .child(if s.builtin {
-                        icon_button_inert(("delete", ix), "line-trash", 16.).into_any_element()
-                    } else {
-                        icon_button(("delete", ix), "line-trash", 16., false)
-                            .aria_label(format!("Delete {name}"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.remove(&for_delete, cx)))
-                            .into_any_element()
-                    })
-                    .child(if default {
-                        icon_button_inert(("default", ix), "star-filled", 16.).into_any_element()
-                    } else {
-                        icon_button(("default", ix), "star", 16., false)
-                            .aria_label(format!("Make {name} the default"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.make_default(&for_default, cx)))
-                            .into_any_element()
+                    .when(!s.builtin, |d| {
+                        d.child(
+                            icon_button(id("delete"), "line-trash", 16., false)
+                                .aria_label(format!("Delete {name}"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.remove(&for_delete, cx))),
+                        )
                     })
                     .child(
-                        icon_button(("edit", ix), "line-pencil", 16., false)
+                        icon_button(id("edit"), "line-pencil", 16., false)
                             .aria_label(format!("Edit {name}"))
                             .on_click(cx.listener(move |this, _, _, cx| this.open_sheet(draft.clone(), cx))),
                     ),
-            )
+            );
+        // QML's `move` transition: a row glides to its new slot in 150 ms, the one in
+        // hand included, which swaps slot by slot instead of chasing the pointer.
+        let slot = ix as f32;
+        row.relative().ease_to(id("glide"), slot, GLIDE, OUT_CUBIC, move |d, at| d.top(px((at - slot) * PITCH)))
+    }
+
+    fn grab(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(from) = self.uploads.destinations.iter().position(|d| d.name == name) {
+            self.drag = Some(Drag { name: name.into(), from });
+            cx.notify();
+        }
+    }
+
+    /// The server in hand goes to `slot`, in the list only: the file is written on release.
+    fn drag_to(&mut self, slot: usize, cx: &mut Context<Self>) {
+        let Some(drag) = &self.drag else { return };
+        let list = &mut self.uploads.destinations;
+        let Some(at) = list.iter().position(|d| d.name == drag.name) else { return };
+        let slot = slot.min(list.len() - 1);
+        if at != slot {
+            let held = list.remove(at);
+            list.insert(slot, held);
+            cx.notify();
+        }
+    }
+
+    fn release(&mut self, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag.take() else { return };
+        let list = &mut self.uploads.destinations;
+        if let Some(to) = list.iter().position(|d| d.name == drag.name)
+            && to != drag.from
+        {
+            // Back where it was picked up, so the store makes the move and writes it.
+            let held = list.remove(to);
+            list.insert(drag.from, held);
+            let result = self.uploads.move_destination(drag.from, to);
+            self.stored(result, cx);
+        }
+        cx.notify();
+    }
+
+    /// Up and Down on a focused grip: one slot, saved at once.
+    fn move_by_key(&mut self, name: &str, down: bool, cx: &mut Context<Self>) {
+        let Some(at) = self.uploads.destinations.iter().position(|d| d.name == name) else { return };
+        let to = if down { at + 1 } else { at.saturating_sub(1) };
+        let result = self.uploads.move_destination(at, to);
+        self.stored(result, cx);
     }
 
     // The result of a test upload, on top of the sheet's fields.
@@ -349,6 +451,10 @@ impl ServersPage {
         let field = |id: &'static str, text: &str, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
             text_field((id, sheet), text.to_string(), placeholder, "").w_full().on_change(typed(&page, set))
         };
+        // QML's VarField: the variables in the text are drawn as pills.
+        let var_field = |id: &'static str, text: &str, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
+            token_field((id, sheet), text.to_string(), pills, placeholder, "").w_full().on_change(typed(&page, set))
+        };
         let note = |text: &'static str| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text);
         let pick = |set: fn(&mut Draft, usize)| {
             cx.listener(move |this, &ix: &usize, _, cx| {
@@ -364,7 +470,8 @@ impl ServersPage {
             .flex_col()
             .gap(px(SPACING_M))
             .children(self.test_banner())
-            .child(labeled("Name", "", field("name", &s.name, "e.g. my-server", |d| &mut d.name)))
+            // The caret lands here, so the sheet is usable from the keyboard as it opens.
+            .child(labeled("Name", "", field("name", &s.name, "e.g. my-server", |d| &mut d.name).autofocus()))
             .child(labeled(
                 "Type",
                 "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
@@ -377,9 +484,10 @@ impl ServersPage {
                 } else {
                     "%file% is replaced by the file name. Without it the address is sent exactly as typed."
                 },
-                field(
+                var_field(
                     "url",
                     &s.url,
+                    file_runs,
                     if s.curl {
                         "sftp://host/path/  or  https://host/upload/%file%"
                     } else {
@@ -398,7 +506,7 @@ impl ServersPage {
                 d.child(labeled(
                     "JSON body",
                     "$base64$ is the file itself, $filename$ its name, $mime$ its type.",
-                    field("data", &s.data, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
+                    var_field("data", &s.data, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
                 ))
             })
             .when(multipart && !vgy_me, |d| {
@@ -421,9 +529,7 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                token_field(("url-path", sheet), s.url_path.clone(), var_runs, "$text$, $json:files[0].url$ or $regex:…$", "")
-                    .w_full()
-                    .on_change(typed(&page, |d| &mut d.url_path)),
+                var_field("url-path", &s.url_path, var_runs, "$text$, $json:files[0].url$ or $regex:…$", |d| &mut d.url_path),
             ))
             .when(imgur, |d| {
                 d.child(labeled("Imgur Client-ID", "", field("client-id", &s.client_id, "e.g. 1a2b3c4d5e6f7g8", |d| &mut d.client_id)))
@@ -477,6 +583,14 @@ impl ServersPage {
                 div()
                     .id("sheet")
                     .occlude()
+                    // Escape closes it like every other overlay. A focused field binds the
+                    // key to its own Leave, so that is caught on the way down.
+                    .capture_action(cx.listener(|this, _: &Leave, _, cx| this.close_sheet(cx)))
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "escape" {
+                            this.close_sheet(cx);
+                        }
+                    }))
                     .w(px(520.))
                     // Grows with the content but never past the page; only the fields scroll.
                     .max_h(px((page_h - 2. * SPACING_L).max(0.)))
@@ -620,7 +734,33 @@ impl Render for ServersPage {
         fn toggle_chain(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
             this.toggle_chain(cx);
         }
-        let rows = self.uploads.destinations.iter().enumerate().map(|(i, s)| self.server_row(i, s, cx)).collect::<Vec<_>>();
+        let rows =
+            self.uploads.destinations.iter().enumerate().map(|(i, s)| self.server_row(i, s, window, cx)).collect::<Vec<_>>();
+        // While a server is in hand the whole window is listened to: the slot under
+        // the pointer, not the distance travelled, so it is still right after the
+        // page scrolls under a held card.
+        let tracker = self.drag.is_some().then(|| {
+            let page = cx.weak_entity();
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let (top, moved) = (bounds.top(), page.clone());
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let slot = (f32::from(e.position.y - top) / PITCH).floor().max(0.) as usize;
+                            let _ = moved.update(cx, |this, cx| this.drag_to(slot, cx));
+                        }
+                    });
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = page.update(cx, |this, cx| this.release(cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0()
+        });
         let list = div()
             .w_full()
             .max_w(px(1120.))
@@ -665,7 +805,7 @@ impl Render for ServersPage {
                     .text_size(px(FONT_S))
                     .text_color(TEXT_SECONDARY)
                     .when(compact, |d| d.line_clamp(2).text_ellipsis())
-                    .child("The server on top is the default; the star moves a server there. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another."),
+                    .child("Drag a server to the top to make it the default. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another."),
             )
             .child(div().h(px(4.)))
             .when(rows.is_empty(), |d| {
@@ -673,7 +813,7 @@ impl Render for ServersPage {
                     "No upload destinations yet. Add one to send captures straight to your own server or a public host.",
                 ))
             })
-            .child(div().flex().flex_col().gap(px(8.)).children(rows));
+            .child(div().relative().flex().flex_col().gap(px(8.)).children(rows).children(tracker));
 
         let sheet = self.editing.clone().map(|s| self.edit_sheet(&s, page_h, cx));
 
@@ -700,16 +840,30 @@ impl Render for ServersPage {
     }
 }
 
-// Runs of (text, is_variable) in a URL extractor value: the spans UTextField
-// pills for the pattern \$(?:text|json:[^$]+|regex:[^$]+)\$.
+// The three fields' variables, in step with UploadManager::templateHelp's patterns.
+// A URL extractor: \$(?:text|json:[^$]+|regex:[^$]+)\$.
 fn var_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '$', |body| body == "text" || ["json:", "regex:"].iter().any(|p| body.len() > p.len() && body.starts_with(p)))
+}
+
+// A request URL: %file%.
+fn file_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '%', |body| body == "file")
+}
+
+// A custom JSON body: \$(?:base64|filename|mime)\$.
+fn data_runs(s: &str) -> Vec<(&str, bool)> {
+    token_runs(s, '$', |body| matches!(body, "base64" | "filename" | "mime"))
+}
+
+// Runs of (text, is_variable): the spans UTextField pills, a variable being `var`
+// between two `mark`s.
+fn token_runs(s: &str, mark: char, var: fn(&str) -> bool) -> Vec<(&str, bool)> {
     let mut runs = Vec::new();
     let (mut from, mut plain) = (0, 0);
-    while let Some(a) = s[from..].find('$').map(|i| from + i) {
-        let Some(e) = s[a + 1..].find('$').map(|i| a + 1 + i) else { break };
-        let body = &s[a + 1..e];
-        let var = body == "text" || ["json:", "regex:"].iter().any(|p| body.len() > p.len() && body.starts_with(p));
-        if !var {
+    while let Some(a) = s[from..].find(mark).map(|i| from + i) {
+        let Some(e) = s[a + 1..].find(mark).map(|i| a + 1 + i) else { break };
+        if !var(&s[a + 1..e]) {
             from = a + 1;
             continue;
         }
@@ -735,6 +889,8 @@ mod tests {
         );
         assert_eq!(super::var_runs("$5 $text$"), [("$5 ", false), ("$text$", true)]);
         assert_eq!(super::var_runs("$json:$"), [("$json:$", false)]);
+        assert_eq!(super::file_runs("https://h/50%/%file%"), [("https://h/50%/", false), ("%file%", true)]);
+        assert_eq!(super::data_runs(r#"{"a":"$base64$","b":"$text$"}"#), [(r#"{"a":""#, false), ("$base64$", true), (r#"","b":"$text$"}"#, false)]);
     }
 }
 

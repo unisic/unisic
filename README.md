@@ -71,7 +71,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Settings | persisted, export/import | controls drawn, nothing persisted |
 | Recording, GIF, clips | yes | pages only |
 | Editor, OCR, QR, background removal | yes | page only |
-| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; servers are reordered with a star button, not by dragging; no Imgur Client-ID is shipped |
+| Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload) and `--upload <file>`, every transfer through the `curl` program; not yet called after a capture or from History; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Global hotkeys, tray, single instance, autostart | yes | none; only in-window shortcuts (`Ctrl+1`…`Ctrl+7`, `Ctrl+K`) |
 | Translations | eight languages | English only |
 | Themes | nine palettes, system bridge, community themes | the default palette only |
@@ -136,8 +136,9 @@ marks), `UNISIC_GPUI_SCROLL_PAGE` and `UNISIC_GPUI_SCROLL_PAGE_REF` (a self-scro
 test page and its reference image), `UNISIC_GPUI_SCROLL="<n>f|<n>ms"` (end a scrolling
 capture by itself), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders), `UNISIC_GPUI_SERVERS_EDIT=<server name or +>`
-(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|default:<name>|import:<path>`
-(what the Servers buttons do), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
+(open the Servers edit sheet), `UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>`
+(what the Servers buttons do), `UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold]` (drag a
+server to a slot and drop it, or keep it in hand), `UNISIC_GPUI_UPLOAD_LOCAL` (refuse every upload that
 does not go to this machine's loopback).
 
 ## License

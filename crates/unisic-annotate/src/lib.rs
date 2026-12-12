@@ -2,8 +2,10 @@
 //! pixels, their undo history, and `composite`, which burns them into the image.
 
 mod raster;
+mod text;
 
 pub use raster::composite;
+pub use text::{callout_at, callout_tail_height, fit_callout, measure, text_bounds};
 
 pub type Point = [f32; 2];
 /// Straight (not premultiplied) RGBA.
@@ -14,8 +16,11 @@ pub const DEFAULT_COLOR: Color = [0xFF, 0x47, 0x57, 0xFF];
 pub const DEFAULT_WIDTH: f32 = 4.;
 /// The highlighter's colour until the user picks one.
 pub const HIGHLIGHT_COLOR: Color = [255, 234, 112, 255];
-/// m_stepSize; a marker's radius is max(14, 0.9 * size).
-pub const STEP_SIZE: f32 = 22.;
+/// m_stepSize and m_fontSize: a marker's radius is max(14, 0.9 * size), a text's size
+/// is its font's pixel size.
+pub const SIZE: f32 = 22.;
+/// The alpha of a filled shape's inside (m_fillColor).
+pub const FILL_ALPHA: u8 = 60;
 /// A step marker released closer than this to its press is a click.
 pub const STEP_DRAG: f32 = 4.;
 /// Undo depth (pushUndo).
@@ -42,6 +47,10 @@ pub enum Shape {
     /// While dragged the box is the source and `src` is None; placed, the box is the loupe
     /// showing `src` (left, top, right, bottom).
     Magnify { a: Point, b: Point, src: Option<[f32; 4]> },
+    /// Lines of bold text; `at` is the top-left, the first baseline one font size below.
+    Text { at: Point, text: String },
+    /// A bubble with a tail off its bottom left, its words wrapped and centred inside.
+    Callout { a: Point, b: Point, text: String },
 }
 
 /// What Shift does to a drag.
@@ -58,7 +67,7 @@ impl Shape {
     fn snap(&self) -> Snap {
         match self {
             Shape::Line(..) | Shape::Arrow(..) => Snap::Angle,
-            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } => Snap::Square,
+            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Callout { .. } => Snap::Square,
             _ => Snap::Grid,
         }
     }
@@ -68,6 +77,15 @@ impl Shape {
         match self {
             Shape::Line(a, b) | Shape::Arrow(a, b) | Shape::Rect(a, b) | Shape::Ellipse(a, b) => Some((a, b)),
             Shape::Blur(a, b) | Shape::Pixelate(a, b) | Shape::Spotlight { a, b, .. } | Shape::Magnify { a, b, .. } => Some((a, b)),
+            Shape::Callout { a, b, .. } => Some((a, b)),
+            _ => None,
+        }
+    }
+
+    /// What typing changes, for the marks that hold text.
+    pub fn text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Shape::Text { text, .. } | Shape::Callout { text, .. } => Some(text),
             _ => None,
         }
     }
@@ -78,6 +96,10 @@ pub struct Item {
     pub shape: Shape,
     pub color: Color,
     pub width: f32,
+    /// The font's pixel size for a text or a callout, the marker size for a step.
+    pub size: f32,
+    /// Rect, ellipse and callout: the inside tinted with the colour.
+    pub fill: bool,
 }
 
 /// The keys held during a drag: Shift constrains, Alt draws from the centre.
@@ -110,6 +132,10 @@ pub fn constrain(snap: Snap, origin: Point, p: Point) -> Point {
 }
 
 impl Item {
+    pub fn new(shape: Shape, color: Color, width: f32) -> Item {
+        Item { shape, color, width, size: SIZE, fill: false }
+    }
+
     /// Moves the end of a drag that began at `start` to `p`. A stroke keeps samples at
     /// least a third of its width apart, so a fast mouse does not pile up points.
     pub fn drag_to(&mut self, start: Point, p: Point, mods: Mods) {
@@ -149,8 +175,11 @@ impl Item {
 
     /// A drag shape shorter than 3 px is a slipped click, not a shape.
     pub fn is_tiny(&self) -> bool {
-        let mut shape = self.shape.clone();
-        matches!(self.shape, Shape::Magnify { src: None, .. }) || shape.corners_mut().is_some_and(|(a, b)| dist(*a, *b) < 3.)
+        match &self.shape {
+            Shape::Magnify { src: None, .. } => true,
+            Shape::Text { text, .. } => text.trim().is_empty(),
+            shape => shape.clone().corners_mut().is_some_and(|(a, b)| dist(*a, *b) < 3.),
+        }
     }
 
     /// Ends a drag inside `bounds` (left, top, right, bottom). The magnifier's drag picked
@@ -210,7 +239,7 @@ impl Annotations {
 
     /// Places the next numbered step marker, without a leader.
     pub fn add_step(&mut self, at: Point, color: Color) {
-        self.add(Item { shape: Shape::Step { at, n: 0, source: None }, color, width: 2. });
+        self.add(Item::new(Shape::Step { at, n: 0, source: None }, color, 2.));
     }
 
     pub fn undo(&mut self) -> bool {
@@ -244,8 +273,8 @@ impl Annotations {
     }
 }
 
-pub fn step_radius() -> f32 {
-    (STEP_SIZE * 0.9).max(14.)
+pub fn step_radius(size: f32) -> f32 {
+    (size * 0.9).max(14.)
 }
 
 /// The leader of a marker pulled away from `source`: a wedge from two points on the
@@ -294,7 +323,7 @@ mod tests {
     use super::*;
 
     fn line(a: Point, b: Point) -> Item {
-        Item { shape: Shape::Line(a, b), color: DEFAULT_COLOR, width: DEFAULT_WIDTH }
+        Item::new(Shape::Line(a, b), DEFAULT_COLOR, DEFAULT_WIDTH)
     }
 
     #[test]
@@ -315,7 +344,7 @@ mod tests {
     }
 
     fn step(press: Point, release: Point) -> Item {
-        let mut s = Item { shape: Shape::Step { at: press, n: 0, source: Some(press) }, color: DEFAULT_COLOR, width: 2. };
+        let mut s = Item::new(Shape::Step { at: press, n: 0, source: Some(press) }, DEFAULT_COLOR, 2.);
         s.drag_to(press, [press[0] + 50., press[1]], Mods::default());
         s.release_at(press, release, Mods::default());
         s
@@ -334,7 +363,7 @@ mod tests {
 
     #[test]
     fn leader_runs_from_the_circle_edge_to_the_source() {
-        let r = step_radius();
+        let r = step_radius(SIZE);
         assert!(step_leader([50., 50.], [49. + r, 50.], r).is_none());
         let [tip, l, rt] = step_leader([50., 50.], [150., 50.], r).unwrap();
         assert_eq!(tip, [150., 50.]);
@@ -354,7 +383,7 @@ mod tests {
 
     #[test]
     fn strokes_sample_and_keep_the_release_point() {
-        let mut pen = Item { shape: Shape::Pen(vec![[0., 0.]]), color: DEFAULT_COLOR, width: 6. };
+        let mut pen = Item::new(Shape::Pen(vec![[0., 0.]]), DEFAULT_COLOR, 6.);
         let m = Mods::default();
         pen.drag_to([0., 0.], [1., 0.], m);
         pen.drag_to([0., 0.], [2., 0.], m);
@@ -375,7 +404,7 @@ mod tests {
         assert_eq!(constrain(Snap::Angle, [8., 8.], [9., 9.]), [8., 8.]);
         assert_eq!(constrain(Snap::Grid, [8., 8.], [21., 3.]), [24., 0.]);
 
-        let mut r = Item { shape: Shape::Rect([50., 50.], [50., 50.]), color: DEFAULT_COLOR, width: 2. };
+        let mut r = Item::new(Shape::Rect([50., 50.], [50., 50.]), DEFAULT_COLOR, 2.);
         r.drag_to([50., 50.], [70., 60.], Mods { shift: false, alt: true });
         assert_eq!(r.shape, Shape::Rect([30., 40.], [70., 60.]));
         r.drag_to([50., 50.], [70., 60.], Mods { shift: true, alt: true });
@@ -383,7 +412,7 @@ mod tests {
         // Letting go of Alt mid-drag goes back to the press corner.
         r.release_at([50., 50.], [70., 60.], Mods::default());
         assert_eq!(r.shape, Shape::Rect([50., 50.], [70., 60.]));
-        let mut l = Item { shape: Shape::Arrow([0., 0.], [0., 0.]), color: DEFAULT_COLOR, width: 2. };
+        let mut l = Item::new(Shape::Arrow([0., 0.], [0., 0.]), DEFAULT_COLOR, 2.);
         l.drag_to([0., 0.], [3., 81.], Mods { shift: true, alt: false });
         assert!(matches!(l.shape, Shape::Arrow(a, b) if a == [0., 0.] && near(b, [0., 80.])));
     }
@@ -391,7 +420,7 @@ mod tests {
     #[test]
     fn magnifier_drag_becomes_a_loupe_twice_its_source() {
         let loupe = |a: Point, b: Point| {
-            let mut m = Item { shape: Shape::Magnify { a, b, src: None }, color: DEFAULT_COLOR, width: 2. };
+            let mut m = Item::new(Shape::Magnify { a, b, src: None }, DEFAULT_COLOR, 2.);
             m.place([0., 0., 200., 100.]);
             m
         };

@@ -224,6 +224,7 @@ impl Session {
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
+        self.edit_commit();
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let r = screen.selection.rect;
         let mut crop = crop(&screen.image, screen.size.0, r);
@@ -400,7 +401,7 @@ impl Overlay {
     }
 
     fn key_down(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
-        if self.session.update(cx, |s, cx| s.tool_key(&e.keystroke, cx)) {
+        if self.session.update(cx, |s, cx| s.edit_key(&e.keystroke).then(|| cx.notify()).is_some() || s.tool_key(&e.keystroke, cx)) {
             return;
         }
         let step = if e.keystroke.modifiers.shift { 10 } else { 1 };

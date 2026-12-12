@@ -9,7 +9,8 @@
 //! optional colour and width, then points in the overlay's logical pixels. An entry with
 //! no points only picks the tool. `step` clicks a marker at each point; `step drag` presses
 //! on the first point and pulls the marker through the rest. `shift` and `alt` hold that key
-//! for the entry's drag, and `round` makes the spotlights ellipses from there on.
+//! for the entry's drag; a quoted text at the end of a `text` or `callout` entry is typed
+//! into it (\n for a line break, no semicolon) and committed; and `round` makes the spotlights ellipses from there on.
 //!
 //! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
 
@@ -55,6 +56,7 @@ pub(super) struct Stroke {
     pub drag: bool,
     pub mods: Mods,
     pub round: bool,
+    pub text: Option<String>,
 }
 
 pub(super) fn parse_draw(spec: &str) -> Result<Vec<Stroke>, String> {
@@ -62,6 +64,10 @@ pub(super) fn parse_draw(spec: &str) -> Result<Vec<Stroke>, String> {
 }
 
 fn parse_stroke(entry: &str) -> Result<Stroke, String> {
+    let (entry, text) = match entry.split_once('"') {
+        Some((head, rest)) => (head, Some(rest.rsplit_once('"').ok_or("unclosed text")?.0.replace("\\n", "\n"))),
+        None => (entry, None),
+    };
     let mut words = entry.split_whitespace();
     let id = words.next().unwrap_or_default();
     let tool = TOOLS
@@ -69,7 +75,7 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
         .find(|s| s.id == id)
         .map(|s| s.tool)
         .ok_or_else(|| format!("no tool {id:?}"))?;
-    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false };
+    let mut stroke = Stroke { tool, color: None, width: None, points: Vec::new(), drag: false, mods: Mods::default(), round: false, text };
     for w in words {
         if w == "drag" {
             stroke.drag = true;
@@ -121,6 +127,10 @@ impl Session {
                 rest.iter().for_each(|&p| _ = self.draw_move(p, true, stroke.mods));
                 self.draw_release(*rest.last().unwrap_or(first), stroke.mods);
             }
+            if let Some(text) = &stroke.text {
+                self.edit_type(text);
+                self.edit_commit();
+            }
         }
         cx.notify();
     }
@@ -143,11 +153,13 @@ mod tests {
     fn draw_spec() {
         let s = parse_draw("rect #ff0000 4 10,10 200,120; step 60.5,60 ; arrow").unwrap();
         assert_eq!(s.len(), 3);
-        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false });
+        assert_eq!(s[0], Stroke { tool: Tool::Rect, color: Some([255, 0, 0, 255]), width: Some(4.), points: vec![(10., 10.), (200., 120.)], drag: false, mods: Mods::default(), round: false, text: None });
         assert_eq!(s[1].points, [(60.5, 60.)]);
         assert_eq!(s[2].tool, Tool::Arrow);
         assert!(parse_draw("step drag 5,5 60,40").unwrap()[0].drag);
         assert_eq!(parse_draw("rect shift alt 5,5 60,40").unwrap()[0].mods, Mods { shift: true, alt: true });
+        assert_eq!(parse_draw(r#"text 5,5 "a b\nc" ; pen"#).unwrap()[0].text.as_deref(), Some("a b\nc"));
+        assert!(parse_draw(r#"text 5,5 "a"#).is_err());
         assert!(parse_draw("blob 1,1").is_err());
         assert!(parse_draw("pen #ff00 1,1").is_err());
         assert!(parse_draw("pen 1,x").is_err());

@@ -22,3 +22,12 @@ Run helper: /tmp/tools3-run.sh NAME "DRAW" [REGION] -> /tmp/tools3/NAME.png
    width+2 under a colour border, miter. Effects read the picture without marks (m_base).
    Difference: our base is the selection crop, so an effect at the selection's edge sees nothing outside.
    DRAW word `round`. Props: blur none, pixelate width, magnify stroke+width, spotlight shape.
+4. Text and callout: annotate/src/text.rs (usvg draw + measure, wrap, fit). Item has size (22) and fill.
+   Facts: text = bold default family 22 px, origin top-left, baseline at top+size, line = lineSpacing,
+   shadow rgba(0,0,0,160) at +1.5,+1.5; callout path = rounded rect r=min(12, min(w,h)/4) + tail
+   (tailW = clamp(0.24w,12,42), tailH = clamp(0.25h,10,42), tip at baseLeft-0.42*tailW), text box inset
+   10+width/2, centred word wrap, font shrinks to >= 8 px in <= 6 passes; click places 150+2pad wide,
+   max(64, 2.6*size) high bubble above the click; calloutFittedRect grows up/right to a 2.5:1 block.
+   Editing: Drawing.editing, keys through edit_key (key_char), caret = typed '|' in the preview only.
+   Not ported: font family/size/bold/italic/underline/outline/background props, caret movement, IME.
+   DRAW: quoted text at the end of a text/callout entry.

@@ -2,10 +2,8 @@
 
 mod effects;
 
-use crate::{Color, Item, Point, Shape, arrow_parts, step_leader, step_radius};
+use crate::{Color, FILL_ALPHA, Item, Point, Shape, arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
-use resvg::usvg;
-use std::sync::{Arc, OnceLock};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
 /// top-left pixel is at `origin` in item coordinates.
@@ -51,24 +49,33 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
                 fill(pixmap, polygon(&head), &paint, at);
             }
         }
-        Shape::Rect(a, b) | Shape::Ellipse(a, b) => {
+        Shape::Rect(a, b) | Shape::Ellipse(a, b) | Shape::Callout { a, b, .. } => {
             let path = match (box_of(*a, *b), &item.shape) {
-                (Some(r), Shape::Rect(..)) => rounded_rect(r, 2.),
+                (Some(r), Shape::Rect(..)) => rounded_rect(r, 2., None),
+                (Some(r), Shape::Callout { .. }) => callout_path(r),
                 (Some(r), _) => PathBuilder::from_oval(r),
                 // Flat: Qt still draws the line it collapses to.
                 (None, _) => polyline(&[*a, *b]),
             };
+            if item.fill {
+                fill(pixmap, path.clone(), &self::paint([item.color[0], item.color[1], item.color[2], FILL_ALPHA]), at);
+            }
             stroke(pixmap, path, &paint, &round, at);
+            text::draw_callout_text(pixmap, at, item);
         }
+        Shape::Text { at: origin, text } => text::draw_text(pixmap, at, *origin, text, item.size, item.color),
         Shape::Step { at: c, n, source } => {
-            let r = step_radius();
+            let r = step_radius(item.size);
             if let Some(leader) = source.and_then(|s| step_leader(*c, s, r)) {
                 fill(pixmap, polygon(&leader), &paint, at);
             }
             let circle = PathBuilder::from_circle(c[0], c[1], r);
             fill(pixmap, circle.clone(), &paint, at);
             stroke(pixmap, circle, &self::paint([255, 255, 255, 230]), &Stroke { width: 2., ..Default::default() }, at);
-            draw_number(pixmap, *c, r, *n, at);
+            // Qt sets the pixel size to int(r); the baseline sits about half a digit height
+            // below the centre.
+            let size = r.floor();
+            text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
         }
         Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } => {}
     }
@@ -128,7 +135,26 @@ fn box_of(a: Point, b: Point) -> Option<sk::Rect> {
     (r.width() > 0. && r.height() > 0.).then_some(r)
 }
 
-fn rounded_rect(r: sk::Rect, radius: f32) -> Option<sk::Path> {
+/// calloutPath: the bubble and the tail hanging off its bottom left, as one outline.
+fn callout_path(r: sk::Rect) -> Option<sk::Path> {
+    if r.width() < 2. || r.height() < 2. {
+        return None;
+    }
+    let radius = (r.width().min(r.height()) / 4.).min(12.);
+    if r.width() < 12. || r.height() < 12. {
+        return rounded_rect(r, radius, None);
+    }
+    let tail_w = (r.width() * 0.24).clamp(12., 42.);
+    let left = r.left() + radius.max(tail_w * 0.35);
+    let right = (r.right() - radius).min(left + tail_w);
+    let tip = [left - tail_w * 0.42, r.bottom() + callout_tail_height(r.height())];
+    // The tail's base sits 1 px inside the bubble; this is where its sides cross the edge.
+    let cross = |x: f32| (x + (tip[0] - x) / (tip[1] - r.bottom() + 1.)).max(r.left() + radius);
+    rounded_rect(r, radius, Some([[cross(right), r.bottom()], tip, [cross(left), r.bottom()]]))
+}
+
+/// Clockwise from the top left; `tail` is a detour on the way back along the bottom edge.
+fn rounded_rect(r: sk::Rect, radius: f32, tail: Option<[Point; 3]>) -> Option<sk::Path> {
     let (l, t, rt, b) = (r.left(), r.top(), r.right(), r.bottom());
     let q = radius.min(r.width() / 2.).min(r.height() / 2.);
     // Cubic handle length for a quarter circle.
@@ -139,39 +165,15 @@ fn rounded_rect(r: sk::Rect, radius: f32) -> Option<sk::Path> {
     p.cubic_to(rt - k, t, rt, t + k, rt, t + q);
     p.line_to(rt, b - q);
     p.cubic_to(rt, b - k, rt - k, b, rt - q, b);
+    for t in tail.into_iter().flatten() {
+        p.line_to(t[0], t[1]);
+    }
     p.line_to(l + q, b);
     p.cubic_to(l + k, b, l, b - k, l, b - q);
     p.line_to(l, t + q);
     p.cubic_to(l, t + k, l + k, t, l + q, t);
     p.close();
     p.finish()
-}
-
-/// The marker's number in a bold system sans, white, centred in the circle. Qt sets the
-/// pixel size to int(r); the baseline sits about half a digit height below the centre.
-fn draw_number(pixmap: &mut PixmapMut, c: Point, r: f32, n: u32, at: Transform) {
-    let size = r.floor();
-    let d = 2. * r;
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{d}" height="{d}"><text x="{r}" y="{y}" font-family="Noto Sans, DejaVu Sans, Segoe UI, Arial, sans-serif" font-weight="bold" font-size="{size}" text-anchor="middle" fill="white">{n}</text></svg>"#,
-        y = r + 0.36 * size,
-    );
-    let options = usvg::Options { fontdb: fonts(), ..Default::default() };
-    if let Ok(tree) = usvg::Tree::from_str(&svg, &options) {
-        resvg::render(&tree, at.pre_translate(c[0] - r, c[1] - r), pixmap);
-    }
-}
-
-/// System fonts load once, on the first step marker.
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        })
-        .clone()
 }
 
 fn premultiply(rgba: &mut [u8]) {
@@ -207,7 +209,7 @@ mod tests {
     }
 
     fn item(shape: Shape, width: f32) -> Item {
-        Item { shape, color: DEFAULT_COLOR, width }
+        Item::new(shape, DEFAULT_COLOR, width)
     }
 
     fn drawn(items: &[Item], origin: Point) -> Vec<u8> {
@@ -293,7 +295,7 @@ mod tests {
         let mut a = Annotations::default();
         a.add_step([60., 60.], DEFAULT_COLOR);
         let img = drawn(a.items(), [0., 0.]);
-        let r = step_radius();
+        let r = step_radius(crate::SIZE);
         assert_eq!(px(&img, 60, (60. - r + 6.) as u32), DEFAULT_COLOR);
         // The outline straddles the edge, whiter than the fill.
         let ring = px(&img, 60, (60. + r) as u32);
@@ -382,6 +384,70 @@ mod tests {
         assert_eq!((px(&img, 55, 60)[0], px(&img, 56, 60)[0], px(&img, 63, 60)[0], px(&img, 64, 60)[0]), (0, 200, 200, 0));
         assert_eq!(px(&img, 40, 60), DEFAULT_COLOR);
         assert_eq!(px(&img, 30, 60), [0, 0, 0, 255]);
+    }
+
+    fn ink(img: &[u8], [l, t, r, b]: [u32; 4], is: impl Fn([u8; 4]) -> bool) -> usize {
+        (t..b).flat_map(|y| (l..r).map(move |x| (x, y))).filter(|&(x, y)| is(px(img, x, y))).count()
+    }
+
+    #[test]
+    fn text_sits_below_its_origin_with_a_shadow() {
+        let text = |s: &str| item(Shape::Text { at: [10., 20.], text: s.into() }, 4.);
+        let img = drawn(&[text("Hi <&>\nyo")], [0., 0.]);
+        let red = |p: [u8; 4]| p == DEFAULT_COLOR;
+        let line = crate::measure("", crate::SIZE)[2];
+        assert!(line > 22. && line < 40., "line height {line}");
+        // The first baseline is 22 px under the origin, the second a line further.
+        assert!(ink(&img, [10, 22, 110, 42], red) > 60);
+        assert_eq!(ink(&img, [0, 0, 120, 20], red) + ink(&img, [0, 0, 9, 120], red), 0);
+        assert!(ink(&img, [10, 44 + (line - 22.) as u32, 60, 46 + line as u32], red) > 30, "the second line");
+        assert!(ink(&img, [0, 0, 120, 120], |p| p[0] < 120 && p[0] == p[1]) > 20, "the contrast shadow");
+        let [l, t, r, b] = crate::text_bounds([10., 20.], "Hi <&>\nyo", crate::SIZE);
+        assert!(l == 10. && t < 26. && t > 12. && r > 60. && r < 110. && (b - t - 2. * line).abs() < 0.01, "{:?}", [l, t, r, b]);
+        assert!(crate::measure("a b", 22.)[0] > crate::measure("ab", 22.)[0] + 3., "spaces have a width");
+        assert!(text("  ").is_tiny() && !text("a").is_tiny());
+    }
+
+    #[test]
+    fn callout_is_a_bubble_with_a_tail_and_centred_words() {
+        let bubble = |text: &str| item(Shape::Callout { a: [20., 20.], b: [110., 80.], text: text.into() }, 2.);
+        let red = |p: [u8; 4]| p == DEFAULT_COLOR;
+        let img = drawn(&[bubble("")], [0., 0.]);
+        assert_eq!(px(&img, 65, 20), DEFAULT_COLOR);
+        assert_eq!(px(&img, 20, 50), DEFAULT_COLOR);
+        assert_eq!(px(&img, 21, 21), [255; 4], "rounded corners");
+        // The tail: 15 px below the bubble at its tip, and open into the bubble above it.
+        assert!(ink(&img, [15, 82, 50, 96], red) > 20);
+        assert_eq!(ink(&img, [15, 97, 120, 120], red), 0);
+        assert_eq!(px(&img, 38, 80), [255; 4], "no edge across the tail's base");
+        assert_eq!(px(&img, 80, 80), DEFAULT_COLOR);
+        assert_eq!(ink(&img, [24, 24, 106, 76], red), 0);
+        let words = drawn(&[bubble("Hi")], [0., 0.]);
+        let (left, right) = (ink(&words, [24, 24, 65, 76], red), ink(&words, [65, 24, 106, 76], red));
+        assert!(left > 20 && right > 20 && left.abs_diff(right) < left, "centred: {left} and {right}");
+        // Too many words for the bubble: the font shrinks, nothing leaves it.
+        let full = drawn(&[bubble("one two three four five six seven eight nine ten")], [0., 0.]);
+        let inked = |p: [u8; 4]| p[1] < 230;
+        assert!(ink(&full, [24, 24, 106, 76], inked) > 100);
+        assert_eq!(ink(&full, [0, 0, 120, 18], inked) + ink(&full, [112, 0, 120, 120], inked), 0);
+        let mut filled = bubble("");
+        filled.fill = true;
+        assert_eq!(px(&drawn(&[filled], [0., 0.]), 65, 50), [255, 212, 215, 255]);
+    }
+
+    #[test]
+    fn callout_grows_around_its_words_and_a_click_places_one() {
+        let (a, b) = crate::callout_at([100., 200.], 4., 22., [0., 0., 400., 300.]);
+        assert_eq!((a, b), ([100., 120.], [274., 184.]), "the tail's tip on the click");
+        assert_eq!(crate::callout_at([390., 10.], 4., 22., [0., 0., 400., 300.]).0, [226., 0.]);
+        let mut c = item(Shape::Callout { a: [100., 120.], b: [274., 184.], text: "ok".into() }, 4.);
+        let before = c.clone();
+        crate::fit_callout(&mut c, [0., 0., 400., 300.]);
+        assert_eq!(c, before, "what fits is left alone");
+        c.shape.text_mut().unwrap().push_str(" this is a rather long remark about the thing the tail points at");
+        crate::fit_callout(&mut c, [0., 0., 400., 300.]);
+        let Shape::Callout { a, b, .. } = c.shape else { unreachable!() };
+        assert!(a[0] == 100. && b[1] == 184. && a[1] < 120. && b[0] >= 274. && b[0] <= 400. && a[1] >= 0., "{a:?} {b:?}");
     }
 
     #[test]

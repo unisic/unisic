@@ -23,13 +23,15 @@ pub(super) struct Drawing {
     pub spot_round: bool,
     /// The mark being dragged out, its screen and where it was pressed.
     current: Option<(usize, Point, Item)>,
+    /// The text or callout being typed into, and its screen. Not a mark until committed.
+    editing: Option<(usize, Item)>,
     /// Bumped on every change to the marks, so an overlay knows its layer is stale.
     rev: u64,
 }
 
 impl Default for Drawing {
     fn default() -> Self {
-        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, current: None, rev: 0 }
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, spot_round: false, current: None, editing: None, rev: 0 }
     }
 }
 
@@ -48,6 +50,7 @@ const DRAG_FRAME: Duration = Duration::from_millis(33);
 
 impl Session {
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+        self.edit_commit();
         match action {
             Action::Pick(tool) => self.drawing.tools.pick(tool),
             Action::Shapes => self.drawing.tools.toggle_shapes(),
@@ -75,6 +78,49 @@ impl Session {
         action.inspect(|&a| self.act(a, cx)).is_some()
     }
 
+    /// A key while a text is typed: Enter commits (Shift+Enter breaks the line), Escape
+    /// drops what was typed, Backspace takes a character back, anything printable goes in.
+    /// Every key is taken then, so a letter never switches the tool mid-word.
+    // shortcut: plain key events, so no IME composition or dead keys and no caret movement;
+    // give the overlay an input handler (unisic-kit's TextInput has one) when that is needed.
+    pub(super) fn edit_key(&mut self, key: &Keystroke) -> bool {
+        let Some((_, item)) = &mut self.drawing.editing else { return false };
+        let m = &key.modifiers;
+        match key.key.as_str() {
+            "escape" => {
+                item.shape.text_mut().map(String::clear);
+                self.edit_commit();
+            }
+            "enter" if !m.shift => _ = self.edit_commit(),
+            "enter" => self.edit_type("\n"),
+            "backspace" => {
+                item.shape.text_mut().map(String::pop);
+                self.drawing.rev += 1;
+            }
+            _ if !m.control && !m.platform => self.edit_type(key.key_char.as_deref().unwrap_or_default()),
+            _ => {}
+        }
+        true
+    }
+
+    pub(super) fn edit_type(&mut self, typed: &str) {
+        if let Some(text) = self.drawing.editing.as_mut().and_then(|(_, item)| item.shape.text_mut()) {
+            text.push_str(typed);
+            self.drawing.rev += 1;
+        }
+    }
+
+    /// Turns what was typed into a mark: a callout grown around its words (kept even when
+    /// empty, as a drawn bubble), a text only when it has any. Whether a text was open.
+    pub(super) fn edit_commit(&mut self) -> bool {
+        let Some((index, mut item)) = self.drawing.editing.take() else { return false };
+        let screen = &mut self.screens[index];
+        unisic_annotate::fit_callout(&mut item, bounds(screen.selection.rect));
+        screen.marks.add(item);
+        self.drawing.rev += 1;
+        true
+    }
+
     fn history(&mut self, step: fn(&mut Annotations) -> bool) {
         if let Some(screen) = self.screens.iter_mut().find(|s| s.selection.exists())
             && step(&mut screen.marks)
@@ -87,6 +133,10 @@ impl Session {
     /// outside the selection, as in AnnotationCanvas; only the part inside is kept) and a
     /// press on any other screen does nothing. Whether the press was taken.
     pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64)) -> bool {
+        // A click away from the text being typed ends it, and only that.
+        if self.edit_commit() {
+            return true;
+        }
         let tool = self.drawing.tools.active;
         if tool == Tool::Select {
             return false;
@@ -108,11 +158,17 @@ impl Session {
             Tool::Pixelate => Shape::Pixelate(p, p),
             Tool::Spotlight => Shape::Spotlight { a: p, b: p, round: self.drawing.spot_round },
             Tool::Magnify => Shape::Magnify { a: p, b: p, src: None },
+            Tool::Callout => Shape::Callout { a: p, b: p, text: String::new() },
+            Tool::Text => {
+                self.drawing.editing = Some((index, Item::new(Shape::Text { at: p, text: String::new() }, color, self.drawing.width)));
+                self.drawing.rev += 1;
+                return true;
+            }
             Tool::Step => Shape::Step { at: p, n: screen.marks.next_step(), source: Some(p) },
             _ => return true,
         };
         let width = if tool == Tool::Step { 2. } else { self.drawing.width };
-        self.drawing.current = Some((index, p, Item { shape, color, width }));
+        self.drawing.current = Some((index, p, Item::new(shape, color, width)));
         self.drawing.rev += 1;
         true
     }
@@ -132,9 +188,18 @@ impl Session {
     pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
         let Some((index, start, mut item)) = self.drawing.current.take() else { return false };
         item.release_at(start, at(p), mods);
-        let r = self.screens[index].selection.rect;
-        item.place([r.left, r.top, r.right, r.bottom].map(|v| v as f32));
-        self.screens[index].marks.add(item);
+        let bounds = bounds(self.screens[index].selection.rect);
+        item.place(bounds);
+        let tiny = item.is_tiny();
+        if let Shape::Callout { a, b, .. } = &mut item.shape {
+            // A click gives the default bubble; either way its words are typed next.
+            if tiny {
+                (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
+            }
+            self.drawing.editing = Some((index, item));
+        } else {
+            self.screens[index].marks.add(item);
+        }
         self.drawing.rev += 1;
         true
     }
@@ -142,6 +207,10 @@ impl Session {
     pub(super) fn drawing_tool(&self) -> bool {
         self.drawing.tools.active != Tool::Select
     }
+}
+
+fn bounds(r: crate::selection::Rect) -> [f32; 4] {
+    [r.left, r.top, r.right, r.bottom].map(|v| v as f32)
 }
 
 pub(super) fn mods(m: &gpui::Modifiers) -> Mods {
@@ -181,8 +250,14 @@ impl Overlay {
         let s = self.session.read(cx);
         let screen = &s.screens[self.index];
         let current = s.drawing.current.as_ref().filter(|(i, ..)| *i == self.index).map(|(.., item)| item);
+        // The caret is a typed bar at the end: drawn like the text, never committed.
+        let editing = s.drawing.editing.as_ref().filter(|(i, _)| *i == self.index).map(|(_, item)| {
+            let mut item = item.clone();
+            item.shape.text_mut().map(|t| t.push('|'));
+            item
+        });
         let r = screen.selection.rect;
-        if !screen.selection.exists() || (screen.marks.is_empty() && current.is_none()) {
+        if !screen.selection.exists() || (screen.marks.is_empty() && current.is_none() && editing.is_none()) {
             if let Some((_, _, old)) = self.layer.take() {
                 let _ = window.drop_image(old);
             }
@@ -201,7 +276,7 @@ impl Overlay {
         }
         let mut image = crop(&screen.image, screen.size.0, r);
         let (w, h) = image.dimensions();
-        unisic_annotate::composite(&mut image, w, h, [r.left as f32, r.top as f32], screen.marks.items().iter().chain(current));
+        unisic_annotate::composite(&mut image, w, h, [r.left as f32, r.top as f32], screen.marks.items().iter().chain(current).chain(&editing));
         for p in image.pixels_mut() {
             p.0.swap(0, 2);
         }

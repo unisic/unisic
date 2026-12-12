@@ -70,7 +70,7 @@ impl Tool {
         matches!(
             self,
             Tool::Select | Tool::Pen | Tool::Line | Tool::Arrow | Tool::Rect | Tool::Ellipse | Tool::Highlight | Tool::Step
-                | Tool::Blur | Tool::Pixelate | Tool::Magnify | Tool::Spotlight
+                | Tool::Blur | Tool::Pixelate | Tool::Magnify | Tool::Spotlight | Tool::Text | Tool::Callout
         )
     }
 
@@ -80,7 +80,7 @@ impl Tool {
     }
 
     pub fn has_width(self) -> bool {
-        self.works() && !matches!(self, Tool::Select | Tool::Step | Tool::Blur | Tool::Spotlight)
+        self.works() && !matches!(self, Tool::Select | Tool::Step | Tool::Blur | Tool::Spotlight | Tool::Text)
     }
 
     pub fn for_key(key: &str) -> Option<Tool> {
@@ -179,7 +179,7 @@ mod tests {
         t.pick(Tool::Pen);
         t.toggle_shapes();
         assert_eq!(t.active, Tool::Arrow);
-        t.pick(Tool::Text);
+        t.pick(Tool::Measure);
         assert_eq!(t.active, Tool::Arrow, "a tool this port lacks stays unpicked");
     }
 

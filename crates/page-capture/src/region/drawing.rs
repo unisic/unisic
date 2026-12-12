@@ -28,6 +28,12 @@ impl Default for Drawing {
     }
 }
 
+impl Drawing {
+    fn color(&self) -> Color {
+        self.color.unwrap_or(if self.tools.active == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR })
+    }
+}
+
 /// The overlay's last layer: the drawing's rev and the selection it was made for.
 pub(super) type Layer = Option<((u64, crate::selection::Rect), Arc<RenderImage>)>;
 
@@ -40,6 +46,8 @@ impl Session {
             Action::Redo => self.history(Annotations::redo),
             Action::Confirm => return self.confirm(cx),
             Action::Cancel => return self.finish(Ok(None), cx),
+            Action::Color(c) => self.drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]),
+            Action::Width(w) => self.drawing.width = w,
         }
         cx.notify();
     }
@@ -78,7 +86,7 @@ impl Session {
             return true;
         }
         let p = at(p);
-        let color = self.drawing.color.unwrap_or(if tool == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR });
+        let color = self.drawing.color();
         let shape = match tool {
             Tool::Pen => Shape::Pen(vec![p]),
             Tool::Highlight => Shape::Highlight(vec![p]),
@@ -133,7 +141,14 @@ impl Overlay {
         let view = window.viewport_size();
         let s = self.session.read(cx);
         let marks = &s.screens[self.index].marks;
-        let state = toolbar::State { tools: &s.drawing.tools, can_undo: marks.can_undo(), can_redo: marks.can_redo() };
+        let [r, g, b, _] = s.drawing.color();
+        let state = toolbar::State {
+            tools: &s.drawing.tools,
+            can_undo: marks.can_undo(),
+            can_redo: marks.can_redo(),
+            color: u32::from_be_bytes([0, r, g, b]),
+            width: s.drawing.width,
+        };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {
             session.update(cx, |s, cx| s.act(a, cx))

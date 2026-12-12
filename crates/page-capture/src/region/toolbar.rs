@@ -19,7 +19,11 @@ pub enum Action {
     Redo,
     Confirm,
     Cancel,
+    Color(u32),
+    Width(f32),
 }
+
+type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
 
 const CHIP: f32 = 40.;
 const GAP: f32 = 5.;
@@ -32,11 +36,20 @@ const ICON_BUTTON: f32 = 38.;
 /// From the selection, and the least from the screen edge.
 const MARGIN: f32 = 12.;
 const EDGE: f32 = 8.;
+/// ToolPropsBar's Flow and Row spacing.
+const PROPS_GAP: f32 = 6.;
+/// UValueCombo's stroke widths.
+const WIDTHS: [f32; 14] = [1., 2., 3., 4., 6., 8., 10., 12., 16., 20., 24., 32., 48., 64.];
+const WIDTH_LABELS: [&str; 14] =
+    ["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 
 pub struct State<'a> {
     pub tools: &'a Tools,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// What the active tool draws with, 0xRRGGBB.
+    pub color: u32,
+    pub width: f32,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -83,7 +96,7 @@ pub fn toolbar(
     window: &Window,
     act: impl Fn(Action, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let act = Rc::new(act);
+    let act: Act = Rc::new(act);
     let on = |a: Action| {
         let act = act.clone();
         move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| act(a, window, cx)
@@ -123,15 +136,21 @@ pub fn toolbar(
     let flow_lines = lines(&flow_items, flow_w);
     let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
 
-    // The sub-row: the Shapes group's chips and a divider.
-    let sub: Vec<AnyElement> = if tools.shapes_active() {
-        shapes().map(tool_chip_for).chain([divider().into_any_element()]).collect()
-    } else {
-        Vec::new()
-    };
-    let sub_items: Vec<f32> = (0..sub.len()).map(|i| if i + 1 == sub.len() { 1. } else { CHIP }).collect();
+    // The sub-row: the Shapes group's chips and a divider, then the tool's props.
+    let mut sub: Vec<(AnyElement, f32)> = Vec::new();
+    if tools.shapes_active() {
+        sub.extend(shapes().map(|t| (tool_chip_for(t), CHIP)));
+        sub.push((divider().into_any_element(), 1.));
+    }
+    let mut line_h = CHIP;
+    if let Some((strip, (w, h))) = props(tools.active, &state, &act) {
+        sub.push((strip, w));
+        line_h = line_h.max(h);
+    }
+    let sub_items: Vec<f32> = sub.iter().map(|s| s.1).collect();
     let sub_w = natural(&sub_items).min(max_bar);
-    let sub_h = if sub.is_empty() { 0. } else { flow_height(lines(&sub_items, sub_w)) + ROW_GAP };
+    let sub_lines = lines(&sub_items, sub_w);
+    let sub_h = if sub.is_empty() { 0. } else { sub_lines as f32 * (line_h + GAP) - GAP + ROW_GAP };
 
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
     let (x, y) = place(sel, bar, screen);
@@ -169,13 +188,46 @@ pub fn toolbar(
                 .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {
-            d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub))
+            d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))
         })
         .into_any_element()
 }
 
 fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
+}
+
+/// ToolPropsBar's overlay variant as far as this port goes: the swatches, the colour picker
+/// (inert until there is a colour dialog) and, for a tool with a width, its combo under the
+/// "Stroke" caption. With its size, for the pill's.
+fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32))> {
+    if !tool.has_stroke() {
+        return None;
+    }
+    let dots = SWATCHES.iter().enumerate().map(|(i, &c)| {
+        let act = act.clone();
+        color_dot(("swatch", i), c, c == state.color).on_click(move |_, w, cx| act(Action::Color(c), w, cx))
+    });
+    let mut strip = div()
+        .flex()
+        .items_center()
+        .gap(px(PROPS_GAP))
+        .children(dots)
+        .child(icon_button_inert("more-colors", "color-picker", 16.).size(px(30.)).aria_label("More colors"));
+    let mut size = (SWATCHES.len() as f32 * (26. + PROPS_GAP) + 30., 30.);
+    if tool.has_width() {
+        let at = WIDTHS.iter().position(|&w| w == state.width).unwrap_or(3);
+        let act = act.clone();
+        let combo = combo_box("stroke-width", &WIDTH_LABELS, at)
+            .w(px(86.))
+            .h(px(28.))
+            .aria_label("Stroke width")
+            .on_select(move |&i, w, cx| act(Action::Width(WIDTHS[i]), w, cx));
+        let caption = txt(10.).text_color(TEXT_TERTIARY).child("Stroke");
+        strip = strip.child(divider()).child(div().flex().flex_col().items_center().gap(px(2.)).child(caption).child(combo));
+        size = (size.0 + 2. * PROPS_GAP + 1. + 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.);
+    }
+    Some((strip.into_any_element(), size))
 }
 
 #[cfg(test)]

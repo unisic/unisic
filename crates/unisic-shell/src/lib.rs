@@ -294,6 +294,7 @@ pub struct Shell {
     toast: Option<Rc<dyn Fn(String, &mut App)>>,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
+    supported: &'static [Action],
 }
 
 impl Global for Shell {}
@@ -369,6 +370,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         toast: None,
         tray,
         handler: Rc::new(handler),
+        supported,
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
@@ -403,6 +405,11 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// Whether the handler given to `run` can do `action`.
+pub fn supports(action: Action, cx: &App) -> bool {
+    cx.try_global::<Shell>().is_some_and(|s| s.supported.contains(&action))
 }
 
 /// Where the shell's own messages go: the window's toast.

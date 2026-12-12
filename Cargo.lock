@@ -3915,9 +3915,11 @@ dependencies = [
  "resvg",
  "serde_json",
  "unisic-kit",
+ "unisic-log",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
+ "wayland-client",
 ]
 
 [[package]]

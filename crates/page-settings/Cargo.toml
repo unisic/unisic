@@ -17,6 +17,13 @@ jiff = "0.2"
 serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 
+# The Developer pane's smoke test writes a line and reads it back.
+unisic-log = { path = "../unisic-log" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# In the tree already (gpui, unisic-record): the Developer pane lists what the compositor offers.
+wayland-client = "0.31.15"
+
 [dev-dependencies]
 # The headless test window, to press the page's controls in tests.
 gpui = { workspace = true, features = ["test-support"] }

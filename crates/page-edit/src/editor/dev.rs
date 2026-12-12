@@ -10,9 +10,9 @@
 //! `resize WxH`, `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
 //! edited then asks, and `key enter` answers), `saveas <file>`, `copy`, `paste`,
-//! `colors` (opens the colour popup), `hsv h,s,v`, `key <keystroke>` (`ctrl-shift-s`,
+//! `colors [fill]` (opens the colour popup), `hsv h,s,v`, `alpha 0..1`, `key <keystroke>` (`ctrl-shift-s`,
 //! `escape`, `a`), `menu save|more|arrange|shape` (opens that menu), `close`, `back`,
-//! `pastetext <words>` (as Ctrl+V with that text on the clipboard), `sticker <name>` (the
+//! `pastetext <words>` (as Ctrl+V with that text on the clipboard), `quick <name>` (the
 //! quick row's chip, `pointer` or an emoji) and `library [pick <n>|group <n>|query <words>]`
 //! (opens the sticker library, or acts in it).
 //!
@@ -25,8 +25,7 @@
 //! `state <file>` writes the zoom, the picture's size, the layout, the open dialog and
 //! menu, the tool, the selection, the stage's box and pads, the marks, the session
 //! (busy, text mode, lines, selected text, findings, glyph boxes), the open list and
-//! library, the quick row, the last toast and the status as one line. `clip <file>`
-//! writes the clipboard's text.
+//! library, the quick row, the last toast and the status as one line.
 //!
 //! UNISIC_GPUI_EDITOR_QUIT=<ms> quits that long after the script.
 
@@ -173,6 +172,8 @@ impl Editor {
             ("copy", []) => self.command(Command::Copy, window, cx),
             ("paste", []) => self.command(Command::Paste, window, cx),
             ("colors", []) => self.act(Action::MoreColors, cx),
+            ("colors", ["fill"]) => self.act(Action::Colors(unisic_tools::draw::Target::Fill), cx),
+            ("alpha", [a]) => self.act(Action::Alpha(a.parse().map_err(|_| "0 to 1")?), cx),
             ("hsv", [hsv]) => {
                 let v: Vec<f32> = hsv.split(',').filter_map(|v| v.parse().ok()).collect();
                 let [h, s, v] = v[..] else { return Err("h,s,v".into()) };
@@ -225,7 +226,7 @@ impl Editor {
                 self.review_event(ReviewEvent::Kind(kind, *on == "on"), cx);
             }
             ("pastetext", _) => self.paste_text(rest.to_owned()),
-            ("sticker", [name]) => {
+            ("quick", [name]) => {
                 let row = unisic_tools::presets::quick_stickers();
                 let i = unisic_tools::props::sticker_choices(&row).position(|s| s == *name).ok_or("not in the quick row")?;
                 self.act(Action::Pick(Tool::Sticker), cx);
@@ -236,10 +237,6 @@ impl Editor {
             ("library", ["group", n]) => self.sticker_event(StickerEvent::Group(n.parse().map_err(|_| "a group number")?), cx),
             ("library", ["query", ..]) => self.sticker_event(StickerEvent::Query(rest["query".len()..].trim().to_owned()), cx),
             ("back", []) => self.command(Command::Back, window, cx),
-            ("clip", [file]) => {
-                let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
-                std::fs::write(file, text).map_err(|e| e.to_string())?;
-            }
             ("close", []) => self.command(Command::Close, window, cx),
             ("state", [file]) => {
                 let (w, h) = ops::size(&self.marks);

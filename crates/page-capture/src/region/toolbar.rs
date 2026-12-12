@@ -145,7 +145,7 @@ pub fn toolbar(
         && let Some((strip, (w, h))) = props::props(
             state.drawing,
             state.props,
-            &props::Bar { variant: props::Variant::Bar, max_width: max_bar, group_limit: max_bar, recent: false, quick_stickers: &[], fonts: state.fonts },
+            &props::Bar { variant: props::Variant::Bar, max_width: max_bar, group_limit: max_bar, recent: false, quick_stickers: &[], sticker_art: &[], fonts: state.fonts },
             &draw,
         )
     {

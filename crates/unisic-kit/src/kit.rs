@@ -10,7 +10,7 @@ pub use crate::{
 };
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Img, MouseButton, ObjectFit, Rgba, Role, SharedString,
+    App, BoxShadow, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Img, MouseButton, ObjectFit, RenderImage, Rgba, Role, SharedString,
     Stateful, Svg, TextRun, Toggled, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
     retain_all, rgb, svg,
 };
@@ -378,6 +378,11 @@ pub fn tool_chip(
 pub fn glyph_chip(id: impl Into<ElementId>, glyph: impl Into<SharedString>, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
     let face = txt(FONT_L).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })).child(glyph.into());
     chip_of(id.into(), face, label.into(), active, true)
+}
+
+/// ToolChip with a picture for its face, 24 px: a sticker. An empty `label` shows no tip.
+pub fn picture_chip(id: impl Into<ElementId>, picture: Arc<RenderImage>, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
+    chip_of(id.into(), img(picture).size(px(24.)), label.into(), active, true)
 }
 
 fn chip_of(id: ElementId, face: impl IntoElement, label: SharedString, active: bool, enabled: bool) -> Animated<Stateful<Div>> {

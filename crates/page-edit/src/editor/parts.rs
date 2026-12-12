@@ -166,14 +166,16 @@ impl Editor {
 
     /// The tool's options strip (ToolPropsBar) with its size, in `room` across: a pill, the
     /// top layout's bar or the inspector's titled sections.
-    fn props_bar(&self, room: f32, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
+    fn props_bar(&self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
         let variant = match self.layout {
             Layout::Floating => props::Variant::Pill,
             Layout::Top => props::Variant::Bar,
             _ => props::Variant::Inspector,
         };
         let shown = context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
-        let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &presets::quick_stickers(), fonts: props::fonts(cx) };
+        let quick = presets::quick_stickers();
+        let art: Vec<_> = quick.iter().map(|s| stickers::cell_art(s, window)).collect();
+        let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &quick, sticker_art: &art, fonts: props::fonts(cx) };
         unisic_tools::props(&self.drawing, shown, &bar, &self.draw_act(cx))
     }
 
@@ -304,13 +306,13 @@ impl Editor {
 
     /// ctxPanel's flow in `room` across, item by item with each one's size; None while
     /// there is nothing to show.
-    fn options(&self, room: f32, window: &Window, cx: &mut Context<Self>) -> Option<Vec<Sized>> {
+    fn options(&self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Vec<Sized>> {
         use SessionCommand::*;
         const TOOL_REDACT: &str = "editorToolRedact";
         let floating = self.layout.floating();
         let (ocr, selected, tool) = (self.session.ocr_mode, !self.drawing.selection().is_empty(), self.drawing.tools.active);
         let group = self.active_group().filter(|_| floating && !ocr);
-        let bar = if ocr { None } else { self.props_bar(room, cx) };
+        let bar = if ocr { None } else { self.props_bar(room, window, cx) };
         // The button stays while its list hangs off it.
         let offers_redact = (!ocr && !selected && matches!(tool, Tool::Blur | Tool::Pixelate)) || self.review.as_ref().is_some_and(|(_, of)| *of == TOOL_REDACT);
         let crop = !ocr && tool == Tool::Crop && self.crop.is_some() && !self.crop_drag;
@@ -363,7 +365,7 @@ impl Editor {
 
     /// The options laid out in `room`: the floating pill evens its lines out (flowBalanced),
     /// the others fill them one by one. With the flow's size.
-    fn options_flow(&self, room: f32, window: &Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
+    fn options_flow(&self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
         let items = self.options(room, window, cx)?;
         let widths: Vec<f32> = items.iter().map(|i| i.1).collect();
         let flow = if self.layout.floating() { props::balanced(&widths, 6., room) } else { props::flow(&widths, 6., room) };

@@ -7,10 +7,13 @@ use crate::{
     presets,
 };
 use gpui::{
-    AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Window, canvas, div,
+    AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px, rgb,
 };
-use std::{rc::Rc, sync::OnceLock};
+use std::{
+    rc::Rc,
+    sync::{Arc, OnceLock},
+};
 use unisic_annotate::{Color, Head};
 use unisic_kit::{anim::*, combo::combo_box, kit::*, theme::*};
 
@@ -135,6 +138,9 @@ pub struct Bar<'a> {
     pub recent: bool,
     /// The sticker row after the pointer: `presets::quick_stickers()`.
     pub quick_stickers: &'a [String],
+    /// stickerArt: a picture for each of `quick_stickers`, None (or none at all) for the
+    /// emoji as the font draws it.
+    pub sticker_art: &'a [Option<Arc<RenderImage>>],
     /// `fonts(cx)`.
     pub fonts: &'static [&'static str],
 }
@@ -442,7 +448,11 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 .enumerate()
                 .map(|(i, name)| {
                     let (act, on) = (act.clone(), state.sticker_name == name);
-                    let chip = if i == 0 { tool_chip("line-cursor", CHIP_ICON, "Mouse pointer", on, true) } else { glyph_chip(("sticker", i), name.to_owned(), "", on).aria_label(name.to_owned()) };
+                    let chip = match bar.sticker_art.get(i.wrapping_sub(1)).cloned().flatten() {
+                        _ if i == 0 => tool_chip("line-cursor", CHIP_ICON, "Mouse pointer", on, true),
+                        Some(art) => picture_chip(("sticker", i), art, "", on).aria_label(name.to_owned()),
+                        None => glyph_chip(("sticker", i), name.to_owned(), "", on).aria_label(name.to_owned()),
+                    };
                     chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)).into_any_element()
                 })
                 .collect();

@@ -151,7 +151,7 @@ fn straight(pixmap: &sk::Pixmap) -> Vec<u8> {
 
 /// A cell's picture of `sticker`, twice the drawn size so it is sharp on a 2x screen; None
 /// when it has no art and the font draws it.
-fn cell_art(sticker: &str, window: &mut Window) -> Option<Arc<RenderImage>> {
+pub(super) fn cell_art(sticker: &str, window: &mut Window) -> Option<Arc<RenderImage>> {
     thread_local!(static CELLS: RefCell<HashMap<String, Arc<RenderImage>>> = RefCell::default());
     CELLS.with_borrow_mut(|cells| {
         if let Some(image) = cells.get(sticker) {

@@ -18,6 +18,7 @@ pub mod portal;
 #[cfg(target_os = "linux")]
 pub mod pw;
 pub mod source;
+pub mod trim;
 
 use source::{Frame, FrameSource};
 use std::{

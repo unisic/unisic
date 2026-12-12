@@ -5735,6 +5735,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unisic-kit",
+ "unisic-settings",
  "zbus 5.19.0",
 ]
 

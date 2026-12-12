@@ -15,8 +15,7 @@ pub(crate) const STEPS: usize = 7;
 const DOT: Duration = Duration::from_millis(140);
 const FADE: Duration = Duration::from_millis(160);
 
-/// What the tour edits besides the shell's own options. The settings crate, once
-/// there is one, loads and saves these: this struct is the one place they live.
+/// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: usize,
@@ -64,7 +63,7 @@ const KEYS: [(Action, &str); 4] = [
 fn edit(cx: &mut App, f: impl FnOnce(&mut Shell)) {
     let shell = cx.global_mut::<Shell>();
     f(shell);
-    shell.save();
+    crate::save(cx);
     cx.refresh_windows();
 }
 

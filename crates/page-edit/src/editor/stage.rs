@@ -1,0 +1,280 @@
+//! The stage: the picture, zoomed and panned (canvasFlick), with the pointer's gestures.
+
+use super::{layout::Layout, ops, window::Editor};
+use gpui::{
+    Bounds, Context, CursorStyle, DispatchPhase, Div, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Role,
+    ScrollDelta, ScrollEvent, Window, canvas, div, fill, outline, point, prelude::*, px, rgb, size,
+};
+use unisic_kit::{kit::drop_shadow, theme::*};
+use unisic_tools::{Tool, draw};
+
+impl Editor {
+    /// handMode: the left button pans instead of drawing.
+    fn hand(&self) -> bool {
+        self.space || (self.drawing.tools.active == Tool::Select && !self.ocr_mode && self.drawing.picker().is_none())
+    }
+
+    /// A window position from the stage's corner.
+    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
+        (f32::from(p.x) - self.frame.stage.x, f32::from(p.y) - self.frame.stage.y)
+    }
+
+    /// A window position as an image pixel.
+    fn at(&self, p: Point<Pixels>) -> ops::P {
+        self.stage().place(&self.view).to_image(self.local(p))
+    }
+
+    fn on_picture(&self, p: ops::P) -> bool {
+        let [_, _, w, h] = self.bounds();
+        (0. ..=w).contains(&p[0]) && (0. ..=h).contains(&p[1])
+    }
+
+    fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The press that closed a menu does nothing else.
+        if self.dialog.is_some() || self.menu_closed.is_some_and(|(_, at)| at.elapsed().as_millis() < 50) {
+            return;
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
+        let (p, bounds) = (self.at(e.position), self.bounds());
+        match e.button {
+            MouseButton::Middle => return self.pan = Some(e.position),
+            MouseButton::Right => {
+                let at = (f32::from(e.position.x), f32::from(e.position.y));
+                return self.shape_menu(at, p);
+            }
+            MouseButton::Left => {}
+            _ => return,
+        }
+        // The hand everywhere, and any tool on the margin round the picture.
+        if self.hand() || !self.on_picture(p) {
+            if e.click_count == 2 {
+                self.pan = None;
+                let anchor = Some(self.local(e.position));
+                return self.stage().toggle(&mut self.view, anchor);
+            }
+            return self.pan = Some(e.position);
+        }
+        if self.drawing.tools.active == Tool::Crop {
+            (self.crop, self.crop_drag) = (Some((p, p)), true);
+            return;
+        }
+        if e.click_count == 2 && self.drawing.double_click(&mut self.marks, bounds, p) {
+            return;
+        }
+        let base = self.marks.base().clone();
+        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+        self.drawing.press(&mut self.marks, bounds, p, draw::mods(&e.modifiers), |p| {
+            let (x, y) = (p[0].floor(), p[1].floor());
+            (x >= 0. && y >= 0.).then(|| base.get_pixel_checked(x as u32, y as u32).map(|p| p.0)).flatten()
+        });
+    }
+
+    fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let held = e.pressed_button == Some(MouseButton::Left);
+        if let Some(last) = self.pan {
+            if e.pressed_button.is_none() {
+                self.pan = None;
+            } else {
+                self.stage().pan_by(&mut self.view, (f32::from(e.position.x - last.x), f32::from(e.position.y - last.y)));
+                self.pan = Some(e.position);
+            }
+            return cx.notify();
+        }
+        let (p, bounds) = (self.at(e.position), self.bounds());
+        if self.crop_drag {
+            match &mut self.crop {
+                Some((_, b)) if held => *b = [p[0].clamp(0., bounds[2]), p[1].clamp(0., bounds[3])],
+                _ => self.crop_drag = false,
+            }
+            return cx.notify();
+        }
+        if self.drawing.move_to(&mut self.marks, bounds, p, held, draw::mods(&e.modifiers)) {
+            cx.notify();
+        }
+    }
+
+    fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
+        cx.notify();
+        if self.pan.take().is_some() {
+            return;
+        }
+        if std::mem::take(&mut self.crop_drag) {
+            // A click without a drag keeps nothing to crop to.
+            self.crop = self.crop.filter(|(a, b)| (a[0] - b[0]).abs() >= 1. && (a[1] - b[1]).abs() >= 1.);
+            return;
+        }
+        let (p, bounds) = (self.at(e.position), self.bounds());
+        self.drawing.release(&mut self.marks, bounds, p, draw::mods(&e.modifiers));
+        self.take_cut();
+    }
+
+    /// A wheel notch zooms under the pointer, with Shift it pans sideways; a touchpad's two
+    /// fingers pan, and zoom with Ctrl.
+    fn scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
+        let stage = self.stage();
+        let anchor = Some(self.local(e.position));
+        match e.delta {
+            ScrollDelta::Lines(d) if e.modifiers.shift && !e.modifiers.control => stage.pan_by(&mut self.view, (d.y * 120., 0.)),
+            ScrollDelta::Lines(d) if d.y == 0. && !e.modifiers.control => stage.pan_by(&mut self.view, (d.x * 120., 0.)),
+            ScrollDelta::Lines(d) => stage.zoom_by(&mut self.view, 1.2f32.powf(d.y), anchor),
+            // shortcut: gpui gives a touchpad's scroll in pixels only, with no notch count
+            // beside it; 120 px stand for one notch.
+            ScrollDelta::Pixels(d) if e.modifiers.control => stage.zoom_by(&mut self.view, 1.2f32.powf(f32::from(d.y) / 120.), anchor),
+            ScrollDelta::Pixels(d) if e.modifiers.shift => stage.pan_by(&mut self.view, (f32::from(d.y), 0.)),
+            ScrollDelta::Pixels(d) => stage.pan_by(&mut self.view, (f32::from(d.x), f32::from(d.y))),
+        }
+        cx.notify();
+    }
+
+    /// The picture with its shadow, outline, crop frame and the selection's chrome. Presses
+    /// and the wheel count where nothing lies over the stage; a drag goes on past its edge.
+    pub(super) fn stage_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let key = (self.drawing.rev(), self.marks.changes());
+        let (marks, drawing) = (&self.marks, &self.drawing);
+        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || ops::rendered(marks, &drawing.pending().collect::<Vec<_>>()));
+        let (view, stage, crop, chrome) = (self.view, self.stage(), self.crop, self.drawing.chrome(&self.marks));
+        let placed = stage.place(&view);
+        let floating = self.layout == Layout::Floating;
+        let cursor = if self.pan.is_some() {
+            CursorStyle::ClosedHand
+        } else if self.hand() {
+            if stage.can_pan(&view) { CursorStyle::OpenHand } else { CursorStyle::Arrow }
+        } else if self.drawing.tools.active == Tool::Edit {
+            CursorStyle::Arrow
+        } else {
+            CursorStyle::Crosshair
+        };
+        let scale = stage.scale_of(&view);
+        let (scroll, content) = (stage.clamped(&view, scale), stage.content(scale).1);
+        let vignette = floating.then(|| self.vignette.clone());
+        let this = cx.entity();
+        let (iw, ih) = ops::size(&self.marks);
+        let f = self.frame.stage;
+        div()
+            .id("editor-stage")
+            .role(Role::Canvas)
+            .aria_label("Annotation canvas")
+            .aria_description(format!("{iw} by {ih} pixels"))
+            .absolute()
+            .left(px(f.x))
+            .top(px(f.y))
+            .w(px(f.w))
+            .h(px(f.h))
+            .overflow_hidden()
+            .bg(rgb(BACKGROUND_DEEP))
+            .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| {
+                let anchor = Some(this.local(e.position));
+                this.stage().zoom_by(&mut this.view, 1. + e.delta, anchor);
+                cx.notify();
+            }))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        let o = bounds.origin;
+                        match vignette {
+                            Some(v) => {
+                                let at = Bounds::centered_at(bounds.center(), size(px(1800.), px(1200.)));
+                                let _ = window.paint_image(at, at, Default::default(), v, 0, false);
+                            }
+                            // The dot grid: one dot in the middle of every 20 px tile.
+                            None => {
+                                let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                                for y in 0..(h / 20.).ceil() as u32 {
+                                    for x in 0..(w / 20.).ceil() as u32 {
+                                        let dot = Bounds::new(o + point(px(x as f32 * 20. + 9.), px(y as f32 * 20. + 9.)), size(px(2.), px(2.)));
+                                        window.paint_quad(fill(dot, ACCENT_10).corner_radii(px(1.)));
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            // Under the picture while all of it shows; zoomed past the clear area it has none.
+            .when(stage.fits(&view), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(placed.origin.0))
+                        .top(px(placed.origin.1))
+                        .w(px(placed.size.0))
+                        .h(px(placed.size.1))
+                        .shadow(drop_shadow(SHADOW, 7.5, 20.)),
+                )
+            })
+            .child(
+                canvas(
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |bounds, hitbox, window, _| {
+                        window.set_cursor_style(cursor, &hitbox);
+                        let o = bounds.origin;
+                        let to = |p: ops::P| point(px(placed.origin.0 + p[0] * placed.scale), px(placed.origin.1 + p[1] * placed.scale)) + o;
+                        let (iw, ih) = (iw as f32, ih as f32);
+                        let at = Bounds::from_corners(to([0., 0.]), to([iw, ih]));
+                        window.paint_quad(outline(at.dilate(px(1.)), if floating { ACCENT_14 } else { ACCENT_12 }, gpui::BorderStyle::Solid));
+                        let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                        if let Some((a, b)) = crop {
+                            // What the crop drops is dimmed; a frame goes round what it keeps.
+                            let (l, t, r, bt) = (a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1]));
+                            let scrim = alpha(PRIMARY, 150. / 255.);
+                            for (from, to_) in [([0., 0.], [iw, t]), ([0., bt], [iw, ih]), ([0., t], [l, bt]), ([r, t], [iw, bt])] {
+                                window.paint_quad(fill(Bounds::from_corners(to(from), to(to_)), scrim));
+                            }
+                            window.paint_quad(outline(Bounds::from_corners(to([l, t]), to([r, bt])), rgb(ACCENT), gpui::BorderStyle::Solid));
+                        }
+                        if let Some(chrome) = &chrome {
+                            draw::paint_chrome(chrome, to, window);
+                        }
+                        // The scrollbars, where the picture runs past the stage.
+                        // shortcut: they show the place and take no drag; the wheel, the
+                        // hand and the middle button pan.
+                        let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                        let bar = |along: f32, length: f32, from: f32, whole: f32| (whole > along + 0.5).then(|| (from / whole * along, (along / whole * along).max(24.).min(length)));
+                        if let Some((x, len)) = bar(w, w, scroll.0, content.0) {
+                            window.paint_quad(fill(Bounds::new(o + point(px(x), px(h - 7.)), size(px(len), px(5.))), ACCENT_32).corner_radii(px(2.5)));
+                        }
+                        if let Some((y, len)) = bar(h, h, scroll.1, content.1) {
+                            window.paint_quad(fill(Bounds::new(o + point(px(w - 7.), px(y)), size(px(5.), px(len))), ACCENT_32).corner_radii(px(2.5)));
+                        }
+                        let (e, over) = (this.clone(), hitbox.clone());
+                        window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble && over.is_hovered(window) {
+                                e.update(cx, |e, cx| e.mouse_down(ev, window, cx));
+                            }
+                        });
+                        let e = this.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                e.update(cx, |e, cx| e.mouse_move(ev, cx));
+                            }
+                        });
+                        let e = this.clone();
+                        window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                e.update(cx, |e, cx| e.mouse_up(ev, cx));
+                            }
+                        });
+                        let (e, over) = (this.clone(), hitbox);
+                        window.on_mouse_event(move |ev: &ScrollEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble && over.is_hovered(window) {
+                                e.update(cx, |e, cx| e.scroll(ev, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+    }
+
+    /// The zoom, and whether out, in, Fit and 1:1 apply: (zoom, can out, can in, fitted, actual).
+    pub(super) fn zoom_state(&self) -> (f32, bool, bool, bool, bool) {
+        let stage = self.stage();
+        let zoom = stage.scale_of(&self.view);
+        (zoom, zoom > stage.min_zoom() + 0.001, zoom < stage.max_zoom() - 0.001, self.view.zoom == 0., self.view.zoom > 0. && (self.view.zoom - 1.).abs() < 0.001)
+    }
+}

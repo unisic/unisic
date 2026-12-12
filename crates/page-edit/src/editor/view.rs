@@ -28,12 +28,14 @@ impl Placed {
     }
 }
 
-/// The stage: its size, the padding a fitted picture keeps from its edges, the image in
-/// pixels and the display's scale factor.
+/// The stage: its size, the room a fitted picture keeps clear (padSide, padTop, padBottom),
+/// how far past the bottom it may still pan (bottomMargin), the image in pixels and the
+/// display's scale factor.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Stage {
     pub size: (f32, f32),
-    pub pad: f32,
+    pub pad: (f32, f32, f32),
+    pub margin: f32,
     pub image: (u32, u32),
     pub dpr: f32,
 }
@@ -43,9 +45,14 @@ impl Stage {
         (self.image.0.max(1) as f32, self.image.1.max(1) as f32)
     }
 
+    /// availW, availH: the clear area.
+    pub fn avail(&self) -> (f32, f32) {
+        ((self.size.0 - 2. * self.pad.0).max(1.), (self.size.1 - self.pad.1 - self.pad.2).max(1.))
+    }
+
     pub fn fit(&self) -> f32 {
-        let ((iw, ih), avail) = (self.image(), |v: f32| (v - 2. * self.pad).max(1.) * self.dpr);
-        (avail(self.size.0) / iw).min(avail(self.size.1) / ih).min(1.)
+        let ((iw, ih), (aw, ah)) = (self.image(), self.avail());
+        (aw * self.dpr / iw).min(ah * self.dpr / ih).min(1.)
     }
 
     /// The zoom cap: 4, or less where the picture would pass the texture cap, but never
@@ -64,27 +71,36 @@ impl Stage {
         if view.zoom > 0. { view.zoom.min(self.max_zoom()) } else { self.fit() }
     }
 
-    fn content(&self, scale: f32) -> ((f32, f32), (f32, f32)) {
+    /// The picture's size on screen and the scrolled content's (contentWidth, contentHeight).
+    pub fn content(&self, scale: f32) -> ((f32, f32), (f32, f32)) {
         let (iw, ih) = self.image();
         let canvas = (iw * scale / self.dpr, ih * scale / self.dpr);
-        (canvas, (self.size.0.max(canvas.0 + 2. * self.pad), self.size.1.max(canvas.1 + 2. * self.pad)))
+        (canvas, (self.size.0.max(canvas.0 + 2. * self.pad.0), self.size.1.max(canvas.1 + self.pad.1 + self.pad.2)))
     }
 
     pub fn place(&self, view: &View) -> Placed {
         let scale = self.scale_of(view);
-        let (canvas, content) = self.content(scale);
+        let ((canvas, _), (aw, ah)) = (self.content(scale), self.avail());
         let scroll = self.clamped(view, scale);
-        Placed { scale: scale / self.dpr, origin: ((content.0 - canvas.0) / 2. - scroll.0, (content.1 - canvas.1) / 2. - scroll.1), size: canvas }
+        let at = (self.pad.0 + ((aw - canvas.0) / 2.).max(0.), self.pad.1 + ((ah - canvas.1) / 2.).max(0.));
+        Placed { scale: scale / self.dpr, origin: (at.0 - scroll.0, at.1 - scroll.1), size: canvas }
     }
 
-    fn clamped(&self, view: &View, scale: f32) -> (f32, f32) {
+    /// clampPan.
+    pub fn clamped(&self, view: &View, scale: f32) -> (f32, f32) {
         let (_, content) = self.content(scale);
-        (view.scroll.0.clamp(0., content.0 - self.size.0), view.scroll.1.clamp(0., content.1 - self.size.1))
+        (view.scroll.0.clamp(0., content.0 - self.size.0), view.scroll.1.clamp(0., content.1 - self.size.1 + self.margin.max(0.)))
     }
 
     pub fn can_pan(&self, view: &View) -> bool {
         let (_, content) = self.content(self.scale_of(view));
-        content.0 > self.size.0 + 0.5 || content.1 > self.size.1 + 0.5
+        content.0 > self.size.0 + 0.5 || content.1 > self.size.1 + 0.5 || self.margin > 0.5
+    }
+
+    /// Whether the whole picture is inside the clear area: only then it casts a shadow.
+    pub fn fits(&self, view: &View) -> bool {
+        let ((canvas, _), (aw, ah)) = (self.content(self.scale_of(view)), self.avail());
+        canvas.0 <= aw + 0.5 && canvas.1 <= ah + 0.5
     }
 
     pub fn pan_by(&self, view: &mut View, d: (f32, f32)) {
@@ -92,10 +108,12 @@ impl Stage {
         view.scroll = self.clamped(view, self.scale_of(view));
     }
 
-    /// Zooms to `z` with the image pixel under `anchor` (the stage's middle when None)
-    /// staying where it is.
+    /// Zooms to `z` with the image pixel under `anchor` (the middle of the clear area when
+    /// None) staying where it is.
     pub fn zoom_to(&self, view: &mut View, z: f32, anchor: Option<(f32, f32)>) {
-        let anchor = anchor.unwrap_or((self.size.0 / 2., self.size.1 / 2.));
+        let (aw, ah) = self.avail();
+        let anchor = anchor.unwrap_or((self.pad.0 + aw / 2., self.pad.1 + ah / 2.));
+        view.scroll = self.clamped(view, self.scale_of(view));
         let before = self.place(view);
         let at = before.to_image(anchor);
         view.zoom = z.clamp(self.min_zoom(), self.max_zoom());
@@ -109,9 +127,14 @@ impl Stage {
         self.zoom_to(view, self.scale_of(view) * f, anchor)
     }
 
-    /// Fit and 100% are the two views worth one click.
-    pub fn toggle(&self, view: &mut View) {
-        if view.zoom > 0. { *view = View::default() } else { self.zoom_to(view, self.max_zoom().min(1.), None) }
+    /// toggleZoom: fit and 100% are the two views worth one click.
+    pub fn toggle(&self, view: &mut View, anchor: Option<(f32, f32)>) {
+        if view.zoom > 0. {
+            view.zoom = 0.;
+            view.scroll = self.clamped(view, self.fit());
+        } else {
+            self.zoom_to(view, self.max_zoom().min(1.), anchor)
+        }
     }
 }
 
@@ -120,7 +143,7 @@ mod tests {
     use super::*;
 
     fn stage(image: (u32, u32)) -> Stage {
-        Stage { size: (800., 600.), pad: 32., image, dpr: 1. }
+        Stage { size: (800., 600.), pad: (32., 32., 32.), margin: 0., image, dpr: 1. }
     }
 
     #[test]
@@ -157,9 +180,9 @@ mod tests {
         assert_eq!(v.zoom, 4.);
         s.zoom_to(&mut v, 0.001, None);
         assert_eq!(v.zoom, 0.1);
-        s.toggle(&mut v);
+        s.toggle(&mut v, None);
         assert_eq!(v, View::default());
-        s.toggle(&mut v);
+        s.toggle(&mut v, None);
         assert_eq!(v.zoom, 1.);
     }
 
@@ -176,5 +199,25 @@ mod tests {
         assert_eq!((v.scroll, s.place(&v).origin), ((0., 0.), (32., 32.)));
         s.pan_by(&mut v, (-1e6, -1e6));
         assert_eq!(v.scroll, (2064. - 800., 2064. - 600.));
+    }
+
+    #[test]
+    fn the_pads_centre_the_picture_in_the_clear_area_and_the_margin_pans_past_it() {
+        // Floating: 12 px at the sides, a pill row over the picture and 88 px under it.
+        let s = Stage { size: (1100., 760.), pad: (12., 88., 88.), margin: 0., image: (800, 500), dpr: 1. };
+        let p = s.place(&View::default());
+        assert_eq!((s.avail(), p.scale, p.origin), ((1076., 584.), 1., (150., 130.)));
+        assert!(s.fits(&View::default()) && !s.can_pan(&View::default()));
+        let mut v = View::default();
+        s.zoom_to(&mut v, 2., None);
+        let centre = s.place(&v).to_image((12. + 538., 88. + 292.));
+        assert!((centre[0] - 400.).abs() < 0.01 && (centre[1] - 250.).abs() < 0.01, "{centre:?}");
+        assert!(!s.fits(&v));
+        // Wrapped options lift the bottom: the fitted picture may pan up by the margin.
+        let lifted = Stage { margin: 40., ..s };
+        let mut v = View::default();
+        assert!(lifted.can_pan(&v));
+        lifted.pan_by(&mut v, (0., -100.));
+        assert_eq!(v.scroll, (0., 40.));
     }
 }

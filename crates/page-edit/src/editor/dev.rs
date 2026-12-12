@@ -11,14 +11,17 @@
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
 //! edited then asks, and `key enter` answers), `saveas <file>`, `copy`, `paste`,
 //! `colors` (opens the colour popup), `hsv h,s,v`, `key <keystroke>` (`ctrl-shift-s`,
-//! `escape`, `a`), `close`, and `state <file>` (writes the zoom, the picture's size, the
-//! layout, the status line and the open dialog as one line of text).
+//! `escape`, `a`), `menu save|more|arrange|shape` (opens that menu), `ocr on|off` (the text
+//! selection mode's controls, with no recognition behind them), `close`, and
+//! `state <file>` (writes the zoom, the picture's size, the layout, the open dialog and
+//! menu, the tool, the selection, the stage's box and pads and the status as one line).
 //!
 //! UNISIC_GPUI_EDITOR_QUIT=<ms> quits that long after the script.
 
 use super::{
     Editor, Layout, ops,
-    window::{Command, Dialog},
+    menus::{Dialog, MenuKind},
+    window::Command,
 };
 use gpui::{App, AsyncApp, Context, Keystroke, Modifiers, Window};
 use image::{Rgba, RgbaImage};
@@ -95,7 +98,7 @@ impl Editor {
     fn dev_entry(&mut self, entry: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let (verb, rest) = entry.split_once(char::is_whitespace).map_or((entry, ""), |(v, r)| (v, r.trim()));
         let words: Vec<&str> = rest.split_whitespace().collect();
-        let stage = self.stage_now();
+        let stage = self.stage();
         match (verb, &words[..]) {
             ("crop", [a, b]) => {
                 self.act(Action::Pick(Tool::Crop), cx);
@@ -147,18 +150,30 @@ impl Editor {
                 self.act(Action::Hsv(h, s, v), cx);
             }
             ("key", [key]) => self.key(&keystroke(key), window, cx),
+            ("menu", [kind]) => {
+                let kind = match *kind {
+                    "save" => MenuKind::Save,
+                    "more" => MenuKind::More,
+                    "arrange" => MenuKind::Arrange,
+                    "shape" => MenuKind::Shape,
+                    _ => return Err("save, more, arrange or shape".into()),
+                };
+                self.command(Command::Menu(kind), window, cx);
+            }
+            // The session's text selection mode, for looking at its controls.
+            ("ocr", [on]) => {
+                self.ocr_mode = *on == "on";
+                self.ocr_selection = *on == "on";
+            }
             ("close", []) => self.command(Command::Close, window, cx),
             ("state", [file]) => {
                 let (w, h) = ops::size(&self.marks);
-                let dialog = match &self.dialog {
-                    None => "none",
-                    Some(Dialog::Overwrite) => "overwrite",
-                    Some(Dialog::Discard) => "discard",
-                    Some(Dialog::Resize(_)) => "resize",
-                };
+                let dialog = self.dialog.as_ref().map_or("none", Dialog::id);
+                let menu = self.menu.map_or("none".into(), |m| format!("{:?}:{}", m.kind, self.menu_items(m.kind).len()).to_lowercase());
+                let f = &self.frame;
                 let placed = stage.place(&self.view);
                 let line = format!(
-                    "zoom={:.4} max={:.4} min={:.4} origin={:.1},{:.1} size={w}x{h} layout={} edited={} dialog={dialog} marks={} status={}\n",
+                    "zoom={:.4} max={:.4} min={:.4} origin={:.1},{:.1} size={w}x{h} layout={} edited={} dialog={dialog} menu={menu} tool={} selected={} ocr={} stage={:.0},{:.0},{:.0},{:.0} pad={:.0},{:.0},{:.0} marks={} status={}\n",
                     stage.scale_of(&self.view),
                     stage.max_zoom(),
                     stage.min_zoom(),
@@ -166,6 +181,16 @@ impl Editor {
                     placed.origin.1,
                     self.layout.id(),
                     self.edited(),
+                    self.drawing.tools.active.spec().id,
+                    self.drawing.selection().len(),
+                    self.ocr_mode,
+                    f.stage.x,
+                    f.stage.y,
+                    f.stage.w,
+                    f.stage.h,
+                    f.pad.0,
+                    f.pad.1,
+                    f.pad.2,
                     self.marks.items().len(),
                     self.status
                 );

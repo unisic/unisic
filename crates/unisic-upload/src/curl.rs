@@ -485,6 +485,12 @@ pub fn upload_to(
     if names.is_empty() {
         return Err("No upload server configured".into());
     }
+    // Said once, not by every server of the chain in turn.
+    if let Payload::File(path) = payload
+        && !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+    {
+        return Err(format!("Cannot read {}", path.display()));
+    }
     let mut failed = Vec::new();
     for name in names {
         if job.canceled() {

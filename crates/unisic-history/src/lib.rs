@@ -34,6 +34,11 @@ pub struct Entry {
     pub height: u32,
     /// Bytes, when the capture was saved.
     pub size: u64,
+    /// The link of the last upload, and the link that deletes it; empty when none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(default, rename = "deleteUrl", skip_serializing_if = "String::is_empty")]
+    pub delete_url: String,
 }
 
 impl Entry {
@@ -47,6 +52,8 @@ impl Entry {
             width: image.width(),
             height: image.height(),
             size: fs::metadata(file).map_or(0, |m| m.len()),
+            url: String::new(),
+            delete_url: String::new(),
         }
     }
 }
@@ -112,6 +119,17 @@ impl Store {
             let _ = fs::remove_file(thumb);
         }
         Ok(entry)
+    }
+
+    /// HistoryStore::setUrl: the links of an upload, on the newest entry of `file`.
+    /// False when the file is not in the history.
+    pub fn set_links(&self, file: &Path, url: &str, delete_url: &str) -> io::Result<bool> {
+        let file = std::path::absolute(file)?;
+        let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut entries = self.read()?;
+        let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(false) };
+        (entry.url, entry.delete_url) = (url.into(), delete_url.into());
+        self.write(&entries).map(|()| true)
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {

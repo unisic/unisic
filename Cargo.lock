@@ -3728,6 +3728,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "unisic-kit",
+ "unisic-settings",
 ]
 
 [[package]]

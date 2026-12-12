@@ -264,7 +264,7 @@ pub fn custom() -> Vec<(String, Def)> {
 
 /// Every theme id with the name to show, in the order of the Settings list.
 pub fn list() -> Vec<(String, String)> {
-    let core = [("system", "System"), ("unisic", "Unisic"), ("dark", "Dark"), ("light", "Light")];
+    let core = [("system", "System Theme"), ("unisic", "Unisic"), ("dark", "Dark"), ("light", "Light")];
     let core = core.iter().map(|(id, name)| (id.to_string(), name.to_string()));
     core.chain(custom().into_iter().map(|(id, def)| (id, def.name))).collect()
 }

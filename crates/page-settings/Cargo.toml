@@ -6,3 +6,8 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-settings = { path = "../unisic-settings" }
+
+[dev-dependencies]
+# The headless test window, to press the page's controls in tests.
+gpui = { workspace = true, features = ["test-support"] }

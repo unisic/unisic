@@ -28,7 +28,7 @@
 //! * [`themes`] holds the palettes the theme setting names.
 //!
 //! Inside the app the settings are a gpui global: `unisic_kit::settings`.
-use serde_json::{Map, Value};
+use serde_json::Map;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -37,6 +37,7 @@ use std::{
 mod defs;
 pub mod themes;
 pub use defs::DEFS;
+pub use serde_json::Value;
 
 /// What a setting holds, with its default.
 pub enum Kind {

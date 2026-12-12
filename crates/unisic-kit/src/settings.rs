@@ -31,7 +31,19 @@ fn system(cx: &App) -> themes::System {
 
 /// Loads the settings file and applies its theme.
 pub fn init(cx: &mut App) {
-    let settings = Settings::load();
+    init_with(cx, Settings::load());
+    // UNISIC_GPUI_SET="name=value;name=value" changes settings as a control would,
+    // so a run can be driven without the pointer.
+    if let Ok(list) = std::env::var("UNISIC_GPUI_SET") {
+        update(cx, |s| {
+            let pairs = list.split(';').filter_map(|pair| pair.split_once('='));
+            pairs.fold(false, |changed, (name, v)| s.set(name, v.into()) || changed)
+        });
+    }
+}
+
+/// `init` over settings the caller opened: a test's, in a folder of its own.
+pub fn init_with(cx: &mut App, settings: Settings) {
     let (theme, system) = (settings.theme_name(), system(cx));
     theme::apply(&themes::palette(&theme, &system));
     cx.set_global(Store { settings, theme, system, save: None });
@@ -54,15 +66,22 @@ pub fn follow_system(window: &mut Window) {
             // shortcut: Plasma's colours are read again only when dark and light
             // swap; watch kdeglobals to follow an accent change at once.
             cx.global_mut::<Store>().system = system;
-            retheme(cx, true);
+            retheme(cx, true, false);
         })
         .detach();
 }
 
-fn retheme(cx: &mut App, system_changed: bool) {
+/// Reads the theme in use again: its file in the themes folder may have changed.
+pub fn reload_theme(cx: &mut App) {
+    if cx.has_global::<Store>() {
+        retheme(cx, true, true);
+    }
+}
+
+fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
     let store = cx.global_mut::<Store>();
     let name = store.settings.theme_name();
-    if name != store.theme || (system_changed && name == "system") {
+    if name != store.theme || (system_changed && name == "system") || files_changed {
         theme::apply(&themes::palette(&name, &store.system));
         store.theme = name;
     }
@@ -94,6 +113,6 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings) -> bool) -> bool {
         });
     });
     cx.global_mut::<Store>().save = Some(save);
-    retheme(cx, false);
+    retheme(cx, false, false);
     true
 }

@@ -5,8 +5,6 @@ use crate::Action;
 
 /// Icon, action, label, group. A separator goes between groups; group 4 (Open Unisic,
 /// Quit) cannot be hidden: the menu always keeps a way into the window and a way out.
-// shortcut: "Capture monitor" is one entry, not the original's submenu of screens; split
-// it once the capture crate can name the screens for a menu.
 pub const MENU: &[(&str, Action, &str, u8)] = &[
     ("region", Action::CaptureRegion, "Capture region", 0),
     ("monitor", Action::CaptureFullscreen, "Capture full screen", 0),
@@ -34,28 +32,63 @@ pub const MENU: &[(&str, Action, &str, u8)] = &[
 ];
 pub const LOCKED_GROUP: u8 = 4;
 
+/// What the menu shows differently from one opening to the next (the original's
+/// aboutToShow). Whoever owns the fact sets it through `crate::set_tray_state`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Dynamic {
+    pub recording: bool,
+    /// Instant replay is buffering: "Save instant replay" replaces "Start instant replay".
+    pub replay: bool,
+    /// A region was captured before, so it can be captured again.
+    pub has_last_region: bool,
+    /// Connector name and pixel size per screen, for the "Capture monitor" submenu.
+    pub screens: Vec<(String, u32, u32)>,
+}
+
+/// Submenu rows of "Capture monitor" start here; separators count up from 1000.
+const SCREEN_ID: i32 = 2000;
+
 /// One row of the menu as dbusmenu sees it: id (1-based index into MENU, 0 for a
-/// separator), label, enabled.
+/// separator, SCREEN_ID + n for a screen), label, enabled.
 #[derive(Debug, PartialEq)]
 struct Item {
     id: i32,
-    label: &'static str,
+    label: String,
     enabled: bool,
+    children: Vec<Item>,
 }
 
-fn layout(hidden: &[Action], supported: &[Action]) -> Vec<Item> {
+fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut last_group = None;
     for (i, &(_, action, label, group)) in MENU.iter().enumerate() {
-        if group != LOCKED_GROUP && hidden.contains(&action) {
+        let shown = match action {
+            Action::ReplayToggle => !now.replay,
+            Action::InstantReplay => now.replay,
+            // One screen: "Capture full screen" already is that screen.
+            Action::CaptureMonitor => now.screens.len() > 1,
+            _ => true,
+        };
+        if !shown || (group != LOCKED_GROUP && hidden.contains(&action)) {
             continue;
         }
         if last_group.is_some_and(|g| g != group) {
-            items.push(Item { id: 0, label: "", enabled: true });
+            items.push(Item { id: 0, label: String::new(), enabled: true, children: Vec::new() });
         }
         last_group = Some(group);
         // What the program cannot do yet stays in the menu, disabled.
-        items.push(Item { id: i as i32 + 1, label, enabled: group == LOCKED_GROUP || supported.contains(&action) });
+        let can = group == LOCKED_GROUP || supported.contains(&action);
+        let enabled = can
+            && match action {
+                Action::StopRecording => now.recording || now.replay,
+                Action::Recapture => now.has_last_region,
+                _ => true,
+            };
+        let screens = now.screens.iter().enumerate().filter(|_| action == Action::CaptureMonitor);
+        let children = screens
+            .map(|(n, (name, w, h))| Item { id: SCREEN_ID + n as i32, label: format!("{name} ({w}x{h})"), enabled, children: Vec::new() })
+            .collect();
+        items.push(Item { id: i as i32 + 1, label: label.into(), enabled, children });
     }
     items
 }
@@ -74,11 +107,12 @@ impl Tray {
         None
     }
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
+    pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Item, MENU, layout};
+    use super::{Dynamic, Item, MENU, SCREEN_ID, layout};
     use crate::{APP_ID, Action, Event, send};
     use std::{
         collections::HashMap,
@@ -101,6 +135,7 @@ mod linux {
     struct State {
         hidden: Vec<Action>,
         supported: &'static [Action],
+        now: Dynamic,
         revision: u32,
     }
 
@@ -172,8 +207,11 @@ mod linux {
         if item.id == 0 {
             props.insert("type".into(), "separator".into());
         } else {
-            props.insert("label".into(), item.label.into());
+            props.insert("label".into(), item.label.clone().into());
             props.insert("enabled".into(), item.enabled.into());
+            if !item.children.is_empty() {
+                props.insert("children-display".into(), "submenu".into());
+            }
         }
         props
     }
@@ -184,7 +222,7 @@ mod linux {
         fn rows(&self) -> Vec<(i32, Item)> {
             let state = self.0.lock().unwrap();
             let mut separator = 1000;
-            layout(&state.hidden, state.supported)
+            layout(&state.hidden, state.supported, &state.now)
                 .into_iter()
                 .map(|item| {
                     let id = if item.id == 0 {
@@ -198,12 +236,33 @@ mod linux {
                 .collect()
         }
 
+        /// Every row with its submenu rows after it, for lookups by id.
+        fn flat(&self) -> Vec<(i32, Item)> {
+            let mut flat = Vec::new();
+            for (id, mut item) in self.rows() {
+                let children = std::mem::take(&mut item.children);
+                flat.push((id, item));
+                flat.extend(children.into_iter().map(|child| (child.id, child)));
+            }
+            flat
+        }
+
         fn clicked(&self, id: i32) {
-            let row = self.rows().into_iter().find(|(row, item)| *row == id && item.id != 0 && item.enabled);
-            if let Some((_, item)) = row {
+            let Some((_, item)) = self.flat().into_iter().find(|(row, item)| *row == id && item.id != 0 && item.enabled) else { return };
+            if item.id >= SCREEN_ID {
+                let name = self.0.lock().unwrap().now.screens.get((item.id - SCREEN_ID) as usize).map(|s| s.0.clone());
+                if let Some(name) = name {
+                    send(Event::Monitor(name));
+                }
+            } else {
                 send(Event::Action(MENU[item.id as usize - 1].1));
             }
         }
+    }
+
+    fn node(id: i32, item: &Item) -> Value<'static> {
+        let children: Vec<Value> = item.children.iter().map(|child| node(child.id, child)).collect();
+        Value::from(Structure::from((id, props(item), children)))
     }
 
     #[interface(name = "com.canonical.dbusmenu")]
@@ -227,26 +286,23 @@ mod linux {
 
         fn get_layout(&self, parent: i32, _depth: i32, _names: Vec<String>) -> (u32, (i32, Props, Vec<Value<'static>>)) {
             let revision = self.0.lock().unwrap().revision;
-            // The menu is flat: only the root has children.
-            let children = if parent == 0 {
-                self.rows()
-                    .iter()
-                    .map(|(id, item)| Value::from(Structure::from((*id, props(item), Vec::<Value>::new()))))
-                    .collect()
-            } else {
-                Vec::new()
+            let rows = self.rows();
+            let children: Vec<Value> = match rows.iter().find(|(id, _)| *id == parent) {
+                _ if parent == 0 => rows.iter().map(|(id, item)| node(*id, item)).collect(),
+                Some((_, item)) => item.children.iter().map(|child| node(child.id, child)).collect(),
+                None => Vec::new(),
             };
             let root = Props::from([("children-display".to_string(), Value::from("submenu"))]);
             (revision, (parent, if parent == 0 { root } else { Props::new() }, children))
         }
 
         fn get_group_properties(&self, ids: Vec<i32>, _names: Vec<String>) -> Vec<(i32, Props)> {
-            let rows = self.rows();
+            let rows = self.flat();
             rows.iter().filter(|(id, _)| ids.is_empty() || ids.contains(id)).map(|(id, item)| (*id, props(item))).collect()
         }
 
         fn get_property(&self, id: i32, name: &str) -> zbus::fdo::Result<OwnedValue> {
-            let rows = self.rows();
+            let rows = self.flat();
             let value = rows.iter().find(|(row, _)| *row == id).and_then(|(_, item)| props(item).remove(name));
             value.and_then(|v| OwnedValue::try_from(v).ok()).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no {name} on {id}")))
         }
@@ -321,7 +377,7 @@ mod linux {
     impl Tray {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
-            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, revision: 1 }));
+            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1 }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: icons() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
@@ -359,9 +415,17 @@ mod linux {
         }
 
         pub(crate) fn set_hidden(&self, hidden: &[Action]) {
+            self.update(|state| state.hidden = hidden.to_vec());
+        }
+
+        pub(crate) fn set_dynamic(&self, now: Dynamic) {
+            self.update(|state| state.now = now);
+        }
+
+        fn update(&self, change: impl FnOnce(&mut State)) {
             let revision = {
                 let mut state = self.state.lock().unwrap();
-                state.hidden = hidden.to_vec();
+                change(&mut state);
                 state.revision += 1;
                 state.revision
             };
@@ -376,17 +440,41 @@ mod tests {
 
     #[test]
     fn menu_layout_hides_disables_and_separates() {
-        let all = layout(&[], &[Action::CaptureRegion]);
-        // 23 entries and a separator between each of the four groups.
-        assert_eq!(all.len(), MENU.len() + 3);
-        assert_eq!(all[0], Item { id: 1, label: "Capture region", enabled: true });
+        let now = Dynamic::default();
+        let all = layout(&[], &[Action::CaptureRegion], &now);
+        // Without a second screen or a running replay, two entries are out; a
+        // separator sits between each of the four groups.
+        assert_eq!(all.len(), MENU.len() - 2 + 3);
+        assert_eq!((all[0].id, all[0].label.as_str(), all[0].enabled), (1, "Capture region", true));
         assert!(!all[1].enabled);
         let quit = all.last().unwrap();
-        assert_eq!((quit.label, quit.enabled), ("Quit", true));
+        assert_eq!((quit.label.as_str(), quit.enabled), ("Quit", true));
 
         // A hidden group takes its separator along; the locked entries cannot be hidden.
         let hidden: Vec<Action> = MENU.iter().filter(|e| e.3 != 2).map(|e| e.1).collect();
-        let labels: Vec<&str> = layout(&hidden, &[]).iter().map(|i| i.label).collect();
+        let rows = layout(&hidden, &[], &now);
+        let labels: Vec<&str> = rows.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Copy last capture", "Upload a file…", "Upload clipboard", "QR code of copied text", "", "Open Unisic", "Quit"]);
+    }
+
+    #[test]
+    fn menu_follows_the_recording_and_the_screens() {
+        let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
+        let row = |now: &Dynamic, action: Action| {
+            let at = MENU.iter().position(|e| e.1 == action).unwrap() as i32 + 1;
+            layout(&[], &all, now).into_iter().find(|i| i.id == at)
+        };
+        let idle = Dynamic::default();
+        assert!(row(&idle, Action::ReplayToggle).is_some() && row(&idle, Action::InstantReplay).is_none());
+        assert!(!row(&idle, Action::StopRecording).unwrap().enabled && !row(&idle, Action::Recapture).unwrap().enabled);
+        assert!(row(&idle, Action::CaptureMonitor).is_none());
+
+        let screens = vec![("DP-1".to_string(), 2560, 1440), ("HDMI-A-1".to_string(), 1920, 1080)];
+        let busy = Dynamic { recording: false, replay: true, has_last_region: true, screens };
+        assert!(row(&busy, Action::ReplayToggle).is_none() && row(&busy, Action::InstantReplay).is_some());
+        assert!(row(&busy, Action::StopRecording).unwrap().enabled && row(&busy, Action::Recapture).unwrap().enabled);
+        let monitor = row(&busy, Action::CaptureMonitor).unwrap();
+        let labels: Vec<(i32, &str)> = monitor.children.iter().map(|c| (c.id, c.label.as_str())).collect();
+        assert_eq!(labels, [(SCREEN_ID, "DP-1 (2560x1440)"), (SCREEN_ID + 1, "HDMI-A-1 (1920x1080)")]);
     }
 }

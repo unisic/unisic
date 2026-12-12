@@ -195,6 +195,8 @@ pub enum Event {
     Hotkeys(hotkeys::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
+    /// A screen picked in the tray's "Capture monitor" submenu, by connector name.
+    Monitor(String),
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -248,6 +250,8 @@ pub struct Shell {
     recording_available: bool,
     step: usize,
     dialog_focus: gpui::FocusHandle,
+    /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
+    pub picked_monitor: Option<String>,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
 }
@@ -285,6 +289,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         recording_available: true,
         step,
         dialog_focus: cx.focus_handle(),
+        picked_monitor: None,
         tray,
         handler: Rc::new(handler),
     });
@@ -301,6 +306,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                     cx.refresh_windows();
                 }
                 Event::Tray(shown) => cx.global_mut::<Shell>().tray_shown = shown,
+                Event::Monitor(name) => {
+                    cx.global_mut::<Shell>().picked_monitor = Some(name);
+                    dispatch(Action::CaptureMonitor, cx);
+                }
             });
         }
     })
@@ -330,6 +339,14 @@ pub fn set_options(options: Options, cx: &mut App) {
     shell.options = options;
     shell.save();
     cx.refresh_windows();
+}
+
+/// What the tray menu shows differently right now: recording, instant replay, the last
+/// region, the screens. Called by whoever owns those facts whenever they change.
+pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.set_dynamic(now);
+    }
 }
 
 /// Bindings by action, for callers that only show them.

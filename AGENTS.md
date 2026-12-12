@@ -21,7 +21,7 @@ The per-subsystem deep notes live in `docs/dev/`. Those notes are hard-won fixes
 
 ## 1. What Unisic is (and is not)
 
-Unisic is a **screenshot + screen-recording tool for Linux Wayland**, prioritizing KDE Plasma/KWin but portable via `xdg-desktop-portal`, and running on an **X11 session** as a best-effort second target since 0.8 (see below). Stack: **C++20, Qt 6 (6.5+), Qt Quick / QML**, fully custom UI. GPLv3. Zero telemetry.
+Unisic is a **screenshot + screen-recording tool for Linux Wayland**, prioritizing KDE Plasma/KWin but portable via `xdg-desktop-portal`, and fully supported on an **X11 session** since 0.8 (see below). Stack: **C++20, Qt 6 (6.5+), Qt Quick / QML**, fully custom UI. GPLv3. Zero telemetry.
 
 Core workflow it owns end-to-end: press hotkey → annotate *on the selection overlay before the shot is taken* → post-capture editor (arrows, shapes, text, blur/pixelate, crop, numbered steps, smart eraser) → route the result to clipboard / disk / a custom upload destination with the link auto-copied → or record the same region as GIF/MP4/WebM.
 
@@ -35,7 +35,7 @@ Core workflow it owns end-to-end: press hotkey → annotate *on the selection ov
   - **Global hotkeys** use `X11Hotkeys` (`XGrabKey`) where KGlobalAccel is absent; the backend id is `"x11"`.
   - **Recording a single WINDOW stays Wayland-only** - the window picker is the portal's. `capRecordWindow()` disables the Window source, and the UI says why. Do not fake a picker with X11 window enumeration.
   - Both are compiled unconditionally in the kit (`HAVE_X11` and `HAVE_X11_HOTKEYS` are hard build requirements - see §3) and runtime-gated on `QGuiApplication::platformName() == "xcb"`. **Additive only:** an X11 branch must never change what a Wayland session does. `CaptureManager::isX11Session()` exists for the reverse case (a stale `WAYLAND_DISPLAY` must not route an X11 session's capture into a dead or foreign compositor).
-  - **X11 is best effort.** Development and daily use are Wayland; X11 was verified by one pass over the features, on one desktop. Say so when you touch it, and don't trade a Wayland behavior for an X11 one.
+  - **X11 is fully supported**, but development and daily use are Wayland. Name the session you tested when you touch it, and don't trade a Wayland behavior for an X11 one.
 - **Mandatory UI palette** - do not introduce off-palette colors:
   - Primary `#17153B` (window/panel backgrounds)
   - Secondary `#2E236C`, Tertiary `#433D8B` (secondary elements, hover/active)

@@ -7,8 +7,9 @@ use std::sync::{Arc, OnceLock};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
 /// top-left pixel is at `origin` in item coordinates.
-pub fn composite(rgba: &mut [u8], width: u32, height: u32, origin: Point, items: &[Item]) {
-    if items.is_empty() {
+pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, items: impl IntoIterator<Item = &'a Item>) {
+    let mut items = items.into_iter().peekable();
+    if items.peek().is_none() {
         return;
     }
     premultiply(rgba);
@@ -158,7 +159,7 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
 }
 
 fn premultiply(rgba: &mut [u8]) {
-    for p in rgba.chunks_exact_mut(4).filter(|p| p[3] < 255) {
+    for p in rgba.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] < 255) {
         for c in 0..3 {
             p[c] = ((p[c] as u32 * p[3] as u32 + 127) / 255) as u8;
         }
@@ -166,7 +167,7 @@ fn premultiply(rgba: &mut [u8]) {
 }
 
 fn demultiply(rgba: &mut [u8]) {
-    for p in rgba.chunks_exact_mut(4).filter(|p| p[3] < 255) {
+    for p in rgba.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] < 255) {
         for c in 0..3 {
             p[c] = if p[3] == 0 { 0 } else { ((p[c] as u32 * 255 + p[3] as u32 / 2) / p[3] as u32).min(255) as u8 };
         }

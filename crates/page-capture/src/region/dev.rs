@@ -12,7 +12,7 @@
 //! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
 
 use super::{
-    Session,
+    Session, scale,
     tools::{TOOLS, Tool},
 };
 use gpui::Context;
@@ -84,8 +84,24 @@ impl Session {
             Ok(strokes) => strokes,
             Err(e) => return eprintln!("{DEV_DRAW}: {e}"),
         };
+        let Some(index) = self.screens.iter().position(|s| s.selection.exists()) else {
+            return eprintln!("{DEV_DRAW}: no selection to draw on");
+        };
+        let screen = &self.screens[index];
+        let (sx, sy) = scale(screen.size, (screen.geometry[2] as f64, screen.geometry[3] as f64));
         for stroke in strokes {
             self.drawing.tools.pick(stroke.tool);
+            self.drawing.color = stroke.color.or(self.drawing.color);
+            self.drawing.width = stroke.width.unwrap_or(self.drawing.width);
+            let points: Vec<_> = stroke.points.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
+            // A step marker per point; any other tool drags from the first point through the rest.
+            if stroke.tool == Tool::Step {
+                points.iter().for_each(|&p| _ = self.draw_press(index, p));
+            } else if let [first, rest @ ..] = &points[..] {
+                self.draw_press(index, *first);
+                rest.iter().for_each(|&p| _ = self.draw_move(p, true));
+                self.draw_release(*rest.last().unwrap_or(first));
+            }
         }
         cx.notify();
     }

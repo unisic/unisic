@@ -37,6 +37,8 @@ struct Screen {
     name: String,
     geometry: [i32; 4],
     selection: Selection,
+    /// What is drawn on this screen, in its image pixels.
+    marks: unisic_annotate::Annotations,
 }
 
 struct Session {
@@ -60,7 +62,7 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
             }
             let size = image.dimensions();
             let selection = Selection::new(size.0, size.1);
-            Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection }
+            Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection, marks: Default::default() }
         })
         .collect();
     let session = cx.new(|cx: &mut Context<Session>| {
@@ -165,7 +167,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.) }
+                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: None }
             })
         }
     };
@@ -211,8 +213,11 @@ impl Session {
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
-        let crop = crop(&screen.image, screen.size.0, screen.selection.rect);
+        let r = screen.selection.rect;
+        let mut crop = crop(&screen.image, screen.size.0, r);
         dev::save_plain(&crop);
+        let (w, h) = crop.dimensions();
+        unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], screen.marks.items());
         self.finish(Ok(Some(crop)), cx);
     }
 
@@ -307,6 +312,7 @@ struct Overlay {
     hover: Hit,
     /// Image pixels per logical pixel, from the last layout.
     scale: (f64, f64),
+    layer: drawing::Layer,
 }
 
 impl Overlay {
@@ -324,6 +330,10 @@ impl Overlay {
         }
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         self.session.update(cx, |s, cx| {
+            cx.notify();
+            if s.draw_press(index, p) {
+                return;
+            }
             // One selection across all monitors, so Enter on any overlay confirms it.
             for (i, screen) in s.screens.iter_mut().enumerate() {
                 if i != index {
@@ -331,7 +341,6 @@ impl Overlay {
                 }
             }
             s.screens[index].selection.press(p, reach, e.modifiers.control);
-            cx.notify();
         });
     }
 
@@ -339,6 +348,10 @@ impl Overlay {
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         let held = e.pressed_button == Some(MouseButton::Left);
         let hover = self.session.update(cx, |s, cx| {
+            if s.draw_move(p, held) {
+                cx.notify();
+                return None;
+            }
             let selection = &mut s.screens[index].selection;
             if !selection.dragging() {
                 return Some(selection.hit(p, reach));
@@ -360,9 +373,11 @@ impl Overlay {
         if e.button != MouseButton::Left {
             return;
         }
-        let index = self.index;
+        let (p, index) = (self.at(e.position), self.index);
         self.session.update(cx, |s, cx| {
-            if s.screens[index].selection.dragging() {
+            if s.draw_release(p) {
+                cx.notify();
+            } else if s.screens[index].selection.dragging() {
                 s.screens[index].selection.release();
                 cx.notify();
             }
@@ -389,7 +404,9 @@ impl Overlay {
 impl Render for Overlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
-        let screen = &self.session.read(cx).screens[self.index];
+        let layer = self.layer(window, cx);
+        let session = self.session.read(cx);
+        let screen = &session.screens[self.index];
         self.scale = scale(screen.size, (f64::from(f32::from(view.width)), f64::from(f32::from(view.height))));
         let (sx, sy) = (self.scale.0 as f32, self.scale.1 as f32);
         let image = screen.image.clone();
@@ -399,7 +416,7 @@ impl Render for Overlay {
             .exists()
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let label = format!("{} × {}", r.width(), r.height());
-        let hover = if selection.exists() { self.hover } else { Hit::Outside };
+        let hover = if selection.exists() && !session.drawing_tool() { self.hover } else { Hit::Outside };
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
@@ -422,6 +439,10 @@ impl Render for Overlay {
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
                         let _ = window.paint_image(bounds, bounds, Default::default(), image, 0, false);
+                        if let (Some(layer), Some([l, t, r, b])) = (layer, shown) {
+                            let at = Bounds::from_corners(point(px(l), px(t)), point(px(r), px(b))) + bounds.origin;
+                            let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                        }
                         paint_selection(bounds, shown, hover, &label, window, cx);
                         // On the window, not a hitbox: a drag goes on past the overlay's edge.
                         let t = this.clone();

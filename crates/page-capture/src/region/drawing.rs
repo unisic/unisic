@@ -1,23 +1,43 @@
-//! The overlay's drawing side: the toolbar's actions and the tool keys.
+//! The overlay's drawing side: the toolbar's actions, the tool keys, marks dragged out
+//! with the pointer, and the layer that shows them over the selection.
 
 use super::{
-    Overlay, Session,
+    Overlay, Session, crop,
     toolbar::{self, Action},
     tools::{Tool, Tools},
 };
-use gpui::{AnyElement, App, Context, Keystroke, Window};
+use gpui::{AnyElement, App, Context, Keystroke, RenderImage, Window};
+use std::sync::Arc;
+use unisic_annotate::{Annotations, Color, DEFAULT_COLOR, DEFAULT_WIDTH, HIGHLIGHT_COLOR, Item, Point, Shape};
+use unisic_capture::image::Frame;
 
-#[derive(Default)]
 pub(super) struct Drawing {
     pub tools: Tools,
+    /// None until the user picks one, so the highlighter can bring its own yellow.
+    pub color: Option<Color>,
+    pub width: f32,
+    /// The mark being dragged out, and its screen.
+    current: Option<(usize, Item)>,
+    /// Bumped on every change to the marks, so an overlay knows its layer is stale.
+    rev: u64,
 }
+
+impl Default for Drawing {
+    fn default() -> Self {
+        Drawing { tools: Tools::default(), color: None, width: DEFAULT_WIDTH, current: None, rev: 0 }
+    }
+}
+
+/// The overlay's last layer: the drawing's rev and the selection it was made for.
+pub(super) type Layer = Option<((u64, crate::selection::Rect), Arc<RenderImage>)>;
 
 impl Session {
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         match action {
             Action::Pick(tool) => self.drawing.tools.pick(tool),
             Action::Shapes => self.drawing.tools.toggle_shapes(),
-            Action::Undo | Action::Redo => {}
+            Action::Undo => self.history(Annotations::undo),
+            Action::Redo => self.history(Annotations::redo),
             Action::Confirm => return self.confirm(cx),
             Action::Cancel => return self.finish(Ok(None), cx),
         }
@@ -36,6 +56,75 @@ impl Session {
         };
         action.inspect(|&a| self.act(a, cx)).is_some()
     }
+
+    fn history(&mut self, step: fn(&mut Annotations) -> bool) {
+        if let Some(screen) = self.screens.iter_mut().find(|s| s.selection.exists())
+            && step(&mut screen.marks)
+        {
+            self.drawing.rev += 1;
+        }
+    }
+
+    /// With a drawing tool, a press on the screen holding the selection starts a mark (also
+    /// outside the selection, as in AnnotationCanvas; only the part inside is kept) and a
+    /// press on any other screen does nothing. Whether the press was taken.
+    pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64)) -> bool {
+        let tool = self.drawing.tools.active;
+        if tool == Tool::Select {
+            return false;
+        }
+        let screen = &mut self.screens[index];
+        if !screen.selection.exists() {
+            return true;
+        }
+        let p = at(p);
+        let color = self.drawing.color.unwrap_or(if tool == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR });
+        let shape = match tool {
+            Tool::Pen => Shape::Pen(vec![p]),
+            Tool::Highlight => Shape::Highlight(vec![p]),
+            Tool::Line => Shape::Line(p, p),
+            Tool::Arrow => Shape::Arrow(p, p),
+            Tool::Rect => Shape::Rect(p, p),
+            Tool::Ellipse => Shape::Ellipse(p, p),
+            Tool::Step => {
+                screen.marks.add_step(p, color);
+                self.drawing.rev += 1;
+                return true;
+            }
+            _ => return true,
+        };
+        self.drawing.current = Some((index, Item { shape, color, width: self.drawing.width }));
+        self.drawing.rev += 1;
+        true
+    }
+
+    /// Drags the mark being drawn to `p`; with the button up, the release was missed
+    /// (outside every overlay) and this is it. Whether a mark was being drawn.
+    pub(super) fn draw_move(&mut self, p: (f64, f64), held: bool) -> bool {
+        match &mut self.drawing.current {
+            None => return false,
+            Some((_, item)) if held => item.drag_to(at(p)),
+            Some(_) => return self.draw_release(p),
+        }
+        self.drawing.rev += 1;
+        true
+    }
+
+    pub(super) fn draw_release(&mut self, p: (f64, f64)) -> bool {
+        let Some((index, mut item)) = self.drawing.current.take() else { return false };
+        item.release_at(at(p));
+        self.screens[index].marks.add(item);
+        self.drawing.rev += 1;
+        true
+    }
+
+    pub(super) fn drawing_tool(&self) -> bool {
+        self.drawing.tools.active != Tool::Select
+    }
+}
+
+fn at(p: (f64, f64)) -> Point {
+    [p.0 as f32, p.1 as f32]
 }
 
 impl Overlay {
@@ -43,10 +132,45 @@ impl Overlay {
     pub(super) fn toolbar(&self, sel: [f32; 4], window: &Window, cx: &App) -> AnyElement {
         let view = window.viewport_size();
         let s = self.session.read(cx);
-        let state = toolbar::State { tools: &s.drawing.tools, can_undo: false, can_redo: false };
+        let marks = &s.screens[self.index].marks;
+        let state = toolbar::State { tools: &s.drawing.tools, can_undo: marks.can_undo(), can_redo: marks.can_redo() };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {
             session.update(cx, |s, cx| s.act(a, cx))
         })
+    }
+
+    /// The selection with the marks burned in, laid over the frozen image, so the overlay
+    /// shows exactly what confirm saves. Remade when the marks or the selection change.
+    // shortcut: redraws the whole selection each frame of a drag, which may lag on a full
+    // 4K selection; redraw only the dragged item's bounds if that shows.
+    pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<Arc<RenderImage>> {
+        let s = self.session.read(cx);
+        let screen = &s.screens[self.index];
+        let current = s.drawing.current.as_ref().filter(|(i, _)| *i == self.index).map(|(_, item)| item);
+        let r = screen.selection.rect;
+        if !screen.selection.exists() || (screen.marks.is_empty() && current.is_none()) {
+            if let Some((_, old)) = self.layer.take() {
+                let _ = window.drop_image(old);
+            }
+            return None;
+        }
+        let key = (s.drawing.rev, r);
+        if let Some((k, image)) = &self.layer
+            && *k == key
+        {
+            return Some(image.clone());
+        }
+        let mut image = crop(&screen.image, screen.size.0, r);
+        let (w, h) = image.dimensions();
+        unisic_annotate::composite(&mut image, w, h, [r.left as f32, r.top as f32], screen.marks.items().iter().chain(current));
+        for p in image.pixels_mut() {
+            p.0.swap(0, 2);
+        }
+        let image = Arc::new(RenderImage::new([Frame::new(image)]));
+        if let Some((_, old)) = self.layer.replace((key, image.clone())) {
+            let _ = window.drop_image(old);
+        }
+        Some(image)
     }
 }

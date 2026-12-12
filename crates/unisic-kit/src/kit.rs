@@ -338,12 +338,30 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         })))
 }
 
-/// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name;
-/// there is no hover tip. Disable with `disabled(c, 0.35)`.
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(RADIUS_S))
+            .bg(rgb(PRIMARY))
+            .border_1()
+            .border_color(DIVIDER)
+            .child(txt(FONT_S).text_color(rgb(TEXT_PRIMARY)).child(self.0.clone()))
+    }
+}
+
+/// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name and
+/// the hover tip. Disable with `disabled(c, 0.35)`.
 pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
+    let label = label.into();
+    let tip = label.clone();
     div()
         .id(icon_name)
         .role(Role::Button)
+        .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
         .aria_label(label)
         .aria_toggled(toggled(active))
         .size(px(40.))

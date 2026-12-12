@@ -5086,6 +5086,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-record"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "jiff",
+ "libc",
+ "unisic-capture",
+]
+
+[[package]]
 name = "url"
 version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

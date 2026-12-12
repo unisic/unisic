@@ -1,0 +1,13 @@
+[package]
+name = "unisic-record"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dirs = "6"
+jiff = "0.2.46"
+unisic-capture = { path = "../unisic-capture" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# prctl(PR_SET_PDEATHSIG) for the ffmpeg children and the stop signal handler.
+libc = "0.2"

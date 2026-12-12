@@ -141,7 +141,11 @@ impl Area {
     }
 
     pub fn grab(&self, rect: [i32; 4]) -> Result<Image, String> {
-        kwin::capture_area(&self.0, rect)
+        kwin::capture_area(&self.0, rect, false)
+    }
+
+    pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
+        kwin::capture_area(&self.0, rect, true)
     }
 }
 

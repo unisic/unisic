@@ -274,6 +274,13 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
+            // The open router: a dropped file, or Ctrl+V that no text field took.
+            .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), cx))
+            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
+                    page_edit::open::paste(cx);
+                }
+            })
             .relative()
             .size_full()
             .flex()
@@ -301,6 +308,7 @@ impl Render for Unisic {
                             .child(self.page_view.clone()),
                     ),
             )
+            .children(page_edit::open::toast(cx))
             .when(resizable, |d| {
                 d.children(
                     [
@@ -539,6 +547,7 @@ fn main() {
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
+                    cx.observe_global::<page_edit::open::Toast>(|_, cx| cx.notify()).detach();
                     Unisic {
                         page: start,
                         page_view: start.view(&history, cx),
@@ -553,6 +562,7 @@ fn main() {
         )
         .detach_and_log_err(cx);
         cx.activate(true);
+        page_edit::open::dev(cx);
     });
 }
 

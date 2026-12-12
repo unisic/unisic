@@ -139,7 +139,8 @@ on a generated picture), `UNISIC_GPUI_EDITOR_DRAW` (a script for it: the overlay
 in image pixels plus `crop`, `turn`, `resize`, `insert`, `zoom`, `pan`, `undo`, `redo`,
 `layout`, `save`, `saveas`, `copy`, `paste`, `key`, `close` and `state <file>`; the full
 grammar is at the top of `crates/page-edit/src/editor/dev.rs`), `UNISIC_GPUI_EDITOR_QUIT=<ms>`
-(quit that long after the script), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
+(quit that long after the script), `UNISIC_GPUI_DROP="<path>:<path>"` (a drop of those
+files on the main window) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there), `UNISIC_GPUI_PICTURES` and `UNISIC_GPUI_DATA` (point
 captures and the history at other folders).
 
 ## License

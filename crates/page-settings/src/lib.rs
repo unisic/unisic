@@ -7,6 +7,7 @@
 mod audio;
 mod color;
 mod help;
+mod notif;
 mod previews;
 pub mod watermark;
 
@@ -65,8 +66,6 @@ enum Ctl {
     Off(&'static Ctl),
     // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
-    // Bez karty: makieta podgladu; proporcja wysokosc/szerokosc albo stala wysokosc, tlo.
-    Preview(f32, f32, u32),
     // Bez karty: pole sciezki na cala szerokosc i przycisk 110 px (tekst, podpowiedz, przycisk).
     PathRow(&'static str, &'static str, &'static str),
     // Bez karty: etykieta i combo w jednym rzedzie.
@@ -99,6 +98,8 @@ enum Ctl {
     // UOverlayPreview: the capture overlay on a mock screen, in the mode the combo of
     // the next row picked (which saves nothing).
     OverlayPreview,
+    // UNotifPreview: the capture card, whose buttons are hidden by a click and moved by a drag.
+    NotifPreview,
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -381,6 +382,8 @@ pub struct SettingsPage {
     found: Option<usize>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
+    // A button of the notification preview that is held down.
+    notif_drag: Option<notif::Drag>,
     // UColorPopup, while it is open.
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
@@ -513,7 +516,7 @@ fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
             for (i, r) in grp.rows.iter().enumerate() {
                 let card = !matches!(
                     r.ctl,
-                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::Preview(..) | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
+                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
                 if card && !r.label.is_empty() && r.label.to_lowercase().contains(&q) {
                     out.push((t, g, key(t, g, i), r.label));
@@ -564,6 +567,7 @@ impl SettingsPage {
             notice: None,
             help: None,
             picker: None,
+            notif_drag: None,
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
@@ -1121,6 +1125,7 @@ impl SettingsPage {
                 };
                 return previews::overlay(&look, window).into_any_element();
             }
+            Ctl::NotifPreview => return self.notif_preview(window, cx),
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -1134,7 +1139,6 @@ impl SettingsPage {
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
             Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
-            Ctl::Preview(ratio, h, bg) => return preview(ratio, h, bg).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
                     .flex()
@@ -2262,18 +2266,6 @@ fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(color).child(text.into())
 }
 
-// Pusta makieta w miejscu UOverlayPreview i podobnych: tlo mediaBase, ramka divider.
-fn preview(ratio: f32, h: f32, bg: u32) -> Div {
-    div()
-        .w_full()
-        .when(ratio > 0., |d| d.aspect_ratio(1. / ratio))
-        .when(ratio == 0., |d| d.h(px(h)))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(DIVIDER)
-}
-
 const CAPTURE: &[Group] = &[
     Group {
         title: "Capture behavior",
@@ -3172,10 +3164,10 @@ const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Notifications",
         rows: &[
-            row("", "", "", Ctl::Preview(0., 196., BACKGROUND_DEEP)),
+            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup"),
             note(
                 "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
-            ),
+            ).shown("showCapturePopup"),
             row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true)).more().set(Bind::Flag("showNotifications")),
             row(
                 "line-card",
@@ -3845,6 +3837,27 @@ mod tests {
         assert_eq!(saved(&file, cx).cursor_highlight_color(), "#2ED573");
         click("picker.done", cx);
         assert!(view.read_with(cx, |v, _| v.picker.is_none()));
+    }
+
+    #[gpui::test]
+    fn the_card_preview_hides_a_button_on_a_click_and_moves_it_on_a_drag(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("notif", cx);
+        show(&view, "Notifications", cx);
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "");
+        // Edit, dragged two buttons to the right, lands after "link".
+        let (from, to) = (at("notif.edit", cx).center(), at("notif.link", cx).center());
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(at("notif.edit", cx).center().x, to.x, "it follows the pointer before the release");
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        let s = saved(&file, cx);
+        assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
+        assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
     }
 
     #[gpui::test]

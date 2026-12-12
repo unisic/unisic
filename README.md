@@ -56,7 +56,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
-| X11 session | supported | not handled: capture goes through the portal or fails |
+| X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
 | Region overlay | layer-shell, annotate before the shot | layer-shell, select only: no annotation tools, no magnifier, no window snapping |
 | After capture | editor, clipboard, save, upload, notification card, each independent | save to disk only |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | list and thumbnails of screenshots only |

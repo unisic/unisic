@@ -6,10 +6,13 @@
 pub mod audio;
 pub mod ffmpeg;
 #[cfg(target_os = "linux")]
+pub mod input;
+#[cfg(target_os = "linux")]
 pub mod kwin_cast;
 #[cfg(target_os = "linux")]
 pub mod kwin_window;
 mod mkv;
+pub mod overlay;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(target_os = "linux")]
@@ -69,6 +72,18 @@ pub struct Options {
     pub video_quality_percent: u32,
     pub video_max_secs: u32,
     pub include_cursor: bool,
+    /// Draw the pointer ourselves, with the halo and ripples below. Needs `include_cursor`.
+    pub cursor_highlight: bool,
+    pub cursor_halo: bool,
+    pub cursor_halo_color: [u8; 3],
+    /// A ring at every click. Needs read access to the input devices.
+    pub cursor_click_ripple: bool,
+    /// The badge that shows the keys pressed. Same access as the ripples.
+    pub keystrokes: bool,
+    /// The badge's background and text, straight RGBA.
+    pub keystroke_colors: ([u8; 4], [u8; 4]),
+    /// Seconds counted down before the first frame; 0 starts at once.
+    pub countdown_secs: u32,
     /// Video only; a GIF has no sound.
     pub audio: audio::Audio,
 }
@@ -84,6 +99,13 @@ impl Default for Options {
             video_quality_percent: 50,
             video_max_secs: 0,
             include_cursor: false,
+            cursor_highlight: false,
+            cursor_halo: true,
+            cursor_halo_color: [0xFF, 0xD6, 0x00],
+            cursor_click_ripple: true,
+            keystrokes: false,
+            keystroke_colors: ([0, 0, 0, 175], [255; 4]),
+            countdown_secs: 0,
             audio: audio::Audio::default(),
         }
     }
@@ -92,6 +114,15 @@ impl Default for Options {
 impl Options {
     pub fn fps(&self, output: Output) -> u32 {
         (if output == Output::Gif { self.gif_fps } else { self.video_fps }).clamp(1, 240)
+    }
+
+    /// GifRecorder::resolveCursorMode: a highlighted pointer is asked for as metadata.
+    pub fn pointer(&self) -> source::Pointer {
+        match (self.include_cursor, self.cursor_highlight) {
+            (false, _) => source::Pointer::Hidden,
+            (true, false) => source::Pointer::Embedded,
+            (true, true) => source::Pointer::Metadata,
+        }
     }
 
     pub fn max_duration(&self, output: Output) -> Option<Duration> {
@@ -117,6 +148,8 @@ pub struct Finished {
     pub fresh: u64,
     /// Ticks of the frame rate the source or the encoder was too slow for.
     pub dropped: u64,
+    /// Pointer states the source reported, for a pointer the recorder draws itself.
+    pub pointer_samples: u64,
     /// Why it ended by itself, when it did (the source went away, its size changed).
     pub note: Option<String>,
 }
@@ -233,6 +266,36 @@ impl Drop for Recorder {
             let _ = thread.join();
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+use input::{Capture as InputCapture, Event as InputEvent};
+
+#[cfg(target_os = "linux")]
+fn input_capture() -> Option<InputCapture> {
+    InputCapture::start()
+}
+
+// shortcut: no click or key capture on Windows, a low-level mouse and keyboard hook is the one to add.
+#[cfg(not(target_os = "linux"))]
+enum InputEvent {
+    Button { pressed: bool, t_ns: i64 },
+    Key { code: u32, pressed: bool, t_ns: i64 },
+}
+
+#[cfg(not(target_os = "linux"))]
+struct InputCapture;
+
+#[cfg(not(target_os = "linux"))]
+impl InputCapture {
+    fn take(&self) -> Vec<InputEvent> {
+        Vec::new()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn input_capture() -> Option<InputCapture> {
+    None
 }
 
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
@@ -502,6 +565,13 @@ fn run(
     // sound keeps flowing, so both stay in step through the gap; the spans are cut from both afterwards.
     let (mut pauses, mut pause_began, mut paused_total) = (Vec::<(Duration, Duration)>::new(), None::<Duration>, Duration::ZERO);
     let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
+    let mut pointer = (options.pointer() == source::Pointer::Metadata).then(|| {
+        overlay::Pointer::new(overlay::PointerStyle { halo: options.cursor_halo, halo_color: options.cursor_halo_color, ripple: options.cursor_click_ripple, draw_pointer: true })
+    });
+    let mut keys = options.keystrokes.then(|| overlay::Keystrokes::new(options.keystroke_colors));
+    // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
+    let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
+    let (mut painted, mut pointer_samples) = (Vec::new(), 0u64);
     let mut recorded = Duration::ZERO;
     loop {
         if shared.aborted() {
@@ -543,9 +613,37 @@ fn run(
                 break;
             }
         }
+        for event in input.iter().flat_map(|i| i.take()) {
+            match event {
+                // A click in a pause would ripple at the place the pointer froze.
+                InputEvent::Button { pressed: true, t_ns } if !paused => pointer.iter_mut().for_each(|p| p.click(t_ns)),
+                InputEvent::Button { .. } => {}
+                // A badge armed in a pause would pop up half faded after the cut. Releases
+                // pass, or a modifier held across the pause would stick.
+                InputEvent::Key { code, pressed, t_ns } if !(paused && pressed) => keys.iter_mut().for_each(|k| k.key(code, pressed, t_ns)),
+                InputEvent::Key { .. } => {}
+            }
+        }
+        // The pointer freezes with the picture in a pause, or it would jump across the cut.
+        if let (Some(pointer), false) = (&mut pointer, paused) {
+            for sample in source.pointer() {
+                pointer_samples += 1;
+                pointer.feed(sample);
+            }
+        }
+        let now_ns = overlay::now_ns();
+        let draw = pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        if draw {
+            // On a copy: the frame is held and written again while the source has nothing newer.
+            painted.clone_from(&frame.data);
+            std::mem::swap(&mut painted, &mut frame.data);
+            pointer.iter_mut().for_each(|p| p.paint(&mut frame, now_ns));
+            keys.iter_mut().for_each(|k| k.paint(&mut frame, now_ns));
+            std::mem::swap(&mut painted, &mut frame.data);
+        }
         // Strictly rising: two frames on one millisecond would collapse into one.
         let pts = (wall.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
-        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(&frame.data));
+        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(if draw { &painted } else { &frame.data }));
         if let Err(e) = written {
             return Err(died(&mut encoder, e));
         }
@@ -570,6 +668,7 @@ fn run(
 
     shared.set(Phase::Encoding);
     drop(source);
+    drop(input);
     drop(app_audio);
     drop(stdin); // EOF: the encoder flushes and exits
     if drain(encoder, &intermediate, STALL, shared)?.is_none() {
@@ -622,6 +721,7 @@ fn run(
         frames,
         fresh,
         dropped,
+        pointer_samples,
         note,
     }))
 }

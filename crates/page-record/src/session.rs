@@ -218,7 +218,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         Some(path) => path,
         None => unisic_record::default_path(output)?,
     };
-    let (cursor, fps) = (options.include_cursor, options.fps(output));
+    let (cursor, fps) = (options.pointer(), options.fps(output));
     let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);
     session.update(cx, |s, cx| {
         (s.preparing, s.recorder) = (false, Some(recorder));

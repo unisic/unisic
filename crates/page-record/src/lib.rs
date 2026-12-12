@@ -164,6 +164,8 @@ impl RecordPage {
                 apps: self.apps.clone(),
                 separate_tracks: self.tracks,
             },
+            // shortcut: the pointer highlight, the keystroke badge and the countdown are switched in Settings > Recording; fill them from the settings crate.
+            ..Options::default()
         }
     }
 

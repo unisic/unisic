@@ -5287,6 +5287,7 @@ dependencies = [
  "jiff",
  "libc",
  "pipewire",
+ "resvg",
  "serde_json",
  "unisic-capture",
  "wayland-client",

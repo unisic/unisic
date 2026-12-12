@@ -2583,7 +2583,16 @@ void AnnotationCanvasTest::stepDragGrowsPointer()
     canvas.setStrokeColor(QColor(220, 30, 40));
     canvas.setStepSize(22);
 
-    drag(canvas, QPointF(40, 40), QPointF(150, 150));
+    // The release lands past the last move: the pointer must end at the release.
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(40, 40), QPointF(40, 40), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    canvas.mousePressEvent(&press);
+    QMouseEvent move(QEvent::MouseMove, QPointF(100, 100), QPointF(100, 100), Qt::NoButton,
+                     Qt::LeftButton, Qt::NoModifier);
+    canvas.mouseMoveEvent(&move);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(150, 150), QPointF(150, 150),
+                        Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    canvas.mouseReleaseEvent(&release);
     click(canvas, QPointF(160, 40));
     QCOMPARE(canvas.annotCount(), 2);
 

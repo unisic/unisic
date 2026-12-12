@@ -640,6 +640,7 @@ private:
     // a shape is selected it coalesces an undo entry, copies the props onto the
     // selected annotation and repaints. propId groups repeats for coalescing.
     void routeToSelected(int propId);
+    void syncSpotlightBlur();
     // Undo coalescing for a repeated edit of the same (shape, property) within
     // a short window — a slider drag becomes one undo entry, not dozens.
     void pushUndoCoalesced(int propId);

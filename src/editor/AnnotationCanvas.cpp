@@ -270,6 +270,21 @@ void AnnotationCanvas::setSpotlightShape(int shape)
     routeToSelected(PSpotShape);
 }
 
+// After undo/redo the drawn Spotlights decide the shared Outside look; with
+// none left the setting stays as the default for the next one.
+void AnnotationCanvas::syncSpotlightBlur()
+{
+    for (const Annot &a : std::as_const(m_items)) {
+        if (a.type != Spotlight)
+            continue;
+        if (m_spotlightBlur != a.spotBlur) {
+            m_spotlightBlur = a.spotBlur;
+            emit spotlightBlurChanged();
+        }
+        return;
+    }
+}
+
 void AnnotationCanvas::setSpotlightBlur(bool on)
 {
     if (m_spotlightBlur == on) return;
@@ -513,6 +528,7 @@ void AnnotationCanvas::undo()
     // pre-selection style, which the seeded selection had overwritten).
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     if (baseChanged) { emit imageChanged(); emit renderScaleChanged(); }
+    syncSpotlightBlur();
     emit historyChanged();
     update();
 }
@@ -534,6 +550,7 @@ void AnnotationCanvas::redo()
     m_stepCounter = s.stepCounter;
     if (m_selectedAnnot >= 0) { m_selectedAnnot = -1; m_extraSel.clear(); restoreStyleBackup(); emit selectedAnnotChanged(); }
     if (baseChanged) { emit imageChanged(); emit renderScaleChanged(); }
+    syncSpotlightBlur();
     emit historyChanged();
     update();
 }
@@ -3076,6 +3093,10 @@ QRectF AnnotationCanvas::annotBoundsImg(const Annot &a) const
     }
     if (a.type == Callout)
         r.setBottom(r.bottom() + calloutTailHeight(r));
+    // Underline paints below its band by up to 1.5x its thickness (drawAnnot
+    // Highlight), which grows with the band: a tall band outruns the pad.
+    if (a.type == Highlight && a.filled && a.points.isEmpty())
+        r.setBottom(r.bottom() + qMax(2.0, r.height() * 0.1) * 1.5);
     // Stroke width + the arrow head (largest overdraw any tool does) + slack
     // for antialiasing; over-estimating only repaints a few extra pixels.
     qreal pad = a.width / 2.0 + arrowHeadLen(a.width) + 4.0;
@@ -4255,6 +4276,15 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent *e)
     }
 
     if (m_stepTailIndex >= 0) {
+        // The release point ends a dragged pointer; a plain click keeps the
+        // equal endpoints (no pointer) even if the release jitters.
+        if (m_stepTailIndex < m_items.size() && m_items[m_stepTailIndex].type == Step) {
+            QRectF &r = m_items[m_stepTailIndex].rect;
+            if (r.topLeft() != r.bottomRight()) {
+                r.setBottomRight(toImage(e->position().x(), e->position().y()));
+                update();
+            }
+        }
         m_stepTailIndex = -1;
         e->accept();
         return;

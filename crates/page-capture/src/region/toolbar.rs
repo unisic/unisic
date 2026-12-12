@@ -120,8 +120,8 @@ pub fn toolbar(
     };
     let tools = state.tools;
     let chip = |icon: &'static str, label: String, active: bool, enabled: bool, a: Action| -> AnyElement {
-        let c = tool_chip(icon, ICON, label, active);
-        if enabled { c.on_click(on(a)).into_any_element() } else { disabled(c, 0.35).into_any_element() }
+        let c = tool_chip(icon, ICON, label, active, enabled);
+        if enabled { c.on_click(on(a)).into_any_element() } else { c.into_any_element() }
     };
     let tool_chip_for = |t: Tool| {
         let s = t.spec();
@@ -233,7 +233,7 @@ fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32)
     let pair = |on: bool, chips: [(&'static str, &'static str); 2], action: fn(bool) -> Action| {
         let chip = |i: usize| {
             let act = act.clone();
-            tool_chip(chips[i].0, ICON, chips[i].1, on == (i == 1)).on_click(move |_, w, cx| act(action(i == 1), w, cx))
+            tool_chip(chips[i].0, ICON, chips[i].1, on == (i == 1), true).on_click(move |_, w, cx| act(action(i == 1), w, cx))
         };
         (div().flex().gap(px(4.)).child(chip(0)).child(chip(1)).into_any_element(), (2. * CHIP + 4., CHIP))
     };
@@ -287,7 +287,7 @@ fn props(tool: Tool, state: &State, act: &Act) -> Option<(AnyElement, (f32, f32)
     }
     if tool.has_fill() {
         let (act, fill) = (act.clone(), state.fill);
-        let chip = tool_chip("fill-color", ICON, "Fill shapes", fill).on_click(move |_, w, cx| act(Action::Fill(!fill), w, cx));
+        let chip = tool_chip("fill-color", ICON, "Fill shapes", fill, true).on_click(move |_, w, cx| act(Action::Fill(!fill), w, cx));
         cells.push((chip.into_any_element(), (CHIP, CHIP)));
     }
     if cells.is_empty() {

@@ -338,32 +338,39 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         })))
 }
 
-/// UHoverTip over a 40 px anchor: centred 8 px above it, fading in with `h` over a few
-/// pixels of travel. Add it as the anchor's child; it takes no input.
-// shortcut: no 320 ms arming delay and no flip below at the window's top edge; add both
-// if a toolbar ever sits at the top.
+/// UHoverTip over a 40 px anchor: centred 8 px above it, or below it when the window's
+/// top edge leaves no room, fading in with `h` over a few pixels of travel. Add it as the
+/// anchor's child; it takes no input.
+// shortcut: no 320 ms arming delay; add it if tips start flashing while the pointer crosses a toolbar.
 fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
-    gpui::deferred(
-        div().absolute().bottom(px(48. - 4. * (1. - h))).left(px(-140.)).w(px(320.)).flex().justify_center().opacity(h).child(
-            div()
-                .px(px(10.))
-                .py(px(6.))
-                .rounded(px(RADIUS_S))
-                .bg(TOOLTIP_BG)
-                .border_1()
-                .border_color(alpha(0xFFFFFF, 0.18))
-                .shadow(drop_shadow(SHADOW, 2., 8.))
-                .child(txt(FONT_S).whitespace_nowrap().text_color(rgb(TOOLTIP_TEXT)).child(text)),
-        ),
-    )
+    // Anchored at the chip's centre and padded by half a chip plus the gap on both sides,
+    // so switching the anchor at the window edge lands the tip the same distance below.
+    let tip = div().py(px(24. + 4. * h)).opacity(h).child(
+        div()
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(RADIUS_S))
+            .bg(TOOLTIP_BG)
+            .border_1()
+            .border_color(alpha(0xFFFFFF, 0.18))
+            .shadow(drop_shadow(SHADOW, 2., 8.))
+            .child(txt(FONT_S).whitespace_nowrap().text_color(rgb(TOOLTIP_TEXT)).child(text)),
+    );
+    gpui::deferred(div().absolute().top(px(20.)).left(px(20.)).size_0().child(gpui::anchored().anchor(gpui::Anchor::BottomCenter).child(tip)))
 }
 
 /// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name and
-/// the hover tip. Disable with `disabled(c, 0.35)`.
-pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {
+/// the hover tip. A chip that is not `enabled` is dimmed, takes no input and shows no tip.
+pub fn tool_chip(
+    icon_name: &'static str,
+    icon_size: f32,
+    label: impl Into<SharedString>,
+    active: bool,
+    enabled: bool,
+) -> Animated<Stateful<Div>> {
     let label = label.into();
     let tip = label.clone();
-    div()
+    let chip = div()
         .id(icon_name)
         .role(Role::Button)
         .aria_label(label)
@@ -374,15 +381,13 @@ pub fn tool_chip(icon_name: &'static str, icon_size: f32, label: impl Into<Share
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
-        .cursor_pointer()
-        .child(icon(icon_name, icon_size).text_color(rgb(if active {
-            TEXT_ON_ACCENT
-        } else {
-            TEXT_PRIMARY
-        })))
-        .fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
-            d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0., |d| d.child(hover_tip(tip, h)))
-        })
+        .when(enabled, |d| d.cursor_pointer())
+        .child(icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })));
+    let chip = if enabled { chip } else { disabled(chip, 0.35) };
+    chip.fade(icon_name, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+        let h = if enabled { h } else { 0. };
+        d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0., |d| d.child(hover_tip(tip, h)))
+    })
 }
 
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border

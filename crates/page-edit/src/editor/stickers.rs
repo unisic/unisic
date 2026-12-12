@@ -1,0 +1,622 @@
+//! The Sticker tool's art and its library (StickerPopup): the mouse pointer and every
+//! emoji, one Unicode group at a time or all of them through the search, in the skin tone
+//! picked under the grid.
+//! The art is Twemoji's (assets/stickers, CC BY 4.0), the same on every machine.
+
+use gpui::{AnyElement, App, FontWeight, IntoElement, RenderImage, img, KeyDownEvent, ScrollStrategy, SharedString, UniformListScrollHandle, Window, deferred, div, prelude::*, px, rgb, uniform_list};
+use resvg::tiny_skia as sk;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, LazyLock, Mutex};
+use unisic_annotate::{Item, Picture, Shape, TextStyle, composite};
+use unisic_kit::{anim::*, input::text_field, kit::*, theme::*};
+use unisic_tools::draw::Drawing;
+
+/// The sticker key of the mouse pointer; every other key is the emoji itself.
+pub const POINTER: &str = "pointer";
+/// The quick row before anything has been picked from the library: pointing hands,
+/// verdicts and attention marks, what a screenshot gets stamped with.
+pub const QUICK_DEFAULTS: [&str; 12] = ["👉", "👆", "👇", "👈", "✅", "❌", "⚠️", "❓", "💡", "⭐", "👍", "😀"];
+pub const TONE_NAMES: [&str; 6] = ["No skin tone", "Light skin tone", "Medium-light skin tone", "Medium skin tone", "Medium-dark skin tone", "Dark skin tone"];
+const COLUMNS: usize = 9;
+const CELL: f32 = 44.;
+const ROWS: f32 = 7.;
+const EMOJI_FONTS: &str = "Noto Color Emoji, Segoe UI Emoji, Apple Color Emoji";
+
+// shortcut: the picks and the tone are kept for this run only; the original saves them as
+// editor/recentStickers and editor/stickerTone, which needs the settings store this port lacks.
+static RECENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static TONE: Mutex<usize> = Mutex::new(0);
+
+/// The row of stickers after the mouse pointer in the tool's options.
+pub fn quick_row() -> Vec<String> {
+    let recent = RECENT.lock().map(|r| r.clone()).unwrap_or_default();
+    if recent.is_empty() { QUICK_DEFAULTS.map(String::from).to_vec() } else { recent }
+}
+
+/// A library pick goes to the row's front. One already there stays where it is: the row
+/// never moves under the pointer that is using it.
+pub fn add_recent(sticker: &str) {
+    let mut list = quick_row();
+    if sticker != POINTER && !list.iter().any(|s| s == sticker) {
+        list.insert(0, sticker.to_owned());
+        list.truncate(QUICK_DEFAULTS.len());
+        if let Ok(mut recent) = RECENT.lock() {
+            *recent = list;
+        }
+    }
+}
+
+/// 0 for none, 1 to 5 light to dark.
+pub fn tone() -> usize {
+    TONE.lock().map_or(0, |t| *t)
+}
+
+pub fn set_tone(tone: usize) {
+    if let Ok(mut t) = TONE.lock() {
+        *t = tone.min(5);
+    }
+}
+
+/// stickerCatalog: the emoji in Unicode's order.
+pub struct Catalog {
+    pub groups: Vec<String>,
+    pub emoji: Vec<String>,
+    /// Each one's index into `groups`.
+    pub group: Vec<usize>,
+    /// Each one's five skin tones, empty when it has none.
+    pub tones: Vec<Vec<String>>,
+    pub names: Vec<String>,
+    /// Name and search words, lower case.
+    search: Vec<String>,
+}
+
+pub fn catalog() -> &'static Catalog {
+    static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog::parse(include_str!("../../assets/stickers/catalog.json"), include_str!("../../assets/stickers/names.en.json")));
+    &CATALOG
+}
+
+impl Catalog {
+    fn parse(catalog: &str, names: &str) -> Catalog {
+        use serde_json::Value;
+        let (c, n): (Value, Value) = (serde_json::from_str(catalog).unwrap_or_default(), serde_json::from_str(names).unwrap_or_default());
+        let strings = |v: &Value| v.as_array().map(|a| a.iter().map(|s| s.as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>()).unwrap_or_default();
+        let entries = c["emoji"].as_array().cloned().unwrap_or_default();
+        let mut names = strings(&n["names"]);
+        let mut words = strings(&n["keywords"]);
+        names.resize(entries.len(), String::new());
+        words.resize(entries.len(), String::new());
+        Catalog {
+            groups: strings(&c["groups"]),
+            emoji: entries.iter().map(|e| e[0].as_str().unwrap_or_default().to_owned()).collect(),
+            group: entries.iter().map(|e| e[1].as_u64().unwrap_or(0) as usize).collect(),
+            tones: entries.iter().map(|e| strings(&e[2])).collect(),
+            search: names.iter().zip(&words).map(|(n, w)| format!("{n} {w}").to_lowercase()).collect(),
+            names,
+        }
+    }
+
+    /// The entry that is `sticker`, in any tone.
+    pub fn index_of(&self, sticker: &str) -> Option<usize> {
+        (0..self.emoji.len()).find(|&i| self.emoji[i] == sticker || self.tones[i].iter().any(|t| t == sticker))
+    }
+
+    pub fn sticker_at(&self, i: usize, tone: usize) -> &str {
+        match self.tones[i].get(tone.wrapping_sub(1)) {
+            Some(toned) => toned,
+            None => &self.emoji[i],
+        }
+    }
+
+    /// The grid's entries: one group, or with a query every entry where each of its words
+    /// starts a word of the name or the search words. A word start, not anywhere: "cat"
+    /// left alone would bring "education" too.
+    pub fn shown(&self, query: &str, category: usize) -> Vec<usize> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return (0..self.emoji.len()).filter(|&i| self.group[i] == category).collect();
+        }
+        let words: Vec<String> = query.split_whitespace().map(|w| format!(" {w}")).collect();
+        (0..self.emoji.len()).filter(|&i| words.iter().all(|w| format!(" {}", self.search[i]).contains(w.as_str()))).collect()
+    }
+}
+
+pub fn group_name(group: &str) -> &'static str {
+    match group {
+        "Smileys & Emotion" => "Smileys",
+        "People & Body" => "People",
+        "Animals & Nature" => "Nature",
+        "Food & Drink" => "Food",
+        "Travel & Places" => "Travel",
+        "Activities" => "Activities",
+        "Objects" => "Objects",
+        "Symbols" => "Symbols",
+        _ => "Flags",
+    }
+}
+
+/// kStickerRaster: the side a sticker is drawn at, and with 3/4 of it a fallback glyph's font size.
+const RASTER: u32 = 256;
+
+/// stickerArtPath: the emoji's Twemoji drawing as SVG, None when Twemoji has none. The file
+/// is named by the code points in hex; Twemoji keeps U+FE0F in most U+200D sequences and
+/// drops it elsewhere, so both names are tried.
+fn art(sticker: &str) -> Option<&'static str> {
+    // Every drawing, about 8.5 MB, unpacked on the first use and held for the run.
+    static ART: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+        let mut all = String::new();
+        let packed: &[u8] = include_bytes!("../../assets/stickers/twemoji.gz");
+        if std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(packed), &mut all).is_err() {
+            return HashMap::new();
+        }
+        // name NUL svg NUL, and so on.
+        let mut parts = all.leak().split('\0');
+        std::iter::from_fn(|| Some((parts.next()?, parts.next()?))).collect()
+    });
+    let name = |keep: bool| sticker.chars().filter(|&c| keep || c != '\u{FE0F}').map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-");
+    ART.get(name(true).as_str()).or_else(|| ART.get(name(false).as_str())).copied()
+}
+
+/// The drawing on a transparent square of `side` pixels, straight alpha.
+fn drawn(svg: &str, side: u32) -> Option<Vec<u8>> {
+    let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).ok()?;
+    let mut pixmap = sk::Pixmap::new(side, side)?;
+    let size = tree.size();
+    resvg::render(&tree, sk::Transform::from_scale(side as f32 / size.width(), side as f32 / size.height()), &mut pixmap.as_mut());
+    Some(straight(&pixmap))
+}
+
+fn straight(pixmap: &sk::Pixmap) -> Vec<u8> {
+    pixmap.pixels().iter().map(|p| p.demultiply()).flat_map(|c| [c.red(), c.green(), c.blue(), c.alpha()]).collect()
+}
+
+/// A cell's picture of `sticker`, twice the drawn size so it is sharp on a 2x screen; None
+/// when it has no art and the font draws it.
+fn cell_art(sticker: &str, window: &mut Window) -> Option<Arc<RenderImage>> {
+    thread_local!(static CELLS: RefCell<HashMap<String, Arc<RenderImage>>> = RefCell::default());
+    CELLS.with_borrow_mut(|cells| {
+        if let Some(image) = cells.get(sticker) {
+            return Some(image.clone());
+        }
+        let mut rgba = drawn(art(sticker)?, 56)?;
+        // gpui's frames are BGRA.
+        rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        let image = Arc::new(RenderImage::new([image::Frame::new(image::RgbaImage::from_raw(56, 56, rgba)?)]));
+        // A walk through every group in every tone would hold them all: start over.
+        if cells.len() >= 512 {
+            for (_, old) in cells.drain() {
+                let _ = window.drop_image(old);
+            }
+        }
+        cells.insert(sticker.to_owned(), image.clone());
+        Some(image)
+    })
+}
+
+/// stickerImage: the sticker's pixels cropped to its ink, None when nothing draws it (no
+/// art and no font has it). The last one is kept, so stamping it again shares its pixels.
+pub fn picture(sticker: &str) -> Option<Arc<Picture>> {
+    static LAST: Mutex<Option<(String, Option<Arc<Picture>>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((key, picture)) = &*last
+        && key == sticker
+    {
+        return picture.clone();
+    }
+    let (w, h, rgba) = match art(sticker).and_then(|svg| drawn(svg, RASTER)) {
+        _ if sticker == POINTER => pointer(),
+        Some(rgba) => (RASTER, RASTER, rgba),
+        None => glyph(sticker),
+    };
+    let picture = cropped(w, h, &rgba).map(Arc::new);
+    *last = Some((sticker.to_owned(), picture.clone()));
+    picture
+}
+
+/// Makes `sticker` what the Sticker tool stamps; false when nothing can draw it.
+pub fn choose(drawing: &mut Drawing, sticker: &str) -> bool {
+    drawing.sticker = picture(sticker).map(|p| (p, sticker == POINTER));
+    drawing.sticker.is_some()
+}
+
+/// CursorOverlayPainter::drawVectorPointer, its tip near the top-left corner: white, a
+/// black edge, and a shadow so it shows on a white document.
+fn pointer() -> (u32, u32, Vec<u8>) {
+    const PATH: [[f32; 2]; 7] = [[0., 0.], [0., 16.5], [4.2, 12.6], [6.9, 18.6], [9.6, 17.4], [6.9, 11.6], [12.3, 11.4]];
+    let mut pixmap = sk::Pixmap::new(RASTER, RASTER).expect("a fixed, non-zero size");
+    let mut b = sk::PathBuilder::new();
+    b.move_to(PATH[0][0], PATH[0][1]);
+    for p in &PATH[1..] {
+        b.line_to(p[0], p[1]);
+    }
+    b.close();
+    if let Some(path) = b.finish() {
+        // The path is 12.3 x 18.6 units plus its shadow and pen.
+        let s = RASTER as f32 / 20.;
+        let at = sk::Transform::from_scale(s, s).pre_translate(0.8, 0.8);
+        let paint = |r, g, b, a| {
+            let mut p = sk::Paint::default();
+            p.set_color_rgba8(r, g, b, a);
+            p
+        };
+        pixmap.fill_path(&path, &paint(0, 0, 0, 60), sk::FillRule::Winding, at.pre_translate(0.9, 1.2), None);
+        pixmap.fill_path(&path, &paint(255, 255, 255, 255), sk::FillRule::Winding, at, None);
+        // Qt's default pen: bevel joins.
+        let stroke = sk::Stroke { width: 1.4, line_join: sk::LineJoin::Bevel, ..Default::default() };
+        pixmap.stroke_path(&path, &paint(0, 0, 0, 255), &stroke, at, None);
+    }
+    (RASTER, RASTER, straight(&pixmap))
+}
+
+/// A sticker without art, as a line of text in the emoji font: a colour font ignores the
+/// black, a monochrome fallback glyph is drawn in it.
+fn glyph(sticker: &str) -> (u32, u32, Vec<u8>) {
+    let size = (RASTER * 3 / 4) as f32;
+    // Room for a glyph wider than its font size, and for the ascent above it.
+    let (w, h, pad) = (RASTER * 2, RASTER * 2, 64.);
+    let mut item = Item::new(Shape::Text { at: [pad, pad], text: sticker.to_owned() }, [0, 0, 0, 255], 1.);
+    item.size = size;
+    // A clear plate: a text without one gets a contrast shadow, which is not the emoji's.
+    item.style = TextStyle { family: EMOJI_FONTS.into(), bold: false, background: true, background_color: [0; 4], ..Default::default() };
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    composite(&mut rgba, w, h, [0., 0.], [&item]);
+    (w, h, rgba)
+}
+
+/// opaqueBounds and the copy of them: the sticker's box (its handles, its hit area) is the sticker.
+fn cropped(w: u32, h: u32, rgba: &[u8]) -> Option<Picture> {
+    let inked = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize] != 0;
+    let top = (0..h).find(|&y| (0..w).any(|x| inked(x, y)))?;
+    let bottom = (top..h).rev().find(|&y| (0..w).any(|x| inked(x, y)))?;
+    let left = (0..w).find(|&x| (top..=bottom).any(|y| inked(x, y)))?;
+    let right = (left..w).rev().find(|&x| (top..=bottom).any(|y| inked(x, y)))?;
+    let rows = (top..=bottom).flat_map(|y| &rgba[((y * w + left) * 4) as usize..((y * w + right + 1) * 4) as usize]);
+    Picture::new(right - left + 1, bottom - top + 1, rows.copied().collect())
+}
+
+/// The open library.
+pub struct Library {
+    pub category: usize,
+    pub query: String,
+    /// The cell Return picks, an index into what is shown.
+    pub current: usize,
+    /// Changes when the search field is to start empty again.
+    field: usize,
+    scroll: UniformListScrollHandle,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StickerEvent {
+    Close,
+    Group(usize),
+    Query(String),
+    Tone(usize),
+    /// A step of the current cell, in cells.
+    Move(isize),
+    /// A cell of what is shown; None is the current one.
+    Pick(Option<usize>),
+}
+
+impl Library {
+    /// openFor: on the group that holds `sticker` (in any tone), with it current.
+    pub fn open_for(sticker: &str) -> Library {
+        static OPENED: Mutex<usize> = Mutex::new(0);
+        let field = OPENED.lock().map_or(0, |mut n| {
+            *n += 1000;
+            *n
+        });
+        let at = catalog().index_of(sticker);
+        let category = at.map_or(0, |i| catalog().group[i]);
+        let current = at.and_then(|i| catalog().shown("", category).iter().position(|&s| s == i)).unwrap_or(0);
+        let library = Library { category, query: String::new(), current, field, scroll: UniformListScrollHandle::new() };
+        library.scroll.scroll_to_item(current / COLUMNS, ScrollStrategy::Center);
+        library
+    }
+
+    pub fn shown(&self) -> Vec<usize> {
+        catalog().shown(&self.query, self.category)
+    }
+
+    /// Applies `event`. A pick returns the sticker: the window then closes the library,
+    /// calls `add_recent` and `choose`. `Close` is the window's to act on.
+    pub fn handle(&mut self, event: &StickerEvent) -> Option<String> {
+        match event {
+            StickerEvent::Close => {}
+            StickerEvent::Group(g) => {
+                (self.category, self.current, self.field) = (*g, 0, self.field + 1);
+                self.query.clear();
+            }
+            StickerEvent::Query(q) => {
+                // The group chip's click empties the field, which reports that too.
+                if q.trim() != self.query.trim() {
+                    self.current = 0;
+                }
+                self.query = q.clone();
+            }
+            StickerEvent::Tone(t) => set_tone(*t),
+            StickerEvent::Move(by) => {
+                let count = self.shown().len() as isize;
+                let to = self.current as isize + by;
+                if (0..count).contains(&to) {
+                    self.current = to as usize;
+                }
+            }
+            StickerEvent::Pick(cell) => return self.shown().get(cell.unwrap_or(self.current)).map(|&i| catalog().sticker_at(i, tone()).to_owned()),
+        }
+        if !matches!(event, StickerEvent::Tone(_) | StickerEvent::Close) {
+            self.scroll.scroll_to_item(self.current / COLUMNS, if matches!(event, StickerEvent::Move(_)) { ScrollStrategy::Nearest } else { ScrollStrategy::Top });
+        }
+        None
+    }
+}
+
+type On = Rc<dyn Fn(StickerEvent, &mut Window, &mut App)>;
+
+/// ToolChip with a sticker for its icon.
+fn chip(id: (&'static str, usize), sticker: &str, label: SharedString, side: f32, art: f32, active: bool, ring: bool, event: StickerEvent, on: &On, window: &mut Window) -> impl IntoElement + use<> {
+    let (on, tip) = (on.clone(), label.clone());
+    let picture = cell_art(sticker, window);
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .size(px(side))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_M))
+        .border_1()
+        .border_color(if ring { rgb(ACCENT) } else { clear(rgb(ACCENT)) })
+        .cursor_pointer()
+        // No art: the emoji font draws it, as the canvas would.
+        .text_size(px(art * 0.85))
+        .line_height(px(side - 2.))
+        .map(|d| match picture {
+            Some(picture) => d.child(img(picture).size(px(art))),
+            None => d.child(sticker.to_owned()),
+        })
+        .on_click(move |_, window, cx| on(event.clone(), window, cx))
+        .fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+            // The kit's tip is laid out for a 40 px chip; the tone chips go without.
+            d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0. && side == 40., |d| d.child(hover_tip(tip, h)))
+        })
+        .pressed(0.1)
+}
+
+/// UFilterChip.
+fn filter_chip(ix: usize, text: &'static str, checked: bool, on: &On) -> impl IntoElement + use<> {
+    let on = on.clone();
+    txt(FONT_S)
+        .id(("sticker-group", ix))
+        .role(gpui::Role::Button)
+        .aria_label(text)
+        .h(px(28.))
+        .px(px(11.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY })
+        .child(text)
+        .on_click(move |_, window, cx| on(StickerEvent::Group(ix), window, cx))
+        .fade(("sticker-group", ix), f32::from(u8::from(checked)), ANIM_FAST, |d, t, h| {
+            d.bg(mix(mix(rgb(SURFACE), rgb(SURFACE_HI), h), rgb(ACCENT), t)).border_color(mix(DIVIDER, rgb(ACCENT), t))
+        })
+}
+
+/// The library over everything else, as the last child of the window's root. `selected` is
+/// the sticker the tool holds.
+pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl Fn(StickerEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+    let on: On = Rc::new(on);
+    let c = catalog();
+    let view = window.viewport_size();
+    let tone = tone();
+    let shown = Rc::new(library.shown());
+    let searching = !library.query.trim().is_empty();
+    let width = COLUMNS as f32 * CELL;
+
+    let typed = on.clone();
+    let search = text_field(("sticker-search", library.field), "", "Search stickers…", "line-search")
+        .w(px(width))
+        .autofocus()
+        .on_change(move |text, window, cx| typed(StickerEvent::Query(text.to_owned()), window, cx));
+    let tabs = div().w(px(width)).flex().flex_wrap().gap(px(6.)).children(
+        c.groups.iter().enumerate().map(|(i, g)| filter_chip(i, group_name(g), !searching && library.category == i, &on)),
+    );
+
+    let (cells, current, held, cell_on) = (shown.clone(), library.current, SharedString::from(selected.to_owned()), on.clone());
+    let list = uniform_list("sticker-grid", shown.len().div_ceil(COLUMNS), move |range, window, _| {
+        range
+            .map(|row| {
+                div().h(px(CELL)).flex().children((row * COLUMNS..((row + 1) * COLUMNS).min(cells.len())).map(|cell| {
+                    let i = cells[cell];
+                    let sticker = c.sticker_at(i, tone);
+                    let active = *sticker == *held;
+                    // The id is the entry, so a chip's fade does not pass to another on a new page.
+                    div().size(px(CELL)).flex_none().child(chip(("sticker", i), sticker, c.names[i].clone().into(), 40., 28., active, cell == current, StickerEvent::Pick(Some(cell)), &cell_on, window))
+                }))
+            })
+            .collect()
+    })
+    .track_scroll(&library.scroll)
+    .size_full();
+    let none = (shown.is_empty() && searching)
+        .then(|| div().absolute().inset_0().flex().items_center().justify_center().child(txt(FONT_S).text_color(TEXT_SECONDARY).child(format!("No sticker matches \"{}\"", library.query.trim()))));
+    // Fixed, so a short group or search never resizes the popup; a short window squeezes it.
+    let grid = div().relative().w(px(width)).h(px(ROWS * CELL)).min_h(px(CELL)).flex_shrink(1.).child(list).children(none);
+
+    let hand = c.index_of("✋");
+    let tones = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(4.))
+        .child(txt(FONT_S).pr(px(SPACING_S)).text_color(TEXT_SECONDARY).child("Skin tone"))
+        .children(hand.into_iter().flat_map(|hand| (0..6).map(move |t| (hand, t))).map(|(hand, t)| chip(("sticker-tone", t), c.sticker_at(hand, t), TONE_NAMES[t].into(), 32., 20., tone == t, false, StickerEvent::Tone(t), &on, window)).collect::<Vec<_>>());
+
+    let (close, keys) = (on.clone(), on.clone());
+    let card = div()
+        .id("sticker-library")
+        .role(gpui::Role::Group)
+        .aria_label("Stickers")
+        .occlude()
+        .max_h(view.height - px(16.))
+        .p(px(SPACING_L - 1.))
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_M))
+        .rounded(px(RADIUS_L))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+        // Return picks the current cell; Up and Down walk the rows from the search field.
+        // shortcut: Left and Right stay the field's caret keys; give the grid its own focus
+        // when the cells are to be walked one by one.
+        .on_key_down(move |e: &KeyDownEvent, window, cx| {
+            let event = match e.keystroke.key.as_str() {
+                "enter" => StickerEvent::Pick(None),
+                "down" => StickerEvent::Move(COLUMNS as isize),
+                "up" => StickerEvent::Move(-(COLUMNS as isize)),
+                "escape" => StickerEvent::Close,
+                _ => return,
+            };
+            cx.stop_propagation();
+            keys(event, window, cx);
+        })
+        .child(search)
+        .child(tabs)
+        .child(grid)
+        .child(tones);
+    deferred(
+        div()
+            .id("sticker-scrim")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(alpha(MEDIA_BASE, 0.25))
+            .on_any_mouse_down(move |_, window, cx| close(StickerEvent::Close, window, cx))
+            .child(card),
+    )
+    .with_priority(2)
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalogue_holds_every_emoji_with_its_group_tones_and_name() {
+        let c = catalog();
+        assert_eq!((c.emoji.len(), c.groups.len()), (1914, 9));
+        assert!(c.group.len() == 1914 && c.tones.len() == 1914 && c.names.len() == 1914 && c.search.len() == 1914);
+        assert_eq!(c.groups.iter().map(|g| group_name(g)).collect::<Vec<_>>(), ["Smileys", "People", "Nature", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"]);
+        assert_eq!((c.emoji[0].as_str(), c.group[0], c.names[0].as_str()), ("😀", 0, "grinning face"));
+        assert!(c.tones[0].is_empty());
+        let hand = c.index_of("✋").unwrap();
+        assert_eq!((c.tones[hand].len(), c.sticker_at(hand, 0), c.sticker_at(hand, 2)), (5, "✋", "✋🏼"));
+        // A toned one is found as its entry, and one without tones ignores the tone.
+        assert_eq!((c.index_of("✋🏿"), c.sticker_at(0, 3), c.index_of("x")), (Some(hand), "😀", None));
+        // Every default of the quick row is in it, so the library opens on its group.
+        assert!(QUICK_DEFAULTS.iter().all(|s| c.index_of(s).is_some()));
+    }
+
+    #[test]
+    fn a_search_word_must_start_a_word_of_the_name_or_keywords() {
+        let c = catalog();
+        let names = |q: &str| c.shown(q, 0).iter().map(|&i| c.names[i].as_str()).collect::<Vec<_>>();
+        // No query: the group, in Unicode's order.
+        assert_eq!(c.shown("  ", 8).len(), c.group.iter().filter(|&&g| g == 8).count());
+        assert_eq!(c.shown("", 0)[0], 0);
+        let cats = names("cat");
+        assert!(cats.contains(&"cat face") && cats.contains(&"cat"));
+        // Mid-word is no match: "at" is inside "cat" but starts no word of it.
+        assert!(!names("at").contains(&"cat face"));
+        // Every word has to match, in any order and case, whatever the group.
+        assert_eq!(names("FACE grin big"), ["grinning face with big eyes"]);
+        assert_eq!(names("big  grin fa"), ["grinning face with big eyes"]);
+        assert!(names("grinning zzz").is_empty());
+        // A search word that is not in the name.
+        assert!(names("yay").contains(&"grinning face with big eyes"));
+    }
+
+    #[test]
+    fn the_quick_row_is_the_defaults_until_a_pick_and_never_reorders() {
+        assert_eq!(quick_row(), QUICK_DEFAULTS);
+        add_recent("👍");
+        add_recent(POINTER);
+        assert_eq!(quick_row(), QUICK_DEFAULTS, "one already in the row stays where it is");
+        add_recent("🐈");
+        add_recent("🐕");
+        let row = quick_row();
+        assert_eq!(row.len(), 12);
+        assert_eq!(row[..3], ["🐕", "🐈", "👉"]);
+        assert_eq!(row[11], "⭐", "the last two fell off the end");
+        add_recent("🐈");
+        assert_eq!(quick_row(), row);
+    }
+
+    #[test]
+    fn the_library_opens_on_the_stickers_group_and_walks_it() {
+        let c = catalog();
+        let mut l = Library::open_for("✋🏽");
+        assert_eq!((c.groups[l.category].as_str(), c.emoji[l.shown()[l.current]].as_str()), ("People & Body", "✋"));
+        assert_eq!(Library::open_for(POINTER).category, 0);
+        let at = l.current as isize;
+        assert_eq!(l.handle(&StickerEvent::Move(9)), None);
+        assert_eq!(l.current as isize, at + 9);
+        l.handle(&StickerEvent::Move(-100));
+        assert_eq!(l.current as isize, at + 9, "no step off the grid");
+        l.handle(&StickerEvent::Query("grinning face with big".into()));
+        assert_eq!((l.current, l.shown().len()), (0, 1));
+        assert_eq!(l.handle(&StickerEvent::Pick(None)).as_deref(), Some("😃"));
+        assert_eq!(l.handle(&StickerEvent::Pick(Some(5))), None, "no such cell");
+        let field = l.field;
+        l.handle(&StickerEvent::Group(2));
+        assert!(l.query.is_empty() && l.category == 2 && l.field != field, "a group empties the search");
+        assert_eq!(l.handle(&StickerEvent::Pick(Some(0))).as_deref(), Some(c.emoji[c.shown("", 2)[0]].as_str()));
+    }
+
+    #[test]
+    fn stickers_are_cropped_to_their_ink_and_kept() {
+        // The pointer: 12.3 x 18.6 units and its pen and shadow at 12.8 px a unit.
+        let p = picture(POINTER).unwrap();
+        let (w, h) = p.size();
+        assert!((168..=180).contains(&w) && (248..=256).contains(&h), "{w}x{h}");
+        assert!(Arc::ptr_eq(&p, &picture(POINTER).unwrap()), "the same sticker shares its pixels");
+        let mut d = Drawing::default();
+        assert!(choose(&mut d, POINTER) && d.sticker.as_ref().is_some_and(|s| s.1), "the pointer stamps tip first");
+        // An emoji fills its square but for the art's own margin, and takes the slot.
+        assert_eq!(picture("😀").unwrap().size(), (256, 256));
+        assert!(choose(&mut d, "😀") && d.sticker.as_ref().is_some_and(|s| !s.1));
+        assert!(!Arc::ptr_eq(&p, &picture(POINTER).unwrap()), "another sticker took the slot");
+        let (w, h) = picture("✋🏽").unwrap().size();
+        assert!(w < h && h > 240, "a hand is taller than wide: {w}x{h}");
+        assert!(!choose(&mut d, "") && d.sticker.is_none(), "nothing draws an empty sticker");
+        assert!(cropped(2, 2, &[0; 16]).is_none(), "nothing drawn, no sticker");
+        let dot = cropped(3, 2, &[0, 0, 0, 0, 9, 9, 9, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(dot.size(), (1, 1));
+    }
+
+    #[test]
+    fn every_sticker_of_the_catalogue_has_its_art() {
+        let c = catalog();
+        let missing: Vec<&str> = c.emoji.iter().chain(c.tones.iter().flatten()).map(String::as_str).filter(|s| art(s).is_none()).collect();
+        assert!(missing.is_empty(), "no art for {missing:?}");
+        // The name with U+FE0F where Twemoji keeps it, without where it drops it.
+        assert!(art("⚠️").is_some() && art("👁️‍🗨️").is_some() && art("🏳️‍🌈").is_some());
+        assert!(art(POINTER).is_none() && art("x").is_none());
+        // A drawing covers its square: the flag's corners are rounded, its middle is not clear.
+        let flag = drawn(art("🇵🇱").unwrap(), 56).unwrap();
+        assert_eq!((flag.len(), flag[3], flag[(28 * 56 + 28) * 4 + 3]), (56 * 56 * 4, 0, 255));
+    }
+}

@@ -121,6 +121,12 @@ pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool 
     marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture), src: None }, DEFAULT_COLOR, 1.))
 }
 
+/// insertImageFile: the picture in `path`, turned as its EXIF says, laid down by `insert`.
+/// False when the file does not decode.
+pub fn insert_file(marks: &mut Marks, path: &Path, centre: Point) -> bool {
+    crate::open::load(path).is_ok_and(|picture| insert(marks, picture, centre))
+}
+
 /// Reads an image file by its content. A name that says PNG over JPEG bytes still opens.
 pub fn load(path: &Path) -> Result<RgbaImage, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;

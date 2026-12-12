@@ -7,6 +7,9 @@ mod menus;
 pub mod ops;
 mod parts;
 mod stage;
+pub mod review;
+pub mod session;
+pub mod stickers;
 pub mod view;
 pub mod window;
 

@@ -6,6 +6,16 @@ within it, the `### English` / `### Polski` block for the toggled language is
 displayed. Keep the newest version at the top; each version is translated as a
 whole per release (not per individual change).
 
+## 0.8.11
+
+### English
+**Fixed**
+- **Clicking another application's notification no longer opens Unisic**: on Linux, a click on any notification that carries a default action raised Unisic's main window. Qt's tray icon reports such a click as if it were Unisic's own notice (QTBUG-112170, fixed in Qt 6.8.4, newer than the one the AppImage bundles), so the window opened for anyone's notification. The tray notice Unisic posts for a new version or a startup problem still opens it. Thanks to @TypeRota for reporting this ([#161](https://github.com/unisic/unisic/issues/161)).
+
+### Polski
+**Naprawione**
+- **Kliknięcie powiadomienia innej aplikacji nie otwiera już Unisic**: w Linuksie kliknięcie dowolnego powiadomienia z akcją domyślną podnosiło główne okno Unisic. Ikona zasobnika Qt zgłasza takie kliknięcie jak własne powiadomienie Unisic (QTBUG-112170, poprawione w Qt 6.8.4, nowszym niż dołączone do AppImage), więc okno otwierało się po powiadomieniu dowolnej aplikacji. Powiadomienie o nowej wersji lub o problemie przy starcie nadal je otwiera. Dziękujemy @TypeRota za zgłoszenie ([#161](https://github.com/unisic/unisic/issues/161)).
+
 ## 0.8.10
 
 ### English

@@ -1386,6 +1386,9 @@ private:
     QTranslator *m_appTranslator = nullptr; // bundled unisic_<lang>.qm
     QTranslator *m_qtTranslator = nullptr;  // Qt's own strings for the locale
     QSystemTrayIcon *m_tray = nullptr;
+    // When the last "click to open" tray notice was posted; Qt's DBus tray
+    // reports messageClicked for any notification action (QTBUG-112170).
+    qint64 m_trayMessageMs = 0;
     QDBusServiceWatcher *m_trayWatcher = nullptr; // at most one, reused across retries
     QFileSystemWatcher *m_trayIconsWatcher = nullptr; // watches trayIconsDir() for drops
     FolderWatch *m_folderWatch = nullptr; // Settings > Upload > watched folder

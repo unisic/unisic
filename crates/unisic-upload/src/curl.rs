@@ -3,7 +3,7 @@
 // /proc/<pid>/cmdline for as long as the transfer runs.
 use crate::{
     Destination, curl_target_url, encode,
-    extract::{curl_error_text, extract_url, head, last_percent, leaf, s3_error, server_error_message},
+    extract::{curl_error_text, extract_url, head, leaf, percent_across, s3_error, server_error_message},
     host_of, is_loopback, request_url_with_file_name, sanitize_file_name,
 };
 use base64::Engine;
@@ -349,10 +349,10 @@ pub(crate) fn run(
             body
         });
         let errors = scope.spawn(move || {
-            let (mut text, mut chunk) = (Vec::new(), [0u8; 4096]);
+            let (mut text, mut chunk, mut cut) = (Vec::new(), [0u8; 4096], Vec::new());
             while let Some(n) = stderr.as_mut().and_then(|e| e.read(&mut chunk).ok()).filter(|n| *n > 0) {
                 // The -# bar: the percentages are the progress, the rest the error.
-                if let Some(p) = last_percent(&String::from_utf8_lossy(&chunk[..n])) {
+                if let Some(p) = percent_across(&mut cut, &chunk[..n]) {
                     job.progress.store((p.clamp(0., 100.) * 10.) as u32 + 1, Ordering::Relaxed);
                 }
                 if text.len() < MAX_ANSWER as usize {

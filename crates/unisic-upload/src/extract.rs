@@ -115,6 +115,16 @@ pub(crate) fn last_percent(chunk: &str) -> Option<f32> {
     PERCENT.captures_iter(chunk).last().and_then(|m| m[1].parse().ok())
 }
 
+/// The last percentage of the bar so far. curl writes stderr a character at a time, so
+/// a read can end inside a number: `cut` carries the unfinished end to the next read.
+pub(crate) fn percent_across(cut: &mut Vec<u8>, chunk: &[u8]) -> Option<f32> {
+    cut.extend_from_slice(chunk);
+    let found = last_percent(&String::from_utf8_lossy(cut));
+    let rest = cut.iter().rposition(|b| *b == b'%').map_or(0, |at| at + 1).max(cut.len().saturating_sub(8));
+    cut.drain(..rest);
+    found
+}
+
 /// The first `max` bytes of an answer as text, for an error message.
 pub(crate) fn head(body: &[u8], max: usize) -> String {
     String::from_utf8_lossy(&body[..body.len().min(max)]).trim().to_string()

@@ -582,3 +582,17 @@ fn curl_lookup_and_config() {
     assert_eq!(mime_for("noext"), "application/octet-stream");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn progress_survives_any_split_of_the_bar() {
+    let bar = b"\r##                 5.3%\r######## 42%\r################ 100.0%\n";
+    for size in 1..bar.len() {
+        let (mut cut, mut seen) = (Vec::new(), Vec::new());
+        for chunk in bar.chunks(size) {
+            seen.extend(crate::extract::percent_across(&mut cut, chunk));
+        }
+        // A read holding two redraws reports the later one only.
+        assert!(seen.iter().all(|p| [5.3, 42., 100.].contains(p)) && seen.is_sorted(), "{seen:?} in reads of {size} bytes");
+        assert_eq!(seen.last(), Some(&100.), "in reads of {size} bytes");
+    }
+}

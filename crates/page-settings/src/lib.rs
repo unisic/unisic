@@ -4,6 +4,7 @@
 //
 // A row's control shows and changes the setting its `Bind` names, through
 // unisic_kit::settings, so a change is saved and survives a restart.
+mod audio;
 mod previews;
 pub mod watermark;
 
@@ -83,6 +84,8 @@ enum Ctl {
     Watermark(bool),
     // A watermark's logo file (the setting of the row's Bind::Text): a button that asks for it.
     PickImage,
+    // UAppAudioPicker: a chip for each application playing audio, under the row's text.
+    AppAudio,
     // ClipOsdPreview: the clip indicator and the status dot as the settings have them.
     ClipOsd,
     // Rzad ColorDot 26 px; zaznaczony indeks.
@@ -116,6 +119,8 @@ enum Bind {
     FileName,
     // Combo: the theme list, read from the themes folder.
     Theme,
+    // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
+    Mic,
     // Slider over the setting's range; the number in the row's label follows it.
     Level(&'static str),
     // Field or path row: the text.
@@ -129,6 +134,7 @@ impl Bind {
         match self {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
+            Bind::Mic => Some("microphoneSource"),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
@@ -215,7 +221,6 @@ struct Row {
     // Powod niedostepnosci, czerwony zamiast help.
     hint: &'static str,
     // Stopka karty pod etykieta i kontrolka (tekst objasnienia).
-    foot: &'static str,
     ctl: Ctl,
     bind: Bind,
     // The row applies only while this holds (see `holds`); otherwise it is dimmed.
@@ -232,7 +237,7 @@ struct Group {
 }
 
 const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: Ctl) -> Row {
-    Row { icon, label, help, more: false, dim: false, hint: "", foot: "", ctl, bind: Bind::None, needs: "", live: "", shown: "" }
+    Row { icon, label, help, more: false, dim: false, hint: "", ctl, bind: Bind::None, needs: "", live: "", shown: "" }
 }
 
 const fn note(text: &'static str) -> Row {
@@ -246,10 +251,6 @@ const fn caption(text: &'static str) -> Row {
 impl Row {
     const fn more(mut self) -> Self {
         self.more = true;
-        self
-    }
-    const fn foot(mut self, text: &'static str) -> Self {
-        self.foot = text;
         self
     }
     // Why the row does not apply, shown in red while it does not.
@@ -298,10 +299,35 @@ pub struct SettingsPage {
     dev_record: bool,
     // The two watermark previews as last painted, with the settings they were painted from.
     stamps: [RefCell<Option<(String, Arc<RenderImage>)>>; 2],
+    // The microphones: ids ("" is the default input), and the labels as the combo wants them.
+    mics: (Vec<String>, &'static [&'static str]),
+    // The applications seen playing audio while the Recording pane is open.
+    apps: Vec<audio::App>,
 }
 
 // shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
 // and once per press of Reload. Give the combo owned options if that ever adds up.
+// The folder an empty path field stands for, named in its placeholder.
+fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedString {
+    let clips = || if s.clip_save_directory().trim().is_empty() { s.video_save_directory() } else { s.clip_save_directory() };
+    match bind.setting() {
+        Some("clipSaveDirectory") => format!("Same as recordings: {}", s.video_save_directory()).into(),
+        Some("clipSessionDirectory") => format!("Same as clips: {}", clips()).into(),
+        _ => fixed.into(),
+    }
+}
+
+fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
+    let (mut ids, mut names) = (vec![String::new()], vec!["Default input"]);
+    for (id, label) in mics {
+        ids.push(id);
+        // shortcut: leaked on every Refresh, since the kit's combo wants static labels;
+        // give the combo owned labels if a list is ever refreshed without a click.
+        names.push(&*label.leak());
+    }
+    (ids, names.leak())
+}
+
 fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     let (ids, names): (Vec<String>, Vec<&'static str>) =
         themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
@@ -339,7 +365,7 @@ fn mark(d: Div, _: String) -> Div {
 }
 
 impl SettingsPage {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
         // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,
         // for a screenshot of what is down there.
@@ -355,7 +381,7 @@ impl SettingsPage {
         if let Some(card) = card {
             scroll[tab].scroll_to_top_of_item(card);
         }
-        Self {
+        let mut page = Self {
             tab,
             scroll,
             pick: None,
@@ -368,8 +394,129 @@ impl SettingsPage {
             notice: None,
             dev_record: true,
             stamps: Default::default(),
-        }
+            mics: mic_list(vec![]),
+            apps: vec![],
+        };
+        // Loaded once on open, so the combo is ready before its pane is visited.
+        page.refresh_mics(cx);
+        page.watch_apps(cx);
+        page
     }
+
+    // App.requestAudioInputDevices: pw-dump can stall, so it runs off the main thread.
+    fn refresh_mics(&mut self, cx: &mut Context<Self>) {
+        if !audio::input_list_available() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mics = cx.background_spawn(async { audio::input_devices(&audio::nodes()) }).await;
+            this.update(cx, |this, cx| {
+                this.mics = mic_list(mics);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // UAppAudioPicker's timer: every three seconds while the Recording pane is the open
+    // one, at once when it opens, and the list forgotten when it is left.
+    fn watch_apps(&mut self, cx: &mut Context<Self>) {
+        if !audio::application_list_available() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut asked: Option<std::time::Instant> = None;
+            loop {
+                let Ok(open) = this.update(cx, |this, _| {
+                    let open = TABS[this.tab].0 == "Recording";
+                    if !open {
+                        this.apps.clear();
+                    }
+                    open
+                }) else {
+                    return;
+                };
+                if !open {
+                    asked = None;
+                } else if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
+                    asked = Some(std::time::Instant::now());
+                    let live = cx.background_spawn(async { audio::applications(&audio::nodes()) }).await;
+                    let merged = this.update(cx, |this, cx| {
+                        if TABS[this.tab].0 == "Recording" {
+                            audio::merge(&mut this.apps, live);
+                            cx.notify();
+                        }
+                    });
+                    if merged.is_err() {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+            }
+        })
+        .detach();
+    }
+
+    // The chips of "Application audio only": the applications seen, then the ticked
+    // ones that are not running, so a remembered choice can still be unticked.
+    fn app_audio(&self, key: usize, cx: &mut Context<Self>) -> Div {
+        let can = audio::application_list_available();
+        let selected = settings::get(cx).record_app_audio_apps();
+        let mut entries = self.apps.clone();
+        for id in &selected {
+            if !entries.iter().any(|e| e.id == *id) {
+                entries.push(audio::App { id: id.clone(), label: id.clone(), streams: 0 });
+            }
+        }
+        if entries.is_empty() {
+            return small_text(
+                if can { "No application is playing audio. Start playback and it appears here." } else { "Requires the pw-dump and pw-record helpers." },
+                TEXT_TERTIARY.rgba(),
+            );
+        }
+        div().w_full().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().enumerate().map(|(i, app)| {
+            let checked = selected.contains(&app.id);
+            let text = if app.streams > 1 { format!("{} ({} streams)", app.label, app.streams) } else { app.label.clone() };
+            let ink = if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() };
+            // UFilterChip.
+            let chip = div()
+                .id(("app-audio", key * 1000 + i))
+                .h(px(28.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
+                .bg(rgb(if checked { ACCENT } else { SURFACE }))
+                .text_size(px(FONT_S))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
+                // Not playing audio right now.
+                .when(app.streams == 0, |d| d.opacity(0.6))
+                .child(text);
+            if !can {
+                return disabled(chip, 0.5).into_any_element();
+            }
+            let id = app.id;
+            chip.cursor_pointer()
+                .when(!checked, |d| d.hover(|d| d.bg(rgb(SURFACE_HI))))
+                .on_click(move |_, _, cx| {
+                    settings::update(cx, |s| {
+                        let mut apps = s.record_app_audio_apps();
+                        match apps.iter().position(|a| *a == id) {
+                            Some(at) => drop(apps.remove(at)),
+                            None => apps.push(id.clone()),
+                        }
+                        s.set_record_app_audio_apps(apps)
+                    });
+                })
+                .into_any_element()
+        }))
+    }
+
+
 
     // App.exportSettingsDialog: ask where, then write.
     fn export(&mut self, cx: &mut Context<Self>) {
@@ -742,8 +889,23 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(self.field(("path", key), shown, placeholder, r.bind, cx).w_full().flex_1())
-                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)))
+                    .child(self.field(("path", key), shown, path_placeholder(r.bind, placeholder, settings::get(cx)), r.bind, cx).w_full().flex_1())
+                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
+                        let s = settings::get(cx);
+                        let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };
+                        // App.openDirectory: the folder a save would go to, made if nothing was saved yet.
+                        let dir = match r.bind.setting() {
+                            Some("steamGridDbKey") => return cx.open_url("https://www.steamgriddb.com/profile/preferences/api"),
+                            Some("videoSaveDirectory") => s.video_save_directory(),
+                            Some("clipSaveDirectory") => or(s.clip_save_directory(), s.video_save_directory()),
+                            Some("clipSessionDirectory") => or(s.clip_session_directory(), or(s.clip_save_directory(), s.video_save_directory())),
+                            _ => s.save_directory(),
+                        };
+                        match std::fs::create_dir_all(&dir) {
+                            Ok(()) => cx.open_with_system(Path::new(&dir)),
+                            Err(why) => eprintln!("unisic-gpui: {dir}: {why}"),
+                        }
+                    }))
                     .into_any_element();
             }
             Ctl::Bare(c) => {
@@ -791,7 +953,7 @@ impl SettingsPage {
         }
         let s = settings::get(cx);
         let on = !r.dim && holds(r.needs, s);
-        let live = on && holds(r.live, s);
+        let live = on && holds(r.live, s) && !(matches!(r.bind, Bind::Mic) && !audio::input_list_available());
         let warn = !on && !r.hint.is_empty();
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
@@ -801,6 +963,8 @@ impl SettingsPage {
         let detail: SharedString = match (r.ctl, r.bind) {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
+            (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
+            (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
             _ => r.help.into(),
         };
@@ -887,7 +1051,7 @@ impl SettingsPage {
             .border_1()
             .border_color(ACCENT_10)
             .child(head)
-            .when(!r.foot.is_empty(), |d| d.child(small_text(r.foot, TEXT_TERTIARY.rgba())))
+            .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
             .when_some(
                 match r.ctl {
                     Ctl::Keys(action) => Some(action),
@@ -1022,12 +1186,17 @@ impl SettingsPage {
             };
         }
         let s = settings::get(cx);
-        let options = if let Bind::Theme = bind { self.themes.1 } else { options };
+        let options = match bind {
+            Bind::Theme => self.themes.1,
+            Bind::Mic => self.mics.1,
+            _ => options,
+        };
         let at = match bind {
             Bind::Ids(n, ids) => word_at(ids, &text(s, n)),
             Bind::Num(n) => nearest(options, int(s, n)),
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
+            Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -1035,6 +1204,10 @@ impl SettingsPage {
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
+                Bind::Mic => {
+                    let id = this.mics.0.get(ix).cloned().unwrap_or_default();
+                    settings::update(cx, |s| s.set_microphone_source(&id));
+                }
                 Bind::Theme => {
                     let id = this.themes.0.get(ix).cloned().unwrap_or_default();
                     settings::update(cx, |s| s.set_theme_name(&id));
@@ -1049,7 +1222,7 @@ impl SettingsPage {
         &self,
         id: (&'static str, usize),
         shown: &'static str,
-        placeholder: &'static str,
+        placeholder: impl Into<SharedString>,
         bind: Bind,
         cx: &Context<Self>,
     ) -> TextField {
@@ -1060,7 +1233,7 @@ impl SettingsPage {
     fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
-            Ctl::None | Ctl::Watermark(_) => return None,
+            Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio => return None,
             Ctl::PickImage => {
                 let Bind::Text(name) = bind else { return None };
                 let label = if text(s, name).is_empty() { "Choose image…" } else { "Change image…" };
@@ -1129,6 +1302,7 @@ impl SettingsPage {
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
+                .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
                 .when(text == "Reload", |b| {
                     b.on_click(cx.listener(|this, _, _, cx| {
                         this.themes = theme_list();
@@ -1740,15 +1914,14 @@ const RECORDING: &[Group] = &[
                 "Which input device the microphone track records from.",
                 Ctl::Pair(&Ctl::Combo(MIC, 0, 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
             )
-            .more(),
+            .more().set(Bind::Mic),
             row(
                 "line-window",
                 "Application audio only",
                 "Record only the applications you tick, one or several.",
-                Ctl::None,
+                Ctl::AppAudio,
             )
-            .more()
-            .foot("No application is playing audio. Start playback and it appears here."),
+            .more(),
             row(
                 "line-layers",
                 "Separate audio tracks",
@@ -1885,7 +2058,7 @@ const CLIPS: &[Group] = &[
         title: "Saving",
         rows: &[
             caption("Clips folder"),
-            row("", "", "", Ctl::PathRow("", "Same as recordings: ~/Videos/Unisic", "Open")).set(Bind::Text("clipSaveDirectory")),
+            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSaveDirectory")),
             row(
                 "line-upload",
                 "Upload clips right away",
@@ -1900,6 +2073,9 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("clipKeepSession")),
+            caption("Session recordings folder").shown("clipKeepSession"),
+            note("Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.").shown("clipKeepSession"),
+            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession"),
             caption("Game pictures from SteamGridDB"),
             note(
                 "With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.",
@@ -2622,7 +2798,7 @@ mod tests {
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme | Bind::FileName => true,
+                Bind::Theme | Bind::FileName | Bind::Mic => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;

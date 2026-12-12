@@ -3855,6 +3855,7 @@ dependencies = [
  "image",
  "jiff",
  "resvg",
+ "serde_json",
  "unisic-kit",
  "unisic-settings",
  "unisic-shell",

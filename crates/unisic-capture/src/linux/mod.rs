@@ -101,6 +101,14 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         _ => target.clone(),
     };
     let (asked, target) = (target, &first);
+    // A wrong name is settled here, before a backend (or the portal's dialog) is bothered.
+    if let (Target::Screen(name), Ok(outputs)) = (target, screencopy::outputs())
+        && !outputs.is_empty()
+        && !outputs.iter().any(|(n, _)| n == name)
+    {
+        let names = outputs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+        return Err(CaptureError { tried: vec![("monitors", format!("No monitor named {name}. Connected: {names}"))] });
+    }
     // The portal and GNOME Shell only know the whole desktop: one screen is cut from it.
     let (whole, screen) = match target {
         Target::Screen(name) => (&Target::FullScreen, Some(name.as_str())),

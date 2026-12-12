@@ -83,8 +83,8 @@ SetupMutex=UnisicSetup
 CloseApplications=yes
 RestartApplications=no
 OutputDir={#OutputDir}
-; "experimental" while the Windows port is a preview, like the release zip.
-OutputBaseFilename=unisic-{#AppVersion}-windows-x64-experimental-setup
+; Named like the release zip.
+OutputBaseFilename=unisic-{#AppVersion}-win-x86_64-setup
 Compression=lzma2/max
 SolidCompression=yes
 

@@ -209,11 +209,11 @@ bool UpdateChecker::isInstallAsset(const QString &name)
 {
     // The portable zip windows.yml builds, never the AppImage: that is a
     // Linux ELF file with nothing in it Windows can run. The ".sha256" file
-    // beside the zip must not match. The "-experimental" suffix the preview
-    // port ships under is optional, so the release that drops it is still
-    // found by every copy installed before then.
+    // beside the zip must not match. Named Unisic-<ver>-win-x86_64.zip since
+    // 0.8.12; the older -windows-x86_64[-experimental] names still match, and
+    // release.yml uploads a copy under one so 0.8.11 and older find it.
     static const QRegularExpression assetRe(
-        QStringLiteral("^Unisic-.*-windows-x86_64(-experimental)?\\.zip$"));
+        QStringLiteral("^Unisic-.*-win(dows)?-x86_64(-experimental)?\\.zip$"));
     return assetRe.match(name).hasMatch();
 }
 

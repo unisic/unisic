@@ -6,6 +6,16 @@ within it, the `### English` / `### Polski` block for the toggled language is
 displayed. Keep the newest version at the top; each version is translated as a
 whole per release (not per individual change).
 
+## 0.8.12
+
+### English
+**Changed**
+- **Shorter Windows file names**: the Windows port is no longer a preview, so its downloads lost the "experimental" tag and say `win` instead of `windows`: `unisic-<version>-win-x86_64-setup.exe` and `Unisic-<version>-win-x86_64.zip`. A copy installed before keeps updating itself as before.
+
+### Polski
+**Zmienione**
+- **Krótsze nazwy plików dla Windows**: wersja na Windows nie jest już podglądem, więc jej pliki nie mają dopisku „experimental”, a zamiast `windows` mają `win`: `unisic-<wersja>-win-x86_64-setup.exe` i `Unisic-<wersja>-win-x86_64.zip`. Wcześniej zainstalowana kopia aktualizuje się sama jak dotąd.
+
 ## 0.8.11
 
 ### English

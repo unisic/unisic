@@ -5,7 +5,7 @@
 #
 #   packaging/windows/deploy.sh <build-dir> <out-dir> [<zip-dir>]
 #
-# and packs <out-dir> into <zip-dir>/Unisic-<version>-windows-x86_64-experimental.zip
+# and packs <out-dir> into <zip-dir>/Unisic-<version>-win-x86_64.zip
 # (<zip-dir> defaults to the parent of <out-dir>).
 #
 # Layout of <out-dir>, the same shape as the AppImage's usr/ so OcrEngine finds
@@ -125,15 +125,16 @@ echo "staged $(find "$out_dir" -type f | wc -l) files, $(du -sh "$out_dir" | cut
 # Packed by System32\tar.exe (bsdtar), the same tool UpdateChecker unpacks it
 # with, so the CI round trip below is the one every update takes. No .sha256
 # beside it: the app checks the digest GitHub publishes for the asset, and
-# the release page shows that digest by the file. "-experimental" marks the
-# port as a preview for anyone picking a file off the release page; drop it
-# once the port is not, StagedUpdate_win.cpp accepts the name either way.
+# the release page shows that digest by the file. StagedUpdate_win.cpp also
+# accepts the names 0.8.11 and older shipped and looked for
+# (-windows-x86_64[-experimental]); release.yml uploads a copy under the old
+# name for those.
 version="$(grep -m1 '^set(UNISIC_VERSION_STRING' "$repo_dir/CMakeLists.txt" | sed -E 's/.*"([^"]+)".*/\1/')"
 [ -n "$version" ] || { echo "error: no UNISIC_VERSION_STRING in CMakeLists.txt" >&2; exit 1; }
 zip_dir="${3:-$(dirname "$out_dir")}"
 mkdir -p "$zip_dir"
 zip_dir="$(cd "$zip_dir" && pwd)"
-zip_name="Unisic-$version-windows-x86_64-experimental.zip"
+zip_name="Unisic-$version-win-x86_64.zip"
 rm -f "$zip_dir/$zip_name"
 "$(cygpath -S -u)/tar.exe" -a -c -f "$(cygpath -w "$zip_dir/$zip_name")" \
     -C "$(cygpath -w "$out_dir")" bin share

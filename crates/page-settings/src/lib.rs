@@ -646,6 +646,7 @@ impl SettingsPage {
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
                 .when(text == "Apply hotkeys", |b| b.on_click(|_, _, cx| cx.global::<Shell>().hotkeys.apply_all()))
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
+                .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
                 .into_any_element(),
             Ctl::Icons(names) => div()
                 .flex()

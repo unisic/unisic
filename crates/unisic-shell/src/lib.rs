@@ -15,6 +15,7 @@ pub mod hotkeys;
 pub mod instance;
 pub mod keys;
 pub mod tray;
+pub mod welcome;
 
 use gpui::{App, Global};
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
@@ -217,7 +218,11 @@ pub struct Shell {
     pub hotkeys: hotkeys::Hotkeys,
     /// A tray host shows our icon; without one, closing the window must quit.
     pub tray_shown: bool,
+    /// What the Welcome tour edits that belongs to the settings crate.
+    pub welcome: welcome::Prefs,
     dialog: Option<dialogs::Dialog>,
+    step: usize,
+    dialog_focus: gpui::FocusHandle,
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
 }
@@ -231,7 +236,9 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     let options = Options { close_to_tray: true, autostart: autostart::enabled(), tray_hidden: Vec::new() };
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"));
-    cx.set_global(Shell { options, hotkeys, tray_shown: false, dialog: dialogs::from_env(), tray, handler: Rc::new(handler) });
+    let (dialog, step) = dialogs::from_env();
+    let (welcome, dialog_focus) = (welcome::Prefs::default(), cx.focus_handle());
+    cx.set_global(Shell { options, hotkeys, tray_shown: false, welcome, dialog, step, dialog_focus, tray, handler: Rc::new(handler) });
     hotkeys::observe_recording(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {

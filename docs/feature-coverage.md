@@ -1501,7 +1501,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 |---|---|---|---|---|
 | PNG | src/ImageEncode.cpp:83-90 | crates/unisic-after/src/save.rs:56-58 | done | `each_format_decodes_as_itself` (crates/unisic-after/src/save.rs:180) |
 | JPG at the quality setting, PNG when the shot has transparency | src/ImageEncode.cpp:11-25, src/ImageEncode.cpp:48-66, src/Settings.h:509 | crates/unisic-after/src/save.rs:31-38, crates/page-capture/src/lib.rs:52 | done | `what_a_format_cannot_hold_becomes_png` (crates/unisic-after/src/save.rs:199) |
-| WebP at the quality setting | src/ImageEncode.cpp:67-78 | crates/unisic-after/src/save.rs:40-47 | partial (lossless only, quality ignored; PNG above 16383 px a side) | `each_format_decodes_as_itself` (crates/unisic-after/src/save.rs:180) |
+| WebP at the quality setting | src/ImageEncode.cpp:67-78 | crates/unisic-after/src/save.rs:40-50 (lossy below 100 through ffmpeg's libwebp, `lossy_webp` and `through_ffmpeg` at crates/unisic-after/src/save.rs:83-113; lossless at 100 or without ffmpeg; PNG above 16383 px a side, as the original's encoder failure) | done | `webp_is_lossless_at_100_and_lossy_with_its_alpha_below` (crates/unisic-after/src/save.rs:310), `each_format_decodes_as_itself` (crates/unisic-after/src/save.rs:291) |
 | Still GIF through ffmpeg, PNG without it | src/ImageEncode.cpp:37-47 | crates/unisic-after/src/save.rs:50-53, crates/unisic-after/src/save.rs:70-96 | done | `what_a_format_cannot_hold_becomes_png` (crates/unisic-after/src/save.rs:199) |
 
 ### Notes

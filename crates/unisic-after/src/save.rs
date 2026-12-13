@@ -37,11 +37,12 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
                 Err(_) => note = Some("JPG could not hold this image. Saved as PNG".into()),
             }
         }
-        // shortcut: lossless only, the image crate has no lossy WebP encoder, so quality
-        // does nothing here; link libwebp if smaller files are asked for.
         // WebP stops at 16383 px a side, which a stitched scrolling capture can pass;
         // the encoder does not check and would write a file nothing opens.
         "webp" if w.max(h) > 16383 => note = Some("WEBP could not hold this image. Saved as PNG".into()),
+        // Lossy below 100, as libwebp behind Qt's plugin; the image crate writes lossless
+        // only, so ffmpeg's libwebp does it, and lossless stands in where it cannot.
+        "webp" if quality < 100 && let Some(bytes) = lossy_webp(image, quality) => return Ok(Encoded { bytes, ext: "webp", note }),
         "webp" => match codecs::webp::WebPEncoder::new_lossless(&mut bytes).write_image(image, w, h, ExtendedColorType::Rgba8) {
             Ok(()) => return Ok(Encoded { bytes, ext: "webp", note }),
             Err(_) => note = Some("WEBP could not hold this image. Saved as PNG".into()),
@@ -68,10 +69,6 @@ pub fn ffmpeg_available() -> bool {
 /// temp file is left behind. A GIF has no quality scale: the setting buys palette
 /// entries, and only the full palette pays for error diffusion, which LZW packs badly.
 fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
-    use std::process::{Command, Stdio};
-    let (w, h) = image.dimensions();
-    let mut png = Vec::new();
-    codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
     let (colors, dither) = match quality.clamp(1, 100) {
         ..40 => (64, "none"),
         40..75 => (128, "bayer:bayer_scale=5"),
@@ -79,9 +76,28 @@ fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
     };
     // alpha_threshold keeps GIF's one transparent entry; without it transparency turns black.
     let graph = format!("split[a][b];[a]palettegen=max_colors={colors}[p];[b][p]paletteuse=dither={dither}:alpha_threshold=128");
+    let out = through_ffmpeg(image, &["-vf", &graph, "-frames:v", "1", "-f", "gif"])?;
+    out.starts_with(b"GIF8").then_some(out)
+}
+
+/// A lossy WebP at `quality` (1 to 99), alpha kept, by ffmpeg's libwebp encoder.
+fn lossy_webp(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    let quality = quality.clamp(1, 99).to_string();
+    let out = through_ffmpeg(image, &["-frames:v", "1", "-c:v", "libwebp", "-quality", &quality, "-f", "webp"])?;
+    (out.starts_with(b"RIFF") && out.get(8..12) == Some(b"WEBP")).then_some(out)
+}
+
+/// `image` as PNG on ffmpeg's stdin, `args` (the output options) applied, and what it
+/// writes to stdout. None without ffmpeg or when it fails.
+fn through_ffmpeg(image: &RgbaImage, args: &[&str]) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let (w, h) = image.dimensions();
+    let mut png = Vec::new();
+    codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
     let mut ffmpeg = Command::new("ffmpeg")
-        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-", "-vf", &graph])
-        .args(["-frames:v", "1", "-f", "gif", "-"])
+        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-"])
+        .args(args)
+        .arg("-")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -92,7 +108,7 @@ fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
     let feed = std::thread::spawn(move || stdin.write_all(&png));
     let out = ffmpeg.wait_with_output().ok()?;
     let fed = feed.join().ok()?.is_ok();
-    (fed && out.status.success() && out.stdout.starts_with(b"GIF8")).then_some(out.stdout)
+    (fed && out.status.success()).then_some(out.stdout)
 }
 
 /// saveImageAuto: into the save folder (`default_folder` when the options name none)
@@ -284,10 +300,27 @@ mod tests {
             assert_eq!(image::guess_format(&e.bytes).unwrap(), kind, "{format}");
             let back = image::load_from_memory(&e.bytes).unwrap().to_rgba8();
             assert_eq!(back.dimensions(), (16, 9));
-            if ext != "jpg" {
+            if ext == "png" {
                 assert_eq!(back, opaque(), "{format} is lossless");
             }
         }
+    }
+
+    #[test]
+    fn webp_is_lossless_at_100_and_lossy_with_its_alpha_below() {
+        let chunk = |b: &[u8]| b[12..16].to_vec();
+        let full = encode(&opaque(), "webp", 100).unwrap();
+        assert_eq!(chunk(&full.bytes), b"VP8L");
+        assert_eq!(image::load_from_memory(&full.bytes).unwrap().to_rgba8(), opaque());
+        if !ffmpeg_available() {
+            return eprintln!("skipped the lossy half: no ffmpeg");
+        }
+        let mut clear = opaque();
+        clear.put_pixel(0, 0, image::Rgba([10, 20, 30, 0]));
+        let lossy = encode(&clear, "webp", 50).unwrap();
+        assert_eq!((lossy.ext, chunk(&lossy.bytes) != b"VP8L"), ("webp", true));
+        let back = image::load_from_memory(&lossy.bytes).unwrap().to_rgba8();
+        assert!(back.dimensions() == (16, 9) && back.get_pixel(0, 0).0[3] < 128);
     }
 
     // stripMetadata holds by construction: nothing but pixels goes in, so no text,

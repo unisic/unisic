@@ -1,10 +1,9 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 use unisic_kit::{kit::*, settings, theme::*};
 use page_capture::recent_item;
-use page_edit::open::show_toast;
 use page_record::{game_tag, replay};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, ObjectFit, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled,
+    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, ObjectFit, Rgba, Role, SharedString, Stateful, Toggled,
     Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, transparent_black,
 };
 use std::path::{Path, PathBuf};
@@ -209,18 +208,8 @@ impl Render for ClipsPage {
                 compact,
                 window,
             )
-            // AppContext::openFileForEditing("video"): the file dialog, then the trim window.
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
-                cx.spawn(async move |_, cx| {
-                    if let Ok(Ok(Some(paths))) = chosen.await
-                        && let Some(path) = paths.into_iter().next()
-                    {
-                        cx.update(|cx| page_record::trim::open(path, cx, |e, cx| show_toast(e, cx)));
-                    }
-                })
-                .detach();
-            })),
+            // AppContext::openFileForEditing("video"): the file dialog, then openPath's router.
+            .on_click(|_, _, cx| page_edit::open::open_dialog(cx)),
         ];
         // A tile opens in the trim window through the app's opener (openToEdit).
         let now = unisic_history::label::Zoned::now();

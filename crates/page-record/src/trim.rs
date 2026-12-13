@@ -638,6 +638,10 @@ impl Trim {
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let (m, k) = (key.modifiers, key.key.as_str());
         cx.notify();
+        let help_key = k == "?" || k == "/" && (m.control || m.shift);
+        if self.help && help_key {
+            return self.help = false;
+        }
         if self.confirm || self.help {
             if k == "escape" {
                 (self.confirm, self.help) = (false, false);
@@ -650,8 +654,7 @@ impl Trim {
             "z" if m.control && m.shift => return self.redo(),
             "y" if m.control => return self.redo(),
             "z" if m.control => return self.undo(),
-            "?" => return self.help = true,
-            "/" if m.control || m.shift => return self.help = true,
+            _ if help_key => return self.help = true,
             _ => {}
         }
         // The name field has the keys while it is being typed in.
@@ -1419,5 +1422,17 @@ mod tests {
         cx.deactivate_window();
         // The preview may have ended on its own (there is no file); it must not be playing.
         assert!(view.read_with(cx, |t, _| t.pause_asked && !t.player.playing()));
+    }
+
+    #[gpui::test]
+    fn question_mark_and_ctrl_slash_toggle_the_shortcut_list(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-keys-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        for (key, open) in [("?", true), ("?", false), ("ctrl-/", true), ("ctrl-/", false), ("shift-/", true), ("escape", false)] {
+            let stroke = Keystroke::parse(key).unwrap();
+            cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
+            assert_eq!(view.read_with(cx, |t, _| t.help), open, "after {key}");
+        }
     }
 }

@@ -1743,7 +1743,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 |---|---|---|---|---|
 | History "Trim recording" button | qml/pages/HistoryPage.qml:966 | crates/page-history/src/lib.rs:678-682, crates/page-capture/src/after.rs:67 | done | none |
 | Recent strip opens a recording in the trim window | qml/components/RecentStrip.qml:158, src/AppContext.cpp:4446-4466 | crates/page-record/src/lib.rs:33, crates/page-edit/src/lib.rs:258 | done | none |
-| Open dialog (Clips "Open", Edit page "Open video") | qml/pages/ClipsPage.qml:154, qml/pages/EditPage.qml:137, src/AppContext.cpp:4411-4443 | crates/page-clips/src/lib.rs:206-213, crates/page-edit/src/open.rs:187 | partial (Clips sends any chosen file straight to `trim::open`, not through the router, so a picture is refused; no title, filter or start folder) | none |
+| Open dialog (Clips "Open", Edit page "Open video") | qml/pages/ClipsPage.qml:154, qml/pages/EditPage.qml:137, src/AppContext.cpp:4411-4443 | crates/page-clips/src/lib.rs:212, crates/page-edit/src/open.rs:186-196 | partial (both go through the router as the original's openPath; no title, filter or start folder: gpui's PathPromptOptions takes none, a gpui change) | none |
 | Drop a recording on the app | qml/Main.qml:1017, src/AppContext.cpp:4592-4597 | crates/page-edit/src/open.rs:119-144 | done | none |
 | Router: a recording by extension (GIF with frames) goes to the trim window | src/AppContext.cpp:4446-4466 | crates/page-edit/src/open.rs:22, crates/page-edit/src/open.rs:95-99, crates/page-record/src/lib.rs:31 | done | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
 | Saved replay clip opens the trim window (clipOpenReplay) | src/AppContext.cpp:3959-3960 | crates/page-record/src/session.rs:136-141 | done | none |
@@ -1796,7 +1796,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 | + / = / - / 0 and the zoom buttons | qml/TrimWindow.qml:696-699, qml/TrimWindow.qml:1061-1073 | crates/page-record/src/trim.rs:663-665, crates/page-record/src/trim.rs:975-976 | done | none |
 | Ctrl+W close, Ctrl+S save | qml/TrimWindow.qml:658-663 | crates/page-record/src/trim.rs:631-632 | done | none |
 | Ctrl+Z undo, Ctrl+Shift+Z and Ctrl+Y redo | qml/TrimWindow.qml:664-670 | crates/page-record/src/trim.rs:633-635 | done | none |
-| ? or Ctrl+/ shows and hides the shortcut list | qml/TrimWindow.qml:671-673 | crates/page-record/src/trim.rs:623-628, crates/page-record/src/trim.rs:636-637, crates/page-record/src/trim.rs:1355 | partial (? only opens it; Esc or a click closes it) | none |
+| ? or Ctrl+/ shows and hides the shortcut list | qml/TrimWindow.qml:671-673 | crates/page-record/src/trim.rs:641-657, crates/page-record/src/trim.rs:1365 | done | `question_mark_and_ctrl_slash_toggle_the_shortcut_list` (crates/page-record/src/trim.rs:1428) |
 
 ### Timeline
 
@@ -1868,7 +1868,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 - **Capture card Trim (done):** `offered` and `act` in `crates/page-capture/src/card.rs`.
 - **Frameless chrome (partial, M):** shared with the main window's frameless header and useSystemDecoration.
 - **Tooltips and path tip (done):** the kit's `icon_button_tip` and `hover_tip_over`. **Screen-reader names (missing, S):** the playhead, the handles and the inspector controls carry no name.
-- **Small ones (partial, S):** `?` toggle; errors as header text instead of toasts; Clips "Open" should call `page_edit::open::open_path`; Developer pane trim button and the stale "Video preview" row.
+- **Small ones (partial, S):** the open dialog's title, filter and start folder (gpui); Developer pane trim button and the stale "Video preview" row.
 - **Undetermined:** whether the original's player-length clamp (`qml/TrimWindow.qml:41-47`) matters next to the port's end-of-file loop check (`crates/page-record/src/trim.rs:566-572`); the drop path for recordings was read, not run.
 
 ## History page, store and floating preview

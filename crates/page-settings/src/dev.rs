@@ -242,10 +242,10 @@ fn settings_round_trip(s: &Settings) -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("unisic-gpui-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let result = (|| {
-        let first = s.export(&dir.join("first.json"))?;
+        let first = s.export(&dir.join("first.json"), Default::default())?;
         let mut fresh = Settings::open(dir.join("settings.json"));
         let imported = fresh.import(&first)?;
-        let second = fresh.export(&dir.join("second.json"))?;
+        let second = fresh.export(&dir.join("second.json"), Default::default())?;
         let read = |p: &std::path::Path| std::fs::read_to_string(p).map_err(|e| e.to_string());
         if !imported.skipped.is_empty() {
             return Err(format!("skipped {}", imported.skipped.join(", ")));

@@ -802,7 +802,8 @@ impl SettingsPage {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
             this.update(cx, |this, cx| {
-                this.notice = Some(match settings::get(cx).export(&path) {
+                let servers = unisic_upload::Uploads::open_default().map(|u| unisic_settings::Servers::list(&u)).unwrap_or_default();
+                this.notice = Some(match settings::get(cx).export(&path, servers) {
                     Ok(_) => ("Settings exported".into(), false),
                     Err(why) => (why, true),
                 });
@@ -905,7 +906,16 @@ impl SettingsPage {
             done = Some(s.import(path));
             matches!(done, Some(Ok(_)))
         });
+        // Then the servers, so the active one the file named goes on top.
+        let servers = match &mut done {
+            Some(Ok(i)) => i.servers.take().map(|list| {
+                let active = settings::get(cx).active_destination();
+                unisic_upload::Uploads::open_default().map_err(|e| e.to_string()).and_then(|mut u| unisic_settings::Servers::replace(&mut u, list, &active))
+            }),
+            _ => None,
+        };
         self.notice = Some(match done {
+            Some(Ok(_)) if let Some(Err(why)) = servers => (why, true),
             Some(Ok(i)) if i.action_disarmed => {
                 ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
             }
@@ -4117,7 +4127,7 @@ mod tests {
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_capture_delay_ms(500));
-            settings::get(cx).export(&out).unwrap();
+            settings::get(cx).export(&out, Default::default()).unwrap();
             settings::update(cx, |s| s.set_capture_delay_ms(0));
         });
         view.update(cx, |v, cx| v.import_from(&out, cx));

@@ -350,6 +350,24 @@ fn builtins() -> Vec<Destination> {
     ]
 }
 
+impl unisic_settings::Servers for Uploads {
+    fn list(&self) -> Value {
+        serde_json::to_value(&self.destinations).unwrap_or_default()
+    }
+
+    /// replaceAllDestinations: the list of an imported settings file, the server it named
+    /// active on top, the built-ins added back.
+    fn replace(&mut self, list: Value, active: &str) -> Result<(), String> {
+        self.destinations = serde_json::from_value(list).map_err(|_| "The upload servers in the file are damaged".to_string())?;
+        if let Some(at) = self.destinations.iter().position(|d| d.name == active) {
+            let dest = self.destinations.remove(at);
+            self.destinations.insert(0, dest);
+        }
+        self.ensure_builtins();
+        self.persist().map_err(|e| format!("Couldn't save the upload servers: {e}"))
+    }
+}
+
 impl Uploads {
     /// Loads `dir/destinations.json` with the default options, adds the built-in servers
     /// that are missing and writes the file when that changed it. Never fails: what

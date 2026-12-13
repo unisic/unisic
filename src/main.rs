@@ -662,7 +662,7 @@ fn main() {
     }
     let cli = cli::parse(&args).unwrap_or_else(|e| bad(e));
     // --export-settings and --import-settings: batch modes, no window.
-    if let Some(code) = unisic_settings::cli(&args) {
+    if let Some(code) = unisic_settings::cli(&args, || unisic_upload::Uploads::open_default().map_err(|e| e.to_string())) {
         std::process::exit(code);
     }
     if args.iter().any(|a| a == "--upload") {

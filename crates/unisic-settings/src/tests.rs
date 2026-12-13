@@ -153,7 +153,7 @@ fn export_carries_defaults_and_import_takes_them_back() {
     let mut a = Settings::open(dir.join("a/settings.json"));
     a.set_capture_delay_ms(500);
     a.set_theme_name("nord");
-    let file = a.export(&dir.join("backup")).unwrap();
+    let file = a.export(&dir.join("backup"), Value::Null).unwrap();
     assert_eq!(file, dir.join("backup.json"));
     let root: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(root["app"], "unisic");
@@ -196,12 +196,36 @@ fn import_reads_the_originals_file_and_its_old_keys() {
 
 #[test]
 fn cli_modes_run_without_the_app() {
+    use std::cell::RefCell;
+    impl Servers for &RefCell<(Value, String)> {
+        fn list(&self) -> Value {
+            self.borrow().0.clone()
+        }
+        fn replace(&mut self, list: Value, active: &str) -> Result<(), String> {
+            *self.borrow_mut() = (list, active.into());
+            Ok(())
+        }
+    }
     let dir = temp("cli");
+    // Only this test reads the settings from config_dir.
+    unsafe { std::env::set_var("UNISIC_GPUI_CONFIG", dir.join("config")) };
     let out = dir.join("out.json");
+    let kept = RefCell::new((serde_json::json!([{ "name": "mine" }]), String::new()));
+    let servers = || Ok::<_, String>(&kept);
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(cli(&args(&["unisic", "--version"])), None);
-    assert_eq!(cli(&args(&["unisic", "--export-settings"])), Some(2));
-    assert_eq!(cli(&args(&["unisic", "--import-settings", dir.join("nope.json").to_str().unwrap()])), Some(1));
-    assert_eq!(cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()])), Some(0));
-    assert!(out.exists());
+    assert_eq!(cli(&args(&["unisic", "--version"]), servers), None);
+    assert_eq!(cli(&args(&["unisic", "--export-settings"]), servers), Some(2));
+    assert_eq!(cli(&args(&["unisic", "--import-settings", dir.join("nope.json").to_str().unwrap()]), servers), Some(1));
+    assert_eq!(cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()]), servers), Some(0));
+    let root: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(root["destinations"], serde_json::json!([{ "name": "mine" }]));
+    // An import replaces the servers and puts the one it names on top; a file with none keeps them.
+    let file = dir.join("in.json");
+    fs::write(&file, r#"{"app":"unisic","settings":{"activeDestination":"theirs"},"destinations":[{"name":"theirs"}]}"#).unwrap();
+    assert_eq!(cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()]), servers), Some(0));
+    assert_eq!(*kept.borrow(), (serde_json::json!([{ "name": "theirs" }]), "theirs".to_string()));
+    fs::write(&file, r#"{"app":"unisic","settings":{}}"#).unwrap();
+    kept.borrow_mut().1.clear();
+    assert_eq!(cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()]), servers), Some(0));
+    assert_eq!(kept.borrow().1, "");
 }

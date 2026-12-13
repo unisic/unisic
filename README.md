@@ -23,7 +23,8 @@ Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
 [unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
 `Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
 `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
-fontconfig) the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,
+fontconfig; on X11 that includes `libxkbcommon-x11`, whose `-devel` package the link needs)
+the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,
 `clang`; the `pipewire` crate generates its bindings), for recording. No Qt, and
 Tesseract is not linked: `libtesseract` (4 or 5) and its language packs are loaded at run time
 when OCR uses it. Recording runs the `ffmpeg` program from `PATH` (6.0 or newer, with
@@ -100,7 +101,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
-| X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
+| X11 session | supported | the window runs on Wayland and X11 (checked on Xvfb only: the window opens and draws); capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
 | Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo, pixel loupe (wheel zoom, C copies the colour), W for the active window (KWin). Measure (`--measure`, the tile, tray and hotkey) opens it with the ruler on the whole screen; Read text (the tile, tray and hotkey) copies the text or barcode found in the region. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |

@@ -20,7 +20,7 @@ use gpui::{
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
     TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, size,
 };
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 /// Set while a full screen shot is taken: the main window then draws nothing, see `shoot`.
 pub struct HiddenForCapture(pub bool);
@@ -563,24 +563,12 @@ const STEPS: [(&str, &str, bool); 5] = [
     ("Open the editor", "Annotate and share from there", false),
 ];
 
-/// RecentStrip's delegate texts for one history entry.
-pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
-    let ext = e.file.extension().unwrap_or_default().to_string_lossy();
-    let (badge, video) = match e.kind.as_str() {
-        "image" => ("".into(), false),
-        "gif" => ("GIF".into(), true),
-        _ => (ext.to_uppercase().into(), true),
-    };
-    // Dimensions only for a still: a recording's would need a demux.
-    let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
-    Recent {
-        file: Some(e.file.as_path().into()),
-        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
-        meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
-        badge,
-        video,
-        thumb: e.thumb.as_deref().map(Into::into),
-    }
+pub use page_edit::recent_item;
+
+/// RecentStrip's activate outside openToEdit: a still to the preview window, a recording
+/// to the system player.
+pub fn open_recent(file: &Path, image: bool, cx: &mut App) {
+    if image { preview::open(file, cx) } else { cx.open_with_system(file) }
 }
 
 impl Render for CapturePage {
@@ -678,6 +666,7 @@ impl Render for CapturePage {
         let history = self.history.read(cx);
         let now = label::Zoned::now();
         let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
+        let opens: Vec<_> = history.iter().map(|e| (e.file.clone(), e.kind == "image")).collect();
         let col = div()
             .flex()
             .flex_col()
@@ -694,7 +683,11 @@ impl Render for CapturePage {
                 w,
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
-                |item, window, cx| if item.is_none() { show_page("History", window, cx) },
+                move |item, window, cx| match item.map(|i| &opens[i]) {
+                    Some((file, image)) if !file.as_os_str().is_empty() => open_recent(file, *image, cx),
+                    Some(_) => {}
+                    None => show_page("History", window, cx),
+                },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
         let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);

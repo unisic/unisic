@@ -1334,7 +1334,7 @@ pub fn source_tile(
 
 /// One RecentStrip entry. `badge` is "" for none and is drawn upper-case.
 pub struct Recent {
-    /// The file a click opens, through `set_recent_open`; None for a tile that opens nothing.
+    /// The file a click opens; None for an entry that kept no file (an upload's link only).
     pub file: Option<Arc<Path>>,
     pub name: SharedString,
     pub meta: SharedString,
@@ -1394,7 +1394,13 @@ pub fn recent_strip(
     available: f32,
     lh: f32,
 ) -> Stateful<Div> {
-    recent_strip_on(id, title, list_name, empty, items, width, available, lh, |_, _, _| {})
+    // The app's opener, named with `set_recent_open`, takes a click on a tile.
+    let files: Vec<_> = items.iter().map(|it| it.file.clone()).collect();
+    recent_strip_on(id, title, list_name, empty, items, width, available, lh, move |item, _, cx| {
+        if let (Some(Some(file)), Some(open)) = (item.map(|i| &files[i]), cx.try_global::<RecentOpen>().map(|o| o.0)) {
+            open(file, cx)
+        }
+    })
 }
 
 /// `recent_strip` whose tiles and link do something: `open(Some(i))` for a click on item
@@ -1433,12 +1439,8 @@ pub fn recent_strip_on(
                 .role(Role::Button)
                 .aria_label(name.join(", "))
                 .on_click({
-                    // The app's opener when it has named one, else the page's own.
-                    let (open, file) = (open_item.clone(), it.file.clone());
-                    move |_, window, cx| match (cx.try_global::<RecentOpen>().map(|o| o.0), &file) {
-                        (Some(global), Some(file)) => global(file, cx),
-                        _ => open(Some(i), window, cx),
-                    }
+                    let open = open_item.clone();
+                    move |_, window, cx| open(Some(i), window, cx)
                 })
                 .child(
                     div()

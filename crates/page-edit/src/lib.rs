@@ -30,15 +30,26 @@ pub struct EditPage {
     history: Entity<Vec<Entry>>,
 }
 
-// The Capture page's Recent tile, which is private to that crate.
-fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+/// RecentStrip's delegate texts for one history entry. An upload that kept no file opens nothing.
+pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let video = e.kind != "image";
-    let badge = if e.kind == "gif" { "GIF".into() } else if video { e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase() } else { String::new() };
+    let badge = match () {
+        _ if e.kind == "gif" => "GIF".into(),
+        _ if video => e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase(),
+        _ if !e.url.is_empty() => "Uploaded".into(),
+        _ => String::new(),
+    };
     // Dimensions only for a still: a recording's would need a demux.
     let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
+    let saved = !e.file.as_os_str().is_empty();
+    let name = match e.file.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None if !e.url.is_empty() => e.url.clone(),
+        None => "(not saved)".into(),
+    };
     Recent {
-        file: Some(e.file.as_path().into()),
-        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
+        file: saved.then(|| e.file.as_path().into()),
+        name: name.into(),
         meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
         badge: badge.into(),
         video,
@@ -255,7 +266,8 @@ impl Render for EditPage {
                 lh,
                 // A still lands in the editor, a recording where the router sends it.
                 move |item, window, cx| match item {
-                    Some(i) => open::open_path(files[i].clone(), cx),
+                    Some(i) if !files[i].as_os_str().is_empty() => open::open_path(files[i].clone(), cx),
+                    Some(_) => {}
                     None => show_page("History", window, cx),
                 },
             ));
@@ -394,4 +406,37 @@ fn trim_video_art(k: f32) -> Div {
                 .justify_center()
                 .child(art_label(k, 9., FontWeight::SEMIBOLD, "00:07")),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_upload_is_badged_and_one_that_kept_no_file_opens_nothing() {
+        let now = label::Zoned::now();
+        let e = |file: &str, kind: &str, url: &str| Entry {
+            file: file.into(),
+            thumb: None,
+            kind: kind.into(),
+            time: now.timestamp(),
+            width: 8,
+            height: 6,
+            size: 0,
+            favorite: false,
+            url: url.into(),
+            origin: String::new(),
+            delete_url: String::new(),
+        };
+        let item = |file, kind, url| {
+            let r = recent_item(&e(file, kind, url), &now);
+            (r.file.is_some(), r.name.to_string(), r.badge.to_string())
+        };
+        assert_eq!(item("/p/a.png", "image", ""), (true, "a.png".into(), "".into()));
+        assert_eq!(item("/p/a.png", "image", "https://x/a"), (true, "a.png".into(), "Uploaded".into()));
+        assert_eq!(item("/p/a.mp4", "video", "https://x/a"), (true, "a.mp4".into(), "MP4".into()));
+        assert_eq!(item("/p/a.gif", "gif", ""), (true, "a.gif".into(), "GIF".into()));
+        assert_eq!(item("", "image", "https://x/a"), (false, "https://x/a".into(), "Uploaded".into()));
+        assert_eq!(item("", "image", ""), (false, "(not saved)".into(), "".into()));
+    }
 }

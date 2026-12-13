@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, App, Div, ObjectFit, Role, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*, px, relative,
 };
-use page_capture::{files, preview};
+use page_capture::{files, open_recent};
 use std::path::PathBuf;
 use unisic_history::{Entry, filter::Filter};
 use unisic_kit::{feedback::show_toast, kit, theme::*};
@@ -113,7 +113,7 @@ pub fn open(e: &Entry, cx: &mut App) {
         }
         return;
     }
-    if e.kind == "image" { preview::open(&e.file, cx) } else { cx.open_with_system(&e.file) }
+    open_recent(&e.file, e.kind == "image", cx)
 }
 
 /// One 40 px result row. Not a tab stop: the caret stays in the field.

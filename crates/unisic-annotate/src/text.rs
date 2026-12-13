@@ -182,20 +182,112 @@ pub fn text_bounds(origin: Point, text: &str, size: f32, style: &TextStyle) -> [
 }
 
 fn wrap(text: &str, size: f32, width: f32) -> Vec<String> {
+    wrap_at(text, size, width).into_iter().map(|(line, _)| line).collect()
+}
+
+/// The lines a callout's words wrap into, each with the byte it starts at: a paragraph's
+/// first line at the paragraph, the others at their first word.
+fn wrap_at(text: &str, size: f32, width: f32) -> Vec<(String, usize)> {
     let mut lines = Vec::new();
+    let mut from = 0;
     for paragraph in text.split('\n') {
-        let mut line = String::new();
+        let (mut line, mut start) = (String::new(), from);
         for word in paragraph.split_whitespace() {
             let longer = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
             if !line.is_empty() && measure(&longer, size)[0] > width {
-                lines.push(std::mem::replace(&mut line, word.to_owned()));
+                lines.push((std::mem::replace(&mut line, word.to_owned()), start));
+                start = word.as_ptr() as usize - text.as_ptr() as usize;
             } else {
                 line = longer;
             }
         }
-        lines.push(line);
+        lines.push((line, start));
+        from += paragraph.len() + 1;
     }
     lines
+}
+
+/// Where the words of a text or a callout lie as they are drawn, line by line, to put a
+/// caret between letters and to mark a stretch of them.
+pub struct Layout {
+    text: String,
+    /// Each drawn line's first byte, left end and baseline.
+    lines: Vec<(usize, f32, f32)>,
+    size: f32,
+    face: String,
+    ascent: f32,
+    height: f32,
+    /// A callout draws its lines as their words joined by single spaces.
+    collapse: bool,
+}
+
+impl Layout {
+    pub fn of(item: &Item) -> Option<Layout> {
+        let (lines, size, face, text, collapse) = match &item.shape {
+            Shape::Text { at, text } => {
+                let face = item.style.face();
+                let [_, _, line] = measure_in("", item.size, &face);
+                let mut from = 0;
+                let lines = text
+                    .split('\n')
+                    .enumerate()
+                    .map(|(i, l)| {
+                        let start = from;
+                        from += l.len() + 1;
+                        (start, at[0], at[1] + item.size + i as f32 * line)
+                    })
+                    .collect();
+                (lines, item.size, face, text, false)
+            }
+            Shape::Callout { a, b, text } => {
+                let [l, t, r, btm] = callout_text_box(sorted(*a, *b), item.width);
+                let font = callout_font(text, item.size, [l, t, r, btm]);
+                let [_, ascent, line] = measure("", font);
+                let wrapped = wrap_at(text, font, (r - l).max(1.));
+                let top = (t + btm - wrapped.len() as f32 * line) / 2.;
+                let lines = wrapped.iter().enumerate().map(|(i, (s, start))| (*start, (l + r - measure(s, font)[0]) / 2., top + ascent + i as f32 * line)).collect();
+                (lines, font, plain().to_owned(), text, true)
+            }
+            _ => return None,
+        };
+        let [_, ascent, height] = measure_in("", size, &face);
+        Some(Layout { text: text.clone(), lines, size, face, ascent, height, collapse })
+    }
+
+    /// The bytes of each line, without the break that ends it.
+    pub fn lines(&self) -> Vec<std::ops::Range<usize>> {
+        let starts: Vec<usize> = self.lines.iter().map(|l| l.0).collect();
+        let end = |i: usize| starts.get(i + 1).map_or(self.text.len(), |&next| self.text[..next].char_indices().next_back().map_or(0, |(c, _)| c));
+        (0..starts.len()).map(|i| starts[i]..end(i).max(starts[i])).collect()
+    }
+
+    /// The line holding byte `at`.
+    pub fn line_of(&self, at: usize) -> usize {
+        self.lines.iter().rposition(|l| l.0 <= at).unwrap_or(0)
+    }
+
+    /// The line nearest `y`.
+    pub fn line_at(&self, y: f32) -> usize {
+        let first = self.lines.first().map_or(0., |l| l.2 - self.ascent);
+        (((y - first) / self.height).floor().max(0.) as usize).min(self.lines.len().saturating_sub(1))
+    }
+
+    /// A caret before byte `at`: its x, top and bottom.
+    pub fn caret(&self, at: usize) -> [f32; 3] {
+        let Some(&(start, x, baseline)) = self.lines.get(self.line_of(at)) else { return [0.; 3] };
+        let before = self.text.get(start..at.max(start)).unwrap_or_default();
+        let width = if self.collapse {
+            let mut words = before.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !words.is_empty() && before.ends_with(char::is_whitespace) {
+                words.push(' ');
+            }
+            measure_in(&words, self.size, &self.face)[0]
+        } else {
+            measure_in(before, self.size, &self.face)[0]
+        };
+        let top = baseline - self.ascent;
+        [x + width, top, top + self.height]
+    }
 }
 
 fn block(lines: &[String], size: f32) -> (f32, f32) {
@@ -229,21 +321,28 @@ pub(crate) fn draw_callout_text(pixmap: &mut PixmapMut, at: Transform, item: &It
     if text.trim().is_empty() || r - l < 8. || btm - t < 8. {
         return;
     }
-    let (mut px, mut font, mut lines) = (size.max(8.), 8., Vec::new());
+    let font = callout_font(text, size, [l, t, r, btm]);
+    let lines = wrap(text, font, r - l);
+    let [_, ascent, line] = measure("", font);
+    let top = (t + btm - lines.len() as f32 * line) / 2.;
+    let placed: Vec<(Point, &str)> = lines.iter().enumerate().map(|(i, s)| ([(l + r) / 2., top + ascent + i as f32 * line], s.as_str())).collect();
+    draw(pixmap, at, &placed, font, item.color, true, !item.fill);
+}
+
+/// The size a callout's words are drawn at in its text box: theirs, shrunk to 8 px at the
+/// least when they do not fit.
+fn callout_font(text: &str, size: f32, [l, t, r, btm]: [f32; 4]) -> f32 {
+    let (mut px, mut font) = (size.max(8.), 8.);
     for _ in 0..6 {
         font = px.floor().max(8.);
-        lines = wrap(text, font, r - l);
-        let need = block(&lines, font);
+        let need = block(&wrap(text, font, r - l), font);
         let fit = ((r - l) / need.0.max(1.)).min((btm - t) / need.1.max(1.));
         if fit >= 1. || px <= 8. {
             break;
         }
         px = (px * fit.max(0.5)).max(8.);
     }
-    let [_, ascent, line] = measure("", font);
-    let top = (t + btm - lines.len() as f32 * line) / 2.;
-    let placed: Vec<(Point, &str)> = lines.iter().enumerate().map(|(i, s)| ([(l + r) / 2., top + ascent + i as f32 * line], s.as_str())).collect();
-    draw(pixmap, at, &placed, font, item.color, true, !item.fill);
+    font
 }
 
 /// placeCalloutAt: the empty bubble a click gives, above the click so its tail's tip is

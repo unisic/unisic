@@ -28,8 +28,8 @@ pub struct Options {
     pub format: String,
     /// image/quality, 1 to 100; JPEG only here.
     pub quality: u8,
-    /// captureDelayMs, in whole seconds.
-    pub delay_secs: u32,
+    /// captureDelayMs
+    pub delay_ms: u32,
     /// includeCursor
     pub cursor: bool,
     /// capture/hideWindowOnCapture
@@ -53,11 +53,19 @@ pub struct Options {
     /// capture/lastRegion: the screen's name, then x, y, width, height in that
     /// screen's logical pixels.
     pub last_region: Option<(String, [i32; 4])>,
+    /// A hotkey task's upload server, tried before the failure chain; None is the active one.
+    pub server: Option<String>,
+    /// askWhereToSave: the save dialog picks each capture's file.
+    pub ask_where: bool,
+    /// openAfterSave
+    pub open_after_save: bool,
+    /// autoConvertLarge with autoConvertOverMb and autoConvertFormat.
+    pub convert_large: Option<(u32, String)>,
 }
 
 impl Options {
     /// Sets one option from text, for the command line and the dev switch
-    /// UNISIC_GPUI_OPTIONS ("delay=3;format=jpg;popup=0").
+    /// UNISIC_GPUI_OPTIONS ("delay=3000;format=jpg;popup=0").
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         let bad = || format!("{key}: cannot be {value:?}");
         let flag = || match value {
@@ -78,7 +86,7 @@ impl Options {
             "counter" => self.counter = value.parse().map_err(|_| bad())?,
             "format" => self.format = one_of(&["png", "jpg", "jpeg", "webp"])?,
             "quality" => self.quality = value.parse().ok().filter(|q| (1..=100).contains(q)).ok_or_else(bad)?,
-            "delay" => self.delay_secs = value.parse().map_err(|_| bad())?,
+            "delay" => self.delay_ms = value.parse().map_err(|_| bad())?,
             "cursor" => self.cursor = flag()?,
             "hide" => self.hide_window = flag()?,
             "fullscreen_scope" => self.fullscreen_scope = one_of(&["workspace", "screen"])?,
@@ -104,6 +112,25 @@ impl Options {
         Ok(())
     }
 
+    /// taskFromId: a hotkey's preset takes the place of the four step switches; "default"
+    /// and an unknown id leave them. Its server goes first whatever the preset.
+    pub fn apply_task(&mut self, id: &str, server: &str) {
+        self.server = Some(server.to_string()).filter(|s| !s.is_empty());
+        (self.save, self.copy, self.open_editor, self.upload) = match id {
+            "copy" => (false, true, false, false),
+            "edit" => (false, false, true, false),
+            "save" => (true, false, false, false),
+            "upload" => (false, false, false, true),
+            "copy-save" => (true, true, false, false),
+            "copy-edit" => (false, true, true, false),
+            "copy-upload" => (false, true, false, true),
+            "save-upload" => (true, false, false, true),
+            "copy-save-upload" => (true, true, false, true),
+            "all" => (true, true, true, true),
+            _ => return,
+        };
+    }
+
     /// `set` for each "key=value" of a ';' separated list; the first error stops it.
     pub fn set_all(&mut self, list: &str) -> Result<(), String> {
         list.split(';').filter(|p| !p.trim().is_empty()).try_for_each(|pair| {
@@ -127,7 +154,7 @@ impl Default for Options {
             counter: 1,
             format: "png".into(),
             quality: 90,
-            delay_secs: 0,
+            delay_ms: 0,
             cursor: false,
             hide_window: true,
             fullscreen_scope: "workspace".into(),
@@ -139,6 +166,10 @@ impl Default for Options {
             popup_hidden_actions: String::new(),
             popup_action_order: String::new(),
             last_region: None,
+            server: None,
+            ask_where: false,
+            open_after_save: false,
+            convert_large: None,
         }
     }
 }
@@ -150,12 +181,30 @@ mod tests {
     #[test]
     fn options_from_text() {
         let mut o = Options::default();
-        o.set_all("delay=3; cursor=1;format=jpg;quality=70;popup=off;last_region=DP-1|10,20,300,200;template=a=b").unwrap();
-        assert_eq!((o.delay_secs, o.cursor, o.format.as_str(), o.quality, o.popup), (3, true, "jpg", 70, false));
+        o.set_all("delay=1500; cursor=1;format=jpg;quality=70;popup=off;last_region=DP-1|10,20,300,200;template=a=b").unwrap();
+        assert_eq!((o.delay_ms, o.cursor, o.format.as_str(), o.quality, o.popup), (1500, true, "jpg", 70, false));
         assert_eq!(o.last_region, Some(("DP-1".into(), [10, 20, 300, 200])));
         assert_eq!(o.template, "a=b");
         for bad in ["format=gif", "quality=0", "cursor=maybe", "last_region=10,20,300,200", "last_region=DP-1|1,1,1,1", "nope=1", "delay"] {
             assert!(o.clone().set_all(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_hotkey_task_replaces_the_four_switches() {
+        let steps = |o: &Options| (o.save, o.copy, o.open_editor, o.upload, o.server.clone());
+        let mut o = Options::default();
+        o.apply_task("default", "");
+        assert_eq!(steps(&o), (true, true, true, false, None));
+        o.apply_task("copy-upload", "Imgur");
+        assert_eq!(steps(&o), (false, true, false, true, Some("Imgur".into())));
+        o.apply_task("save", "");
+        assert_eq!(steps(&o), (true, false, false, false, None));
+        o.apply_task("all", "");
+        assert_eq!(steps(&o), (true, true, true, true, None));
+        // The server goes first even when the switches are the global ones.
+        let mut o = Options::default();
+        o.apply_task("nonsense", "my-sftp");
+        assert_eq!(steps(&o), (true, true, true, false, Some("my-sftp".into())));
     }
 }

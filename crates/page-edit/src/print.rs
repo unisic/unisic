@@ -1,0 +1,271 @@
+//! Printing after AppContext::printImage: org.freedesktop.portal.Print's PreparePrint shows
+//! the desktop's own dialog and hands back the paper, then Print takes a PDF laid out on it.
+
+use flate2::{Compression, write::ZlibEncoder};
+use gpui::{App, AppContext as _};
+use image::RgbaImage;
+use std::{io::Write, path::Path};
+use unisic_kit::feedback::show_toast;
+
+/// The page-setup the dialog answers with, in millimetres.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageSetup {
+    pub width: f64,
+    pub height: f64,
+    /// "landscape" or "reverse-landscape" turn the page.
+    pub orientation: String,
+    /// Top, bottom, left, right.
+    pub margins: [f64; 4],
+}
+
+/// printImageRect: the picture at its on-screen size (96 dpi pixels in 72 dpi points),
+/// shrunk to `area` when larger, centred in it. `[x, y, w, h]` from the top left.
+pub fn image_rect((w, h): (u32, u32), [ax, ay, aw, ah]: [f64; 4]) -> [f64; 4] {
+    let (mut w, mut h) = (w as f64 * 0.75, h as f64 * 0.75);
+    if w > aw || h > ah {
+        let k = (aw / w).min(ah / h);
+        (w, h) = (w * k, h * k);
+    }
+    [ax + (aw - w) / 2., ay + (ah - h) / 2., w, h]
+}
+
+/// printPdf: one page of the chosen paper, A4 when there is none, the picture inside the
+/// largest margin, or each margin on its own edge when that leaves no room.
+pub fn pdf(image: &RgbaImage, setup: &PageSetup) -> Vec<u8> {
+    let (mut w, mut h) = if setup.width > 0. && setup.height > 0. { (setup.width, setup.height) } else { (210., 297.) };
+    // Paper as portrait, then the orientation on top: backends disagree on whether
+    // Width and Height are already turned.
+    if w > h {
+        (w, h) = (h, w);
+    }
+    if setup.orientation.ends_with("landscape") {
+        (w, h) = (h, w);
+    }
+    let pt = |mm: f64| mm.max(0.) * 72. / 25.4;
+    let (pw, ph) = (pt(w), pt(h));
+    let m = pt(setup.margins.iter().copied().fold(0., f64::max));
+    let mut area = [m, m, pw - 2. * m, ph - 2. * m];
+    if area[2] <= 0. || area[3] <= 0. {
+        let [top, bottom, left, right] = setup.margins.map(pt);
+        area = [left, top, pw - left - right, ph - top - bottom];
+        if area[2] <= 0. || area[3] <= 0. {
+            area = [0., 0., pw, ph];
+        }
+    }
+    let [x, y, rw, rh] = image_rect(image.dimensions(), area);
+
+    let deflate = |bytes: &[u8]| {
+        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
+        let _ = z.write_all(bytes);
+        z.finish().unwrap_or_default()
+    };
+    let (iw, ih) = image.dimensions();
+    let rgb: Vec<u8> = image.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let alpha = image.pixels().any(|p| p[3] < 255).then(|| deflate(&image.pixels().map(|p| p[3]).collect::<Vec<_>>()));
+    let picture = |space: &str, data: &[u8], extra: &str| {
+        let mut o = format!("<< /Type /XObject /Subtype /Image /Width {iw} /Height {ih} /ColorSpace /{space} /BitsPerComponent 8 /Filter /FlateDecode{extra} /Length {} >>\nstream\n", data.len()).into_bytes();
+        o.extend_from_slice(data);
+        o.extend_from_slice(b"\nendstream");
+        o
+    };
+    // PDF counts y up from the bottom.
+    let draw = format!("q {rw:.3} 0 0 {rh:.3} {x:.3} {:.3} cm /Im0 Do Q", ph - y - rh);
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.2} {ph:.2}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>").into_bytes(),
+        picture("DeviceRGB", &deflate(&rgb), if alpha.is_some() { " /SMask 6 0 R" } else { "" }),
+        format!("<< /Length {} >>\nstream\n{draw}\nendstream", draw.len()).into_bytes(),
+    ];
+    if let Some(alpha) = alpha {
+        objects.push(picture("DeviceGray", &alpha, ""));
+    }
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for at in offsets {
+        out.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).as_bytes());
+    out
+}
+
+/// printImage: the dialog, then the job. Errors come back as an important toast; a
+/// cancelled dialog says nothing.
+pub fn print(image: RgbaImage, title: String, cx: &mut App) {
+    let job = cx.background_spawn(async move { print_blocking(&image, &title) });
+    cx.spawn(async move |cx| {
+        if let Err(said) = job.await {
+            cx.update(|cx| show_toast(cx, said, true));
+        }
+    })
+    .detach();
+}
+
+/// App.printFromHistory: the file under its own name.
+pub fn print_file(path: &Path, cx: &mut App) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    match image::open(path) {
+        Ok(image) => print(image.to_rgba8(), name, cx),
+        Err(_) => show_toast(cx, format!("Can't open {name} to print"), true),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn print_blocking(_: &RgbaImage, _: &str) -> Result<(), String> {
+    Err("Printing is not part of this build yet".into())
+}
+
+/// Blocking until both portal requests answer, the dialog's for as long as the user takes.
+#[cfg(target_os = "linux")]
+fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
+    use std::collections::HashMap;
+    use zbus::zvariant::{Fd, OwnedValue, Value};
+    const IFACE: Option<&str> = Some("org.freedesktop.portal.Print");
+
+    let bus = zbus::blocking::Connection::session().map_err(|e| format!("Printing is not available: {e}"))?;
+    let mut page_setup = HashMap::<&str, Value>::new();
+    // A hint only: the dialog opens turned the picture's way.
+    if image.width() > image.height() {
+        page_setup.insert("Orientation", Value::from("landscape"));
+    }
+    let (code, results) = request(&bus, |options| bus.call_method(DEST, PATH, IFACE, "PreparePrint", &("", title, HashMap::<&str, Value>::new(), &page_setup, options)))
+        .map_err(|e| format!("Printing is not available: {e}"))?;
+    match code {
+        0 => {}
+        1 => return Ok(()),
+        _ => return Err(format!("Printing is not available: {}", text(&results, "error"))),
+    }
+    let setup: HashMap<String, OwnedValue> = results.get("page-setup").and_then(|v| v.try_clone().ok()).and_then(|v| v.try_into().ok()).unwrap_or_default();
+    let mm = |key: &str| setup.get(key).and_then(|v| v.downcast_ref::<f64>().ok()).unwrap_or(0.);
+    let setup = PageSetup {
+        width: mm("Width"),
+        height: mm("Height"),
+        orientation: text(&setup, "Orientation"),
+        margins: ["MarginTop", "MarginBottom", "MarginLeft", "MarginRight"].map(mm),
+    };
+    let token = results.get("token").and_then(|v| v.downcast_ref::<u32>().ok()).unwrap_or(0);
+    let unprepared = || "Could not prepare the page for printing".to_string();
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let file = std::env::temp_dir().join(format!("unisic-gpui-print-{}-{}.pdf", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&file, pdf(image, &setup)).map_err(|_| unprepared())?;
+    // A fresh read-only descriptor at offset 0, kept until the portal has read it.
+    let done = std::fs::File::open(&file).map_err(|_| unprepared()).and_then(|pdf| {
+        use std::os::fd::AsFd;
+        request(&bus, |mut options| {
+            options.insert("token", Value::from(token));
+            bus.call_method(DEST, PATH, IFACE, "Print", &("", title, Fd::from(pdf.as_fd()), options))
+        })
+        .map_err(|e| format!("Printing failed: {e}"))
+    });
+    let _ = std::fs::remove_file(&file);
+    match done? {
+        (2, results) => Err(format!("Printing failed: {}", text(&results, "error"))),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+const DEST: Option<&str> = Some("org.freedesktop.portal.Desktop");
+#[cfg(target_os = "linux")]
+const PATH: &str = "/org/freedesktop/portal/desktop";
+
+#[cfg(target_os = "linux")]
+fn text(map: &std::collections::HashMap<String, zbus::zvariant::OwnedValue>, key: &str) -> String {
+    map.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default().to_owned()
+}
+
+/// One portal call and its Response: the code and the results.
+#[cfg(target_os = "linux")]
+fn request<'a>(
+    bus: &zbus::blocking::Connection,
+    call: impl FnOnce(std::collections::HashMap<&'a str, zbus::zvariant::Value<'a>>) -> zbus::Result<zbus::message::Message>,
+) -> Result<(u32, std::collections::HashMap<String, zbus::zvariant::OwnedValue>), String> {
+    use zbus::{MatchRule, blocking::MessageIterator, message::Type, zvariant::{OwnedObjectPath, Value}};
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let token = format!("unisic_print_{}_{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let sender = bus.unique_name().ok_or("no unique bus name")?.trim_start_matches(':').replace('.', "_");
+    let handle = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
+    // Listen before calling, or a quick portal answers before anyone hears it.
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .interface("org.freedesktop.portal.Request")
+        .and_then(|b| b.member("Response"))
+        .and_then(|b| b.path(handle.as_str()))
+        .map_err(|e| e.to_string())?
+        .build();
+    let mut responses = MessageIterator::for_match_rule(rule, bus, Some(1)).map_err(|e| e.to_string())?;
+    let options = std::collections::HashMap::from([("handle_token", Value::from(token)), ("modal", Value::from(true))]);
+    let reply = call(options).map_err(|e| e.to_string())?;
+    let returned: OwnedObjectPath = reply.body().deserialize().map_err(|e| e.to_string())?;
+    if returned.as_str() != handle {
+        return Err(format!("the portal answered on {}, not {handle}", returned.as_str()));
+    }
+    let response = responses.next().ok_or("the bus closed before the portal answered")?.map_err(|e| e.to_string())?;
+    response.body().deserialize().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media_box(pdf: &[u8]) -> (f64, f64) {
+        let text = String::from_utf8_lossy(pdf);
+        let at = text.find("/MediaBox [0 0 ").unwrap() + 15;
+        let mut n = text[at..].split([' ', ']']).map(|n| n.parse::<f64>().unwrap());
+        (n.next().unwrap(), n.next().unwrap())
+    }
+
+    #[test]
+    fn the_picture_keeps_its_size_or_shrinks_to_the_margins() {
+        // AppContext printCheck: on-screen size, centred; a wide one fills the width.
+        let a4 = [0., 0., 595.276, 841.89];
+        let [x, y, w, h] = image_rect((400, 300), a4);
+        assert!((w - 300.).abs() < 0.01 && (h - 225.).abs() < 0.01);
+        assert!((x + w / 2. - a4[2] / 2.).abs() < 0.01 && (y + h / 2. - a4[3] / 2.).abs() < 0.01);
+        let inner = [28., 28., a4[2] - 56., a4[3] - 56.];
+        let [x, y, w, h] = image_rect((4000, 1000), inner);
+        assert!((w - inner[2]).abs() < 0.01 && (w / h - 4.).abs() < 0.001 && x >= 27.99 && y >= 27.99);
+    }
+
+    #[test]
+    fn the_page_follows_the_paper_and_its_orientation() {
+        let image = RgbaImage::from_pixel(160, 90, image::Rgba([0, 139, 139, 255]));
+        let setup = |w: f64, h: f64, o: &str| PageSetup { width: w, height: h, orientation: o.into(), ..Default::default() };
+        for (s, (w, h)) in [
+            (PageSetup::default(), (595.3, 841.9)),
+            (setup(297., 210., ""), (595.3, 841.9)),
+            (setup(210., 297., "landscape"), (841.9, 595.3)),
+            (PageSetup { margins: [6.35, 0., 0., 0.], ..setup(279.4, 215.9, "reverse-landscape") }, (792., 612.)),
+        ] {
+            let pdf = pdf(&image, &s);
+            assert!(pdf.starts_with(b"%PDF") && String::from_utf8_lossy(&pdf).contains("/Subtype /Image"));
+            let (pw, ph) = media_box(&pdf);
+            assert!((pw - w).abs() < 1. && (ph - h).abs() < 1., "{s:?}: {pw} x {ph}");
+        }
+    }
+
+    #[test]
+    fn the_cross_reference_points_at_each_object() {
+        let mut image = RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]));
+        image.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+        let pdf = pdf(&image, &PageSetup::default());
+        assert!(pdf.windows(12).any(|w| w == b"/SMask 6 0 R"), "a see-through pixel brings its mask");
+        // Offsets are bytes: the streams are binary, so the tail is read as text only.
+        let tail = String::from_utf8_lossy(&pdf[pdf.len() - 300..]).into_owned();
+        let xref: usize = tail.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
+        let table = String::from_utf8_lossy(&pdf[xref..]).into_owned();
+        assert!(table.starts_with("xref\n0 7\n"));
+        for (i, line) in table.lines().skip(3).take(6).enumerate() {
+            let at: usize = line[..10].parse().unwrap();
+            assert!(pdf[at..].starts_with(format!("{} 0 obj\n", i + 1).as_bytes()));
+        }
+    }
+}

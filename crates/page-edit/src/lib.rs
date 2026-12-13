@@ -1,11 +1,12 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 pub mod editor;
 pub mod open;
+pub mod print;
 
 use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
-    App, ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
+    ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
     StrokeOptions, Window, canvas, div, point, prelude::*, px, relative,
 };
 
@@ -29,24 +30,26 @@ pub struct EditPage {
     history: Entity<Vec<Entry>>,
 }
 
-/// The shell's page switch. Its actions live in the binary, so they go by name.
-fn show(page: &'static str) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
-    move |_, window, cx| {
-        if let Ok(action) = cx.build_action(&format!("unisic::Show{page}"), None) {
-            window.dispatch_action(action, cx);
-        }
-    }
-}
-
-// The Capture page's Recent tile, which is private to that crate.
-fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+/// RecentStrip's delegate texts for one history entry. An upload that kept no file opens nothing.
+pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let video = e.kind != "image";
-    let badge = if e.kind == "gif" { "GIF".into() } else if video { e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase() } else { String::new() };
+    let badge = match () {
+        _ if e.kind == "gif" => "GIF".into(),
+        _ if video => e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase(),
+        _ if !e.url.is_empty() => "Uploaded".into(),
+        _ => String::new(),
+    };
     // Dimensions only for a still: a recording's would need a demux.
     let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
+    let saved = !e.file.as_os_str().is_empty();
+    let name = match e.file.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None if !e.url.is_empty() => e.url.clone(),
+        None => "(not saved)".into(),
+    };
     Recent {
-        file: Some(e.file.as_path().into()),
-        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
+        file: saved.then(|| e.file.as_path().into()),
+        name: name.into(),
         meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
         badge: badge.into(),
         video,
@@ -99,9 +102,11 @@ impl EditPage {
                                     .flex_1()
                                     .min_w_0(),
                             )
-                            // shortcut: lands on Settings as it stands, not on its Editor tab: the
-                            // shell's ShowSettings takes no tab. Pass 4 once it does.
-                            .child(link("manage", "Manage").aria_description("Open Settings at Editor").on_click(show("Settings"))),
+                            .child(
+                                link("manage", "Manage")
+                                    .aria_description("Open Settings at Editor")
+                                    .on_click(|_, window, cx| open_settings("Editor", "", window, cx)),
+                            ),
                     )
                     .child(inspector_row(
                         "Layout",
@@ -170,17 +175,19 @@ impl Render for EditPage {
         // Tylko liczba kolumn, ktora dzieli trzy kafelki.
         let cols: f32 = if w >= 3. * min_card + 2. * flow_sp { 3. } else { 1. };
         let cell_w = ((w - (cols - 1.) * flow_sp) / cols).floor();
+        use unisic_shell::Action;
         let share = [
-            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", "hotkeyUploadFile"),
-            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", "hotkeyUploadClipboard"),
-            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", "hotkeyQrClipboard"),
+            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", Action::UploadFile),
+            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", Action::UploadClipboard),
+            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", Action::QrClipboard),
         ]
-        .map(|(id, icon, title, sub, hotkey)| {
-            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
-            action_tile(id, tile, cell_w, compact, window)
+        .map(|(id, icon, title, sub, action)| {
+            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, action.setting().unwrap_or_default()), enabled: true };
+            action_tile(id, tile, cell_w, compact, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
-        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str| {
-            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 1, enabled: true };
+        // `search`: the Settings row "set one" looks for.
+        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str, search| {
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: search, sub_lines: 1, enabled: true };
             source_tile(id, t, art, card_w, compact)
         };
 
@@ -231,9 +238,9 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage").on_click(|_, _, cx| open::open_dialog(cx)))
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo").on_click(|_, _, cx| open::open_dialog(cx))),
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(cx))),
                     ),
             )
             .child(
@@ -255,8 +262,9 @@ impl Render for EditPage {
                 lh,
                 // A still lands in the editor, a recording where the router sends it.
                 move |item, window, cx| match item {
-                    Some(i) => open::open_path(files[i].clone(), cx),
-                    None => show("History")(&ClickEvent::default(), window, cx),
+                    Some(i) if !files[i].as_os_str().is_empty() => open::open_path(files[i].clone(), cx),
+                    Some(_) => {}
+                    None => show_page("History", window, cx),
                 },
             ));
 
@@ -394,4 +402,37 @@ fn trim_video_art(k: f32) -> Div {
                 .justify_center()
                 .child(art_label(k, 9., FontWeight::SEMIBOLD, "00:07")),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_upload_is_badged_and_one_that_kept_no_file_opens_nothing() {
+        let now = label::Zoned::now();
+        let e = |file: &str, kind: &str, url: &str| Entry {
+            file: file.into(),
+            thumb: None,
+            kind: kind.into(),
+            time: now.timestamp(),
+            width: 8,
+            height: 6,
+            size: 0,
+            favorite: false,
+            url: url.into(),
+            origin: String::new(),
+            delete_url: String::new(),
+        };
+        let item = |file, kind, url| {
+            let r = recent_item(&e(file, kind, url), &now);
+            (r.file.is_some(), r.name.to_string(), r.badge.to_string())
+        };
+        assert_eq!(item("/p/a.png", "image", ""), (true, "a.png".into(), "".into()));
+        assert_eq!(item("/p/a.png", "image", "https://x/a"), (true, "a.png".into(), "Uploaded".into()));
+        assert_eq!(item("/p/a.mp4", "video", "https://x/a"), (true, "a.mp4".into(), "MP4".into()));
+        assert_eq!(item("/p/a.gif", "gif", ""), (true, "a.gif".into(), "GIF".into()));
+        assert_eq!(item("", "image", "https://x/a"), (false, "https://x/a".into(), "Uploaded".into()));
+        assert_eq!(item("", "image", ""), (false, "(not saved)".into(), "".into()));
+    }
 }

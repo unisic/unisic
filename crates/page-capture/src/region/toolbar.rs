@@ -1,7 +1,7 @@
 //! The floating capture toolbar of OverlayWindow.qml: the tool chips with the Shapes group
 //! folded into one, undo and redo, Capture and cancel, and the sub-row the active tool opens.
-//! It follows the selection: below it, above when there is no room, and over its bottom
-//! edge when neither fits.
+//! It follows the selection (below it, above when there is no room, over its bottom edge
+//! when neither fits) or keeps the place overlayToolbarPosition names.
 
 use gpui::{
     AnyElement, App, CursorStyle, DispatchPhase, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient,
@@ -11,7 +11,7 @@ use std::rc::Rc;
 use unisic_kit::{kit::*, theme::*};
 use unisic_tools::{
     Chip, Drawing, main_row,
-    props::{self, CHIP, GAP, ICON, divider, tool_chip_for},
+    props::{self, CHIP, GAP, divider, tool_chip_for},
     shapes,
 };
 
@@ -23,6 +23,8 @@ pub enum Action {
     /// Capture the selection as a scrolling screenshot instead.
     Scroll,
     Cancel,
+    /// The selected marks go (the Delete shape chip).
+    Delete,
 }
 
 type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -45,22 +47,37 @@ pub struct State<'a> {
     pub scroll: bool,
     pub confirm: &'static str,
     pub can_scroll: bool,
+    /// overlayIconSize, as `props::icon_size` reads it.
+    pub icon: f32,
+    /// hiddenTools.
+    pub hidden: &'a str,
+    /// overlayToolbarPosition.
+    pub position: &'a str,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
-/// on a `screen`, all in logical pixels (toolbarX, toolbarY with "follow").
-pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+/// on a `screen`, all in logical pixels (toolbarX, toolbarY). `position` is "follow" or
+/// a fixed place such as "top-left" or "middle-center"; only "follow" avoids the selection.
+pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32), position: &str) -> (f32, f32) {
     let clamp = |v: f32, bar: f32, size: f32| v.min(size - bar - EDGE).max(EDGE);
-    let x = clamp((sel[0] + sel[2] - bar.0) / 2., bar.0, screen.0);
-    let (below, above) = (sel[3] + MARGIN, sel[1] - bar.1 - MARGIN);
-    let y = if below + bar.1 <= screen.1 - EDGE {
-        below
-    } else if above >= EDGE {
-        above
-    } else {
-        clamp(screen.1 - bar.1 - EDGE, bar.1, screen.1)
+    let follow = position == "follow";
+    let x = match () {
+        _ if follow => (sel[0] + sel[2] - bar.0) / 2.,
+        _ if position.contains("left") => MARGIN,
+        _ if position.contains("right") => screen.0 - bar.0 - MARGIN,
+        _ => (screen.0 - bar.0) / 2.,
     };
-    (x.round(), y.round())
+    let (below, above) = (sel[3] + MARGIN, sel[1] - bar.1 - MARGIN);
+    let y = match () {
+        _ if follow && below + bar.1 <= screen.1 - EDGE => below,
+        _ if follow && above >= EDGE => above,
+        _ if follow => screen.1 - bar.1 - EDGE,
+        // Under the mode badge (top 8, 28 high).
+        _ if position.contains("top") => MARGIN + 44.,
+        _ if position.contains("bottom") => screen.1 - bar.1 - MARGIN,
+        _ => (screen.1 - bar.1) / 2.,
+    };
+    (clamp(x, bar.0, screen.0).round(), clamp(y, bar.1, screen.1).round())
 }
 
 /// How many lines a Flow of these item widths wraps into at `width`.
@@ -103,14 +120,14 @@ pub fn toolbar(
         Rc::new(move |a, w: &mut Window, cx: &mut App| act(Action::Draw(a), w, cx))
     };
     let chip = |icon: &'static str, label: String, active: bool, enabled: bool, a: Action| -> AnyElement {
-        let c = tool_chip(icon, ICON, label, active, enabled);
+        let c = tool_chip(icon, state.icon, label, active, enabled);
         if enabled { c.on_click(on(a)).into_any_element() } else { c.into_any_element() }
     };
 
     // The main row's Flow: the tools, undo, redo and a divider in a chip-tall slot.
-    let mut flow: Vec<AnyElement> = main_row()
+    let mut flow: Vec<AnyElement> = main_row(state.hidden)
         .map(|c| match c {
-            Chip::Tool(t) => tool_chip_for(t, tools.active == t, &draw),
+            Chip::Tool(t) => tool_chip_for(t, state.icon, tools.active == t, &draw),
             Chip::Shapes => chip("shapes", "Shapes tool group".into(), tools.shapes_active(), true, Action::Draw(props::Action::Shapes)),
         })
         .collect();
@@ -133,10 +150,17 @@ pub fn toolbar(
     let flow_lines = lines(&flow_items, flow_w);
     let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
 
-    // The sub-row: the Shapes group's chips and a divider, then the tool's props.
+    // The sub-row: the Shapes group's chips, Delete shape while a mark is selected and a
+    // divider, then the tool's props.
     let mut sub: Vec<(AnyElement, f32)> = Vec::new();
+    let selected = !state.drawing.selection().is_empty();
     if tools.shapes_active() && !state.scroll {
-        sub.extend(shapes().map(|t| (tool_chip_for(t, tools.active == t, &draw), CHIP)));
+        sub.extend(shapes(state.hidden).map(|t| (tool_chip_for(t, state.icon, tools.active == t, &draw), CHIP)));
+    }
+    if selected && !state.scroll {
+        sub.push((chip("edit-delete", "Delete shape".into(), false, true, Action::Delete), CHIP));
+    }
+    if (tools.shapes_active() || (tools.active == unisic_tools::Tool::Edit && selected)) && !state.scroll {
         sub.push((divider().into_any_element(), 1.));
     }
     let mut line_h = CHIP;
@@ -158,7 +182,7 @@ pub fn toolbar(
     let sub_h = if sub.is_empty() { 0. } else { sub_lines as f32 * (line_h + GAP) - GAP + ROW_GAP };
 
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
-    let (x, y) = place(sel, bar, screen);
+    let (x, y) = place(sel, bar, screen, state.position);
     let shadow = SHADOW.rgba();
     let shadow = Rgba { a: shadow.a * 0.6, ..shadow };
     // The colour popup hangs under the pill, or sits over it where the screen ends.
@@ -168,6 +192,7 @@ pub fn toolbar(
     });
     let pill = div()
         .id("capture-toolbar")
+        .aria_label("Capture tools")
         .absolute()
         .left(px(x))
         .top(px(y))
@@ -213,14 +238,15 @@ pub fn toolbar(
                         .child(if state.can_scroll {
                             icon_button("scroll", "chevron-down", 15., false)
                                 .aria_label("Scrolling capture")
+                                .aria_description("Capture long screenshot by scrolling")
                                 .on_click(on(Action::Scroll))
                                 .into_any_element()
                         } else {
                             icon_button_inert("scroll", "chevron-down", 15.).into_any_element()
                         })
                 })
-                .child(button("capture", confirm, "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
-                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),
+                .child(button("capture", confirm, "checkmark", Variant::Filled, true).aria_description("Space or Enter also confirms").on_click(on(Action::Confirm)))
+                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").aria_description("Escape also cancels").on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {
             d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))
@@ -235,25 +261,41 @@ mod tests {
     const SCREEN: (f32, f32) = (1920., 1080.);
     const BAR: (f32, f32) = (900., 54.);
 
+    fn follow(sel: [f32; 4]) -> (f32, f32) {
+        place(sel, BAR, SCREEN, "follow")
+    }
+
     #[test]
     fn below_the_selection_and_centred() {
-        assert_eq!(place([500., 200., 1100., 600.], BAR, SCREEN), (350., 612.));
+        assert_eq!(follow([500., 200., 1100., 600.]), (350., 612.));
     }
 
     #[test]
     fn flips_above_when_the_bottom_is_short() {
-        assert_eq!(place([500., 300., 1100., 1050.], BAR, SCREEN), (350., 234.));
+        assert_eq!(follow([500., 300., 1100., 1050.]), (350., 234.));
     }
 
     #[test]
     fn overlaps_the_bottom_edge_of_a_full_height_selection() {
-        assert_eq!(place([0., 30., 1920., 1080.], BAR, SCREEN), (510., 1018.));
+        assert_eq!(follow([0., 30., 1920., 1080.]), (510., 1018.));
     }
 
     #[test]
     fn stays_on_the_screen_sideways() {
-        assert_eq!(place([0., 100., 50., 200.], BAR, SCREEN).0, 8.);
-        assert_eq!(place([1880., 100., 1920., 200.], BAR, SCREEN).0, 1920. - 900. - 8.);
+        assert_eq!(follow([0., 100., 50., 200.]).0, 8.);
+        assert_eq!(follow([1880., 100., 1920., 200.]).0, 1920. - 900. - 8.);
+    }
+
+    #[test]
+    fn fixed_positions_keep_their_place_whatever_the_selection() {
+        let at = |position| place([500., 200., 1100., 600.], BAR, SCREEN, position);
+        assert_eq!(at("top-left"), (12., 56.));
+        assert_eq!(at("top-center"), (510., 56.));
+        assert_eq!(at("middle-right"), (1920. - 900. - 12., 513.));
+        assert_eq!(at("bottom-center"), (510., 1080. - 54. - 12.));
+        assert_eq!(at("middle-center"), at("nonsense"));
+        // Wider than the screen allows: still 8 px in.
+        assert_eq!(place([0.; 4], (1910., 54.), SCREEN, "top-right").0, 8.);
     }
 
     #[test]

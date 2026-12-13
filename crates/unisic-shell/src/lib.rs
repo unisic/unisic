@@ -207,6 +207,10 @@ impl Action {
 #[derive(Debug)]
 pub enum Event {
     Action(Action),
+    /// A second launch's action, with its `--screen`, `--delay` and `--hotkey`.
+    Run(instance::Run),
+    /// A row of the tray menu: a start there never stops what runs, see `from_tray`.
+    Menu(Action),
     Hotkeys(hotkeys::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
@@ -222,8 +226,9 @@ fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<E
 }
 
 /// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
-/// (the registrations), "tray" (the icon) or "autostart" (a stale entry rewritten). A dev run (UNISIC_GPUI_DATA or
-/// UNISIC_GPUI_PAGE set) does not, so test runs neither reach the instance the user has
+/// (the registrations), "tray" (the icon), "autostart" (a stale entry rewritten) or
+/// "portal" (the screenshot grant). A dev run (UNISIC_GPUI_DATA or UNISIC_GPUI_PAGE set)
+/// does not, so test runs neither reach the instance the user has
 /// open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
 /// outright: on, off, or the parts to turn on ("instance,tray").
 pub fn desktop_enabled(part: &str) -> bool {
@@ -274,6 +279,10 @@ pub struct Shell {
     dialog_focus: gpui::FocusHandle,
     /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
     pub picked_monitor: Option<String>,
+    /// A `--delay` for the next capture only (setNextCaptureDelayMs); the capture takes it.
+    pub next_delay_ms: Option<u32>,
+    /// The capture a hotkey started, whose task preset the next capture takes.
+    pub next_task: Option<Action>,
     /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
     /// not removed them since.
     shortcuts_installed: bool,
@@ -285,6 +294,7 @@ pub struct Shell {
     dark: Option<bool>,
     handler: Rc<dyn Fn(Action, &mut App)>,
     supported: &'static [Action],
+    from_tray: bool,
 }
 
 impl Global for Shell {}
@@ -400,6 +410,8 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         step,
         dialog_focus: cx.focus_handle(),
         picked_monitor: None,
+        next_delay_ms: None,
+        next_task: None,
         shortcuts_installed,
         manual_open: false,
         toast: None,
@@ -407,6 +419,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         dark: None,
         handler: Rc::new(handler),
         supported,
+        from_tray: false,
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
@@ -423,6 +436,17 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Action(action)
                     if !matches!(action, Action::Quit | Action::StopRecording) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
+                // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
+                Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                Event::Run(run) => launch(run, cx),
+                Event::Menu(action) => {
+                    let handler = cx.global::<Shell>().handler.clone();
+                    cx.defer(move |cx| {
+                        cx.global_mut::<Shell>().from_tray = true;
+                        handler(action, cx);
+                        cx.global_mut::<Shell>().from_tray = false;
+                    });
+                }
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);
                     cx.refresh_windows();
@@ -449,6 +473,22 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// A launch's action, this process's own or a second launch's.
+pub fn launch(run: instance::Run, cx: &mut App) {
+    let shell = cx.global_mut::<Shell>();
+    shell.next_delay_ms = run.delay_ms;
+    shell.next_task = run.hotkey.then_some(run.action);
+    if run.screen.is_some() {
+        shell.picked_monitor = run.screen;
+    }
+    dispatch(run.action, cx);
+}
+
+/// The action being handled came from the tray menu (AppContext's m_trayTrigger).
+pub fn from_tray(cx: &App) -> bool {
+    cx.try_global::<Shell>().is_some_and(|s| s.from_tray)
 }
 
 /// Whether the handler given to `run` can do `action`.
@@ -541,6 +581,7 @@ pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }
+    show_tray_icon(cx);
 }
 
 /// Bindings by action, for callers that only show them.

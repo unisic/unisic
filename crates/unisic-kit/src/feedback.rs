@@ -115,3 +115,8 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
 
 /// UHoverTip's delay.
 pub const TIP_DELAY: Duration = Duration::from_millis(320);
+
+/// The words of the toast that is up, if any.
+pub fn toast_text(cx: &App) -> Option<SharedString> {
+    cx.try_global::<Toast>().map(|t| t.text.clone()).filter(|t| !t.is_empty())
+}

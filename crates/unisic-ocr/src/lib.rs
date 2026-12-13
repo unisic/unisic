@@ -1,15 +1,18 @@
 //! Text recognition for Unisic: PaddleOCR (PP-OCRv6 tiny) on an ONNX Runtime loaded at run time,
-//! a barcode pass in front of it, and the sensitive-text finder Auto-redact uses.
+//! Tesseract as the other engine, a barcode pass in front of both, and the sensitive-text finder
+//! Auto-redact uses.
 //!
 //! Everything here blocks; call it from a background thread.
 
+pub mod background;
 pub mod paddle;
 pub mod sensitive;
+pub mod tesseract;
 
 use image::RgbaImage;
 use ort::environment::Environment;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
 /// One recognized glyph (single symbol or letter), in reading order. `line` groups glyphs into
 /// text lines and `space_before` marks a word boundary, so a copied range keeps its spacing.
@@ -46,53 +49,126 @@ fn model(file: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
 
-// ORT_DYLIB_PATH names the one library to use. Otherwise the soname upstream, Fedora, Arch and the
-// Flatpak install, then the unversioned name.
+// ORT_DYLIB_PATH names the one library to use. Otherwise, on Linux, the copy the background
+// removal download unpacked and the one an AppImage or tarball carries in <bin>/../lib, both
+// named outright so an older system runtime cannot shadow them; then the soname upstream, Fedora,
+// Arch and the Flatpak install, the unversioned name, and Debian's libonnxruntime.so.1.<minor>.
 fn runtime_candidates() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|p| !p.is_empty()) {
         return vec![path.into()];
     }
-    let names: &[&str] = if cfg!(windows) {
-        &["onnxruntime.dll"]
-    } else if cfg!(target_os = "macos") {
-        &["libonnxruntime.1.dylib", "libonnxruntime.dylib"]
-    } else {
-        &["libonnxruntime.so.1", "libonnxruntime.so"]
-    };
-    names.iter().map(PathBuf::from).collect()
+    if cfg!(windows) {
+        return vec!["onnxruntime.dll".into()];
+    }
+    if cfg!(target_os = "macos") {
+        return vec!["libonnxruntime.1.dylib".into(), "libonnxruntime.dylib".into()];
+    }
+    let mut paths: Vec<PathBuf> = background::downloaded_runtime().into_iter().collect();
+    if let Some(bin) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+        paths.push(bin.join("../lib").join(background::RUNTIME_FILE));
+    }
+    paths.extend(["libonnxruntime.so.1", "libonnxruntime.so"].map(PathBuf::from));
+    let debian = PathBuf::from(format!("/usr/lib/{}-linux-gnu", std::env::consts::ARCH));
+    let mut versioned: Vec<PathBuf> = std::fs::read_dir(debian)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libonnxruntime.so.1.")))
+        .collect();
+    versioned.sort_by(|a, b| b.cmp(a));
+    paths.extend(versioned);
+    paths
 }
 
-// dlopen()s ONNX Runtime once per process. ort refuses a library older than the API it was built
-// for (1.20) with an error, so nothing is called on a runtime that cannot answer.
-fn runtime() -> Result<&'static Environment, String> {
-    static RUNTIME: OnceLock<Result<Environment, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            let mut why = String::new();
-            for path in runtime_candidates() {
-                match ort::init_from(&path) {
-                    Ok(builder) => {
-                        return builder
-                            .with_name("unisic")
-                            .with_telemetry(false)
-                            .build()
-                            .map_err(|e| format!("ONNX Runtime is not loaded ({e})"));
-                    }
-                    Err(ort::LoadDynamicError::BadVersion { version_str, .. }) => {
-                        why = format!("ONNX Runtime {version_str} is too old, 1.{} or newer is needed", ort::MINOR_VERSION);
-                    }
-                    Err(e) if why.is_empty() => why = e.to_string(),
-                    Err(_) => {}
+/// The ONNX Runtime this process loaded, for good: ORT does not survive being unloaded.
+struct Loaded {
+    env: Environment,
+    version: String,
+}
+
+struct Probe {
+    loaded: Option<&'static Loaded>,
+    /// Why nothing loaded: the first library's error, or the newest one too old for OCR.
+    why: String,
+}
+
+// The version of the library at `path`, read the way ort reads it, before ort is given it.
+fn version_of(path: &Path) -> Result<(libloading::Library, String), String> {
+    // SAFETY: loading runs the library's initializers; ONNX Runtime's are safe to run and undo.
+    // dlerror's text, which names the file, is the error's source.
+    let lib = unsafe { libloading::Library::new(path) }.map_err(|e| std::error::Error::source(&e).map_or_else(|| e.to_string(), ToString::to_string))?;
+    // SAFETY: OrtGetApiBase has this signature in every release, and GetVersionString returns a
+    // static NUL-terminated string.
+    let version = unsafe {
+        let get = lib.get::<unsafe extern "system" fn() -> *const ort::sys::OrtApiBase>(b"OrtGetApiBase").map_err(|e| e.to_string())?;
+        let base = get();
+        if base.is_null() {
+            return Err(format!("{} has no ONNX Runtime API", path.display()));
+        }
+        std::ffi::CStr::from_ptr(((*base).GetVersionString)()).to_string_lossy().into_owned()
+    };
+    Ok((lib, version))
+}
+
+/// "1.26.0" as (1, 26); anything unreadable as (0, 0).
+fn minor(version: &str) -> (u32, u32) {
+    let mut parts = version.split('.').map(|p| p.parse().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
+// The first runtime new enough for background removal, else the first new enough for OCR, which
+// ort refuses below the API it was built for (1.20). Nothing is called on one that cannot answer.
+fn probe() -> Probe {
+    let mut why = String::new();
+    let mut ocr_only = None;
+    let mut chosen = None;
+    for path in runtime_candidates() {
+        match version_of(&path) {
+            Ok((lib, version)) if minor(&version) >= background::MIN_RUNTIME => {
+                chosen = Some((path, lib, version));
+                break;
+            }
+            Ok((lib, version)) if minor(&version) >= (1, ort::MINOR_VERSION) => {
+                if ocr_only.is_none() {
+                    ocr_only = Some((path, lib, version));
                 }
             }
-            Err(format!("ONNX Runtime is not loaded ({why})"))
-        })
-        .as_ref()
-        .map_err(String::clone)
+            Ok((_, version)) => why = format!("ONNX Runtime {version} is too old, 1.{} or newer is needed", ort::MINOR_VERSION),
+            Err(e) if why.is_empty() => why = e,
+            Err(_) => {}
+        }
+    }
+    // The handle is held until ort has its own, so the library is not unloaded in between.
+    let Some((path, _lib, version)) = chosen.or(ocr_only) else {
+        return Probe { loaded: None, why };
+    };
+    let env = ort::init_from(&path).map_err(|e| e.to_string()).and_then(|b| b.with_name("unisic").with_telemetry(false).build().map_err(|e| e.to_string()));
+    match env {
+        Ok(env) => Probe { loaded: Some(Box::leak(Box::new(Loaded { env, version }))), why: String::new() },
+        Err(why) => Probe { loaded: None, why },
+    }
+}
+
+static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+
+// dlopen()s ONNX Runtime on first use. A probe that found nothing stands until `reprobe`.
+fn runtime() -> Result<&'static Loaded, String> {
+    let mut probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    let probe = probe.get_or_insert_with(self::probe);
+    probe.loaded.ok_or_else(|| format!("ONNX Runtime is not loaded ({})", probe.why))
+}
+
+/// Looks again on the next use when nothing loaded yet; a loaded runtime stays until exit.
+fn reprobe() {
+    let mut probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    if probe.as_ref().is_some_and(|p| p.loaded.is_none()) {
+        *probe = None;
+    }
 }
 
 fn setup() -> Result<(&'static Environment, PathBuf, PathBuf), String> {
-    let env = runtime()?;
+    let env = &runtime()?.env;
     let find = |file: &str| model(file).ok_or_else(|| format!("ONNX Runtime or the model is missing ({file} not found)"));
     Ok((env, find(DET_MODEL)?, find(REC_MODEL)?))
 }
@@ -103,21 +179,65 @@ pub fn paddle_usable() -> Result<(), String> {
     setup().map(|_| ())
 }
 
-// The original falls back to Tesseract when PaddleOCR fails. Tesseract would be a system link
-// dependency, so it is not in this port and the PaddleOCR failure is the error.
-fn run_paddle(image: &RgbaImage) -> Result<(String, Vec<OcrWord>), String> {
-    // Four threads: the original measured 107 ms a screenshot against 144 ms with every core and
-    // 197 ms with one.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
-    setup().and_then(|(env, det, rec)| paddle::recognize(env, &det, &rec, image, threads)).map_err(|why| {
-        // Without this the failure would read as "No text found" and nobody would report it.
-        format!("Text recognition failed (PaddleOCR: {why}). Please report this - Settings › General › Activity log has the details.")
-    })
+/// The engine a stored `ocrEngine` id runs (OcrEngines::resolve and effective): an id this build
+/// cannot run means Tesseract, and so does "paddle" while ONNX Runtime or its model is missing.
+/// The stored id stays, so PaddleOCR comes back once it can run.
+pub fn effective_engine(id: &str) -> &'static str {
+    // shortcut: Windows OCR is not ported, so its id runs PaddleOCR; give it its own engine with the Windows port.
+    let paddle = id == "paddle" || (cfg!(windows) && id == "windows");
+    if paddle && paddle_usable().is_ok() { "paddle" } else { "tesseract" }
+}
+
+/// What a recognition runs with: the settings `ocrEngine`, `ocrAutoLanguage` and `ocrLanguages`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub engine: String,
+    pub auto_language: bool,
+    pub languages: String,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { engine: "paddle".into(), auto_language: true, languages: "eng".into() }
+    }
+}
+
+impl Options {
+    // AppContext::effectiveOcrLanguages: automatic means every installed pack, the typed spec when
+    // none is found (libtesseract may still know a tessdata dir of its own).
+    fn tesseract_languages(&self) -> String {
+        let found = if self.auto_language { tesseract::detected_languages() } else { String::new() };
+        if found.is_empty() { self.languages.clone() } else { found }
+    }
+}
+
+// Without this the failure would read as "No text found" and nobody would report it.
+pub(crate) fn engine_failed(engine: &str, why: &str) -> String {
+    format!("Text recognition failed ({engine}: {why}). Please report this - Settings › General › Activity log has the details.")
+}
+
+// PaddleOCR when it is the engine, then Tesseract with PaddleOCR's failure standing in for an
+// empty or failed read, as the original falls back.
+fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec<OcrWord>), String> {
+    let mut failed = None;
+    if effective_engine(&options.engine) == "paddle" {
+        // Four threads: the original measured 107 ms a screenshot against 144 ms with every core
+        // and 197 ms with one.
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+        match setup().and_then(|(env, det, rec)| paddle::recognize(env, &det, &rec, image, threads)) {
+            Ok(read) => return Ok(read),
+            Err(why) => {
+                eprintln!("unisic-gpui: OCR: PaddleOCR cannot run ({why}), using Tesseract");
+                failed = Some(engine_failed("PaddleOCR", &why));
+            }
+        }
+    }
+    tesseract::read(image, &options.tesseract_languages(), options.auto_language, boxes, failed)
 }
 
 /// The text in `image`. A barcode in it wins: its payload is the result and nothing is recognized.
 /// `Ok("")` means nothing was found; `Err` is a message for the user.
-pub fn recognize(image: &RgbaImage) -> Result<String, String> {
+pub fn recognize(image: &RgbaImage, options: &Options) -> Result<String, String> {
     if image.width() == 0 || image.height() == 0 {
         return Err("No image to recognize".into());
     }
@@ -126,15 +246,15 @@ pub fn recognize(image: &RgbaImage) -> Result<String, String> {
     if let Some(payload) = read_barcode(image) {
         return Ok(payload);
     }
-    run_paddle(image).map(|(text, _)| text)
+    run(image, options, false).map(|(text, _)| text)
 }
 
 /// The glyphs in `image`, in reading order. No barcode pass: a payload has no glyph geometry.
-pub fn recognize_boxes(image: &RgbaImage) -> Result<Vec<OcrWord>, String> {
+pub fn recognize_boxes(image: &RgbaImage, options: &Options) -> Result<Vec<OcrWord>, String> {
     if image.width() == 0 || image.height() == 0 {
         return Err("No image to recognize".into());
     }
-    run_paddle(image).map(|(_, glyphs)| glyphs)
+    run(image, options, true).map(|(_, glyphs)| glyphs)
 }
 
 /// The payload of the first barcode found in `image` (QR, Data Matrix, Aztec, PDF417, EAN/UPC,
@@ -181,7 +301,7 @@ mod tests {
         let img = qr("  https://unisic.example/s/Ab3?x=1 ");
         assert_eq!(read_barcode(&img).as_deref(), Some("https://unisic.example/s/Ab3?x=1"));
         // The text path returns the payload before any model runs, runtime or not.
-        assert_eq!(recognize(&img).as_deref(), Ok("https://unisic.example/s/Ab3?x=1"));
+        assert_eq!(recognize(&img, &Options::default()).as_deref(), Ok("https://unisic.example/s/Ab3?x=1"));
     }
 
     #[test]
@@ -192,8 +312,8 @@ mod tests {
 
     #[test]
     fn empty_image_is_an_error() {
-        assert_eq!(recognize(&RgbaImage::new(0, 0)), Err("No image to recognize".into()));
-        assert_eq!(recognize_boxes(&RgbaImage::new(0, 5)), Err("No image to recognize".into()));
+        assert_eq!(recognize(&RgbaImage::new(0, 0), &Options::default()), Err("No image to recognize".into()));
+        assert_eq!(recognize_boxes(&RgbaImage::new(0, 5), &Options::default()), Err("No image to recognize".into()));
     }
 
     // A debug build finds the crate's own copy of the models (the original's

@@ -6,9 +6,10 @@ use super::{
     window::{Editor, SessionCommand},
 };
 use gpui::{
-    Bounds, Context, CursorStyle, DispatchPhase, Div, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, Role,
-    ScrollDelta, ScrollEvent, Window, canvas, div, fill, outline, point, prelude::*, px, size,
+    Bounds, Context, CursorStyle, DispatchPhase, Div, ElementInputHandler, EntityInputHandler, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PinchEvent, Pixels, Point, Role, ScrollDelta, ScrollEvent, UTF16Selection, Window, canvas, div, fill, outline, point, prelude::*, px, size,
 };
+use std::ops::Range;
 use unisic_kit::{kit::drop_shadow, theme::*};
 use unisic_tools::{Tool, draw};
 
@@ -71,11 +72,11 @@ impl Editor {
             (self.crop, self.crop_drag) = (Some((p, p)), true);
             return;
         }
-        if e.click_count == 2 && self.drawing.double_click(&mut self.marks, bounds, p) {
+        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+        if self.drawing.edit_press(p, e.modifiers.shift, e.click_count) || (e.click_count == 2 && self.drawing.double_click(&mut self.marks, bounds, p)) {
             return;
         }
         let base = self.marks.base().clone();
-        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
         self.drawing.press(&mut self.marks, bounds, p, draw::mods(&e.modifiers), |p| {
             let (x, y) = (p[0].floor(), p[1].floor());
             (x >= 0. && y >= 0.).then(|| base.get_pixel_checked(x as u32, y as u32).map(|p| p.0)).flatten()
@@ -179,6 +180,11 @@ impl Editor {
         let ocr = self.session.ocr_mode.then(|| (self.session.ocr.segments().iter().map(|s| s.band).collect::<Vec<_>>(), self.ocr_hover, self.session.ocr.selection_bars()));
         let vignette = floating.then(|| self.vignette.clone());
         let this = cx.entity();
+        // An input method's words and a dead key's preedit reach the text being typed.
+        let typing = (self.drawing.typing().is_some() && !self.drawing.dragging()).then(|| self.focus.clone());
+        // What is selected in those words, and where the pointer turns to an I-beam over them.
+        let picked = self.drawing.edit_selection().map(|(r, _)| self.drawing.edit_boxes(r)).unwrap_or_default();
+        let words = self.drawing.typing().map(|(item, ..)| item.bounds());
         let (iw, ih) = ops::size(&self.marks);
         let f = self.frame.stage;
         div()
@@ -238,15 +244,28 @@ impl Editor {
             })
             .child(
                 canvas(
-                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                    move |bounds, hitbox, window, _| {
+                    move |bounds, window, _| {
+                        let to = |x: f32, y: f32| bounds.origin + point(px(placed.origin.0 + x * placed.scale), px(placed.origin.1 + y * placed.scale));
+                        let words = words.map(|[l, t, r, b]| window.insert_hitbox(Bounds::from_corners(to(l, t), to(r, b)), HitboxBehavior::Normal));
+                        (window.insert_hitbox(bounds, HitboxBehavior::Normal), words)
+                    },
+                    move |bounds, (hitbox, words), window, cx| {
                         window.set_cursor_style(cursor, &hitbox);
+                        if let Some(words) = &words {
+                            window.set_cursor_style(CursorStyle::IBeam, words);
+                        }
+                        if let Some(focus) = &typing {
+                            window.handle_input(focus, ElementInputHandler::new(bounds, this.clone()), cx);
+                        }
                         let o = bounds.origin;
                         let to = |p: ops::P| point(px(placed.origin.0 + p[0] * placed.scale), px(placed.origin.1 + p[1] * placed.scale)) + o;
                         let (iw, ih) = (iw as f32, ih as f32);
                         let at = Bounds::from_corners(to([0., 0.]), to([iw, ih]));
                         window.paint_quad(outline(at.dilate(px(1.)), if floating { ACCENT_14 } else { ACCENT_12 }, gpui::BorderStyle::Solid));
                         let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                        for [l, t, r, b] in &picked {
+                            window.paint_quad(fill(Bounds::from_corners(to([*l, *t]), to([*r, *b])), alpha(ACCENT, 0.45)));
+                        }
                         if let Some((a, b)) = crop {
                             // What the crop drops is dimmed; a frame goes round what it keeps.
                             let (l, t, r, bt) = (a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1]));
@@ -314,10 +333,93 @@ impl Editor {
             )
     }
 
+    fn typed_text(&self) -> Option<&str> {
+        self.drawing.typing().and_then(|(item, ..)| match &item.shape {
+            unisic_annotate::Shape::Text { text, .. } | unisic_annotate::Shape::Callout { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
     /// The zoom, and whether out, in, Fit and 1:1 apply: (zoom, can out, can in, fitted, actual).
     pub(super) fn zoom_state(&self) -> (f32, bool, bool, bool, bool) {
         let stage = self.stage();
         let zoom = stage.scale_of(&self.view);
         (zoom, zoom > stage.min_zoom() + 0.001, zoom < stage.max_zoom() - 0.001, self.view.zoom == 0., self.view.zoom > 0. && (self.view.zoom - 1.).abs() < 0.001)
+    }
+}
+
+/// The text being typed, for the platform's input method. Keys still type through
+/// `Editor::key`; this takes the preedit and what an input method commits.
+impl EntityInputHandler for Editor {
+    fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+        let text = self.typed_text()?;
+        let r = from_utf16(text, range.start)..from_utf16(text, range.end);
+        adjusted.replace(to_utf16(text, r.start)..to_utf16(text, r.end));
+        Some(text[r].to_owned())
+    }
+
+    fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
+        let (text, caret) = (self.typed_text()?, self.drawing.typing()?.1);
+        let r = self.drawing.edit_selection().map_or(caret..caret, |(r, _)| r);
+        Some(UTF16Selection { range: to_utf16(text, r.start)..to_utf16(text, r.end), reversed: r.start == caret && r.end != caret })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        let (text, marked) = (self.typed_text()?, self.drawing.typing()?.2?);
+        Some(to_utf16(text, marked.start)..to_utf16(text, marked.end))
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.drawing.edit_unmark();
+        cx.notify();
+    }
+
+    fn replace_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+        self.drawing.edit_type(text);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+        self.drawing.edit_mark(text);
+        cx.notify();
+    }
+
+    /// Where those words are drawn, so the input method's candidates go under them.
+    fn bounds_for_range(&mut self, range: Range<usize>, element: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let text = self.typed_text()?;
+        let [l, t, r, b] = *self.drawing.edit_boxes(from_utf16(text, range.start)..from_utf16(text, range.end)).first()?;
+        let placed = self.stage().place(&self.view);
+        let to = |x: f32, y: f32| element.origin + point(px(placed.origin.0 + x * placed.scale), px(placed.origin.1 + y * placed.scale));
+        Some(Bounds::from_corners(to(l, t), to(r, b)))
+    }
+
+    fn character_index_for_point(&mut self, p: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        let at = self.drawing.edit_index_at(self.at(p))?;
+        Some(to_utf16(self.typed_text()?, at))
+    }
+}
+
+fn to_utf16(s: &str, at: usize) -> usize {
+    s[..at.min(s.len())].encode_utf16().count()
+}
+
+fn from_utf16(s: &str, at: usize) -> usize {
+    let mut n = 0;
+    for (i, c) in s.char_indices() {
+        if n >= at {
+            return i;
+        }
+        n += c.len_utf16();
+    }
+    s.len()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn utf16_offsets_land_on_whole_characters() {
+        let s = "a\u{e9}\u{1F600}b";
+        assert_eq!([0, 1, 2, 4, 5].map(|i| super::from_utf16(s, i)), [0, 1, 3, 7, 8]);
+        assert_eq!([0, 1, 3, 7, 8].map(|i| super::to_utf16(s, i)), [0, 1, 2, 4, 5]);
     }
 }

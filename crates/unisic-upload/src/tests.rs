@@ -120,6 +120,11 @@ fn urls_and_tokens() {
     assert_eq!(extract_url("$json:files[1].url$", answer), "u1");
     assert_eq!(extract_url("$json:n$", answer), "7");
     assert_eq!(extract_url(r#"$regex:"link":"([^"]+)"$"#, answer), "https://host/x.png");
+    // PCRE as in QRegularExpression: look-around, back-references, group 1 only once a group took part.
+    assert_eq!(extract_url(r#"$regex:(?<="link":")[^"]+$"#, answer), "https://host/x.png");
+    assert_eq!(extract_url(r#"$regex:"url":(["'])(u1)\1$"#, answer), "\"");
+    assert_eq!(extract_url(r#"$regex:(x)?"n":(\d)$"#, answer), "");
+    assert_eq!(extract_url(r#"$regex:(?:x)?"n":\d$"#, answer), r#""n":7"#);
     assert_eq!(extract_url("$json:data.link$?d=$json:n$", answer), "https://host/x.png?d=7");
     // Nothing found is no link, never the spec itself.
     assert_eq!(extract_url("$json:nope.deeper$", answer), "");
@@ -148,12 +153,33 @@ fn a_settings_import_replaces_the_servers() {
 }
 
 #[test]
-fn settings_cli_answers_before_any_store_is_touched() {
+fn settings_cli_exports_and_imports_the_servers_too() {
+    let dir = scratch("cli");
+    // Only this test reads the settings and the servers from the default folders.
+    unsafe {
+        std::env::set_var("UNISIC_GPUI_CONFIG", dir.join("config"));
+        std::env::set_var("UNISIC_GPUI_DATA", dir.join("data"));
+    }
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(settings_cli(&args(&["unisic", "--version"])), None);
     assert_eq!(settings_cli(&args(&["unisic", "--export-settings"])), Some(2));
-    let missing = scratch("cli").join("nope.json");
+    let missing = dir.join("nope.json");
     assert_eq!(settings_cli(&args(&["unisic", "--import-settings", missing.to_str().unwrap()])), Some(1));
+    let mut up = Uploads::open(dir.join("data"));
+    up.save_destination(dest(serde_json::json!({"name": "mine", "requestUrl": "https://m"})), "").unwrap();
+    up.set_active("mine").unwrap();
+    let out = dir.join("out.json");
+    assert_eq!(settings_cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()])), Some(0));
+    let root: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!((&root["destinations"][0]["name"], &root["settings"]["activeDestination"]), (&"mine".into(), &"mine".into()));
+    // An import replaces the servers and puts the one it names on top; a file with none keeps them.
+    let file = dir.join("in.json");
+    std::fs::write(&file, r#"{"app":"unisic","settings":{"activeDestination":"theirs"},"destinations":[{"name":"x","requestUrl":"https://x"},{"name":"theirs","requestUrl":"https://t"}]}"#).unwrap();
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
+    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
+    std::fs::write(&file, r#"{"app":"unisic","settings":{}}"#).unwrap();
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
+    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
 }
 
 // tests/UploadUrlTest.cpp: uploadChain
@@ -215,6 +241,14 @@ fn chain_and_store() {
     assert_eq!(again.find("odd").unwrap().extra["responseType"], "json");
     up.remove_destination("odd").unwrap();
     assert!(Uploads::open(&dir).find("odd").is_none());
+
+    // A settings import: its list replaces ours, the server it names goes on top, the
+    // built-ins come back, and the list it exports is the one it took.
+    let list = vec![serde_json::json!({ "name": "a", "requestUrl": "https://a.test" }), serde_json::json!({ "name": "b", "requestUrl": "https://b.test" })];
+    up.replace_all(list, "b").unwrap();
+    assert_eq!(up.names()[..3], ["b", "a", "catbox.moe"]);
+    assert!(up.find("second").is_none());
+    assert_eq!(Uploads::open(&dir).json(), up.json());
 
     // A damaged file is set aside, not overwritten with the built-ins.
     std::fs::write(up.file(), r#"[{"name": "mine", "user": "bob:hunter2""#).unwrap();
@@ -619,4 +653,25 @@ fn progress_survives_any_split_of_the_bar() {
         assert!(seen.iter().all(|p| [5.3, 42., 100.].contains(p)) && seen.is_sorted(), "{seen:?} in reads of {size} bytes");
         assert_eq!(seen.last(), Some(&100.), "in reads of {size} bytes");
     }
+}
+
+#[test]
+fn the_header_pill_reads_the_uploads_under_way() {
+    use std::sync::{Arc, atomic::AtomicU32};
+    let job = |p| Arc::new(AtomicU32::new(p));
+    assert_eq!(summed(&[]), None);
+    assert_eq!(summed(&[job(0)]), Some(None));
+    // Unknown ones wait; the known ones are averaged.
+    assert_eq!(summed(&[job(0), job(201), job(601)]), Some(Some(0.4)));
+}
+
+#[test]
+fn a_get_says_the_status_and_sends_the_headers() {
+    let server = serve(|seen| Some(if seen.path == "/gone" { (404, "nope".into()) } else { (200, "0123456789".into()) }));
+    assert_eq!(get(&format!("{}/x", server.url), &["Authorization: Bearer k"], 100).unwrap(), (200, b"0123456789".to_vec()));
+    assert_eq!(server.seen.lock().unwrap()[0].headers["authorization"], "Bearer k");
+    assert_eq!(get(&format!("{}/gone", server.url), &[], 100).unwrap(), (404, b"nope".to_vec()));
+    // A body over the limit is not taken, as GameArt aborts at 8 MB.
+    assert!(get(&format!("{}/x", server.url), &[], 4).is_err());
+    assert!(get("https://example.invalid/", &[], 100).unwrap_err().starts_with("Refused"));
 }

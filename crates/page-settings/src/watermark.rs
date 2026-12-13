@@ -255,6 +255,24 @@ pub fn stamp(out: &mut Pixmap, mark: &Mark) {
     }
 }
 
+/// AppContext::stampWatermark on a capture, whose alpha is straight: the stamps are painted
+/// on a layer of their own and laid over it, so a pixel they miss keeps its exact value.
+pub fn stamp_image(image: &mut image::RgbaImage, mark: &Mark) {
+    let Some(mut layer) = Pixmap::new(image.width(), image.height()) else { return };
+    stamp(&mut layer, mark);
+    for (p, s) in image.pixels_mut().zip(layer.data().chunks_exact(4)) {
+        if s[3] == 0 {
+            continue;
+        }
+        let keep = p.0[3] as f32 / 255. * (1. - s[3] as f32 / 255.);
+        let alpha = s[3] as f32 / 255. + keep;
+        for i in 0..3 {
+            p.0[i] = ((s[i] as f32 + p.0[i] as f32 * keep) / alpha).round().min(255.) as u8;
+        }
+        p.0[3] = (alpha * 255.).round() as u8;
+    }
+}
+
 /// The image at `path` (PNG, SVG, JPEG, WebP), at most 1024 px a side and never scaled up.
 /// shortcut: no EXIF rotation, which the original applies; add it with the capture pipeline.
 pub fn load_logo(path: &Path) -> Option<Pixmap> {
@@ -405,6 +423,26 @@ mod tests {
         let mut off = dark();
         stamp(&mut off, &Mark { opacity: 0, ..mark("single", "center") });
         assert_eq!(white(&off, 0, 0, 400, 200), 0);
+    }
+
+    #[test]
+    fn a_capture_is_stamped_and_what_the_stamp_misses_is_left_exact() {
+        let mut logo = Pixmap::new(10, 5).unwrap();
+        logo.fill(sk::Color::WHITE);
+        let mark = Mark { text: "x", logo: Some(&logo), opacity: 100, position: "top-right", pattern: "single", scale: 100 };
+        // Opaque grey on the left half, a see-through red on the right.
+        let picture = image::RgbaImage::from_fn(400, 200, |x, _| image::Rgba(if x < 200 { [90, 90, 90, 255] } else { [200, 0, 0, 77] }));
+        let mut stamped = picture.clone();
+        stamp_image(&mut stamped, &mark);
+        // 50 x 25 at (338, 12), as on a Pixmap: white and opaque, whatever was under it.
+        assert_eq!(stamped.get_pixel(360, 20).0, [255, 255, 255, 255]);
+        for (x, y) in [(10, 10), (300, 100), (337, 20), (390, 40)] {
+            assert_eq!(stamped.get_pixel(x, y), picture.get_pixel(x, y), "({x}, {y})");
+        }
+        let mut half = picture.clone();
+        stamp_image(&mut half, &Mark { opacity: 50, ..mark });
+        let [r, g, b, a] = half.get_pixel(360, 20).0;
+        assert!(r > 200 && g > 150 && g == b && (140..=170).contains(&a), "{r} {g} {b} {a}");
     }
 
     #[test]

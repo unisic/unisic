@@ -5,8 +5,8 @@
 // Kept from the original: the five layouts, the corner and margin, the order and the
 // hiding of actions, the auto-hide that waits while the pointer is on the card, the
 // floating preview on a thumbnail click, the drag of the file out, and the upload with
-// its progress, its link and the choice of a server. Not here yet: what a recording
-// adds (badge, trim), the QR code and OCR.
+// its progress, its link and the choice of a server, the QR code and OCR, and for a
+// recording its kind badge, Copy file and Trim.
 
 use crate::{
     after::{self, Capture},
@@ -99,8 +99,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let thumb = Arc::new(RenderImage::new([Frame::new(small)]));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
-    // "Upload to the server" has sent the saved file already: the card follows that one.
-    let sent = capture.file.clone().filter(|f| upload::status(f, cx).is_some());
+    // "Upload to the server" has sent the capture already: the card follows that one.
+    let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
     let can_pick = upload::servers().len() > 1;
     let native = (capture.clone(), history.clone(), options.clone());
     let build = move |window: &mut Window, cx: &mut App| {
@@ -247,7 +247,7 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
 pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
     let toast = |text: &str, error: bool, cx: &mut App| unisic_kit::feedback::show_toast(cx, text, error);
     let image = dev_image();
-    let capture = Capture { image: image.clone(), file: None, entry: None };
+    let capture = Capture { image: image.clone(), file: None, entry: None, name: String::new() };
     let mut options = crate::options(cx);
     let notifications = unisic_kit::settings::flag(cx, "showNotifications");
     match what {
@@ -317,9 +317,9 @@ fn drag_payload_check() -> String {
     let image = dev_image();
     let path = std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id()));
     let saved = image.save(&path).is_ok()
-        && Capture { image: image.clone(), file: Some(path.clone()), entry: None }.handover_file() == Some((path.clone(), true));
+        && Capture { image: image.clone(), file: Some(path.clone()), entry: None, name: String::new() }.handover_file() == Some((path.clone(), true));
     let _ = std::fs::remove_file(&path);
-    let unsaved = Capture { image, file: None, entry: None }.handover_file();
+    let unsaved = Capture { image, file: None, entry: None, name: String::new() }.handover_file();
     let unsaved_ok = unsaved.as_ref().is_some_and(|(f, own)| !own && f.exists());
     if let Some((f, _)) = unsaved {
         let _ = std::fs::remove_file(f);
@@ -394,24 +394,22 @@ impl Card {
         }
     }
 
-    /// actionAvailable, for a still: whether the action can run for this capture now.
+    /// "image", or "video" and "gif" for a recording.
+    fn kind(&self) -> &str {
+        self.capture.entry.as_ref().map_or("image", |e| e.kind.as_str())
+    }
+
     fn available(&self, id: &str, cx: &App) -> bool {
-        match id {
-            "edit" | "copy" => true,
-            "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
-            "link" => self.url(cx).is_some(),
-            // Show in folder saves an unsaved image first.
-            "folder" => true,
-            "delete" => self.capture.file.is_some(),
-            // qr waits for the QR window, ocr for the OCR port, trim for recordings.
-            _ => false,
-        }
+        let uploading = matches!(self.upload_status(cx), Some(Status::Uploading(_)));
+        // forgetFile: a file the upload sent to the trash is gone from the card.
+        let file = self.capture.file.as_ref().is_some_and(|f| f.exists());
+        offered(id, self.kind(), file, self.url(cx).is_some(), uploading)
     }
 
     /// The Upload button, or a server of its menu: `server` None is the active one.
     fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
-        self.sent = self.capture.handover_file().map(|(file, _)| file);
+        self.sent = Some(self.capture.key());
         after::upload(&self.capture, server, cx);
         cx.notify();
     }
@@ -424,6 +422,11 @@ impl Card {
             "edit" => {
                 after::open_in_editor(&self.capture, cx);
                 self.close(window, cx);
+            }
+            "copy" if self.kind() != "image" => {
+                crate::files::copy_file(self.capture.file.clone().unwrap_or_default(), cx);
+                self.copied = 9;
+                cx.notify();
             }
             "copy" => {
                 let image = self.capture.image.clone();
@@ -452,6 +455,12 @@ impl Card {
                 cx.notify();
             }
             "upload" => self.upload(None, cx),
+            "qr" => {
+                if let Some(url) = self.url(cx) {
+                    crate::preview::show_qr(&url, cx);
+                }
+            }
+            "ocr" => after::read_text(self.capture.image.clone(), cx),
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);
@@ -459,6 +468,12 @@ impl Card {
                     self.linked = 9;
                     cx.notify();
                 }
+            }
+            "trim" => {
+                if let (Some(trim), Some(file)) = (after::TRIM_FILE, &self.capture.file) {
+                    trim(file, cx);
+                }
+                self.close(window, cx);
             }
             "delete" => {
                 if self.capture.delete(&self.history, cx) {
@@ -482,7 +497,7 @@ impl Card {
         div().flex().flex_none().gap(px(gap)).children(self.action_ids(cx).into_iter().map(|id| {
             let (glyph, name) = match id {
                 "edit" => ("edit", "Edit"),
-                "copy" => (if self.copied > 0 { "checkmark" } else { "edit-copy" }, "Copy image"),
+                "copy" => (if self.copied > 0 { "checkmark" } else { "edit-copy" }, if self.kind() == "image" { "Copy image" } else { "Copy file" }),
                 "link" => (if self.linked > 0 { "checkmark" } else { "globe" }, "Copy link"),
                 "qr" => ("view-preview", "Show QR code"),
                 "folder" => ("folder-open", "Show in folder"),
@@ -522,6 +537,25 @@ impl Render for Ghost {
 }
 
 const ACTIONS: [&str; 9] = ["edit", "copy", "link", "qr", "folder", "upload", "ocr", "trim", "delete"];
+
+/// actionAvailable: whether `id` can run now for a capture of `kind` ("image", "video",
+/// "gif"). A recording's poster is not the recording: without its file there is nothing.
+fn offered(id: &str, kind: &str, file: bool, url: bool, uploading: bool) -> bool {
+    let image = kind == "image";
+    match id {
+        "edit" => image,
+        "copy" => image || file,
+        "upload" => !url && !uploading && (image || file),
+        "link" => url,
+        "trim" => file && matches!(kind, "video" | "gif"),
+        // Show in folder saves an unsaved image first.
+        "folder" => image || file,
+        "delete" => file,
+        "qr" => url,
+        "ocr" => image,
+        _ => false,
+    }
+}
 
 /// normalizedActionOrder: the ids `csv` names, once each, then the rest in their own order.
 fn ordered(csv: &str) -> Vec<&'static str> {
@@ -567,6 +601,8 @@ impl Render for Card {
                 .child(elide_middle(window, &line, width, FONT_S, FontWeight::NORMAL, None))
         };
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
+        // A recording has no floating preview: its thumbnail only drags the file out.
+        let still = self.kind() == "image";
         let picture = |radius: f32| img(self.thumb.clone()).size_full().rounded(px(radius)).object_fit(ObjectFit::Cover);
         // DragThumb: a click opens the floating preview, a drag past the card's edge
         // hands the file to another app.
@@ -577,10 +613,14 @@ impl Render for Card {
                 .id("thumb")
                 .absolute()
                 .inset_0()
-                .cursor_pointer()
+                .when(still || self.capture.file.is_some(), |d| d.cursor_pointer())
                 .role(gpui::Role::Button)
                 .aria_label("Capture thumbnail")
-                .aria_description("Opens the floating preview. Drag it to another app to hand over the file.")
+                .aria_description(if still {
+                    "Opens the floating preview. Drag it to another app to hand over the file."
+                } else {
+                    "Drag it to another app to hand over the file."
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -588,14 +628,21 @@ impl Render for Card {
                         cx.notify();
                     }),
                 )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if !still {
+                        return;
+                    }
                     if let Some((file, own)) = this.file_for_handover() {
                         crate::preview::open_with(&file, own, cx);
                     }
                 }))
                 .on_drag((), move |_: &(), _, _, cx| cx.new(|_| Ghost(ghost.clone())))
                 .external_drag_payload(move |_: &(), _, cx| {
-                    let (file, _) = card.read(cx).file_for_handover()?;
+                    let card = card.read(cx);
+                    if card.kind() != "image" && card.capture.file.is_none() {
+                        return None;
+                    }
+                    let (file, _) = card.file_for_handover()?;
                     Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new([(file, false)])))
                 })
         };
@@ -609,11 +656,13 @@ impl Render for Card {
                 .overflow_hidden()
                 .child(picture(radius))
                 // Always there, not only under the pointer: the thumbnail is a control.
-                .child(
-                    div().absolute().inset_0().rounded(px(radius)).bg(alpha(MEDIA_BASE, 0.32)).flex().items_center().justify_center().child(
-                        icon("fullscreen", 22f32.min((if width < 40. { 36f32 } else { 100. } * 0.4).round())).text_color(rgb(MEDIA_TEXT)),
-                    ),
-                )
+                .when(still, |d| {
+                    d.child(
+                        div().absolute().inset_0().rounded(px(radius)).bg(alpha(MEDIA_BASE, 0.32)).flex().items_center().justify_center().child(
+                            icon("fullscreen", 22f32.min((if width < 40. { 36f32 } else { 100. } * 0.4).round())).text_color(rgb(MEDIA_TEXT)),
+                        ),
+                    )
+                })
                 .child(drag_thumb(cx))
         };
         let close = |size: f32, icon_size: f32, cx: &mut Context<Self>| {
@@ -659,10 +708,13 @@ impl Render for Card {
                         .h_full()
                         .flex()
                         .items_center()
-                        .cursor_pointer()
+                        .when(still, |d| d.cursor_pointer())
                         .role(gpui::Role::Button)
                         .aria_label("Open the floating preview")
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if !still {
+                                return;
+                            }
                             if let Some((file, own)) = this.file_for_handover() {
                                 crate::preview::open_with(&file, own, cx);
                             }
@@ -708,7 +760,24 @@ impl Render for Card {
                 ),
             _ => {
                 let text_w = w - 20. - 132.;
-                div().absolute().inset(px(9.)).flex().gap(px(10.)).child(thumb(122., RADIUS_M, cx).h_full()).child(
+                // The kind on a recording's thumbnail: VIDEO or GIF.
+                let badge = (!still).then(|| {
+                    div()
+                        .absolute()
+                        .top(px(5.))
+                        .right(px(5.))
+                        .h(px(18.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(9.))
+                        .bg(rgb(ACCENT))
+                        .text_size(px(9.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(TEXT_ON_ACCENT))
+                        .child(self.kind().to_uppercase())
+                });
+                div().absolute().inset(px(9.)).flex().gap(px(10.)).child(thumb(122., RADIUS_M, cx).h_full().children(badge)).child(
                     div()
                         .w(px(text_w))
                         .flex()
@@ -866,5 +935,16 @@ mod tests {
         assert_eq!(origin("bottom-right", 8., screen, window), point(px(1512.), px(872.)));
         assert_eq!(origin("top-center", 8., screen, window), point(px(760.), px(8.)));
         assert_eq!(origin("bottom-center", 0., screen, window), point(px(760.), px(880.)));
+    }
+
+    #[test]
+    fn a_recording_offers_its_file_and_trim_and_never_the_editor() {
+        let shown = |kind, file, url, uploading| ACTIONS.into_iter().filter(|id| offered(id, kind, file, url, uploading)).collect::<Vec<_>>();
+        assert_eq!(shown("video", true, false, false), ["copy", "folder", "upload", "trim", "delete"]);
+        assert_eq!(shown("gif", true, true, false), ["copy", "link", "qr", "folder", "trim", "delete"]);
+        // Moved to the trash after its upload: only the link is left.
+        assert_eq!(shown("video", false, true, false), ["link", "qr"]);
+        assert_eq!(shown("image", false, false, false), ["edit", "copy", "folder", "upload", "ocr"]);
+        assert_eq!(shown("image", true, false, true), ["edit", "copy", "folder", "ocr", "delete"]);
     }
 }

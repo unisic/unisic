@@ -152,6 +152,11 @@ pub struct HistoryPage {
 }
 
 impl HistoryPage {
+    /// A confirmation is up, so the window's drop and Ctrl+V stand down (HistoryPage.qml's modalOpen).
+    pub fn modal_open(&self) -> bool {
+        self.confirm.is_some()
+    }
+
     pub fn new(history: Entity<Vec<Capture>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |this, history, cx| {
             // An entry deleted elsewhere (the capture card) is no longer selected.
@@ -485,7 +490,7 @@ impl HistoryPage {
                             show_toast(cx, format!("Saved {}", files::file_name(&entry.file)), false);
                             history.update(cx, |list, cx| {
                                 list.insert(0, entry);
-                                list.truncate(unisic_history::LIMIT);
+                                unisic_history::cap(list);
                                 cx.notify();
                             });
                         }

@@ -459,7 +459,7 @@ mod linux {
                     if component == COMPONENT
                         && let Some(action) = Action::from_id(&action)
                     {
-                        send(Event::Action(action));
+                        send(Event::Run(crate::instance::Run::hotkey(action)));
                     }
                     continue;
                 }
@@ -615,7 +615,7 @@ mod linux {
                         if let Ok((_, id, _, _)) = message.body().deserialize::<Activated>()
                             && let Some(action) = Action::from_id(&id)
                         {
-                            send(Event::Action(action));
+                            send(Event::Run(crate::instance::Run::hotkey(action)));
                         }
                     }
                 });

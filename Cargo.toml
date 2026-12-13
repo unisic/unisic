@@ -37,7 +37,7 @@ edition.workspace = true
 
 [dependencies]
 gpui.workspace = true
-gpui_platform = { version = "0.3.0", features = ["wayland"] }
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 unisic-kit = { path = "crates/unisic-kit" }
 unisic-capture = { path = "crates/unisic-capture" }
 unisic-history = { path = "crates/unisic-history" }
@@ -52,6 +52,10 @@ page-edit = { path = "crates/page-edit" }
 page-history = { path = "crates/page-history" }
 page-servers = { path = "crates/page-servers" }
 page-settings = { path = "crates/page-settings" }
+
+[dev-dependencies]
+# Already in the tree through unisic-history: its Entry::new takes an RgbaImage.
+image = { version = "0.25.10", default-features = false }
 
 # Per-pixel loops over whole screens: unoptimized they take seconds, which a dev build
 # would show as a slow capture.

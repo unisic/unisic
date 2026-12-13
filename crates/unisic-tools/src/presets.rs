@@ -19,9 +19,8 @@ const QUICK_STICKERS: [&str; 12] = ["👉", "👆", "👇", "👈", "✅", "❌"
 /// The sticker every drawing starts with, and the first chip.
 pub const POINTER: &str = "pointer";
 
-// shortcut: kept for this run only, shared by the overlay and the editor; the original
-// saves them as editor/stylePresets and editor/recentStickers. Attach the settings store
-// to `presets`/`set_presets` and `quick_stickers`/`set_quick_stickers` when the port has one.
+// Shared by the overlay and the editor; `memory` loads them from editorStylePresets and
+// recentStickers and writes them back.
 static PRESETS: Mutex<String> = Mutex::new(String::new());
 static STICKERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -79,8 +78,13 @@ pub fn remove(index: usize) {
 
 /// The quick row: the stickers picked from the library, or the defaults.
 pub fn quick_stickers() -> Vec<String> {
-    let own = STICKERS.lock().map(|s| s.clone()).unwrap_or_default();
+    let own = own_stickers();
     if own.is_empty() { QUICK_STICKERS.map(String::from).to_vec() } else { own }
+}
+
+/// The library's picks only, empty until there is one (what recentStickers holds).
+pub fn own_stickers() -> Vec<String> {
+    STICKERS.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 pub fn set_quick_stickers(list: Vec<String>) {
@@ -229,7 +233,7 @@ mod tests {
         assert!(parse("[1,2]").is_empty());
         let eight = format!("[{}]", vec![r#"{"width":2}"#; 8].join(","));
         assert_eq!(parse(&eight).len(), MAX_PRESETS);
-        // The one test that touches the shared list.
+        let _lists = crate::shared_lists();
         set_presets("");
         for w in 1..=8 {
             let mut p = Preset::new();
@@ -246,6 +250,7 @@ mod tests {
 
     #[test]
     fn a_library_sticker_joins_the_front_of_the_twelve() {
+        let _lists = crate::shared_lists();
         assert_eq!(quick_stickers().len(), 12);
         use_sticker("🎉");
         use_sticker("🎉");

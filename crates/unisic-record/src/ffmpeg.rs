@@ -80,6 +80,13 @@ impl Child {
         Self::guard(command, program, Stdio::null(), log)
     }
 
+    /// A helper from PATH reading from a pipe: the trim preview's sound output.
+    pub fn feeder(program: &'static str, args: &[String], log: &Path) -> Result<Self, String> {
+        let mut command = Command::new(program);
+        command.args(args).stdout(Stdio::null());
+        Self::guard(command, program, Stdio::piped(), log)
+    }
+
     fn guard(mut command: Command, name: &'static str, stdin: Stdio, log: &Path) -> Result<Self, String> {
         command.stdin(stdin);
         command.stderr(fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?);

@@ -50,19 +50,32 @@ pub fn shortcut(key: &Keystroke, ocr: bool, selection: bool) -> Option<Command> 
     })
 }
 
-/// The keys of the text being typed on the picture, as the canvas wants them: here
-/// Ctrl+Enter finishes and a plain Enter breaks the line, and Tab types nothing.
+/// The keys of the text being typed on the picture: all but Tab, which types nothing.
+/// The drawing finishes the text on Ctrl+Enter and breaks the line on Enter.
 pub fn text_key(key: &Keystroke) -> Option<Keystroke> {
-    let mut key = key.clone();
+    (key.key != "tab").then(|| key.clone())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Clip {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// The clipboard's keys in the text being typed, a TextEdit's: Ctrl+C, Ctrl+X and Ctrl+V,
+/// and Ctrl+Insert, Shift+Delete and Shift+Insert.
+pub fn text_clip(key: &Keystroke) -> Option<Clip> {
+    let m = &key.modifiers;
+    let (ctrl, shift) = (m.control && !m.shift && !m.alt, m.shift && !m.control && !m.alt);
     match key.key.as_str() {
-        "tab" => return None,
-        "enter" => {
-            key.modifiers.shift = !key.modifiers.control;
-            key.modifiers.control = false;
-        }
-        _ => {}
+        "c" | "insert" if ctrl => Some(Clip::Copy),
+        "x" if ctrl => Some(Clip::Cut),
+        "delete" if shift => Some(Clip::Cut),
+        "v" if ctrl => Some(Clip::Paste),
+        "insert" if shift => Some(Clip::Paste),
+        _ => None,
     }
-    Some(key)
 }
 
 #[cfg(test)]
@@ -117,9 +130,16 @@ mod tests {
     #[test]
     fn a_text_being_typed_finishes_on_ctrl_enter() {
         let finish = text_key(&key("ctrl+enter")).expect("kept");
-        assert!(finish.key == "enter" && !finish.modifiers.shift && !finish.modifiers.control);
-        assert!(text_key(&key("enter")).expect("kept").modifiers.shift, "a plain Enter is a new line");
+        assert!(finish.key == "enter" && finish.modifiers.control, "the drawing finishes on it");
+        assert!(!text_key(&key("enter")).expect("kept").modifiers.control, "a plain Enter is a new line");
         assert!(text_key(&key("tab")).is_none() && text_key(&key("shift+tab")).is_none());
         assert_eq!(text_key(&key("a")).map(|k| k.key), Some("a".into()));
+    }
+
+    #[test]
+    fn the_words_being_typed_take_the_clipboard_keys() {
+        let clip = |spec| text_clip(&key(spec));
+        assert_eq!([clip("ctrl+c"), clip("ctrl+insert"), clip("ctrl+x"), clip("shift+delete"), clip("ctrl+v"), clip("shift+insert")], [Some(Clip::Copy), Some(Clip::Copy), Some(Clip::Cut), Some(Clip::Cut), Some(Clip::Paste), Some(Clip::Paste)]);
+        assert_eq!([clip("c"), clip("delete"), clip("ctrl+shift+v"), clip("ctrl+a")], [None; 4]);
     }
 }

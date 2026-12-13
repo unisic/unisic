@@ -37,11 +37,12 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
                 Err(_) => note = Some("JPG could not hold this image. Saved as PNG".into()),
             }
         }
-        // shortcut: lossless only, the image crate has no lossy WebP encoder, so quality
-        // does nothing here; link libwebp if smaller files are asked for.
         // WebP stops at 16383 px a side, which a stitched scrolling capture can pass;
         // the encoder does not check and would write a file nothing opens.
         "webp" if w.max(h) > 16383 => note = Some("WEBP could not hold this image. Saved as PNG".into()),
+        // Lossy below 100, as libwebp behind Qt's plugin; the image crate writes lossless
+        // only, so ffmpeg's libwebp does it, and lossless stands in where it cannot.
+        "webp" if quality < 100 && let Some(bytes) = lossy_webp(image, quality) => return Ok(Encoded { bytes, ext: "webp", note }),
         "webp" => match codecs::webp::WebPEncoder::new_lossless(&mut bytes).write_image(image, w, h, ExtendedColorType::Rgba8) {
             Ok(()) => return Ok(Encoded { bytes, ext: "webp", note }),
             Err(_) => note = Some("WEBP could not hold this image. Saved as PNG".into()),
@@ -58,6 +59,47 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
     Ok(Encoded { bytes, ext: "png", note })
 }
 
+/// AppContext::uploadFromHistory's re-encode: the picture in `bytes`, sent as `name`,
+/// in the upload format `ext` (from `template::upload_format`), encoded as a save would
+/// be; the name takes the extension the bytes earned, and the mime type comes along.
+/// None, to send it as it is, when it is in that format already, is no picture this
+/// build reads, or moves: an animated GIF, WebP or PNG would lose its frames.
+pub fn for_upload(bytes: &[u8], name: &str, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use image::{AnimationDecoder, ImageFormat};
+    let suffix = Path::new(name).extension().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    if template::same_format(&suffix, ext) {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    let read = || io::Cursor::new(bytes);
+    let moves = match format {
+        ImageFormat::Gif => codecs::gif::GifDecoder::new(read()).ok()?.into_frames().take(2).count() > 1,
+        ImageFormat::WebP => codecs::webp::WebPDecoder::new(read()).ok()?.has_animation(),
+        ImageFormat::Png => codecs::png::PngDecoder::new(read()).ok()?.is_apng().ok()?,
+        _ => false,
+    };
+    if moves {
+        return None;
+    }
+    let image = image::load_from_memory_with_format(bytes, format).ok()?.into_rgba8();
+    let encoded = encode(&image, ext, quality).ok()?;
+    Some((encoded.bytes, template::with_extension(name, encoded.ext), template::mime_for(encoded.ext)))
+}
+
+/// `for_upload` for the file at `path`, which is only read whole once its first bytes
+/// say it is a picture: a large video stays on disk.
+pub fn file_for_upload(path: &Path, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use std::io::Read;
+    let name = path.file_name()?.to_string_lossy();
+    if template::same_format(&path.extension().unwrap_or_default().to_string_lossy(), ext) {
+        return None;
+    }
+    let mut head = Vec::new();
+    fs::File::open(path).and_then(|f| f.take(64).read_to_end(&mut head)).ok()?;
+    image::guess_format(&head).ok()?;
+    for_upload(&fs::read(path).ok()?, &name, ext, quality)
+}
+
 /// Whether an ffmpeg is on PATH, which a still GIF needs.
 pub fn ffmpeg_available() -> bool {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
@@ -68,10 +110,6 @@ pub fn ffmpeg_available() -> bool {
 /// temp file is left behind. A GIF has no quality scale: the setting buys palette
 /// entries, and only the full palette pays for error diffusion, which LZW packs badly.
 fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
-    use std::process::{Command, Stdio};
-    let (w, h) = image.dimensions();
-    let mut png = Vec::new();
-    codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
     let (colors, dither) = match quality.clamp(1, 100) {
         ..40 => (64, "none"),
         40..75 => (128, "bayer:bayer_scale=5"),
@@ -79,9 +117,28 @@ fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
     };
     // alpha_threshold keeps GIF's one transparent entry; without it transparency turns black.
     let graph = format!("split[a][b];[a]palettegen=max_colors={colors}[p];[b][p]paletteuse=dither={dither}:alpha_threshold=128");
+    let out = through_ffmpeg(image, &["-vf", &graph, "-frames:v", "1", "-f", "gif"])?;
+    out.starts_with(b"GIF8").then_some(out)
+}
+
+/// A lossy WebP at `quality` (1 to 99), alpha kept, by ffmpeg's libwebp encoder.
+fn lossy_webp(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    let quality = quality.clamp(1, 99).to_string();
+    let out = through_ffmpeg(image, &["-frames:v", "1", "-c:v", "libwebp", "-quality", &quality, "-f", "webp"])?;
+    (out.starts_with(b"RIFF") && out.get(8..12) == Some(b"WEBP")).then_some(out)
+}
+
+/// `image` as PNG on ffmpeg's stdin, `args` (the output options) applied, and what it
+/// writes to stdout. None without ffmpeg or when it fails.
+fn through_ffmpeg(image: &RgbaImage, args: &[&str]) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let (w, h) = image.dimensions();
+    let mut png = Vec::new();
+    codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
     let mut ffmpeg = Command::new("ffmpeg")
-        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-", "-vf", &graph])
-        .args(["-frames:v", "1", "-f", "gif", "-"])
+        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-"])
+        .args(args)
+        .arg("-")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -92,7 +149,7 @@ fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
     let feed = std::thread::spawn(move || stdin.write_all(&png));
     let out = ffmpeg.wait_with_output().ok()?;
     let fed = feed.join().ok()?.is_ok();
-    (fed && out.status.success() && out.stdout.starts_with(b"GIF8")).then_some(out.stdout)
+    (fed && out.status.success()).then_some(out.stdout)
 }
 
 /// saveImageAuto: into the save folder (`default_folder` when the options name none)
@@ -127,10 +184,10 @@ pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quali
 /// `--output`: exactly this file, replaced, in the format its suffix names; a path
 /// without an image suffix gets `format`'s. Fails rather than write another format or
 /// name, so a script never reads the previous run's file.
-pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<PathBuf> {
+pub fn save_exact(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<PathBuf> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut path = path.to_path_buf();
-    let want = if ["png", "jpg", "jpeg", "webp"].contains(&suffix.as_str()) {
+    let want = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) {
         template::extension_for(&suffix)
     } else {
         let want = template::extension_for(format);
@@ -138,7 +195,7 @@ pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<Pa
         want
     };
     let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
-    let encoded = encode(image, want, Options::default().quality)?;
+    let encoded = encode(image, want, quality)?;
     if encoded.ext != want {
         let why = encoded.note.unwrap_or_default();
         return Err(io::Error::other(format!("{}: not written as {want} ({why})", path.display())));
@@ -146,6 +203,74 @@ pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<Pa
     let file = fs::File::create(&path).map_err(wrap)?;
     write_or_remove(file, &path, &encoded.bytes).map_err(wrap)?;
     Ok(path)
+}
+
+/// saveImageExact for a file the save dialog picked, which already asked before
+/// replacing it: its suffix names the format (else `format` does). A name the encoder
+/// changed (no suffix, or a PNG for a JPEG's alpha) was never shown, so it never
+/// replaces a file.
+pub fn save_chosen(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<Saved> {
+    let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let asked = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) { suffix.as_str() } else { format };
+    let Encoded { bytes, ext, note } = encode(image, asked, quality)?;
+    let mut target = path.to_path_buf();
+    if suffix.is_empty() {
+        target.as_mut_os_string().push(format!(".{ext}"));
+    } else if !template::same_format(&suffix, ext) {
+        target.set_extension(ext);
+    }
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let mut n = 0;
+    while target != path && target.exists() {
+        n += 1;
+        target.set_file_name(format!("{stem}-{n}.{ext}"));
+    }
+    let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", target.display()));
+    fs::create_dir_all(target.parent().unwrap_or(Path::new("."))).map_err(wrap)?;
+    // Written aside and renamed over, as QSaveFile: a failed write keeps the old file.
+    let mut aside = target.clone().into_os_string();
+    aside.push(format!(".{}.tmp", std::process::id()));
+    let aside = PathBuf::from(aside);
+    write_or_remove(fs::File::create(&aside).map_err(wrap)?, &aside, &bytes).and_then(|()| fs::rename(&aside, &target)).map_err(wrap)?;
+    Ok(Saved { path: target, note })
+}
+
+/// What autoConvertIfLarge did: the capture is now `path`, `size` bytes where it had `was`.
+pub struct Converted {
+    pub path: PathBuf,
+    pub size: u64,
+    pub was: u64,
+}
+
+/// autoConvertIfLarge: a saved file over `over_mb` MB (of 1024 KB) is written again in
+/// `format` beside it, and the first removed, when that comes out smaller. None keeps
+/// the file: small enough, already that format, or nothing smaller came out.
+pub fn convert_if_large(path: &Path, image: &RgbaImage, format: &str, over_mb: u32, quality: u8) -> Option<Converted> {
+    let target = template::extension_for(format);
+    if template::same_format(path.extension().and_then(|s| s.to_str()).unwrap_or(""), target) {
+        return None;
+    }
+    let was = fs::metadata(path).ok()?.len();
+    if was <= u64::from(over_mb.max(1)) * 1024 * 1024 {
+        return None;
+    }
+    let encoded = encode(image, target, quality).ok()?;
+    if encoded.ext != target || encoded.bytes.len() as u64 >= was {
+        return None;
+    }
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let (mut out, mut n) = (path.with_extension(target), 0);
+    loop {
+        match fs::OpenOptions::new().write(true).create_new(true).open(&out) {
+            Ok(file) => break write_or_remove(file, &out, &encoded.bytes).ok()?,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+            Err(_) => return None,
+        }
+        out.set_file_name(format!("{stem}-{n}.{target}"));
+    }
+    // Only now: removing it first could leave neither file.
+    let _ = fs::remove_file(path);
+    Some(Converted { path: out, size: encoded.bytes.len() as u64, was })
 }
 
 // A short write on a full disk must not leave a cut-off file that looks saved.
@@ -177,6 +302,25 @@ mod tests {
     }
 
     #[test]
+    fn a_still_goes_up_in_the_upload_format_and_the_rest_as_it_is() {
+        use crate::template::upload_format;
+        assert_eq!([upload_format(""), upload_format(" same "), upload_format("JPEG"), upload_format("tga")], [None, None, Some("jpg"), Some("png")]);
+        let png = encode(&opaque(), "png", 90).unwrap().bytes;
+        let (bytes, name, mime) = for_upload(&png, "shot.png", "jpg", 90).unwrap();
+        assert_eq!((image::guess_format(&bytes).unwrap(), name.as_str(), mime), (image::ImageFormat::Jpeg, "shot.jpg", "image/jpeg"));
+        assert!(for_upload(&png, "shot.PNG", "png", 90).is_none(), "already in it");
+        assert!(for_upload(b"plain text", "notes.txt", "png", 90).is_none(), "no picture");
+        // Two frames: an animation keeps them by going up as it is.
+        let mut gif = Vec::new();
+        let frame = |c| image::Frame::new(RgbaImage::from_pixel(4, 4, Rgba([c, 0, 0, 255])));
+        codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame(0), frame(255)]).unwrap();
+        assert!(for_upload(&gif, "a.gif", "png", 90).is_none());
+        let mut still = Vec::new();
+        codecs::gif::GifEncoder::new(&mut still).encode_frames([frame(0)]).unwrap();
+        assert_eq!(for_upload(&still, "a.gif", "png", 90).unwrap().1, "a.png");
+    }
+
+    #[test]
     fn each_format_decodes_as_itself() {
         for (format, ext, kind) in [
             ("png", "png", image::ImageFormat::Png),
@@ -189,10 +333,41 @@ mod tests {
             assert_eq!(image::guess_format(&e.bytes).unwrap(), kind, "{format}");
             let back = image::load_from_memory(&e.bytes).unwrap().to_rgba8();
             assert_eq!(back.dimensions(), (16, 9));
-            if ext != "jpg" {
+            if ext == "png" {
                 assert_eq!(back, opaque(), "{format} is lossless");
             }
         }
+    }
+
+    #[test]
+    fn webp_is_lossless_at_100_and_lossy_with_its_alpha_below() {
+        let chunk = |b: &[u8]| b[12..16].to_vec();
+        let full = encode(&opaque(), "webp", 100).unwrap();
+        assert_eq!(chunk(&full.bytes), b"VP8L");
+        assert_eq!(image::load_from_memory(&full.bytes).unwrap().to_rgba8(), opaque());
+        if !ffmpeg_available() {
+            return eprintln!("skipped the lossy half: no ffmpeg");
+        }
+        let mut clear = opaque();
+        clear.put_pixel(0, 0, image::Rgba([10, 20, 30, 0]));
+        let lossy = encode(&clear, "webp", 50).unwrap();
+        assert_eq!((lossy.ext, chunk(&lossy.bytes) != b"VP8L"), ("webp", true));
+        let back = image::load_from_memory(&lossy.bytes).unwrap().to_rgba8();
+        assert!(back.dimensions() == (16, 9) && back.get_pixel(0, 0).0[3] < 128);
+    }
+
+    // stripMetadata holds by construction: nothing but pixels goes in, so no text,
+    // DPI or EXIF comes out.
+    #[test]
+    fn a_saved_file_carries_no_metadata() {
+        let png = encode(&opaque(), "png", 90).unwrap().bytes;
+        for chunk in [b"tEXt", b"iTXt", b"zTXt", b"pHYs", b"eXIf", b"tIME"] {
+            assert!(!png.windows(4).any(|w| w == chunk), "{}", String::from_utf8_lossy(chunk));
+        }
+        let jpg = encode(&opaque(), "jpg", 90).unwrap().bytes;
+        assert!(!jpg.windows(4).any(|w| w == b"Exif"));
+        let webp = encode(&opaque(), "webp", 90).unwrap().bytes;
+        assert!(!webp.windows(4).any(|w| w == b"EXIF" || w == b"XMP "));
     }
 
     #[test]
@@ -237,19 +412,76 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let format_of = |p: &Path| image::ImageReader::open(p).unwrap().with_guessed_format().unwrap().format().unwrap();
         // The suffix wins over --format; without one --format names it.
-        let a = save_exact(&opaque(), &dir.join("a.webp"), "jpg").unwrap();
-        let b = save_exact(&opaque(), &dir.join("b"), "jpg").unwrap();
-        let c = save_exact(&opaque(), &dir.join("c.txt"), "png").unwrap();
+        let a = save_exact(&opaque(), &dir.join("a.webp"), "jpg", 90).unwrap();
+        let b = save_exact(&opaque(), &dir.join("b"), "jpg", 90).unwrap();
+        let c = save_exact(&opaque(), &dir.join("c.txt"), "png", 90).unwrap();
         fs::write(dir.join("d.png"), b"old").unwrap();
-        let d = save_exact(&opaque(), &dir.join("d.png"), "png").unwrap();
+        let d = save_exact(&opaque(), &dir.join("d.png"), "png", 90).unwrap();
         let mut clear = opaque();
         clear.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
-        let refused = save_exact(&clear, &dir.join("e.jpg"), "png");
+        let refused = save_exact(&clear, &dir.join("e.jpg"), "png", 90);
+        // A .gif path is a still GIF, or nothing without ffmpeg; never a PNG beside it.
+        let gif = save_exact(&opaque(), &dir.join("f.gif"), "png", 90);
+        assert_eq!(gif.is_ok(), ffmpeg_available());
+        assert!(!dir.join("f.gif.png").exists());
+        if gif.is_ok() {
+            assert_eq!(format_of(&dir.join("f.gif")), image::ImageFormat::Gif);
+        }
         let got = (format_of(&a), format_of(&b), format_of(&c), format_of(&d), dir.join("e.jpg").exists(), dir.join("e.png").exists());
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!((a, b, c), (dir.join("a.webp"), dir.join("b.jpg"), dir.join("c.txt.png")));
         use image::ImageFormat::*;
         assert_eq!(got, (WebP, Jpeg, Png, Png, false, false));
         assert!(refused.is_err());
+    }
+
+    #[test]
+    fn a_chosen_file_is_replaced_and_a_changed_name_never_replaces_one() {
+        let dir = temp("chosen");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.png"), b"old").unwrap();
+        fs::write(dir.join("b.png"), b"other").unwrap();
+        let mut clear = opaque();
+        clear.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
+        let a = save_chosen(&opaque(), &dir.join("a.png"), "jpg", 90).unwrap();
+        let b = save_chosen(&opaque(), &dir.join("b"), "png", 90).unwrap();
+        let c = save_chosen(&clear, &dir.join("c.jpg"), "png", 90).unwrap();
+        let d = save_chosen(&opaque(), &dir.join("d.txt"), "webp", 90).unwrap();
+        let a_png = image::ImageReader::open(&a.path).unwrap().with_guessed_format().unwrap().format();
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().into_string().unwrap()).filter(|n| n.contains("tmp")).collect();
+        let other = fs::read(dir.join("b.png")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((a.path, a_png), (dir.join("a.png"), Some(image::ImageFormat::Png)));
+        assert_eq!((b.path, other), (dir.join("b-1.png"), b"other".to_vec()));
+        assert_eq!((c.path, c.note.is_some()), (dir.join("c.png"), true));
+        assert_eq!(d.path, dir.join("d.webp"));
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn a_large_file_is_converted_only_when_that_makes_it_smaller() {
+        let dir = temp("convert");
+        fs::create_dir_all(&dir).unwrap();
+        // Noise: some 3 MB as PNG, far less as JPEG.
+        let mut seed = 7u32;
+        let noise = RgbaImage::from_fn(1024, 768, |_, _| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            Rgba([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8, 255])
+        });
+        let big = save_named(&noise, &dir, "big", "png", 90).unwrap().path;
+        fs::write(dir.join("big.jpg"), b"taken").unwrap();
+        let was = fs::metadata(&big).unwrap().len();
+        assert!(convert_if_large(&big, &noise, "jpg", 50, 90).is_none(), "under the limit");
+        assert!(convert_if_large(&big, &noise, "png", 1, 90).is_none(), "already that format");
+        let done = convert_if_large(&big, &noise, "jpg", 1, 90).unwrap();
+        // 1.5 MB on disk, and the PNG of the picture would be twice that.
+        let small = dir.join("small.jpg");
+        fs::write(&small, vec![0; 1536 * 1024]).unwrap();
+        let bigger = convert_if_large(&small, &noise, "png", 1, 90).is_none() && small.exists() && !dir.join("small.png").exists();
+        let gone = big.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((done.path, done.was, gone), (dir.join("big-1.jpg"), was, false));
+        assert!(done.size < was && was > 1024 * 1024);
+        assert!(bigger);
     }
 }

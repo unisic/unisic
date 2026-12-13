@@ -23,8 +23,9 @@
 //!   [`Settings::corrupt_backup`] and the run starts from defaults; it is never
 //!   overwritten.
 //! * [`Settings::export`] and [`Settings::import`] use the JSON of the original's
-//!   `--export-settings`: `{"app": "unisic", "version": 1, "settings": {..}}`. Upload
-//!   destinations are not part of this crate: an export has none, an import skips them.
+//!   `--export-settings`: `{"app": "unisic", "version": 1, "settings": {..}, "destinations": [..]}`.
+//!   The upload destinations are kept by unisic-upload, which this crate cannot see: the
+//!   caller hands them to an export and takes them from an import ([`Servers`]).
 //! * [`themes`] holds the palettes the theme setting names.
 //!
 //! Inside the app the settings are a gpui global: `unisic_kit::settings`.

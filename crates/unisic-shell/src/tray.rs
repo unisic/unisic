@@ -317,7 +317,7 @@ mod linux {
                 if action == Action::Quit {
                     unisic_log::set_quit_reason("tray menu Quit");
                 }
-                send(Event::Action(action));
+                send(Event::Menu(action));
             }
         }
     }
@@ -546,6 +546,7 @@ mod linux {
         let px = |icons: &[Pixmap], x: usize, y: usize| icons[3].2[(y * 64 + x) * 4..][..4].to_vec();
         // The dot's centre at 64 px: 64 - 3 - 14.
         assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
+        assert_eq!(px(&dotted, 47, 32), [255, 0x17, 0x15, 0x3B]);
         assert_eq!(px(&dotted, 4, 4), px(&plain, 4, 4));
     }
 

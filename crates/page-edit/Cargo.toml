@@ -12,6 +12,7 @@ unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-ocr = { path = "../unisic-ocr" }
 unisic-upload = { path = "../unisic-upload" }
+unisic-shell = { path = "../unisic-shell" }
 # Only to know whether ffmpeg is there, for the Save menu's GIF row.
 unisic-record = { path = "../unisic-record" }
 # All three already built for the workspace. The sticker catalogue is JSON; resvg draws the

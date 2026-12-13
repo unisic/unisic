@@ -81,8 +81,8 @@ pub type FileHook = Option<fn(&Path, &mut gpui::App)>;
 
 /// History's Upload (App.uploadFromHistory).
 pub const UPLOAD_FILE: FileHook = Some(crate::upload::upload_file);
-/// HOOK, uploads session: show the QR code of an upload's link (App.showQr).
-pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
+/// Shows the QR code of an upload's link (App.showQr).
+pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = Some(page_servers::sources::show_qr);
 /// Opens this image in the editor, saving over it (App.editFromHistory).
 pub const EDIT_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// Opens the trim window on this recording (App.openTrimRecording), through the router.

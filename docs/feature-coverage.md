@@ -70,7 +70,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 |---|---|---|---|---|
 | 14 | Measure mode and OCR region (Read text) end in "not ported yet". | M each | OCR region reuses `crates/unisic-ocr` (already used by the editor). | Overlay, Capture, Hotkeys, CLI |
 | 15 | Copy last capture. | S to M | Keep the last encoded capture in memory. | Capture, Hotkeys, CLI |
-| 16 | History: Show QR code, Copy text (OCR), Print are disabled. Editor Print goes straight to `lp` with no dialog. | M each, OCR S | Print dialog needs the print portal, which gpui does not expose. | History, Editor |
+| 16 | History: Copy text (OCR) and Print are disabled. Editor Print goes straight to `lp` with no dialog. | M each, OCR S | Print dialog needs the print portal, which gpui does not expose. | History, Editor |
 | 17 | External action runner (`externalActionCommand`, timeout, enabled are stored, nothing runs them). | M | None | Capture, Settings B |
 | 18 | Native desktop notifications (`org.freedesktop.Notifications`) and the tray red dot while recording. | M and S | zbus is already a dependency. | Notify, Shell, Recording |
 | 19 | Header search shows no results; the recording, upload and replay pills never show (`src/main.rs:534`). | M and S to M | Pills need state published by page-record and unisic-upload. | Pages A |
@@ -384,7 +384,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Edit an image tile: dialog for images, then the editor | qml/pages/EditPage.qml:121-126, src/AppContext.cpp:4411 | crates/page-edit/src/lib.rs:234, crates/page-edit/src/open.rs:180-205 | partial (bare dialog: no title, filter or start folder) | none |
 | Trim a video tile: dialog for recordings, then the trim window | qml/pages/EditPage.qml:132-137, src/AppContext.cpp:4411 | crates/page-edit/src/lib.rs:235-236, crates/page-edit/src/open.rs:180-205 | partial (the same bare dialog as Edit an image) | none |
 | "No hotkey yet, set one" on the Open tiles opens the Settings search | qml/pages/EditPage.qml:125, qml/pages/EditPage.qml:136 | crates/unisic-kit/src/kit.rs:1246-1249 | partial (link drawn, no click) | none |
-| Share tiles: Upload a file, Upload clipboard, QR code (rest in the Uploads part) | qml/pages/EditPage.qml:164-185 | crates/page-edit/src/lib.rs:173-181 | partial (drawn, no click handler on this page; the Uploads part marks them done) | none |
+| Share tiles: Upload a file, Upload clipboard, QR code (rest in the Uploads part) | qml/pages/EditPage.qml:164-185 | crates/page-edit/src/lib.rs:173-182 | done | manual: needs real pointer |
 | Compact layout below 760 px high or when two tiles do not fit | qml/pages/EditPage.qml:34 | crates/page-edit/src/lib.rs:162-164 | done | none |
 | Recent strip opens a still in the editor, a recording in trim | qml/pages/EditPage.qml:191-201, src/AppContext.cpp:4446 | crates/page-edit/src/lib.rs:247-261, crates/page-edit/src/open.rs:95 | done | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
 | Recent "Open History" link | qml/pages/EditPage.qml:201 | crates/page-edit/src/lib.rs:259 | done | none |
@@ -1975,7 +1975,7 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 | Markdown image (link, else a file URI) | qml/pages/HistoryPage.qml:982-983 | crates/page-history/src/lib.rs:1032, crates/page-history/src/actions.rs:22-24 | done | `copy_as_prefers_the_link_and_escapes_the_rest` (crates/page-history/src/actions.rs:152) |
 | HTML image (escaped) | qml/pages/HistoryPage.qml:984-985 | crates/page-history/src/lib.rs:1033, crates/page-history/src/actions.rs:25-28 | done | `copy_as_prefers_the_link_and_escapes_the_rest` (crates/page-history/src/actions.rs:152) |
 | Upload (uploadFromHistory; details in the uploads part) | qml/pages/HistoryPage.qml:987-989, src/AppContext.cpp:5407 | crates/page-history/src/lib.rs:1036-1038, crates/page-history/src/lib.rs:465, crates/page-capture/src/after.rs:61 | done | none |
-| Show QR code | qml/pages/HistoryPage.qml:990-992, src/AppContext.cpp:6258-6277 | crates/page-history/src/lib.rs:1040-1042, crates/page-capture/src/after.rs:63 | partial (row drawn disabled, after::SHOW_QR is None) | none |
+| Show QR code | qml/pages/HistoryPage.qml:990-992, src/AppContext.cpp:6258-6277 | crates/page-history/src/lib.rs:1040-1042, crates/page-capture/src/after.rs:85, crates/page-servers/src/sources.rs:309 | done | `qr_code_or_the_reason` (crates/page-servers/src/sources.rs:337) |
 | Pin as floating preview | qml/pages/HistoryPage.qml:993-995, src/AppContext.cpp:5117-5125 | crates/page-history/src/lib.rs:1044, crates/page-history/src/lib.rs:471 | done | none |
 | Copy text (OCR) | qml/pages/HistoryPage.qml:996-998, src/AppContext.cpp:1001 | crates/page-history/src/lib.rs:1045, crates/page-capture/src/after.rs:71 | partial (row drawn disabled, after::OCR_FILE is None) | none |
 | Print… | qml/pages/HistoryPage.qml:999-1001, src/AppContext.cpp:5339 | crates/page-history/src/lib.rs:1046, crates/page-capture/src/after.rs:73 | partial (row drawn disabled, after::PRINT_FILE is None) | none |
@@ -2051,7 +2051,7 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 - Thumbnail, size and pixel size stale after an in-place edit (S): the editor's overwrite save (crates/page-edit/src/editor/window.rs:721) needs a store call that renews the thumbnail and size of the existing entry; touches the editor part.
 - Store problems said on stderr only (S): trash failure, damaged history.json, failed save. They need a path from `unisic_history` to a toast; the trash sound needs a sound player (shared with the sound settings, M if none exists).
 - External deletion sync (S to M): an inotify watch on the capture folders that runs `reconcile`, as the history.json watch already does; off Linux it is a 1 s poll today.
-- Show QR code, Copy text (OCR), Print (M each, OCR S since `unisic_ocr` is linked for the editor): fill `after::SHOW_QR`, `after::OCR_FILE`, `after::PRINT_FILE`; the menu rows and the preview button turn on by themselves. QR is shared with the uploads part.
+- Copy text (OCR), Print (M each, OCR S since `unisic_ocr` is linked for the editor): fill `after::OCR_FILE`, `after::PRINT_FILE`; the menu rows and the preview button turn on by themselves.
 - Game filter (S): `Filter.game` exists and is tested; the Clips page has to set it (pages part).
 - Middle-click autoscroll and wheel boost (S to M): kit components the port lacks; likely the same for every scrolling page.
 - Confirmation is page-local (S): register it as a shell dialog, or have the page report it, so the drop router and Ctrl+V stand down.
@@ -2148,7 +2148,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Shortener reply validated, failure keeps full link | src/upload/UploadManager.cpp:1772 | crates/unisic-upload/src/curl.rs:541, crates/unisic-upload/src/lib.rs:600-605 | done | `shortener` (crates/unisic-upload/src/tests.rs:507) |
 | Move file to trash after upload | src/AppContext.cpp:4227-4235 | switch only, crates/page-settings/src/lib.rs:3162 | partial (setting drawn, nothing reads it) | none |
 | Upload format re-encode | src/AppContext.cpp:5913-5920 | combo only, crates/page-settings/src/lib.rs:3270; crates/page-capture/src/upload.rs:55 | partial (setting drawn, bytes sent as they are) | none |
-| QR code of uploaded link (History, card) | qml/pages/HistoryPage.qml:992, qml/NotificationPopup.qml:216 | crates/page-capture/src/after.rs:63 (`SHOW_QR` is None), crates/page-capture/src/card.rs:223 | partial (menu entries drawn, hook unwired) | none |
+| QR code of uploaded link (History, card) | qml/pages/HistoryPage.qml:992, qml/NotificationPopup.qml:216 | crates/page-capture/src/after.rs:85, crates/page-capture/src/card.rs:223, crates/page-capture/src/card.rs:265-269 | done | `qr_code_or_the_reason` (crates/page-servers/src/sources.rs:337) |
 
 ### Upload sources
 
@@ -2168,7 +2168,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | QR code of copied text | src/upload/UploadSources.cpp:190 | crates/page-servers/src/sources.rs:263, crates/page-servers/src/sources.rs:309 | partial (plain window, no preview tools) | `qr_code_or_the_reason` (crates/page-servers/src/sources.rs:337) |
 | Tray entries (file, clipboard) | src/AppContext.cpp:7217-7218 | crates/unisic-shell/src/tray.rs:27-28 | done | manual: needs a tray host |
 | Hotkeys upload-file, upload-clipboard | src/AppContext.cpp:661-662 | crates/unisic-shell/src/lib.rs:174-175, src/main.rs:584-585 | done | manual: needs the compositor |
-| Edit page share tiles | qml/pages/EditPage.qml:167, :176 | crates/page-edit/src/lib.rs:173-181 (no click handler), crates/page-edit/src/lib.rs:245 | partial (tiles drawn, a click does nothing; hotkeys and tray reach the same actions) | none |
+| Edit page share tiles | qml/pages/EditPage.qml:167, :176 | crates/page-edit/src/lib.rs:173-182 (each tile dispatches its shell action, as the hotkeys and tray do) | done | manual: needs real pointer |
 | Watched folder upload | src/upload/UploadSources.cpp:76-92 | crates/page-servers/src/sources.rs:30-79, crates/unisic-upload/src/watch.rs:58 | done | `hands_over_new_files_once_they_hold_still` (crates/unisic-upload/src/watch.rs:116) |
 | Watch cleared cancels its uploads | src/upload/UploadSources.cpp:86 | crates/page-servers/src/sources.rs:67-69 | done | none |
 | "Not a folder" warning in Settings | qml/pages/SettingsPage.qml:3723-3726 | crates/page-settings/src/lib.rs:248, :3234 | done | none |
@@ -2230,7 +2230,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 - **Variable chip bar (missing, S):** the kit already has `insert_token`; the sheet needs one floating bar fed by the focused field's variables with label and description.
 - **Trash after upload (partial, S):** read `afterUploadTrashFile` in `crates/page-capture/src/upload.rs` and `crates/page-servers/src/sources.rs` after success, with the original's guards (external action still reading the path).
 - **Upload format (partial, M):** re-encode stills before upload; needs encoders for png/jpg/webp/gif at the two `shortcut:` sites.
-- **QR of an uploaded link (partial, S):** `crates/page-servers/src/sources.rs:309` `show_qr` exists; `crates/page-capture/src/after.rs:63` `SHOW_QR` is still None and the card's `qr` action is off. The QR window itself is a plain window (preview tools: M, depends on the preview window port).
+- **QR window (partial, M):** the QR code opens in a plain window; the preview window's tools wait for the preview window port.
 - **Main-window upload progress bar (missing, S):** only the capture card shows progress; file, clipboard and watched-folder uploads show a toast at start and end.
 - **Capture page server name (partial, S):** `crates/page-capture/src/lib.rs:184` is a fixed list writing `activeDestination`, which the uploader does not read (top of the list is active).
 - **Link-only History tiles (partial, M):** a copied image or an unsaved editor picture gets no History entry; needs the store to take an entry without a file.
@@ -2407,7 +2407,7 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 | Edit (opens the editor, closes the card) | qml/NotificationPopup.qml:192, src/notify/CaptureNotification.cpp:139-143 | crates/page-capture/src/card.rs:241-244, crates/page-capture/src/after.rs:35-37 | done | none |
 | Copy image ("Copied to clipboard" toast, 900 ms checkmark) | qml/NotificationPopup.qml:149-158, qml/NotificationPopup.qml:210-214, src/notify/CaptureNotification.cpp:152-156 | crates/page-capture/src/card.rs:245-262, crates/page-capture/src/card.rs:295 | done | none |
 | Copy link (after an upload, checkmark, "Link copied" toast) | qml/NotificationPopup.qml:195, qml/NotificationPopup.qml:215, src/notify/CaptureNotification.cpp:168-174 | crates/page-capture/src/card.rs:221, crates/page-capture/src/card.rs:265-271, crates/page-capture/src/card.rs:296 | partial (no "Link copied" toast) | none |
-| Show QR code of the link | qml/NotificationPopup.qml:196, src/notify/CaptureNotification.cpp:176-180 | never offered: crates/page-capture/src/card.rs:223-224, hook None at crates/page-capture/src/after.rs:63 | missing | none |
+| Show QR code of the link | qml/NotificationPopup.qml:196, src/notify/CaptureNotification.cpp:176-180 | crates/page-capture/src/card.rs:223, crates/page-capture/src/card.rs:265-269, crates/page-servers/src/sources.rs:309 | done | `qr_code_or_the_reason` (crates/page-servers/src/sources.rs:337) |
 | Show in folder (saves an unsaved capture first) | qml/NotificationPopup.qml:198, src/notify/CaptureNotification.cpp:208-214 | crates/page-capture/src/card.rs:222, crates/page-capture/src/card.rs:263 | partial (hidden for an unsaved capture instead of saving it) | none |
 | Upload to the active server, card follows its progress and link | qml/NotificationPopup.qml:200-201, qml/NotificationPopup.qml:219, src/notify/CaptureNotification.cpp:224-236, src/AppContext.cpp:5665 | crates/page-capture/src/card.rs:220, crates/page-capture/src/card.rs:229-234, crates/page-capture/src/after.rs:27-32, crates/page-capture/src/upload.rs:57-124 | done | `an_upload_ends_in_the_history_entry_and_a_failure_names_the_picked_server` (crates/page-capture/src/upload.rs:178) |
 | Upload: right-click menu of servers (more than one server) | qml/NotificationPopup.qml:236-254, src/notify/CaptureNotification.cpp:238-245, src/notify/NotifCard.h:132 | crates/page-capture/src/card.rs:299, crates/page-capture/src/card.rs:312-321, crates/page-capture/src/card.rs:536-575 | partial (the list is drawn over the card, not a menu of its own) | none |

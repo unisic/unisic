@@ -218,9 +218,9 @@ impl Card {
         match id {
             "edit" | "copy" => true,
             "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
-            "link" => self.url(cx).is_some(),
+            "link" | "qr" => self.url(cx).is_some(),
             "folder" | "delete" => self.capture.file.is_some(),
-            // qr waits for the QR window, ocr for the OCR port, trim for recordings.
+            // ocr waits for the OCR port, trim for recordings.
             _ => false,
         }
     }
@@ -262,6 +262,11 @@ impl Card {
             }
             "folder" => cx.reveal_path(self.capture.file.as_deref().unwrap_or("".as_ref())),
             "upload" => self.upload(None, cx),
+            "qr" => {
+                if let Some(url) = self.url(cx) {
+                    page_servers::sources::show_qr(&url, cx);
+                }
+            }
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);

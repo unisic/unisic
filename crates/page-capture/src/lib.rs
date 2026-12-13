@@ -47,8 +47,7 @@ pub fn options(cx: &App) -> unisic_after::Options {
         counter: settings::int(cx, "filenameCounter"),
         format: text("imageFormat"),
         quality: int("imageQuality").clamp(1, 100) as u8,
-        // Under a second (the 200 ms default) is "Off" on the page: no countdown.
-        delay_secs: int("captureDelayMs") / 1000,
+        delay_ms: int("captureDelayMs"),
         cursor: flag("includeCursor"),
         hide_window: flag("hideWindowOnCapture"),
         fullscreen_scope: text("fullscreenScope"),
@@ -162,8 +161,6 @@ enum Shot {
 }
 
 pub struct CapturePage {
-    // Seconds left of the delay before a capture, for the line under the title.
-    countdown: Option<u32>,
     strip_top: [f32; 1],
     busy: bool,
     // Why the last capture failed; a saved one shows up in Recent instead.
@@ -206,7 +203,6 @@ impl CapturePage {
         })
         .detach();
         Self {
-            countdown: None,
             strip_top: [0.],
             busy: false,
             error: None,
@@ -287,15 +283,7 @@ impl CapturePage {
         let owner = window.window_handle().window_id();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {
-            // AppContext::withDelay: a line of text once a second, not a surface of its
-            // own, which would be in the shot.
-            for left in (1..=options.delay_secs).rev() {
-                let _ = this.update(cx, |this, cx| {
-                    this.countdown = Some(left);
-                    cx.notify();
-                });
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-            }
+            wait(options.delay_ms, cx).await;
             // AppContext::hideOwnWindowForCapture: hide for a full screen shot, and only while
             // this window has focus, which says it is on screen and not minimized.
             // gpui has no hide on Wayland, so the transparent client-decorated window draws
@@ -311,10 +299,6 @@ impl CapturePage {
                     hide
                 })
                 .unwrap_or(false);
-            let _ = this.update(cx, |this, cx| {
-                this.countdown = None;
-                cx.notify();
-            });
             if hide {
                 // kSelfHideSettleMs: let the compositor show a frame without us.
                 cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -387,6 +371,19 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
     })
 }
 
+/// AppContext::withDelay: under a second waits quietly; from a second up the toast counts
+/// down once a second, so the wait is rounded up to whole seconds.
+async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
+    if delay_ms < 1000 {
+        cx.background_executor().timer(Duration::from_millis(delay_ms.into())).await;
+        return;
+    }
+    for left in (1..=delay_ms.div_ceil(1000)).rev() {
+        cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Capture in {left}…"), false));
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+    }
+}
+
 /// A capture with no Capture page to run it: the window is closed to the tray, or shows
 /// another page. Nothing is hidden first; a failure goes to the toast and stderr.
 pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
@@ -398,8 +395,7 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
         let log = |shot: Result<Option<Image>, String>, cx: &mut gpui::AsyncApp| {
             shot.inspect_err(|e| cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)))
         };
-        // AppContext::withDelay, without the countdown line there is no page to draw.
-        cx.background_executor().timer(Duration::from_secs(options.delay_secs as u64)).await;
+        wait(options.delay_ms, cx).await;
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
             (Some(Shot::Now(target)), _) => {
@@ -509,12 +505,11 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(match (&self.error, self.countdown) {
-                        (_, Some(left)) => txt(13.).text_color(rgb(TEXT_PRIMARY)).child(format!("Capture in {left}…")),
-                        (None, _) => txt(13.).text_color(TEXT_SECONDARY).child(
+                    .child(match &self.error {
+                        None => txt(13.).text_color(TEXT_SECONDARY).child(
                             "Screenshots open in the editor, where you annotate, then save, copy or upload.",
                         ),
-                        (Some(note), _) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
+                        Some(note) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
                     }),
             )
             .child(
@@ -1103,6 +1098,28 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn the_delay_is_milliseconds_and_a_countdown_rounds_up(cx: &mut gpui::TestAppContext) {
+        // (captureDelayMs, when the shot is taken): the 200 ms default waits 200 ms.
+        for (ms, at) in [(0, 0), (200, 200), (999, 999), (1000, 1000), (1500, 2000)] {
+            let done = std::rc::Rc::new(std::cell::Cell::new(false));
+            let flag = done.clone();
+            cx.spawn(async move |cx| {
+                wait(ms, &cx).await;
+                flag.set(true);
+            })
+            .detach();
+            if at > 0 {
+                cx.executor().advance_clock(Duration::from_millis(at - 1));
+                cx.run_until_parked();
+                assert!(!done.get(), "{ms} ms done early");
+            }
+            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.run_until_parked();
+            assert!(done.get(), "{ms} ms not done at {at} ms");
+        }
+    }
 
     #[test]
     fn a_region_is_cropped_in_the_screens_logical_pixels() {

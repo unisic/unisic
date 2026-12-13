@@ -1023,6 +1023,9 @@ impl SettingsPage {
         let active = self.tab == tab;
         div()
             .id(("nav", tab))
+            .role(gpui::Role::ListItem)
+            .aria_label(label)
+            .aria_selected(active)
             .h(px(36.))
             .flex_none()
             .flex()
@@ -1053,11 +1056,15 @@ impl SettingsPage {
                 this.found = None;
                 cx.notify();
             }))
+            .tab_stop(1., RADIUS_S - 1.)
     }
 
     fn nav_section(&self, ix: usize, title: &'static str, active: bool, cx: &mut Context<Self>) -> unisic_kit::anim::Animated<Stateful<Div>> {
         div()
             .id(("section", ix))
+            .role(gpui::Role::ListItem)
+            .aria_label(title)
+            .aria_selected(active)
             .relative()
             .h(px(30.))
             .flex_none()
@@ -1089,6 +1096,7 @@ impl SettingsPage {
                 this.pick = Some((ix, f32::from(y)));
                 cx.notify();
             }))
+            .tab_stop(1., RADIUS_S - 1.)
     }
 
     // SettingsPage.currentSection: ostatnia grupa, ktorej tytul minal gorna tercje.
@@ -1363,10 +1371,12 @@ impl SettingsPage {
                             .child(name),
                     )
                     .when(!more.is_empty() || warn, |d| {
-                        let badge = help_badge(("help", key)).on_click(cx.listener(move |this, _, _, cx| {
-                            this.help = Some((help_title.clone(), help_text.clone()));
-                            cx.notify();
-                        }));
+                        let badge = help_badge(("help", key)).aria_label(format!("More about {help_title}")).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.help = Some((help_title.clone(), help_text.clone()));
+                                cx.notify();
+                            },
+                        ));
                         d.child(mark(div().flex_none().child(badge), format!("help.{}", r.label)))
                     }),
             )
@@ -2279,7 +2289,8 @@ impl SettingsPage {
                         )
                         .child(icon(icon_name, 14.).text_color(TEXT_SECONDARY))
                         .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(place))
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx)))
+                        .tab_stop(0., RADIUS_M - 1.),
                 )
             }))
     }

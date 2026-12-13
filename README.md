@@ -116,7 +116,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is written to the settings (theme, language, capture and popup choices); no live card preview. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
 | Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the system theme reads KDE's kdeglobals only |
-| Accessibility | roles, names, focus rings, full Tab chain | roles on kit controls; not audited with a screen reader |
+| Accessibility | roles, names, focus rings, full Tab chain | roles and names on kit controls, the dialogs and the toast; Tab and Shift+Tab walk every enabled button, switch, tile, link and field with the original's 2 px accent ring, Enter and Space press, a dialog keeps Tab inside; not audited with a screen reader |
 | Packaging, self-update | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
 
 ## Where it is better

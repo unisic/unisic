@@ -16,6 +16,10 @@ use gpui::{
 };
 use std::{ops::Range, rc::Rc, time::Instant};
 
+/// The text field that last drew with the keyboard.
+pub(crate) struct Typing(pub(crate) FocusHandle);
+impl gpui::Global for Typing {}
+
 actions!(
     unisic_text,
     [
@@ -542,6 +546,9 @@ impl Element for Line {
             i.selecting,
         );
         let pills = self.pills.map(|f| pill_ranges(&text, f)).unwrap_or_default();
+        if focus.is_focused(window) {
+            cx.set_global(Typing(focus.clone()));
+        }
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.input.clone()), cx);
 
         let style = window.text_style();

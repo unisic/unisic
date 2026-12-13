@@ -12,6 +12,16 @@ use unisic_kit::theme::*;
 use crate::{Action, Shell, hotkeys};
 
 pub(crate) const STEPS: usize = 7;
+/// The step headings, also read out in the dialog's description.
+pub(crate) const TITLES: [&str; STEPS] = [
+    "Welcome to Unisic",
+    "Make it yours",
+    "What happens after a capture",
+    "How Unisic behaves",
+    "The capture card",
+    "Your shortcuts",
+    "You're all set",
+];
 const DOT: Duration = Duration::from_millis(140);
 const FADE: Duration = Duration::from_millis(160);
 
@@ -130,7 +140,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
     match shell.step {
         0 => {
             add(div().flex().justify_center().child(img("unisic.svg").size(px(112.))));
-            add(title("Welcome to Unisic", 30.).text_center());
+            add(title(TITLES[0], 30.).text_center());
             add(sub("Screenshots and screen recording, built for Wayland.").text_size(px(FONT_L)).text_center());
             add(gap());
             add(div().text_center().text_color(TEXT_TERTIARY).child(
@@ -138,7 +148,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         1 => {
-            add(title("Make it yours", FONT_XL));
+            add(title(TITLES[1], FONT_XL));
             add(sub("Both apply as you pick them, so you can see the result right away."));
             add(gap());
             add(picker("welcome-theme", "Theme", THEMES, p.theme, |p| &mut p.theme)
@@ -153,7 +163,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         2 => {
-            add(title("What happens after a capture", FONT_XL));
+            add(title(TITLES[2], FONT_XL));
             add(sub("Each of these runs on its own, so you can have several at once."));
             add(gap());
             let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
@@ -174,7 +184,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         3 => {
-            add(title("How Unisic behaves", FONT_XL));
+            add(title(TITLES[3], FONT_XL));
             add(sub("The few habits worth deciding on now."));
             add(gap());
             add(pref(
@@ -207,7 +217,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             add(if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) });
         }
         4 => {
-            add(title("The capture card", FONT_XL));
+            add(title(TITLES[4], FONT_XL));
             add(sub("What pops up after each capture. The preview below is empty - nothing is being captured."));
             add(pref(
                 "welcome-card",
@@ -224,7 +234,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             add(if p.show_capture_popup { row } else { disabled(row, 0.45) });
         }
         5 => {
-            add(title("Your shortcuts", FONT_XL));
+            add(title(TITLES[5], FONT_XL));
             add(sub(if keys_on {
                 "These work anywhere, without the Unisic window open."
             } else {
@@ -267,7 +277,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             }
         }
         _ => {
-            add(title("You're all set", 30.).text_center());
+            add(title(TITLES[6], 30.).text_center());
             let region = shell.hotkeys.binding(Action::CaptureRegion);
             add(sub(if keys_on && !region.is_empty() {
                 format!("Press {region} to grab your first region - or use the tray icon and the Capture page.")

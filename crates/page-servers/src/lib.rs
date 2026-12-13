@@ -735,22 +735,6 @@ impl Drop for ServersPage {
     }
 }
 
-/// Tab inside `scope`: the window's next stop that `scope` holds, wrapping at its ends.
-fn tab_within(scope: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
-    // `scope` itself is no stop, and the window's walk only starts from one or from nothing.
-    if scope.is_focused(window) {
-        window.blur(cx);
-    }
-    // Bounded: more steps than the window has stops means `scope` holds none.
-    for _ in 0..64 {
-        if back { window.focus_prev(cx) } else { window.focus_next(cx) }
-        if scope.contains_focused(window, cx) {
-            return;
-        }
-    }
-    window.focus(scope, cx);
-}
-
 /// A sheet button as a Tab stop: a ring while it has the keyboard, Enter and Space
 /// press it. A button that does not apply is no stop, so Tab passes it by.
 fn key_stop(
@@ -977,6 +961,7 @@ impl Render for ServersPage {
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "tab" && this.editing.is_none() {
                     tab_within(&this.page_focus, e.keystroke.modifiers.shift, window, cx);
+                    cx.stop_propagation();
                 }
             }))
             .child(div().flex_none().px(px(40.)).pt(px(top)).child(header))

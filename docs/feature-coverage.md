@@ -91,7 +91,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 29 | Updater: automatic checks, channel, Check now, AppImage and package update, restart. | L | Decision on a release channel for the port. | Shell, Settings A |
 | 30 | Translations: every string is an English literal; the original ships `i18n/unisic_{de,en,es,fr,it,pl,ru,zh_CN}.ts`. | L | Decision on the catalogue format and reuse of the `.ts` files. | Shell, Settings A |
 | 31 | Tesseract OCR with language packs is offered in Settings but not implemented (`crates/unisic-ocr/src/lib.rs:106`). | L, or S to hide the rows | Decision. | Settings A, Editor |
-| 32 | Accessibility: dialog roles and names, buttons and switches as tab stops, a focus ring. | M | None | Shell, Trim, Overlay |
+| 32 | Done for the kit and the shell (`tab_stop` in `crates/unisic-kit/src/anim.rs`, `crates/unisic-shell/src/dialogs.rs`): dialog roles and names, buttons and switches as tab stops, the focus ring; the Trim window and the overlay chips use the same `tab_stop` but were not checked. | M | None | Shell, Trim, Overlay |
 | 33 | Portal robustness for hotkeys (retry, re-bind after a portal restart, host Registry) and portal restore tokens for recording. | M | None | Hotkeys, Recording |
 
 ### Priority 4: developer tooling
@@ -783,7 +783,7 @@ Covers `qml/pages/SettingsPage.qml` page chrome (lines 1-1296) and the Editor, A
 | "?" badge opens the help dialog (summary, detail, reason) | qml/pages/SettingsPage.qml:286, qml/pages/SettingsPage.qml:593-633 | crates/page-settings/src/lib.rs:1318-1323, crates/page-settings/src/lib.rs:1628 | partial (Escape does not close it, shortcut at crates/page-settings/src/lib.rs:1627) | `the_question_mark_opens_the_explanation_and_close_shuts_it` (crates/page-settings/src/lib.rs:3969) |
 | "?" only on rows the original explains | qml/pages/SettingsPage.qml:494 | crates/page-settings/src/help.rs, crates/page-settings/src/lib.rs:1277 | done | `the_rows_with_a_question_mark_are_the_ones_the_original_explains` (crates/page-settings/src/lib.rs:3957) |
 | Unavailable rows greyed with a one-line reason | qml/pages/SettingsPage.qml:481-494 | crates/page-settings/src/lib.rs:1330, crates/page-settings/src/lib.rs:3556 | done | `the_probes_and_the_monitor_follow_the_original` (crates/page-settings/src/lib.rs:3981) |
-| Keyboard focus on rail items and "?" badges (Tab, Space, Enter) | qml/pages/SettingsPage.qml:985-988, qml/pages/SettingsPage.qml:624-631 | missing (no tab stop or key handler in crates/page-settings/src/lib.rs) | missing | none |
+| Keyboard focus on rail items and "?" badges (Tab, Space, Enter) | qml/pages/SettingsPage.qml:985-988, qml/pages/SettingsPage.qml:624-631 | crates/page-settings/src/lib.rs:1059, crates/page-settings/src/lib.rs:1099, crates/unisic-kit/src/kit.rs:953 (search results too, crates/page-settings/src/lib.rs:2293) | done | `tab_reaches_buttons_and_switches_but_not_a_disabled_one` (crates/unisic-kit/src/kit.rs:1730, the same `tab_stop`); manual: virtual KWin, the ring on the Editor and Developer nav rows |
 | Enter or a press elsewhere leaves a text field | qml/pages/SettingsPage.qml:32-40 | crates/unisic-kit/src/input.rs:52, crates/unisic-kit/src/input.rs:866-873 | partial (only Escape leaves the field) | none |
 | Pane keeps its scroll position across tab switches | qml/pages/SettingsPage.qml:164-172 | crates/page-settings/src/lib.rs:380 (one ScrollHandle per pane) | done | none |
 | Drops and Ctrl+V off while a Settings dialog is up | qml/pages/SettingsPage.qml:73 | src/main.rs:266-327 (shell dialogs only) | partial (the page's own help dialog does not block a drop) | none |
@@ -2479,7 +2479,7 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 | Toast at the bottom of the main window, 4 s, up to 3 lines, newest replaces; off with the master switch unless important | qml/Main.qml:1104-1173, src/AppContext.cpp:1096-1106 | crates/unisic-kit/src/feedback.rs:30-55, crates/unisic-kit/src/feedback.rs:43-67, src/main.rs:328 | done | none |
 | Important toast written to the log | src/AppContext.cpp:1100-1101 | crates/unisic-kit/src/feedback.rs:20-22 | done | none |
 | Important toast while the window is closed goes out as a tray message (held while recording, a click opens the window) | src/AppContext.cpp:1107-1121, src/AppContext.cpp:7447-7450 | crates/unisic-kit/src/feedback.rs:20-41, src/main.rs:733-738, crates/unisic-shell/src/notify.rs:105-143, crates/unisic-shell/src/notify.rs:270-273, crates/unisic-shell/src/lib.rs (set_tray_state) | done | manual: fake notification server on a private bus got "No region to re-capture yet" as a dialog-warning message from a `--recapture` in the tray |
-| Toast announced as a notification to screen readers | qml/Main.qml:1141-1142 | crates/unisic-kit/src/feedback.rs:47-65 (no role or name) | partial (no accessible role) | none |
+| Toast announced as a notification to screen readers | qml/Main.qml:1141-1142 | crates/unisic-kit/src/feedback.rs:66-68 (AccessKit Alert, which accesskit_atspi_common 0.19.1 maps to AT-SPI Notification, named with the text) | done | manual: the role mapping read in accesskit_atspi_common/src/node.rs:93; not heard with a screen reader |
 
 ### Sounds
 
@@ -2518,7 +2518,6 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 - **Recording card (missing, M):** card for video and GIF with the badge, Trim and Copy file; depends on the recording finish path handing over a poster frame.
 - **Card actions (partial, S each):** pause the countdown during a thumbnail drag; owner-only scratch PNG. QR and OCR wait on their hooks (`crates/page-capture/src/after.rs:63`, `crates/page-capture/src/after.rs:71`).
 - **GNOME, X11 and Windows hosts (partial, M to L):** no override-redirect helper; the pop-up fallback uses the primary display's full bounds, not the work area of the pointer's screen.
-- **Toast (partial, S):** accessible role on the toast.
 - **Real card preview (missing, S):** `previewCapturePopup` is reached only from the Developer pane and smoke tests in the original; the port's settings preview is a drawn mock (`crates/page-settings/src/notif.rs`), like UNotifPreview.
 - **Undetermined:** whether gpui's layer surface on COSMIC hits the cosmic-comp disconnect the original avoids by skipping layer-shell there (`src/AppContext.cpp:510-521`); whether gpui keeps hover true during an external drag (decides how often the countdown closes a card mid-drag); whether a gpui PopUp window on X11 and Windows stays above other windows. None of these were run.
 
@@ -2644,10 +2643,10 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Roles and names on controls for screen readers | unisic-kit/qml/components/UButton.qml:106-114 | crates/unisic-kit/src/kit.rs:266, crates/unisic-kit/src/kit.rs:394-396, crates/unisic-shell/src/welcome.rs:111 (AccessKit through the gpui fork) | partial (kit controls carry roles and labels; shell dialogs mostly unnamed) | manual: needs a screen reader |
-| Dialog identity and "Setup step x of y" for Welcome, System check, Activity log, What's new | qml/components/UWelcome.qml:40-49, qml/components/USystemCheck.qml:70-71, qml/components/ULogViewer.qml:79-80, qml/components/UPatchNotes.qml:143-144 | missing (crates/unisic-shell/src/dialogs.rs:253-264 sets no role or label) | missing | none |
-| Tab moves focus through buttons and switches | unisic-kit/qml/components/UButton.qml:101, unisic-kit/qml/components/UButton.qml:114 | crates/unisic-kit/src/input.rs:269, crates/unisic-kit/src/combo.rs:99 (text fields and combos only) | partial (buttons and switches are not tab stops) | none |
-| Focus ring | unisic-kit/qml/Theme.qml:270-271 | missing | missing | none |
+| Roles and names on controls for screen readers | unisic-kit/qml/components/UButton.qml:106-114, unisic-kit/qml/components/SidebarItem.qml:63-70 | crates/unisic-kit/src/kit.rs (button, switch, chips, tiles; the rail as ListItem with its selected state; the "?" badge as a button named "More about ..."), crates/unisic-shell/src/welcome.rs:111 (AccessKit through the gpui fork) | done | `every_dialog_has_a_name_and_the_tour_says_where_it_is` (crates/unisic-shell/src/dialogs.rs:491); not heard with a screen reader |
+| Dialog identity and "Setup step x of y" for Welcome, System check, Activity log, What's new | qml/components/UWelcome.qml:40-49, qml/components/USystemCheck.qml:70-71, qml/components/ULogViewer.qml:79-80, qml/components/UPatchNotes.qml:143-144 | crates/unisic-shell/src/dialogs.rs:303-309, crates/unisic-shell/src/dialogs.rs:322-334 (the Ctrl+/ list is named too) | done | `every_dialog_has_a_name_and_the_tour_says_where_it_is` (crates/unisic-shell/src/dialogs.rs:491) |
+| Tab moves focus through buttons and switches | unisic-kit/qml/components/UButton.qml:101, unisic-kit/qml/components/UButton.qml:114 | crates/unisic-kit/src/anim.rs:203-227 (`tab_stop`: a stop while enabled, Enter and Space press, a press takes no focus but leaves a text field), crates/unisic-kit/src/kit.rs (every kit control and tile), src/main.rs:311-316 (Tab and Shift+Tab walk the window), crates/unisic-shell/src/dialogs.rs:260-262 (a dialog keeps Tab inside, as a modal Popup) | done | `tab_reaches_buttons_and_switches_but_not_a_disabled_one` (crates/unisic-kit/src/kit.rs:1730); manual: virtual KWin, focus moved 1 to 27 stops on Capture and Settings, the ring walked the window buttons, rail, header buttons, tiles, links and switches in order |
+| Focus ring | unisic-kit/qml/Theme.qml:270-271, unisic-kit/qml/components/UFocusRing.qml | crates/unisic-kit/src/anim.rs:229-232 (2 px accent, faded in animFast, each control's inset and radius from its QML UFocusRing) | done | manual: virtual KWin screenshots of the ring on a header button (outset 4), a source tile, an action tile, a switch (on its edge), the rail and the Settings nav |
 
 ### Settings files
 
@@ -2692,7 +2691,6 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 - **Themes (partial, S each):** show rejected files in the pane, watch the folder, seed an example theme, list community themes in the Welcome picker, extra override keys; follow a KDE accent change without a flip.
 - **Export and import of upload destinations (partial, S):** depends on the uploads store; note the export then holds secrets (owner-only write already in place).
 - **Diagnostics text (partial, S):** add build, capabilities, hotkey backend and a [Log] section; toast on the System check copy button.
-- **Accessibility (partial or missing, M):** dialog roles and names for the four shell dialogs, buttons and switches as tab stops, and a focus ring token in the kit.
 - **Settings write delay:** the port writes 500 ms after the last change (`crates/unisic-kit/src/settings.rs:27`), the original 800 ms (`src/Settings.h:236`); not user-visible, listed as done.
 - **Statistics (missing, S to M):** needs a capture counter (`unisic.stats`) in the save path first.
 - **Undetermined:** whether the original's tray-only start also opens the window when no tray host appears (the port does after 30 s, `src/main.rs:741-749`); whether gpui's AccessKit names a kit button from its text child (no explicit label at `crates/unisic-kit/src/kit.rs:266`); the original has no reduced-motion setting, so none is listed; the log file is opened 0600, as the original's.

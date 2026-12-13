@@ -307,7 +307,13 @@ impl Render for Unisic {
                 })
                 // gpui hands over local files only, so there is never a remote url to report.
                 .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
-                .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
+                .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
+                    // Tab walks the window's stops (QML's activeFocusOnTab chain).
+                    let m = e.keystroke.modifiers;
+                    if e.keystroke.key == "tab" && !m.control && !m.alt && !m.platform {
+                        if m.shift { window.focus_prev(cx) } else { window.focus_next(cx) }
+                        cx.stop_propagation();
+                    }
                     if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
                         page_edit::open::paste(cx);
                     }

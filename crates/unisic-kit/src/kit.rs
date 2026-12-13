@@ -177,6 +177,23 @@ pub fn disabled<E: ParentElement + Styled + Inert>(e: E, opacity: f32) -> E {
         .child(div().absolute().inset_0().occlude())
 }
 
+/// Tab inside `scope` (a modal sheet): the window's next stop that `scope` holds,
+/// wrapping at its ends.
+pub fn tab_within(scope: &FocusHandle, back: bool, window: &mut Window, cx: &mut App) {
+    // `scope` itself is no stop, and the window's walk only starts from one or from nothing.
+    if scope.is_focused(window) {
+        window.blur(cx);
+    }
+    // Bounded: more steps than the window has stops means `scope` holds none.
+    for _ in 0..256 {
+        if back { window.focus_prev(cx) } else { window.focus_next(cx) }
+        if scope.contains_focused(window, cx) {
+            return;
+        }
+    }
+    window.focus(scope, cx);
+}
+
 /// UCard: raised gradient surface with the light top edge; padding spacingL.
 pub fn surface_card() -> Div {
     div()
@@ -300,6 +317,7 @@ pub fn button(
         .when(!label.is_empty(), |d| d.child(label))
         .fade(id, 0., ANIM_FAST, move |d, _, h| d.bg(mix(rest, hover, h)))
         .pressed(0.04)
+        .tab_stop(if bordered { 1. } else { 2. }, if compact { 15. } else { 19. })
 }
 
 /// UIconButton, 38x38; resize it with `.size`, `.w`, `.h`. Disable with `disabled(b, 0.35)`,
@@ -316,6 +334,7 @@ pub fn icon_button(
         .cursor_pointer()
         .fade(id, 0., ANIM_FAST, move |d, _, h| if active { d } else { d.bg(mix(clear(hover), hover, h)) })
         .pressed(0.08)
+        .tab_stop(2., RADIUS_M - 2.)
 }
 
 /// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
@@ -403,11 +422,13 @@ fn chip_of(id: ElementId, face: impl IntoElement, label: SharedString, active: b
         .when(enabled, |d| d.cursor_pointer())
         .child(face);
     let chip = if enabled { chip } else { disabled(chip, 0.35) };
-    chip.fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
-        let h = if enabled { h } else { 0. };
-        d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h)))
-    })
-    .pressed(if enabled { 0.1 } else { 0. })
+    let chip = chip
+        .fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+            let h = if enabled { h } else { 0. };
+            d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h)))
+        })
+        .pressed(if enabled { 0.1 } else { 0. });
+    if enabled { chip.tab_stop(3., RADIUS_M - 3.) } else { chip }
 }
 
 /// ColorDot, 26 px. The active dot is drawn at QML's 1.12 scale around its centre, border
@@ -444,6 +465,7 @@ pub fn color_dot_sized(id: impl Into<ElementId>, color: u32, active: bool, dot: 
                     .border_color(mix(mix(TEXT_25, TEXT_65, h), rgb(ACCENT), t)),
             )
         })
+        .tab_stop(0., dot / 2.)
 }
 
 fn toggled(checked: bool) -> Toggled {
@@ -469,13 +491,16 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>
             d.bg(mix(rgb(SURFACE_HI), rgb(ACCENT), t))
                 .child(thumb().absolute().top(px(2.)).left(px(2. + 20. * x)).size(px(24.)))
         })
+        // USwitch's ring is on its edge: inset, it would cut across the thumb.
+        .tab_stop(-1., 15.)
 }
 
 /// MiniSwitch, 36x20: the inspector and list switch. The padding cancelled by the
 /// margin is MouseArea's -6 margin, a larger hit area. Name it with `.aria_label`.
 /// Disabled, use `mini_switch_inert`: that margin reaches past its row's `disabled()` layer.
 pub fn mini_switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>> {
-    mini_switch_inert(id, checked).p(px(6.)).m(px(-6.)).cursor_pointer()
+    // MiniSwitch's ring sits 3 px outside the track, which is 6 px in.
+    mini_switch_inert(id, checked).p(px(6.)).m(px(-6.)).cursor_pointer().tab_stop(3., 13.)
 }
 
 /// A disabled MiniSwitch: no hit margin and no pointer, so nothing around it reacts.
@@ -778,6 +803,10 @@ pub fn segmented(
 pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) -> Animated<Stateful<Div>> {
     div()
         .id(label)
+        // ListItem, not a tab: there is no tab list around the rail (SidebarItem.qml).
+        .role(Role::ListItem)
+        .aria_label(label)
+        .aria_selected(active)
         .w(px(60.))
         .h(px(56.))
         .flex()
@@ -813,6 +842,7 @@ pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) 
                 .child(label),
         )
         .fade(label, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))
+        .tab_stop(1., 9.)
 }
 
 /// SettingsPage's SettingRow card. `icon_name` "" drops the tile. An unavailable row
@@ -905,6 +935,7 @@ pub fn setting_row(
 pub fn help_badge(id: impl Into<ElementId>) -> Animated<Stateful<Div>> {
     div()
         .id(id)
+        .role(Role::Button)
         .size(px(16.))
         .flex()
         .flex_none()
@@ -919,6 +950,7 @@ pub fn help_badge(id: impl Into<ElementId>) -> Animated<Stateful<Div>> {
         .text_size(px(10.))
         .font_weight(FontWeight::SEMIBOLD)
         .child("?")
+        .tab_stop(-1., 8.)
 }
 
 /// A page: the main column, then the inspector at the right edge. The shell's slot
@@ -1097,6 +1129,8 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated
         .hover_fade(|s| s.text_color(rgb(ACCENT_LIGHTER)))
         .cursor_pointer()
         .child(text.into())
+        // 3 px outside the text, which is 4 px in.
+        .tab_stop(1., 3.)
 }
 
 /// Kbd: a key cap.
@@ -1122,13 +1156,15 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
 }
 
 /// The tiles' shared look: SURFACE_TOP and a stronger border on hover, half opacity
-/// when disabled.
-pub fn interactive(mut d: Stateful<Div>, enabled: bool) -> Animated<Stateful<Div>> {
+/// when disabled. Enabled, a Tab stop with its ring 4 px outside the `radius` corners.
+pub fn interactive(mut d: Stateful<Div>, enabled: bool, radius: f32) -> Animated<Stateful<Div>> {
     let id = d.interactivity().element_id.clone().expect("a tile has an id");
     if enabled {
-        d.cursor_pointer().fade(id, 0., ANIM_FAST, |d, _, h| {
-            d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(ACCENT_10, ACCENT_32, h))
-        })
+        d.cursor_pointer()
+            .fade(id, 0., ANIM_FAST, |d, _, h| {
+                d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(ACCENT_10, ACCENT_32, h))
+            })
+            .tab_stop(-5., radius + 4.)
     } else {
         d.opacity(0.5).ease_to(id, 0., ANIM_FAST, LINEAR, |d, _| d)
     }
@@ -1185,7 +1221,7 @@ pub fn action_tile(
         .border_color(ACCENT_10)
         .role(Role::Button)
         .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
-        .map(|d| interactive(d, t.enabled))
+        .map(|d| interactive(d, t.enabled, 10.))
         .child(
             div()
                 .flex_none()
@@ -1274,7 +1310,7 @@ pub fn source_tile(
         .border_color(ACCENT_10)
         .role(Role::Button)
         .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
-        .map(|d| interactive(d, t.enabled))
+        .map(|d| interactive(d, t.enabled, 12.))
         .child(
             div()
                 .h(px(art_h))
@@ -1550,6 +1586,7 @@ pub fn header_button(
         .fade(id, 0., ANIM_FAST, |d, _, h| {
             d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(alpha(ACCENT, 0.14), ACCENT_32, h))
         })
+        .tab_stop(-5., 12.)
 }
 
 #[cfg(test)]
@@ -1664,5 +1701,45 @@ mod tests {
         assert_eq!(middle_split(&edges, 200.), (16, 18));
         // No room for even one character at each end.
         assert_eq!(middle_split(&edges, 10.), (0, 34));
+    }
+
+    struct Stops {
+        clicks: Vec<&'static str>,
+    }
+
+    impl gpui::Render for Stops {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let press = |name: &'static str| {
+                cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
+                    this.clicks.push(name);
+                    cx.notify();
+                })
+            };
+            let row = div()
+                .flex()
+                .child(button("a", "A", "", Variant::Filled, true).on_click(press("a")))
+                .child(disabled(button("b", "B", "", Variant::Filled, true).on_click(press("b")), 0.45))
+                .child(switch("c", false).on_click(press("c")));
+            div().size_full().child(row).child(text_field("f", "", "", "").w(px(200.)))
+        }
+    }
+
+    // UButton and USwitch: activeFocusOnTab is `enabled`, Enter and Space press, a press
+    // takes no keyboard but leaves a text field.
+    #[gpui::test]
+    fn tab_reaches_buttons_and_switches_but_not_a_disabled_one(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Stops { clicks: vec![] });
+        let focused = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| window.focused(cx).is_some());
+        cx.simulate_click(gpui::point(px(10.), px(60.)), gpui::Modifiers::default());
+        assert!(focused(cx));
+        cx.simulate_click(gpui::point(px(10.), px(20.)), gpui::Modifiers::default());
+        assert!(!focused(cx));
+        for key in ["enter", "space"] {
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes(key);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.clicks.clone()), ["a", "a", "c"]);
     }
 }

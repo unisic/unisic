@@ -248,17 +248,24 @@ pub(crate) fn from_env() -> (Option<Dialog>, usize) {
     }
 }
 
-fn key(dialog: Dialog, e: &KeyDownEvent, window: &Window, cx: &mut App) {
+fn key(dialog: Dialog, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     // A listening recorder owns every key, Escape included.
     if cx.global::<Shell>().hotkeys.recording.is_some() {
         return;
     }
+    let focus = cx.global::<Shell>().dialog_focus.clone();
     match (dialog, e.keystroke.key.as_str()) {
         (_, "escape") => close(cx),
-        (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
+        // Modal: Tab goes round the dialog's own stops.
+        (_, "tab") if !e.keystroke.modifiers.control && !e.keystroke.modifiers.alt => {
+            unisic_kit::kit::tab_within(&focus, e.keystroke.modifiers.shift, window, cx)
+        }
+        // A focused button takes its own Enter, as UButton accepts it before UWelcome sees it.
+        (Dialog::Welcome, "enter") if focus.is_focused(window) => crate::welcome::go(1, cx),
+        (Dialog::Welcome, "right") => crate::welcome::go(1, cx),
         (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
         // Home and End belong to the filter field while it has the keyboard.
-        (Dialog::Log, key) if cx.global::<Shell>().dialog_focus.is_focused(window) => {
+        (Dialog::Log, key) if focus.is_focused(window) => {
             let Some(log) = cx.global::<Shell>().log.clone() else { return };
             if !log.update(cx, |log, cx| log.key(key, cx)) {
                 return;
@@ -293,9 +300,13 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             view.into_any_element()
         }
     };
+    let (name, about) = identity(dialog, cx.global::<Shell>().step);
     Some(
         div()
             .id("dialog")
+            .role(gpui::Role::Dialog)
+            .aria_label(name)
+            .when_some(about, |d, about| d.aria_description(about))
             .track_focus(&focus)
             .on_key_down(move |e, window, cx| key(dialog, e, window, cx))
             .absolute()
@@ -306,6 +317,20 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .child(body)
             .into_any_element(),
     )
+}
+
+/// The screen reader's name for the dialog, and for the tour where it is.
+fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
+    match dialog {
+        Dialog::SystemCheck => ("System check".into(), None),
+        Dialog::Shortcuts => ("Keyboard shortcuts".into(), None),
+        Dialog::Log => ("Activity log".into(), None),
+        Dialog::Notes => (format!("What's new in Unisic {}", crate::notes::version()), None),
+        Dialog::Welcome => {
+            let (n, title) = (crate::welcome::STEPS, crate::welcome::TITLES[step]);
+            ("Welcome to Unisic".into(), Some(format!("Setup step {} of {n}: {title}", step + 1)))
+        }
+    }
 }
 
 fn system_check() -> AnyElement {
@@ -461,6 +486,15 @@ fn shortcuts() -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_dialog_has_a_name_and_the_tour_says_where_it_is() {
+        assert_eq!(identity(Dialog::SystemCheck, 0).0, "System check");
+        assert_eq!(identity(Dialog::Log, 0).0, "Activity log");
+        assert!(identity(Dialog::Notes, 0).0.starts_with("What's new in Unisic "));
+        let (name, about) = identity(Dialog::Welcome, 3);
+        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 7: How Unisic behaves")));
+    }
 
     #[test]
     fn report_names_what_is_missing() {

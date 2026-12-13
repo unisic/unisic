@@ -63,6 +63,9 @@ pub fn toast_layer(window: &Window, cx: &App) -> Option<Div> {
         div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
             div()
                 .id("toast")
+                // Alert is AT-SPI's Notification, Main.qml's role for the toast.
+                .role(gpui::Role::Alert)
+                .aria_label(text.clone())
                 .max_w(px(room))
                 .min_h(px(46.))
                 .px(px(21.))

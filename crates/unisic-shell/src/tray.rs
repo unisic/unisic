@@ -37,6 +37,8 @@ pub const LOCKED_GROUP: u8 = 4;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dynamic {
     pub recording: bool,
+    /// The recording stopped and its file is being written; Stop still shows.
+    pub encoding: bool,
     /// Instant replay is buffering: "Save instant replay" replaces "Start instant replay".
     pub replay: bool,
     /// A region was captured before, so it can be captured again.
@@ -45,23 +47,31 @@ pub struct Dynamic {
     pub screens: Vec<(String, u32, u32)>,
 }
 
+impl Dynamic {
+    /// applyTrayIcon: the red dot while recording, not while encoding, or while the ring runs.
+    pub fn badged(&self) -> bool {
+        (self.recording && !self.encoding) || self.replay
+    }
+}
+
 /// Submenu rows of "Capture monitor" start here; separators count up from 1000.
 const SCREEN_ID: i32 = 2000;
 
 /// One row of the menu as dbusmenu sees it: id (1-based index into MENU, 0 for a
-/// separator, SCREEN_ID + n for a screen), label, enabled.
+/// separator, SCREEN_ID + n for a screen), label, enabled, the MENU icon ("" for none).
 #[derive(Debug, PartialEq)]
 struct Item {
     id: i32,
     label: String,
     enabled: bool,
+    icon: &'static str,
     children: Vec<Item>,
 }
 
 fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut last_group = None;
-    for (i, &(_, action, label, group)) in MENU.iter().enumerate() {
+    for (i, &(icon, action, label, group)) in MENU.iter().enumerate() {
         let shown = match action {
             Action::ReplayToggle => !now.replay,
             Action::InstantReplay => now.replay,
@@ -73,7 +83,7 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
             continue;
         }
         if last_group.is_some_and(|g| g != group) {
-            items.push(Item { id: 0, label: String::new(), enabled: true, children: Vec::new() });
+            items.push(Item { id: 0, label: String::new(), enabled: true, icon: "", children: Vec::new() });
         }
         last_group = Some(group);
         // What the program cannot do yet stays in the menu, disabled.
@@ -86,9 +96,9 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
             };
         let screens = now.screens.iter().enumerate().filter(|_| action == Action::CaptureMonitor);
         let children = screens
-            .map(|(n, (name, w, h))| Item { id: SCREEN_ID + n as i32, label: format!("{name} ({w}x{h})"), enabled, children: Vec::new() })
+            .map(|(n, (name, w, h))| Item { id: SCREEN_ID + n as i32, label: format!("{name} ({w}x{h})"), enabled, icon: "", children: Vec::new() })
             .collect();
-        items.push(Item { id: i as i32 + 1, label: label.into(), enabled, children });
+        items.push(Item { id: i as i32 + 1, label: label.into(), enabled, icon, children });
     }
     items
 }
@@ -138,7 +148,12 @@ mod linux {
         supported: &'static [Action],
         now: Dynamic,
         revision: u32,
+        /// The menu's icons as PNG, drawn on the first menu request after a scheme change.
+        pngs: Option<Arc<Pngs>>,
+        dark: bool,
     }
+
+    type Pngs = HashMap<&'static str, Vec<u8>>;
 
     pub struct Tray {
         bus: Connection,
@@ -206,13 +221,17 @@ mod linux {
 
     type Props = HashMap<String, Value<'static>>;
 
-    fn props(item: &Item) -> Props {
+    fn props(item: &Item, pngs: &Pngs) -> Props {
         let mut props = Props::new();
         if item.id == 0 {
             props.insert("type".into(), "separator".into());
         } else {
             props.insert("label".into(), item.label.clone().into());
             props.insert("enabled".into(), item.enabled.into());
+            // QDBusMenu sends a QIcon with no theme name as icon-data.
+            if let Some(png) = pngs.get(item.icon) {
+                props.insert("icon-data".into(), Value::from(png.clone()));
+            }
             if !item.children.is_empty() {
                 props.insert("children-display".into(), "submenu".into());
             }
@@ -221,6 +240,12 @@ mod linux {
     }
 
     impl Menu {
+        fn pngs(&self) -> Arc<Pngs> {
+            let mut state = self.0.lock().unwrap();
+            let dark = state.dark;
+            state.pngs.get_or_insert_with(|| Arc::new(menu_icons(menu_ink(dark)))).clone()
+        }
+
         /// Rows under the ids dbusmenu wants unique and positive: separators count up
         /// from 1000.
         fn rows(&self) -> Vec<(i32, Item)> {
@@ -268,9 +293,9 @@ mod linux {
         }
     }
 
-    fn node(id: i32, item: &Item) -> Value<'static> {
-        let children: Vec<Value> = item.children.iter().map(|child| node(child.id, child)).collect();
-        Value::from(Structure::from((id, props(item), children)))
+    fn node(id: i32, item: &Item, pngs: &Pngs) -> Value<'static> {
+        let children: Vec<Value> = item.children.iter().map(|child| node(child.id, child, pngs)).collect();
+        Value::from(Structure::from((id, props(item, pngs), children)))
     }
 
     #[interface(name = "com.canonical.dbusmenu")]
@@ -294,10 +319,10 @@ mod linux {
 
         fn get_layout(&self, parent: i32, _depth: i32, _names: Vec<String>) -> (u32, (i32, Props, Vec<Value<'static>>)) {
             let revision = self.0.lock().unwrap().revision;
-            let rows = self.rows();
+            let (rows, pngs) = (self.rows(), self.pngs());
             let children: Vec<Value> = match rows.iter().find(|(id, _)| *id == parent) {
-                _ if parent == 0 => rows.iter().map(|(id, item)| node(*id, item)).collect(),
-                Some((_, item)) => item.children.iter().map(|child| node(child.id, child)).collect(),
+                _ if parent == 0 => rows.iter().map(|(id, item)| node(*id, item, &pngs)).collect(),
+                Some((_, item)) => item.children.iter().map(|child| node(child.id, child, &pngs)).collect(),
                 None => Vec::new(),
             };
             let root = Props::from([("children-display".to_string(), Value::from("submenu"))]);
@@ -305,13 +330,13 @@ mod linux {
         }
 
         fn get_group_properties(&self, ids: Vec<i32>, _names: Vec<String>) -> Vec<(i32, Props)> {
-            let rows = self.flat();
-            rows.iter().filter(|(id, _)| ids.is_empty() || ids.contains(id)).map(|(id, item)| (*id, props(item))).collect()
+            let (rows, pngs) = (self.flat(), self.pngs());
+            rows.iter().filter(|(id, _)| ids.is_empty() || ids.contains(id)).map(|(id, item)| (*id, props(item, &pngs))).collect()
         }
 
         fn get_property(&self, id: i32, name: &str) -> zbus::fdo::Result<OwnedValue> {
-            let rows = self.flat();
-            let value = rows.iter().find(|(row, _)| *row == id).and_then(|(_, item)| props(item).remove(name));
+            let (rows, pngs) = (self.flat(), self.pngs());
+            let value = rows.iter().find(|(row, _)| *row == id).and_then(|(_, item)| props(item, &pngs).remove(name));
             value.and_then(|v| OwnedValue::try_from(v).ok()).ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no {name} on {id}")))
         }
 
@@ -405,6 +430,59 @@ mod linux {
             .collect()
     }
 
+    /// The palette's window text, which Qt takes from kdeglobals on Plasma.
+    fn menu_ink(dark: bool) -> [u8; 3] {
+        use unisic_settings::themes::{System, Token};
+        let text = System::read(dark).def().expand().get(Token::TextPrimary);
+        [(text >> 16) as u8, (text >> 8) as u8, text as u8]
+    }
+
+    /// trayMenuIcon: each entry's monochrome icon in the menu text's colour.
+    // shortcut: 16 px as QIcon::pixmap(16) at scale 1; a HiDPI panel scales it up.
+    pub(super) fn menu_icons(ink: [u8; 3]) -> Pngs {
+        use resvg::{tiny_skia as sk, usvg};
+        let mut options = usvg::Options::default();
+        options.fontdb_mut().load_system_fonts();
+        let mut pngs = Pngs::new();
+        for &(name, ..) in MENU {
+            if pngs.contains_key(name) {
+                continue;
+            }
+            let Some(tree) = usvg::Tree::from_str(menu_svg(name), &options).ok() else { continue };
+            let Some(mut pixmap) = sk::Pixmap::new(16, 16) else { continue };
+            let scale = 16. / tree.size().width().max(tree.size().height());
+            resvg::render(&tree, sk::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+            let rgba: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [ink[0], ink[1], ink[2], p.demultiply().alpha()]).collect();
+            let mut png = std::io::Cursor::new(Vec::new());
+            let image = image::RgbaImage::from_raw(16, 16, rgba);
+            if image.is_some_and(|i| i.write_to(&mut png, image::ImageFormat::Png).is_ok()) {
+                pngs.insert(name, png.into_inner());
+            }
+        }
+        pngs
+    }
+
+    fn menu_svg(name: &str) -> &'static str {
+        match name {
+            "region" => include_str!("../../../assets/icons/region.svg"),
+            "monitor" => include_str!("../../../assets/icons/monitor.svg"),
+            "window" => include_str!("../../../assets/icons/window.svg"),
+            "chevron-down" => include_str!("../../../assets/icons/chevron-down.svg"),
+            "measure" => include_str!("../../../assets/icons/measure.svg"),
+            "ocr" => include_str!("../../../assets/icons/ocr.svg"),
+            "media-record" => include_str!("../../../assets/icons/media-record.svg"),
+            "gif" => include_str!("../../../assets/icons/gif.svg"),
+            "document-save" => include_str!("../../../assets/icons/document-save.svg"),
+            "stop" => include_str!("../../../assets/icons/stop.svg"),
+            "content-copy" => include_str!("../../../assets/icons/content-copy.svg"),
+            "upload-cloud" => include_str!("../../../assets/icons/upload-cloud.svg"),
+            "document-send" => include_str!("../../../assets/icons/document-send.svg"),
+            "view-preview" => include_str!("../../../assets/icons/view-preview.svg"),
+            "close" => include_str!("../../../assets/icons/close.svg"),
+            _ => "",
+        }
+    }
+
     /// trayIconBadged: a red dot in the bottom right corner, 44% of the side, in a dark ring.
     fn badge(side: u32, argb: &mut [u8]) {
         use resvg::tiny_skia as sk;
@@ -440,6 +518,16 @@ mod linux {
         // The dot's centre at 64 px: 64 - 3 - 14.
         assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
         assert_eq!(px(&dotted, 4, 4), px(&plain, 4, 4));
+    }
+
+    #[test]
+    fn every_menu_entry_has_its_icon_in_the_scheme_ink() {
+        let (dark, light) = (menu_icons([0xEC; 3]), menu_icons([0x2B; 3]));
+        let pixels = |png: &[u8]| image::load_from_memory(png).unwrap().to_rgba8().pixels().filter(|p| p[3] > 0).map(|p| p[0]).collect::<Vec<_>>();
+        for &(name, ..) in MENU {
+            let (d, l) = (pixels(&dark[name]), pixels(&light[name]));
+            assert!(!d.is_empty() && d.iter().all(|r| *r == 0xEC) && l.iter().all(|r| *r == 0x2B), "{name}");
+        }
     }
 
     #[test]
@@ -489,7 +577,7 @@ mod linux {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
             let shown = Arc::new(Mutex::new(icons("", true, false)));
-            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1 }));
+            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1, pngs: None, dark: true }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
@@ -521,6 +609,20 @@ mod linux {
                     register(&again);
                 }
             });
+            // colorSchemeChanged: gpui hears the portal's switch only through an open window.
+            let scheme = MatchRule::builder()
+                .msg_type(Type::Signal)
+                .interface("org.freedesktop.portal.Settings")
+                .and_then(|b| b.member("SettingChanged"))
+                .and_then(|b| b.arg(0, "org.freedesktop.appearance"))
+                .and_then(|b| b.arg(1, "color-scheme"))
+                .map(|b| b.build());
+            listen(&bus, scheme, |message| {
+                if let Ok((_, _, scheme)) = message.body().deserialize::<(String, String, OwnedValue)>() {
+                    // As gpui reads it: 1 prefers dark, no preference is light.
+                    send(Event::Scheme(u32::try_from(scheme).is_ok_and(|s| s == 1)));
+                }
+            });
             let first = bus.clone();
             std::thread::spawn(move || register(&first));
             Some(Self { bus, state, icons: shown, look: Mutex::new((String::new(), true, false)) })
@@ -531,8 +633,7 @@ mod linux {
         }
 
         pub(crate) fn set_dynamic(&self, now: Dynamic) {
-            // applyTrayIcon: the red dot while recording or while the replay ring runs.
-            let badged = now.recording || now.replay;
+            let badged = now.badged();
             self.update(|state| state.now = now);
             let (path, dark, _) = self.look.lock().unwrap().clone();
             self.set_look(path, dark, badged);
@@ -545,6 +646,9 @@ mod linux {
         }
 
         fn set_look(&self, path: String, dark: bool, badged: bool) {
+            if self.state.lock().unwrap().dark != dark {
+                self.update(|state| (state.dark, state.pngs) = (dark, None));
+            }
             let now = icons(&path, dark, badged);
             *self.look.lock().unwrap() = (path, dark, badged);
             let mut shown = self.icons.lock().unwrap();
@@ -603,11 +707,22 @@ mod tests {
         assert!(row(&idle, Action::CaptureMonitor).is_none());
 
         let screens = vec![("DP-1".to_string(), 2560, 1440), ("HDMI-A-1".to_string(), 1920, 1080)];
-        let busy = Dynamic { recording: false, replay: true, has_last_region: true, screens };
+        let busy = Dynamic { recording: false, encoding: false, replay: true, has_last_region: true, screens };
         assert!(row(&busy, Action::ReplayToggle).is_none() && row(&busy, Action::InstantReplay).is_some());
         assert!(row(&busy, Action::StopRecording).unwrap().enabled && row(&busy, Action::Recapture).unwrap().enabled);
         let monitor = row(&busy, Action::CaptureMonitor).unwrap();
         let labels: Vec<(i32, &str)> = monitor.children.iter().map(|c| (c.id, c.label.as_str())).collect();
         assert_eq!(labels, [(SCREEN_ID, "DP-1 (2560x1440)"), (SCREEN_ID + 1, "HDMI-A-1 (1920x1080)")]);
+    }
+
+    #[test]
+    fn the_red_dot_goes_when_the_file_starts_encoding_and_stop_stays() {
+        let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
+        let stop = |now: &Dynamic| layout(&[], &all, now).into_iter().any(|i| i.label == "Stop recording" && i.enabled);
+        let recording = Dynamic { recording: true, ..Default::default() };
+        let encoding = Dynamic { encoding: true, ..recording.clone() };
+        assert!(recording.badged() && stop(&recording));
+        assert!(!encoding.badged() && stop(&encoding));
+        assert!(Dynamic { replay: true, ..encoding }.badged());
     }
 }

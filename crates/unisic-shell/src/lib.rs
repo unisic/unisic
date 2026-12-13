@@ -212,6 +212,8 @@ pub enum Event {
     Tray(bool),
     /// A screen picked in the tray's "Capture monitor" submenu, by connector name.
     Monitor(String),
+    /// The desktop switched to dark (true) or light.
+    Scheme(bool),
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -276,6 +278,8 @@ pub struct Shell {
     manual_open: bool,
     toast: Option<Rc<dyn Fn(String, &mut App)>>,
     tray: Option<tray::Tray>,
+    /// The desktop's scheme from the portal's last change; until one, gpui's.
+    dark: Option<bool>,
     handler: Rc<dyn Fn(Action, &mut App)>,
     supported: &'static [Action],
 }
@@ -312,11 +316,10 @@ fn follow_settings(cx: &mut App) {
 }
 
 // The tray shows the picture Settings chose, tinted for the system's scheme.
-// shortcut: follows the scheme only when the settings change, not when the desktop
-// flips light and dark; observe the window appearance if that is missed.
 fn show_tray_icon(cx: &App) {
-    let dark = matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark);
-    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+    let Some(shell) = cx.try_global::<Shell>() else { return };
+    let dark = shell.dark.unwrap_or_else(|| matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark));
+    if let Some(tray) = shell.tray.as_ref() {
         tray.set_icon(&settings::get(cx).tray_icon_path(), dark);
     }
 }
@@ -352,6 +355,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         manual_open: false,
         toast: None,
         tray,
+        dark: None,
         handler: Rc::new(handler),
         supported,
     });
@@ -377,6 +381,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Monitor(name) => {
                     cx.global_mut::<Shell>().picked_monitor = Some(name);
                     dispatch(Action::CaptureMonitor, cx);
+                }
+                Event::Scheme(dark) => {
+                    cx.global_mut::<Shell>().dark = Some(dark);
+                    show_tray_icon(cx);
                 }
             });
         }
@@ -430,7 +438,8 @@ pub fn set_options(options: Options, cx: &mut App) {
 /// What the tray menu shows differently right now: recording, instant replay, the last
 /// region, the screens. Called by whoever owns those facts whenever they change.
 pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
-    notify::set_busy(now.recording || now.replay, cx);
+    // endCaptureIsolation comes with the converting signal, as the dot goes.
+    notify::set_busy(now.badged(), cx);
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }

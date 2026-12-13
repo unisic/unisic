@@ -20,7 +20,8 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # gpui's own SVG renderer, here for the tray icon: StatusNotifierItem wants raw ARGB.
-resvg = { version = "0.49", default-features = false }
+# The features are gpui's too; text sets the GIF label of the tray menu's icon.
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 # In the tree already (gpui): decodes a tray picture the user chose that is not an SVG.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 serde = "1"

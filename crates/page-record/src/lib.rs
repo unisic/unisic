@@ -40,8 +40,8 @@ pub fn init(cx: &mut gpui::App) {
     .detach();
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
-        let (recording, replay) = (session::status(cx).is_some(), replay::replay(cx).read(cx).active());
-        page_capture::set_recording_state(recording, replay, cx);
+        let (status, replay) = (session::status(cx), replay::replay(cx).read(cx).active());
+        page_capture::set_recording_state(status.is_some(), status.is_some_and(|s| s.phase == Phase::Encoding), replay, cx);
     };
     let (session, ring) = (session::session(cx), replay::replay(cx));
     cx.observe(&session, move |_, cx| tray(cx)).detach();

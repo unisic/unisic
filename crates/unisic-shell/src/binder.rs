@@ -883,7 +883,6 @@ pub fn head(cx: &App) -> Div {
             "Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.".into(),
         ),
     };
-    let can = backend != Keys::None || auto(cx);
     let apply = button("hotkeys-apply", label, "", Variant::Filled, true).on_click(move |_, _, cx| {
         if backend == Keys::None {
             install_now(cx);
@@ -892,15 +891,16 @@ pub fn head(cx: &App) -> Div {
             crate::toast("Hotkeys re-registered", cx);
         }
     });
-    let body = div()
+    // The emergency stop has no row of its own to mark.
+    let stop = cx.try_global::<Shell>().and_then(|s| s.hotkeys.conflicts.get(&crate::Action::StopRecording)).cloned();
+    div()
         .flex()
         .flex_col()
         .gap(px(SPACING_S))
         .child(small(how, TEXT_TERTIARY))
+        .when_some(stop, |d, text| d.child(small(text, rgb(DANGER))))
         .child(div().flex().justify_end().child(apply))
-        .child(small(after, TEXT_TERTIARY));
-    // Neither a backend nor a store to write: the group stays, switched off.
-    if can { body } else { unisic_kit::kit::disabled(body, 0.45) }
+        .child(small(after, TEXT_TERTIARY))
 }
 
 /// Markdown as far as manual_text uses it: fenced blocks and inline code.

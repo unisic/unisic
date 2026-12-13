@@ -63,23 +63,8 @@ pub enum Action {
 }
 
 impl Action {
-    /// The chords the original ships (HotkeyDefaults.h and Settings.h), "" for none.
-    /// Never registered by themselves: on a desktop that also runs the original they
-    /// are its keys. A binding exists only once the user records one.
-    pub fn default_keys(self) -> &'static str {
-        let windows = cfg!(windows);
-        match self {
-            Action::CaptureFullscreen => if windows { "Ctrl+Shift+Print" } else { "Meta+Shift+1" },
-            Action::CaptureRegion => if windows { "Print, Ctrl+Print" } else { "Meta+Shift+2" },
-            Action::CaptureWindow => if windows { "Alt+Print" } else { "Meta+Shift+3" },
-            Action::RecordVideo => if windows { "Shift+Print" } else { "Meta+Shift+R" },
-            Action::OcrRegion => if windows { "Meta+Shift+O" } else { "Meta+Shift+T" },
-            Action::CopyLast => if windows { "Meta+Shift+L" } else { "Meta+Shift+C" },
-            Action::StopRecording => if windows { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" },
-            Action::RecordGif => "Meta+Shift+G",
-            _ => "",
-        }
-    }
+    /// HotkeyDefaults.h UNISIC_HOTKEY_EMERGENCY_STOP: always bound, not editable.
+    pub const EMERGENCY_STOP: &str = if cfg!(windows) { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" };
 
     /// The setting that holds this action's chords (Settings.h hotkey*), None for an
     /// action without a hotkey row.
@@ -110,8 +95,7 @@ impl Action {
     }
 
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
-    /// original's fixed emergency stop: it has no row and stays unbound here, since the
-    /// real Unisic owns Ctrl+Escape on the same desktop.
+    /// fixed emergency stop: it has no row, the backends bind it on their own.
     pub const HOTKEYS: [Action; 20] = [
         Action::CaptureFullscreen,
         Action::CaptureRegion,
@@ -380,8 +364,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
             cx.update(|cx| match event {
-                // A press while a recorder listens is that recorder's chord, not a command.
-                Event::Action(action) if action != Action::Quit && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                // A press while a recorder listens is that recorder's chord, not a command;
+                // the emergency stop still stops (dispatchHotkey).
+                Event::Action(action)
+                    if !matches!(action, Action::Quit | Action::StopRecording) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);

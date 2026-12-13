@@ -1398,8 +1398,6 @@ impl SettingsPage {
                 },
                 |d, action| {
                     let keys = cx.try_global::<Shell>().map(|s| &s.hotkeys);
-                    // Bez sposobu na skrot globalny wiersz zostaje, wylaczony.
-                    let on = on && (keys.is_some_and(|k| k.backend != hotkeys::Backend::None) || binder::auto(cx));
                     let list = keys.map_or("", |k| k.binding(action));
                     let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
@@ -2327,9 +2325,19 @@ impl Drop for SettingsPage {
 // A group holds fewer rows than this, so the second control of a Pair takes a key no row has.
 const PAIR_SECOND: usize = 500;
 
-// Ostatnia grupa panelu Hotkeys jest tylko tam, gdzie pulpit nie da zwiazac skrotu.
+// Grupy panelu Hotkeys (SettingsPage.qml visible:): klawisze tam, gdzie jest backend albo
+// magazyn skrotow pulpitu, presety tylko z backendem, ostatnia grupa tylko bez backendu.
 fn shown(g: &Group, cx: &gpui::App) -> bool {
-    g.title != NO_HOTKEYS || binder::unavailable(cx)
+    let has = |f: fn(&Ctl) -> bool| g.rows.iter().any(|r| f(&r.ctl));
+    if g.title == NO_HOTKEYS {
+        binder::unavailable(cx)
+    } else if has(|c| matches!(c, Ctl::Task(_))) {
+        !binder::unavailable(cx)
+    } else if has(|c| matches!(c, Ctl::Keys(_) | Ctl::HotkeyHead)) {
+        !binder::unavailable(cx) || binder::auto(cx)
+    } else {
+        true
+    }
 }
 
 const NO_HOTKEYS: &str = "Global hotkeys unavailable on this desktop";

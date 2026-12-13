@@ -584,6 +584,11 @@ fn run_action(action: Action, cx: &mut App) {
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(cx),
+        // The emergency stop: every recording and the replay ring (dispatchHotkey).
+        Action::StopRecording => {
+            page_record::session::stop(cx);
+            page_record::replay::stop(cx);
+        }
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
     }
 }

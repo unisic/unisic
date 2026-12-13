@@ -24,6 +24,21 @@ fn defaults_are_the_originals() {
     assert!(s.problem().is_none() && !s.dirty());
 }
 
+#[cfg(not(windows))]
+#[test]
+fn hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound() {
+    let path = temp("hotkeys").join("settings.json");
+    let mut s = Settings::open(&path);
+    let defaults = [s.hotkey_full_screen(), s.hotkey_region(), s.hotkey_window(), s.hotkey_record(), s.hotkey_ocr(), s.hotkey_copy_last()];
+    assert_eq!(defaults, ["Meta+Shift+1", "Meta+Shift+2", "Meta+Shift+3", "Meta+Shift+R", "Meta+Shift+T", "Meta+Shift+C"]);
+    assert_eq!((s.hotkey_gif().as_str(), s.hotkey_instant_replay().as_str(), s.hotkey_scroll().as_str()), ("Meta+Shift+G", "Meta+Shift+I", ""));
+    assert!(s.set_hotkey_region(""));
+    s.save().unwrap();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["settings"]["hotkeyRegion"], "");
+    assert_eq!(Settings::open(&path).hotkey_region(), "");
+}
+
 #[test]
 fn names_and_keys_are_unique() {
     for (i, d) in DEFS.iter().enumerate() {

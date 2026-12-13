@@ -32,8 +32,8 @@ use unisic_kit::{
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
-// The last one, Developer, only exists in a dev build: see `tabs`.
-const TABS: [(&str, &str); 10] = [
+/// The panes' names and glyphs. The last one, Developer, only exists in a dev build: see `tabs`.
+pub const TABS: [(&str, &str); 10] = [
     ("General", "line-sliders"),
     ("Capture", "line-camera"),
     ("Recording", "line-record"),
@@ -48,8 +48,8 @@ const TABS: [(&str, &str); 10] = [
 
 const PANES: [&[Group]; 10] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, HOTKEYS, DEVELOPER];
 
-// How many of TABS and PANES this build shows.
-const fn tabs() -> usize {
+/// How many of TABS and PANES this build shows.
+pub const fn tabs() -> usize {
     if dev::BUILD { TABS.len() } else { TABS.len() - 1 }
 }
 

@@ -2,10 +2,11 @@
 // rail, frameless with its own window buttons and resize edges), pages in src/pages.
 mod cli;
 mod pages;
+mod search;
 
 use gpui::{
     AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
-    FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
+    FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, ScrollHandle, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, size,
 };
@@ -40,6 +41,10 @@ struct Unisic {
     page_view: AnyView,
     focus: FocusHandle,
     search: Entity<kit::TextInput>,
+    // The header search's highlighted result and the words it was picked among: new
+    // words start again at the first row.
+    pick: (String, usize),
+    results: ScrollHandle,
     // The capture history, newest first: Capture's Recent and History show it.
     history: Entity<Vec<unisic_history::Entry>>,
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
@@ -68,6 +73,121 @@ impl Unisic {
         };
         kit::sidebar_item(icon, page.label(), self.page == page)
             .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
+    }
+
+    /// The header search's rows for the words in it, and the captures listed under them.
+    fn results(&mut self, cx: &App) -> (Vec<search::Row>, Vec<unisic_history::Entry>) {
+        let query = self.search.read(cx).text().trim().to_owned();
+        let rows = search::matches(&query, &page_settings::TABS[..page_settings::tabs()]);
+        let captures = if query.is_empty() { Vec::new() } else { search::captures(self.history.read(cx), &query) };
+        if self.pick.0 != query {
+            self.pick = (query, 0);
+        }
+        (rows, captures)
+    }
+
+    /// HeaderSearch's dismiss: the words go and the field lets go of the keyboard.
+    fn dismiss_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.clear(window, cx));
+        if self.search.read(cx).focus_handle().is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    // The list closing with words still in the field is a cancel, the same as Escape:
+    // the field losing the keyboard, to a press elsewhere or another window.
+    fn search_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.search.read(cx).text().trim().is_empty() {
+            self.dismiss_search(window, cx);
+        }
+    }
+
+    fn run_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (rows, captures) = self.results(cx);
+        self.dismiss_search(window, cx);
+        match rows.get(at) {
+            Some(row) => search::run(row.run.clone(), window, cx),
+            None => captures.get(at - rows.len()).into_iter().for_each(|e| search::open(e, cx)),
+        }
+    }
+
+    // Up and Down pick a row, wrapping, and scroll it into view; Return runs it.
+    fn search_key(&mut self, e: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (rows, captures) = self.results(cx);
+        let total = rows.len() + captures.len();
+        if total == 0 {
+            return;
+        }
+        let at = self.pick.1;
+        match e.keystroke.key.as_str() {
+            "down" => self.pick.1 = (at + 1) % total,
+            "up" => self.pick.1 = (at + total - 1) % total,
+            "enter" => {
+                cx.stop_propagation();
+                return self.run_result(at, window, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        // The Captures heading sits between the two kinds of rows.
+        let at = self.pick.1;
+        self.results.scroll_to_item(if at < rows.len() { at } else { at + 1 });
+        cx.notify();
+    }
+
+    // The flyout under the field, while the field has the keyboard and words.
+    fn flyout(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (rows, captures) = self.results(cx);
+        if rows.is_empty() || !self.search.read(cx).focused(window) {
+            return None;
+        }
+        let pick = self.pick.1;
+        let count = rows.len();
+        let item = |ix: usize, row: Stateful<Div>, cx: &mut Context<Self>| {
+            row.on_hover(cx.listener(move |this, &h: &bool, _, cx| {
+                if h {
+                    this.pick.1 = ix;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| this.run_result(ix, window, cx)))
+        };
+        let mut list = Vec::new();
+        for (ix, r) in rows.into_iter().enumerate() {
+            list.push(item(ix, search::row(ix, r.title, r.sub, r.icon, None, ix == pick), cx).into_any_element());
+        }
+        if !captures.is_empty() {
+            list.push(kit::section_label("Captures").flex_none().pl(px(8.)).pt(px(8.)).pb(px(4.)).into_any_element());
+        }
+        for (i, e) in captures.into_iter().enumerate() {
+            let ix = count + i;
+            let (title, sub, icon) = search::capture_row(&e);
+            list.push(item(ix, search::row(ix, title, sub, icon, e.thumb, ix == pick), cx).into_any_element());
+        }
+        // UFlyout: 6 px under the field, never closer than 8 px to the window's bottom.
+        let top = (CHROME_TOP + 30.) / 2. + 6.;
+        let room = f32::from(window.viewport_size().height) - top - 8.;
+        Some(gpui::deferred(
+            div()
+                .id("results")
+                .absolute()
+                .top(px(36.))
+                .left_0()
+                .w(px(440.))
+                .max_h(px(room))
+                .occlude()
+                .flex()
+                .flex_col()
+                .p(px(5.))
+                .rounded(px(10.))
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(alpha(ACCENT, 0.18))
+                .overflow_y_scroll()
+                .track_scroll(&self.results)
+                .children(list),
+        ))
     }
 
     fn rail(&self, cx: &mut Context<Self>) -> Div {
@@ -101,7 +221,7 @@ impl Unisic {
             .child(self.rail_item(Page::Settings, cx))
     }
 
-    fn header(&self, frameless: bool, cx: &mut Context<Self>) -> Div {
+    fn header(&mut self, frameless: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let left = div()
             .flex()
             .items_center()
@@ -134,7 +254,12 @@ impl Unisic {
             );
 
         // HeaderSearch is 440 px at every width the 880 px minimum allows.
-        let search = kit::header_search(&self.search);
+        // The caret stays in the field while Up and Down pick a result under it.
+        let search = div()
+            .relative()
+            .on_key_down(cx.listener(Self::search_key))
+            .child(kit::header_search(&self.search))
+            .children(self.flyout(window, cx));
 
         let right = div()
             .flex()
@@ -310,7 +435,7 @@ impl Render for Unisic {
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
             .text_color(rgb(TEXT_PRIMARY))
-            .child(self.header(frameless, cx))
+            .child(self.header(frameless, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -442,12 +567,23 @@ fn open_window(start: Page, cx: &mut App) {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
+                let search = cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx));
+                let field = search.read(cx).focus_handle().clone();
+                cx.on_blur(&field, window, Unisic::search_left).detach();
+                cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() {
+                        this.search_left(window, cx)
+                    }
+                })
+                .detach();
                 Unisic {
                     page: start,
                     page_view: start.view(&history, cx),
                     history,
                     focus,
-                    search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
+                    search,
+                    pick: (String::new(), 0),
+                    results: ScrollHandle::new(),
                     press: None,
                     recording: false,
                 }

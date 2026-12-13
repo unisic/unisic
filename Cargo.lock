@@ -6004,6 +6004,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "image",
  "page-capture",
  "page-clips",
  "page-edit",

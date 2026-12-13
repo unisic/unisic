@@ -305,6 +305,10 @@ impl TextInput {
         self.moved(window, cx);
     }
 
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
     /// Whether the field has the keyboard, as UTextField's inputActiveFocus.
     pub fn focused(&self, window: &Window) -> bool {
         self.focus.is_focused(window) && window.is_window_active()

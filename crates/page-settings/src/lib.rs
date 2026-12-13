@@ -1471,10 +1471,12 @@ impl SettingsPage {
                     let list = keys.map_or("", |k| k.binding(action));
                     let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
+                    // The list's chips and recorder carry the conflict line as their description.
+                    let name = conflict.as_ref().map_or(r.label.into(), |text| format!("{}. {text}", r.label));
                     let l = shortcut_list(
                         ("keys", key),
                         list,
-                        r.label,
+                        name,
                         recording.map(|r| (&r.focus, r.held.as_str())),
                         move |window, cx| hotkeys::record(action, window, cx),
                         move |&i, _, cx| {

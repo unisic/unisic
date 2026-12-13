@@ -678,7 +678,7 @@ impl RenderOnce for Slider {
 pub fn shortcut_list(
     id: impl Into<ElementId>,
     list: &str,
-    name: &'static str,
+    name: impl Into<SharedString>,
     recording: Option<(&FocusHandle, &str)>,
     on_add: impl Fn(&mut Window, &mut App) + 'static,
     on_remove: impl Fn(&usize, &mut Window, &mut App) + 'static,
@@ -687,6 +687,7 @@ pub fn shortcut_list(
         list.split(", ").filter(|s| !s.is_empty()).map(|s| s.to_string().into()).collect();
     let n = keys.len();
     let on_remove = Rc::new(on_remove);
+    let name = name.into();
     div()
         .id(id)
         .flex()
@@ -709,13 +710,13 @@ pub fn shortcut_list(
                 .border_color(DIVIDER)
                 .role(Role::ListItem)
                 .aria_label(k.clone())
-                .aria_description(name)
+                .aria_description(name.clone())
                 .child(txt(FONT_S + 1.).text_color(rgb(TEXT_PRIMARY)).child(k))
                 .child(
                     icon_button("remove", "close", 10., false)
                         .size(px(20.))
                         .aria_label("Remove this binding")
-                        .aria_description(name)
+                        .aria_description(name.clone())
                         .on_click(move |_, window, cx| on_remove(&i, window, cx)),
                 )
         }))

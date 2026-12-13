@@ -295,6 +295,7 @@ pub fn options(cx: &App) -> Options {
             mic_source: settings::text(cx, "microphoneSource"),
             apps: settings::get(cx).record_app_audio_apps(),
             separate_tracks: flag("separateAudioTracks"),
+            ..Audio::default()
         },
         replay_secs: int("instantReplaySeconds"),
         video_encoder: settings::text(cx, "videoEncoder"),

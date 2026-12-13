@@ -150,14 +150,17 @@ fn begin(auto: bool, cx: &mut App) {
         cx.notify();
         r.stops
     });
-    // The ring takes the recording settings, with the clips' own sound switches.
+    // The ring takes the recording settings, with the clips' own sound switches, volumes and keys.
     let mut options = crate::options(cx);
+    let volume = |name| Some(settings::int(cx, name).max(0) as u32);
     options.audio = Audio {
         system: settings::flag(cx, "clipSystemAudio"),
         microphone: settings::flag(cx, "clipMicrophone"),
-        mic_source: options.audio.mic_source,
-        ..Audio::default()
+        system_volume: volume("clipSystemVolume"),
+        mic_volume: volume("clipMicrophoneVolume"),
+        ..options.audio
     };
+    options.keystrokes = settings::flag(cx, "clipKeystrokes");
     // GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
     let keep_session = settings::flag(cx, "clipKeepSession");
     let sessions = Some(settings::text(cx, "clipSessionDirectory").trim().to_string()).filter(|d| !d.is_empty()).map(std::path::PathBuf::from);

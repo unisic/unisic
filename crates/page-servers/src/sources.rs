@@ -83,13 +83,20 @@ pub fn init(linked: Linked, cx: &mut App) {
 /// copies, opens and announces the link as the settings say, and puts it on the file's
 /// History entry when it has one.
 pub fn upload_path(path: &Path, cx: &mut App) {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match refusal(path) {
+        Some(why) => show_toast(why, cx),
+        None => drop(start_file(std::path::absolute(path).unwrap_or_else(|_| path.into()), None, cx)),
+    }
+}
+
+/// Why `path` is not uploaded: a folder, or nothing there.
+fn refusal(path: &Path) -> Option<String> {
     if path.is_dir() {
-        show_toast("Unisic uploads files, not folders", cx);
+        Some("Unisic uploads files, not folders".into())
     } else if !path.is_file() {
-        show_toast(format!("Can't find {name}"), cx);
+        Some(format!("Can't find {}", path.file_name().unwrap_or_default().to_string_lossy()))
     } else {
-        start_file(std::path::absolute(path).unwrap_or_else(|_| path.into()), None, cx);
+        None
     }
 }
 
@@ -358,6 +365,18 @@ pub fn show_qr(text: &str, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_or_a_missing_file_is_refused_by_name() {
+        let dir = std::env::temp_dir().join(format!("unisic-refusal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("shot.png");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(refusal(&dir).as_deref(), Some("Unisic uploads files, not folders"));
+        assert_eq!(refusal(&dir.join("gone.png")).as_deref(), Some("Can't find gone.png"));
+        assert_eq!(refusal(&file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn qr_code_or_the_reason() {

@@ -1063,8 +1063,26 @@ impl Trim {
             .map(|kx| div().absolute().left(px(kx)).bottom_0().w(px(1.)).h(px(7.)).bg(TEXT_SECONDARY).opacity(0.8))
             .collect();
         let moving = matches!(self.drag, Some(Drag::Selection { moving: true, .. }));
+        // A screen reader's step on the playhead or a handle: a second, as the original.
+        let me = cx.weak_entity();
+        let step = move |f: Box<dyn Fn(&mut Self)>| {
+            let me = me.clone();
+            move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+                let _ = me.update(cx, |this, cx| {
+                    f(this);
+                    cx.notify();
+                });
+            }
+        };
         let track = div()
             .id("track")
+            // The keys scrub at window level; this reports the value and names those keys.
+            .role(gpui::Role::Slider)
+            .aria_label("Playhead")
+            .aria_description(format!("{:.1} of {:.1} seconds. Arrow keys scrub, Home and End jump.", self.playhead, self.duration()))
+            .aria_numeric_value(self.playhead)
+            .on_a11y_action(gpui::AccessibleAction::Increment, step(Box::new(|this| this.seek_to(this.playhead + 1.))))
+            .on_a11y_action(gpui::AccessibleAction::Decrement, step(Box::new(|this| this.seek_to(this.playhead - 1.))))
             .absolute()
             .inset_0()
             .rounded(px(8.))
@@ -1122,8 +1140,16 @@ impl Trim {
             let held = matches!(self.drag, Some(Drag::Handle { start: s }) if s == start);
             in_view(hx).then(|| {
                 // A fat target around a thin handle.
+                let (name, at, key) = if start { ("Trim start", self.edit.start, 'I') } else { ("Trim end", self.edit.end, 'O') };
+                let by = |d: f64| step(Box::new(move |t: &mut Self| if start { t.set_start(t.edit.start + d) } else { t.set_end(t.edit.end + d) }));
                 div()
                     .id(if start { "in" } else { "out" })
+                    .role(gpui::Role::Slider)
+                    .aria_label(name)
+                    .aria_description(format!("{at:.1} seconds. Press {key} to move it to the playhead."))
+                    .aria_numeric_value(at)
+                    .on_a11y_action(gpui::AccessibleAction::Increment, by(1.))
+                    .on_a11y_action(gpui::AccessibleAction::Decrement, by(-1.))
                     .absolute()
                     .left(px(hx - 12.))
                     .top(px(-10.))
@@ -1172,7 +1198,9 @@ impl Trim {
         };
         let time = |t: f64| kit::txt(12.).font_family(FONT_MONO).child(fmt(t));
         let me = cx.entity().downgrade();
-        let name = text_field("clip-name", self.name.clone(), "Name (optional)", "").w_full().on_change(move |text, _, cx| {
+        let name = text_field("clip-name", self.name.clone(), "Name (optional)", "").w_full();
+        let name = name.role(gpui::Role::TextInput).aria_label("Clip name").aria_description("Becomes the file name, next to the recording.");
+        let name = name.on_change(move |text, _, cx| {
             let _ = me.update(cx, |this, _| this.name = text.to_string());
         });
         let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"], self.edit.aspect)
@@ -1186,16 +1214,20 @@ impl Trim {
             cx.notify();
         }));
         // The kit's slider reports its share on a press and on every step of a drag.
-        let slide = |id: gpui::ElementId, ratio: f64, w: f32, set: fn(&mut Edit, usize, f64), i: usize, cx: &mut Context<Self>| {
-            let this = cx.weak_entity();
-            kit::slider(id, ratio as f32).w(px(w)).on_change(move |ratio, _, cx| {
+        // The box around it carries the name, as the capture preview's opacity slider.
+        let slide = |id: (&'static str, usize), name: String, ratio: f64, w: f32, set: fn(&mut Edit, usize, f64), cx: &mut Context<Self>| {
+            let (this, i) = (cx.weak_entity(), id.1);
+            let slider = kit::slider(id, ratio as f32).w(px(w)).on_change(move |ratio, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     set(&mut this.edit, i, f64::from(ratio));
                     cx.notify();
                 });
-            })
+            });
+            div().id((id.0, i + 1000)).role(gpui::Role::Slider).aria_label(name).aria_numeric_value(ratio).child(slider)
         };
-        let position = slide("crop-pos".into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., 0, cx);
+        let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.probe.width);
+        let frame = if across { "Frame position, left to right" } else { "Frame position, top to bottom" };
+        let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., cx);
         let position = kit::inspector_row("Position", "", position);
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
@@ -1233,14 +1265,15 @@ impl Trim {
             for (i, track) in tracks.iter().enumerate().filter(|(_, t)| !t.mix) {
                 let kept = !self.edit.muted.get(i).copied().unwrap_or(false);
                 let gain = self.edit.gains.get(i).copied().unwrap_or(1.);
-                let toggle = kit::mini_switch(("track", i), kept).on_click(cx.listener(move |this, _, _, cx| {
+                let toggle = kit::mini_switch(("track", i), kept).aria_label(format!("Keep track {}", track.label)).on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(muted) = this.edit.muted.get_mut(i) {
                         *muted = kept;
                     }
                     cx.notify();
                 }));
                 let slider = slide(
-                    ("gain", i).into(),
+                    ("gain", i),
+                    format!("Volume of {}", track.label),
                     gain / 2.,
                     GAIN_W,
                     |edit, i, ratio| {
@@ -1249,7 +1282,6 @@ impl Trim {
                             *gain = ((ratio * 2. / 0.05).round() * 5.).round() / 100.;
                         }
                     },
-                    i,
                     cx,
                 );
                 let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
@@ -1433,6 +1465,19 @@ mod tests {
             let stroke = Keystroke::parse(key).unwrap();
             cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
             assert_eq!(view.read_with(cx, |t, _| t.help), open, "after {key}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_screen_reader_hears_the_playhead_the_handles_and_the_inspector(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-a11y-{}.mp4", std::process::id()));
+        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+        for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom"] {
+            assert!(tree.contains(name), "{name} missing from {tree}");
         }
     }
 }

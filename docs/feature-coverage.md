@@ -1810,7 +1810,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 | In and out handles: pause, preview the cut frame, highlighted while held | qml/TrimWindow.qml:1419-1470 | crates/page-record/src/trim.rs:1093-1134, crates/page-record/src/trim.rs:739-752, crates/page-record/src/trim.rs:782-786 | done | `a_dropped_part_stays_dropped_while_the_in_point_moves_past_a_split` (crates/page-record/src/trim/edit.rs:143) |
 | Wheel zooms around the pointer, Shift or a sideways wheel pans | qml/TrimWindow.qml:1301-1309 | crates/page-record/src/trim.rs:794-805, crates/page-record/src/trim.rs:1054 | done | none |
 | The view follows the playhead | qml/TrimWindow.qml:354-357 | crates/page-record/src/trim.rs:588-591 | done | none |
-| Screen-reader sliders for the playhead and handles, with arrow actions | qml/TrimWindow.qml:1379-1386, qml/TrimWindow.qml:1451-1461 | missing | missing | none |
+| Screen-reader sliders for the playhead and handles, with arrow actions | qml/TrimWindow.qml:1379-1386, qml/TrimWindow.qml:1451-1461 | crates/page-record/src/trim.rs:1066-1087, crates/page-record/src/trim.rs:1143-1153 | done | `a_screen_reader_hears_the_playhead_the_handles_and_the_inspector` (crates/page-record/src/trim.rs:1472); manual: the increase and decrease actions need a screen reader |
 
 ### Inspector
 
@@ -1825,7 +1825,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 | Fast lossless cut: off by default, keyframes read on first use, in-point snaps, sub-label per state, off for GIF and re-encoded cuts | qml/TrimWindow.qml:53-54, qml/TrimWindow.qml:449-455, qml/TrimWindow.qml:1649-1670, src/record/TrimController.cpp:160, src/record/TrimController.cpp:313 | crates/page-record/src/trim.rs:376-393, crates/page-record/src/trim.rs:1174-1199, crates/page-record/src/trim.rs:1277, crates/unisic-record/src/trim.rs:75-100 | done | `keyframes_are_relative_to_the_start_and_snap_backwards` (crates/unisic-record/src/trim.rs:511) |
 | Audio tracks: named, the mix hidden with a note | qml/TrimWindow.qml:416-423, qml/TrimWindow.qml:1678-1689, src/record/TrimController.cpp:233-292 | crates/page-record/src/trim.rs:1201-1206, crates/unisic-record/src/trim.rs:102-123 | done | `tracks_are_named_and_only_a_first_mix_counts` (crates/unisic-record/src/trim.rs:519) |
 | Keep switch per track, volume 0 to 200% in 5% steps, "off" when dropped | qml/TrimWindow.qml:424-441, qml/TrimWindow.qml:1700-1729 | crates/page-record/src/trim.rs:1207-1232 | done | `audio_edits_map_only_kept_tracks` (crates/unisic-record/src/trim.rs:554) |
-| Screen-reader names on inspector controls ("Clip name", "Frame position", "Keep track N", "Volume of N") | qml/TrimWindow.qml:1565, qml/TrimWindow.qml:1595, qml/TrimWindow.qml:1704, qml/TrimWindow.qml:1720 | missing | missing | none |
+| Screen-reader names on inspector controls ("Clip name", "Frame position", "Keep track N", "Volume of N") | qml/TrimWindow.qml:1565, qml/TrimWindow.qml:1595, qml/TrimWindow.qml:1704, qml/TrimWindow.qml:1720 | crates/page-record/src/trim.rs:1201-1202, crates/page-record/src/trim.rs:1216-1229, crates/page-record/src/trim.rs:1268-1276 | done | `a_screen_reader_hears_the_playhead_the_handles_and_the_inspector` (crates/page-record/src/trim.rs:1472; the track names need a file with sound, manual) |
 
 ### Undo, close and save
 
@@ -1865,7 +1865,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 - **Save progress on the main window (partial, S):** depends on the main window activity pill.
 - **Capture card Trim (done):** `offered` and `act` in `crates/page-capture/src/card.rs`.
 - **Frameless chrome (partial, M):** shared with the main window's frameless header and useSystemDecoration.
-- **Tooltips and path tip (done):** the kit's `icon_button_tip` and `hover_tip_over`. **Screen-reader names (missing, S):** the playhead, the handles and the inspector controls carry no name.
+- **Tooltips and path tip (done):** the kit's `icon_button_tip` and `hover_tip_over`. **Screen-reader names (done):** the playhead, the handles and the inspector controls as the original names them.
 - **Small ones (partial, S):** the open dialog's title, filter and start folder (gpui); Developer pane trim button and the stale "Video preview" row.
 - **Undetermined:** whether the original's player-length clamp (`qml/TrimWindow.qml:41-47`) matters next to the port's end-of-file loop check (`crates/page-record/src/trim.rs:566-572`); the drop path for recordings was read, not run.
 

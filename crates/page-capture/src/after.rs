@@ -133,7 +133,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
     history.update(cx, |list, cx| {
         if let Some(entry) = &capture.entry {
             list.insert(0, entry.clone());
-            list.truncate(unisic_history::LIMIT);
+            unisic_history::cap(list);
             cx.notify();
             // %i% counts the captures saved under it.
             if options.template.contains("%i%") {

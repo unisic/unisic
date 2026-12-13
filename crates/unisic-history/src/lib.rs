@@ -19,8 +19,20 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-/// HistoryStore's cap: past it the oldest entry goes, with its thumbnail.
+/// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
 pub const LIMIT: usize = 500;
+
+/// Holds `entries` (newest first) to LIMIT the way HistoryStore::addEntry does: the oldest
+/// unstarred entry goes first, and a list of starred ones only may run past the cap.
+/// Returns what went.
+pub fn cap(entries: &mut Vec<Entry>) -> Vec<Entry> {
+    let mut gone = Vec::new();
+    while entries.len() > LIMIT {
+        let Some(victim) = entries.iter().rposition(|e| !e.favorite) else { break };
+        gone.push(entries.remove(victim));
+    }
+    gone
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -254,7 +266,7 @@ impl Store {
         let added = entry.clone();
         let evicted = self.change(move |entries| {
             entries.insert(0, entry);
-            entries.split_off(entries.len().min(LIMIT))
+            cap(entries)
         })?;
         for thumb in evicted.into_iter().filter_map(|e| e.thumb) {
             let _ = fs::remove_file(thumb);
@@ -661,4 +673,18 @@ mod tests {
         assert_eq!((thumb.width(), thumb.height()), (480, 300));
     }
 
+    #[test]
+    fn the_cap_spares_starred_entries() {
+        let entry = |n: usize, favorite: bool| Entry { favorite, ..Entry::new(Path::new(&format!("/c/{n}.png")), &RgbaImage::new(1, 1)) };
+        // Newest first: the two oldest are starred, so the oldest plain ones go instead.
+        let mut list: Vec<Entry> = (0..LIMIT + 2).map(|n| entry(n, n >= LIMIT)).collect();
+        let gone = cap(&mut list);
+        assert_eq!(gone.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [PathBuf::from("/c/499.png"), PathBuf::from("/c/498.png")]);
+        assert_eq!(list.len(), LIMIT);
+        assert!(list[LIMIT - 2].favorite && list[LIMIT - 1].favorite);
+        // HistoryStoreTest: everything starred runs past the cap.
+        let mut starred: Vec<Entry> = (0..LIMIT + 3).map(|n| entry(n, true)).collect();
+        assert!(cap(&mut starred).is_empty());
+        assert_eq!(starred.len(), LIMIT + 3);
+    }
 }

@@ -1885,7 +1885,7 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 |---|---|---|---|---|
 | history.json and thumbs/ saved atomically | src/history/HistoryStore.cpp:213-242 | crates/unisic-history/src/lib.rs:356-370, crates/unisic-history/src/lib.rs:266-277 (one read-modify-write per change, no 500 ms debounce) | done | `json_round_trip_keeps_the_original_keys` (crates/unisic-history/src/lib.rs:508) |
 | Newest entry first | src/history/HistoryStore.cpp:327-340 | crates/unisic-history/src/lib.rs:245-263 | done | `add_puts_the_newest_first_with_a_thumbnail` (crates/unisic-history/src/lib.rs:639) |
-| 500-entry cap, starred entries never evicted | src/history/HistoryStore.cpp:342-353 | crates/unisic-history/src/lib.rs:255-258, crates/page-capture/src/after.rs:136, crates/page-history/src/lib.rs:488, crates/page-record/src/session.rs:85 | partial (cuts the oldest 500th onward even when starred) | none |
+| 500-entry cap, starred entries never evicted | src/history/HistoryStore.cpp:342-353 | crates/unisic-history/src/lib.rs:25-35, crates/unisic-history/src/lib.rs:267-273, crates/page-capture/src/after.rs:136, crates/page-history/src/lib.rs:488, crates/page-record/src/session.rs:85 | done | `the_cap_spares_starred_entries` (crates/unisic-history/src/lib.rs:677) |
 | Thumbnail 480x300, fast pass to 960x600 first | src/history/HistoryStore.cpp:25-31, src/history/HistoryStore.cpp:335 | crates/unisic-history/src/lib.rs:436-449, crates/unisic-history/src/lib.rs:245-252 | done | `thumb_size_follows_qt_keep_aspect_ratio` (crates/unisic-history/src/lib.rs:494) |
 | GIFs and recordings listed with kind, origin and poster | src/history/HistoryStore.cpp:327-340 | crates/unisic-history/src/lib.rs:238-243, crates/page-record/src/session.rs:78 | done | `a_recording_is_listed_with_its_kind_and_poster` (crates/unisic-history/src/lib.rs:604) |
 | Category: replay and clip, session, legacy `Unisic_Replay_` name | src/history/HistoryStore.cpp:249-262 | crates/unisic-history/src/lib.rs:79-90 | done | `replay_is_its_own_category` (crates/unisic-history/src/filter.rs:121) |
@@ -2058,7 +2058,6 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 
 ### Notes
 
-- Starred entries evicted at the 500 cap (S): pick the oldest unstarred in `Store::add_entry` and use the same rule for the three in-memory `truncate(LIMIT)` calls, or have them take the store's list.
 - Thumbnail, size and pixel size stale after an in-place edit (S): the editor's overwrite save (crates/page-edit/src/editor/window.rs:721) needs a store call that renews the thumbnail and size of the existing entry; touches the editor part.
 - Store problems said on stderr only (S): trash failure, damaged history.json, failed save. They need a path from `unisic_history` to a toast; the trash sound needs a sound player (shared with the sound settings, M if none exists).
 - External deletion sync (S to M): an inotify watch on the capture folders that runs `reconcile`, as the history.json watch already does; off Linux it is a 1 s poll today.

@@ -17,6 +17,8 @@ pub mod instance;
 pub mod keys;
 pub mod logview;
 pub mod notes;
+pub mod notify;
+pub mod sound;
 mod store;
 pub mod tray;
 pub mod welcome;
@@ -63,24 +65,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// The chords the original ships (HotkeyDefaults.h and Settings.h), "" for none.
-    /// Never registered by themselves: on a desktop that also runs the original they
-    /// are its keys. A binding exists only once the user records one.
-    pub fn default_keys(self) -> &'static str {
-        let windows = cfg!(windows);
-        match self {
-            Action::CaptureFullscreen => if windows { "Ctrl+Shift+Print" } else { "Meta+Shift+1" },
-            Action::CaptureRegion => if windows { "Print, Ctrl+Print" } else { "Meta+Shift+2" },
-            Action::CaptureWindow => if windows { "Alt+Print" } else { "Meta+Shift+3" },
-            Action::RecordVideo => if windows { "Shift+Print" } else { "Meta+Shift+R" },
-            Action::OcrRegion => if windows { "Meta+Shift+O" } else { "Meta+Shift+T" },
-            Action::CopyLast => if windows { "Meta+Shift+L" } else { "Meta+Shift+C" },
-            Action::StopRecording => if windows { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" },
-            Action::RecordGif => "Meta+Shift+G",
-            _ => "",
-        }
-    }
-
     /// The setting that holds this action's chords (Settings.h hotkey*), None for an
     /// action without a hotkey row.
     pub fn setting(self) -> Option<&'static str> {
@@ -110,8 +94,7 @@ impl Action {
     }
 
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
-    /// original's fixed emergency stop: it has no row and stays unbound here, since the
-    /// real Unisic owns Ctrl+Escape on the same desktop.
+    /// fixed emergency stop: it has no row, the backends bind the hidden `hotkeyEmergencyStop`.
     pub const HOTKEYS: [Action; 20] = [
         Action::CaptureFullscreen,
         Action::CaptureRegion,
@@ -233,6 +216,8 @@ pub enum Event {
     Tray(bool),
     /// A screen picked in the tray's "Capture monitor" submenu, by connector name.
     Monitor(String),
+    /// The desktop switched to dark (true) or light.
+    Scheme(bool),
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -241,8 +226,9 @@ fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<E
 }
 
 /// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
-/// (the registrations) or "tray" (the icon). A dev run (UNISIC_GPUI_DATA or
-/// UNISIC_GPUI_PAGE set) does not, so test runs neither reach the instance the user has
+/// (the registrations), "tray" (the icon), "autostart" (a stale entry rewritten) or
+/// "portal" (the screenshot grant). A dev run (UNISIC_GPUI_DATA or UNISIC_GPUI_PAGE set)
+/// does not, so test runs neither reach the instance the user has
 /// open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
 /// outright: on, off, or the parts to turn on ("instance,tray").
 pub fn desktop_enabled(part: &str) -> bool {
@@ -276,6 +262,9 @@ pub struct Shell {
     pub tray_shown: bool,
     /// What the Welcome tour edits that belongs to the settings crate.
     pub welcome: welcome::Prefs,
+    /// The tour's theme list: the read of the themes folder it is from, the ids, and
+    /// the names as the combo wants them.
+    themes: (Option<usize>, Vec<String>, &'static [&'static str]),
     dialog: Option<dialogs::Dialog>,
     /// The open activity log and release notes: what they filter and show.
     log: Option<gpui::Entity<logview::LogView>>,
@@ -301,6 +290,8 @@ pub struct Shell {
     manual_open: bool,
     toast: Option<Rc<dyn Fn(String, &mut App)>>,
     tray: Option<tray::Tray>,
+    /// The desktop's scheme from the portal's last change; until one, gpui's.
+    dark: Option<bool>,
     handler: Rc<dyn Fn(Action, &mut App)>,
     supported: &'static [Action],
     from_tray: bool,
@@ -338,13 +329,49 @@ fn follow_settings(cx: &mut App) {
 }
 
 // The tray shows the picture Settings chose, tinted for the system's scheme.
-// shortcut: follows the scheme only when the settings change, not when the desktop
-// flips light and dark; observe the window appearance if that is missed.
 fn show_tray_icon(cx: &App) {
-    let dark = matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark);
-    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+    let Some(shell) = cx.try_global::<Shell>() else { return };
+    let dark = shell.dark.unwrap_or_else(|| matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark));
+    if let Some(tray) = shell.tray.as_ref() {
         tray.set_icon(&settings::get(cx).tray_icon_path(), dark);
     }
+}
+
+// ThemeController's watcher: a theme file saved shows at once, and on Plasma a new
+// colour scheme or accent reaches the System theme with no dark/light flip.
+fn follow_theme_files(cx: &mut App) {
+    let (changed, changes) = async_channel::unbounded();
+    let kdeglobals = unisic_settings::themes::kdeglobals();
+    std::thread::spawn(move || {
+        let mut watch = match unisic_settings::themes::Watch::new(&unisic_settings::themes::themes_dir(), kdeglobals.as_deref()) {
+            Ok(watch) => watch,
+            Err(e) => return eprintln!("unisic-gpui: themes folder not watched: {e}"),
+        };
+        while let Ok(change) = watch.wait() {
+            if changed.send_blocking(change).is_err() {
+                return;
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(first) = changes.recv().await {
+            // Editors write in bursts (truncate, write, rename): one read for all of it.
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+            let (mut files, mut desktop) = (first.files, first.desktop);
+            while let Ok(change) = changes.try_recv() {
+                (files, desktop) = (files || change.files, desktop || change.desktop);
+            }
+            cx.update(|cx| {
+                if desktop {
+                    settings::follow_desktop(cx);
+                }
+                if files {
+                    settings::reload_theme(cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 /// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
@@ -353,9 +380,17 @@ fn show_tray_icon(cx: &App) {
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
     // Only here, in the window process: a batch mode's stderr is its output.
     unisic_log::install();
-    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit(&instance::quit_reason()) }).detach();
+    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit() }).detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
+    // A run on another settings file is not the one login starts.
+    #[cfg(target_os = "linux")]
+    if desktop_enabled("autostart")
+        && std::env::var_os("UNISIC_GPUI_CONFIG").is_none()
+        && let Err(e) = autostart::refresh_if_stale()
+    {
+        eprintln!("unisic-gpui: autostart: {e}");
+    }
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"), cx);
     let (dialog, step) = dialogs::from_env();
@@ -364,6 +399,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         hotkeys,
         tray_shown: false,
         welcome,
+        themes: (None, vec![], &[]),
         dialog,
         log: None,
         notes: None,
@@ -380,12 +416,15 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         manual_open: false,
         toast: None,
         tray,
+        dark: None,
         handler: Rc::new(handler),
         supported,
         from_tray: false,
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
+    notify::start(cx);
+    follow_theme_files(cx);
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
@@ -393,8 +432,9 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         while let Ok(event) = events().1.recv().await {
             cx.update(|cx| match event {
                 // A press while a recorder listens is that recorder's chord, not a command;
-                // the emergency stop fires anyway.
-                Event::Action(action) if ![Action::Quit, Action::StopRecording].contains(&action) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                // the emergency stop still stops (dispatchHotkey).
+                Event::Action(action)
+                    if !matches!(action, Action::Quit | Action::StopRecording) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
                 // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
                 Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
@@ -415,6 +455,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Monitor(name) => {
                     cx.global_mut::<Shell>().picked_monitor = Some(name);
                     dispatch(Action::CaptureMonitor, cx);
+                }
+                Event::Scheme(dark) => {
+                    cx.global_mut::<Shell>().dark = Some(dark);
+                    show_tray_icon(cx);
                 }
             });
         }
@@ -457,6 +501,12 @@ pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
     cx.global_mut::<Shell>().toast = Some(Rc::new(show));
 }
 
+/// The Developer pane's capture card buttons, which only the capture crate can run
+/// (page_capture::card::dev); the app sets it.
+pub struct DevCard(pub Rc<dyn Fn(&str, &mut App)>);
+
+impl Global for DevCard {}
+
 pub fn toast(text: impl Into<String>, cx: &mut App) {
     let text = text.into();
     match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
@@ -467,12 +517,10 @@ pub fn toast(text: impl Into<String>, cx: &mut App) {
 
 /// Applies changed options: writes or removes the autostart file, rebuilds the tray menu.
 pub fn set_options(options: Options, cx: &mut App) {
-    let shell = cx.global_mut::<Shell>();
-    if options.autostart != shell.options.autostart
-        && let Err(e) = autostart::set(options.autostart)
-    {
-        eprintln!("unisic-gpui: autostart: {e}");
+    if options.autostart != cx.global::<Shell>().options.autostart {
+        set_autostart(options.autostart, cx);
     }
+    let shell = cx.global_mut::<Shell>();
     if let Some(tray) = &shell.tray {
         tray.set_hidden(&options.tray_hidden);
     }
@@ -481,9 +529,55 @@ pub fn set_options(options: Options, cx: &mut App) {
     cx.refresh_windows();
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn set_autostart(on: bool, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if autostart::sandboxed() {
+        let ask = cx.background_executor().spawn(async move { autostart::request_portal(on) });
+        cx.spawn(async move |cx| {
+            let answer = ask.await;
+            cx.update(|cx| portal_answered(on, answer, cx))
+        })
+        .detach();
+        return;
+    }
+    if let Err(e) = autostart::set(on) {
+        eprintln!("unisic-gpui: autostart: {e}");
+    }
+}
+
+// The answer is the state, never the request: a refusal or a cancel snaps the switch back.
+#[cfg(target_os = "linux")]
+fn portal_answered(on: bool, answer: Result<(u32, bool), String>, cx: &mut App) {
+    let granted = match answer {
+        Ok((0, granted)) => {
+            if on && !granted {
+                toast("Autostart was not granted", cx);
+            }
+            granted
+        }
+        Ok((1, _)) => settings::get(cx).portal_autostart_granted(),
+        other => {
+            eprintln!("unisic-gpui: autostart: portal answered {other:?}");
+            toast("The desktop refused the autostart request", cx);
+            settings::get(cx).portal_autostart_granted()
+        }
+    };
+    // Before the settings change, so following them asks the portal nothing more.
+    cx.global_mut::<Shell>().options.autostart = granted;
+    settings::update(cx, |s| {
+        let changed = s.portal_autostart_granted() != granted;
+        s.set_portal_autostart_granted(granted);
+        changed
+    });
+    cx.refresh_windows();
+}
+
 /// What the tray menu shows differently right now: recording, instant replay, the last
 /// region, the screens. Called by whoever owns those facts whenever they change.
-pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
+pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
+    // endCaptureIsolation comes with the converting signal, as the dot goes.
+    notify::set_busy(now.badged(), cx);
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }

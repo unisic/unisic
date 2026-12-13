@@ -5,7 +5,7 @@ mod pages;
 mod search;
 
 use gpui::{
-    AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
+    AnimationExt as _, AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
     FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, ScrollHandle, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, size,
@@ -18,7 +18,10 @@ use unisic_shell::{Action, instance::{Command, Start}};
 
 actions!(
     unisic,
-    [ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch]
+    [
+        ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch, HideWindow,
+        QuitApp, ToggleShortcuts
+    ]
 );
 
 // shortcut: reads assets from the source tree, so the binary runs only next to its
@@ -49,6 +52,8 @@ struct Unisic {
     history: Entity<Vec<unisic_history::Entry>>,
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
     press: Option<Point<Pixels>>,
+    // useSystemDecoration as last asked of the compositor.
+    system_decoration: bool,
     // HeaderSearch's width, measured from the last frame: it gives way to the pills.
     search_width: Rc<Cell<f32>>,
 }
@@ -256,16 +261,16 @@ impl Unisic {
                     .rounded(px(4.))
                     .bg(alpha(ACCENT, 0.08))
                     .hover_fade(|s| s.bg(alpha(ACCENT, 0.18)))
+                    .tab_stop(1., 3.)
                     .cursor_pointer()
                     .font_family(FONT_MONO)
                     .text_size(px(11.))
                     .text_color(TEXT_SECONDARY)
-                    .on_click(|_, _, cx| {
-                        unisic_shell::dialogs::show(unisic_shell::dialogs::Dialog::Notes, cx);
-                        unisic_kit::settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
-                    })
+                    .tooltip(unisic_kit::feedback::tip(format!("What's new\n{}", unisic_shell::notes::build())))
+                    .on_click(|_, _, cx| unisic_shell::notes::open(cx))
                     .child(env!("CARGO_PKG_VERSION")),
-            );
+            )
+            .when(unisic_shell::notes::unseen(unisic_kit::settings::get(cx)), |d| d.child(patch_hint()));
 
         let pills = Pills::now(cx);
         // The caret stays in the field while Up and Down pick a result under it.
@@ -289,7 +294,11 @@ impl Unisic {
                             .on_click(|_, window, _| window.minimize_window()),
                     )
                     .child(window_button("window", 13.).on_click(|_, window, _| window.zoom_window()))
-                    .child(window_button("close", 14.).on_click(|_, window, _| window.remove_window()))
+                    .child(window_button("close", 14.).on_click(|_, window, cx| {
+                        if may_close(cx) {
+                            window.remove_window();
+                        }
+                    }))
             });
 
         div()
@@ -358,6 +367,36 @@ fn search_width(header: f32, side: f32) -> f32 {
 }
 
 /// The 38x30 minimize, maximize and close buttons of the frameless window.
+// The one-time nudge after an update: until the notes are opened it points at the chip,
+// a few pulses each time the window is made, then full opacity.
+fn patch_hint() -> impl IntoElement {
+    let arrow = kit::icon("chevron-down", 14.)
+        .text_color(rgb(ACCENT))
+        .with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::FRAC_PI_2)));
+    div()
+        .id("patch-hint")
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .cursor_pointer()
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(ACCENT))
+        .on_click(|_, _, cx| unisic_shell::notes::open(cx))
+        .child(arrow)
+        .child("See patch notes")
+        .with_animation("patch-hint", gpui::Animation::new(Duration::from_millis(3 * 1300)), |d, t| d.opacity(pulse(t)))
+}
+
+// Three times 1 to 0.4 and back, each half eased in and out (Easing.InOutQuad).
+fn pulse(t: f32) -> f32 {
+    let half = (t * 6.).min(5.999);
+    let x = half.fract();
+    let eased = if x < 0.5 { 2. * x * x } else { 1. - (-2. * x + 2.).powi(2) / 2. };
+    let fall = if (half as u32) % 2 == 0 { eased } else { 1. - eased };
+    if t >= 1. { 1. } else { 1. - 0.6 * fall }
+}
+
 fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<Div>> {
     kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
@@ -503,6 +542,11 @@ impl Render for Unisic {
         if cx.try_global::<page_capture::HiddenForCapture>().is_some_and(|h| h.0) {
             return div().id("unisic").track_focus(&self.focus);
         }
+        let system = unisic_kit::settings::get(cx).use_system_decoration();
+        if system != self.system_decoration {
+            self.system_decoration = system;
+            window.request_decorations(decorations(system));
+        }
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
@@ -520,6 +564,19 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
+            // Main.qml hideToTray: with no tray icon to come back from, minimise instead.
+            .on_action(|_: &HideWindow, window, cx| match cx.global::<unisic_shell::Shell>().tray_shown {
+                true => {
+                    cx.global_mut::<Main>().parked = true;
+                    window.remove_window();
+                }
+                false => window.minimize_window(),
+            })
+            .on_action(|_: &QuitApp, _, cx| {
+                let verdict = leave(false, false, busy(cx), editors(cx));
+                act(verdict, "Ctrl+Q / quit action", cx);
+            })
+            .on_action(|_: &ToggleShortcuts, _, cx| unisic_shell::dialogs::toggle_shortcuts(cx))
             // The open router: files dragged over and dropped, or Ctrl+V that no text field
             // took. Off while a dialog owns the window: the editor would open behind it.
             .when(!modal, |d| {
@@ -529,7 +586,13 @@ impl Render for Unisic {
                 })
                 // gpui hands over local files only, so there is never a remote url to report.
                 .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
-                .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
+                .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
+                    // Tab walks the window's stops (QML's activeFocusOnTab chain).
+                    let m = e.keystroke.modifiers;
+                    if e.keystroke.key == "tab" && !m.control && !m.alt && !m.platform {
+                        if m.shift { window.focus_prev(cx) } else { window.focus_next(cx) }
+                        cx.stop_propagation();
+                    }
                     if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
                         page_edit::open::paste(cx);
                     }
@@ -653,9 +716,75 @@ struct Main {
     window: Option<WindowHandle<Unisic>>,
     // Asked for and not up yet: a second Show must not open a second window.
     opening: bool,
+    /// The window went to the tray (Ctrl+W, or close to tray): closing the last other
+    /// window then leaves the app there.
+    parked: bool,
 }
 
 impl Global for Main {}
+
+/// What closing the main window (`close`) or Ctrl+Q does, after Main.qml's onClosing and
+/// quitApp. `to_tray`: close to tray is on and a tray shows our icon.
+#[derive(Debug, PartialEq)]
+enum Leave {
+    Hide,
+    Refuse(&'static str),
+    Quit,
+}
+
+fn leave(close: bool, to_tray: bool, busy: bool, editors: usize) -> Leave {
+    if close && to_tray {
+        Leave::Hide
+    } else if busy {
+        Leave::Refuse("Recording in progress. Stop it before closing")
+    } else if editors == 0 {
+        Leave::Quit
+    } else if close {
+        Leave::Hide
+    } else {
+        Leave::Refuse("Close the editor first (unsaved annotations)")
+    }
+}
+
+/// A recording or its encode, or a replay ring the user started (an automatic one may go).
+fn busy(cx: &mut App) -> bool {
+    let ring = page_record::replay::replay(cx).read(cx);
+    let replay = ring.active() && !ring.auto();
+    replay || page_record::session::status(cx).is_some()
+}
+
+fn editors(cx: &App) -> usize {
+    cx.windows().iter().filter(|w| w.downcast::<page_edit::editor::Editor>().is_some()).count()
+}
+
+/// Carries out `verdict`; true when the window may go.
+fn act(verdict: Leave, reason: &str, cx: &mut App) -> bool {
+    match verdict {
+        Leave::Hide => true,
+        Leave::Refuse(text) => {
+            unisic_kit::feedback::show_toast(cx, text, true);
+            false
+        }
+        Leave::Quit => {
+            unisic_log::set_quit_reason(reason);
+            cx.quit();
+            false
+        }
+    }
+}
+
+/// The main window's close button, or the compositor's.
+fn may_close(cx: &mut App) -> bool {
+    let shell = cx.global::<unisic_shell::Shell>();
+    let to_tray = shell.options.close_to_tray && shell.tray_shown;
+    let verdict = leave(true, to_tray, busy(cx), editors(cx));
+    cx.global_mut::<Main>().parked = to_tray;
+    act(verdict, "main window closed, hide-to-tray off or no tray", cx)
+}
+
+fn decorations(system: bool) -> WindowDecorations {
+    if system { WindowDecorations::Server } else { WindowDecorations::Client }
+}
 
 fn open_window(start: Page, cx: &mut App) {
     if cx.global::<Main>().opening {
@@ -663,11 +792,12 @@ fn open_window(start: Page, cx: &mut App) {
     }
     let history = cx.global::<Main>().history.clone();
     let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    let system_decoration = unisic_kit::settings::get(cx).use_system_decoration();
     let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(880.), px(560.))),
-            window_decorations: Some(WindowDecorations::Client),
+            window_decorations: Some(decorations(system_decoration)),
             titlebar: Some(TitlebarOptions {
                 title: Some("Unisic".into()),
                 ..Default::default()
@@ -677,6 +807,7 @@ fn open_window(start: Page, cx: &mut App) {
         },
         move |window, cx| {
             unisic_kit::settings::follow_system(window);
+            window.on_window_should_close(cx, |_, cx| may_close(cx));
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -711,6 +842,7 @@ fn open_window(start: Page, cx: &mut App) {
                     pick: (String::new(), 0),
                     results: ScrollHandle::new(),
                     press: None,
+                    system_decoration,
                     search_width: Rc::new(Cell::new(440.)),
                 }
             })
@@ -723,7 +855,7 @@ fn open_window(start: Page, cx: &mut App) {
             let main = cx.global_mut::<Main>();
             main.opening = false;
             match window {
-                Ok(window) => main.window = Some(window),
+                Ok(window) => (main.window, main.parked) = (Some(window), false),
                 Err(e) => eprintln!("unisic-gpui: main window: {e}"),
             }
             cx.activate(true);
@@ -793,7 +925,7 @@ fn main() {
     }
     let cli = cli::parse(&args).unwrap_or_else(|e| bad(e));
     // --export-settings and --import-settings: batch modes, no window.
-    if let Some(code) = unisic_settings::cli(&args, || unisic_upload::Uploads::open_default().map_err(|e| e.to_string())) {
+    if let Some(code) = unisic_upload::settings_cli(&args) {
         std::process::exit(code);
     }
     if args.iter().any(|a| a == "--upload") {
@@ -853,6 +985,7 @@ fn main() {
         Start::Forwarded(code) => std::process::exit(code),
         Start::Primary(guard) => guard,
     };
+    let _panic = unisic_log::PanicGuard;
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     // CaptureManager's startup grant, so even a first portal dialog flow asks nothing.
@@ -871,17 +1004,25 @@ fn main() {
             KeyBinding::new("ctrl-7", ShowSettings, None),
             KeyBinding::new("ctrl-,", ShowSettings, None),
             KeyBinding::new("ctrl-k", FocusSearch, None),
+            KeyBinding::new("ctrl-w", HideWindow, None),
+            KeyBinding::new("ctrl-q", QuitApp, None),
+            KeyBinding::new("ctrl-/", ToggleShortcuts, None),
         ]);
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {
             let main = cx.global_mut::<Main>();
+            // may_close or Ctrl+W already chose to hide it rather than quit.
             if main.window.is_some_and(|w| w.window_id() == closed) {
                 main.window = None;
+                return;
             }
-            // Close to tray only while a tray host shows our icon: with none, a closed
-            // window would leave a program nobody can reach.
+            // With no tray icon, the last window gone would leave a program nobody can reach.
+            // Unlike Main.qml, a window parked with Ctrl+W stays parked.
+            let parked = main.parked;
             let shell = cx.global::<unisic_shell::Shell>();
-            if cx.windows().is_empty() && !(shell.options.close_to_tray && shell.tray_shown) {
+            let to_tray = shell.tray_shown && (shell.options.close_to_tray || parked);
+            if cx.windows().is_empty() && !to_tray && !busy(cx) {
+                unisic_log::set_quit_reason("last editor closed with no window and no tray");
                 cx.quit();
             }
         })
@@ -900,7 +1041,7 @@ fn main() {
         page_history::follow(history.clone(), cx);
         page_record::session::set_history(history.clone(), cx);
         page_record::init(cx);
-        cx.set_global(Main { history, window: None, opening: false });
+        cx.set_global(Main { history, window: None, opening: false, parked: false });
         // The watched folder; an uploaded file's History tile gets its link at once.
         page_servers::sources::init(
             |file, url, delete_url, cx| {
@@ -913,10 +1054,21 @@ fn main() {
             },
             cx,
         );
-        unisic_shell::run(cx, [page_capture::ACTIONS, page_record::ACTIONS].concat().leak(), run_action);
+        // Before the shell: a problem it meets at the start waits for the tray.
+        unisic_kit::feedback::on_important(cx, |text, cx| {
+            let main = cx.global::<Main>();
+            if main.window.is_none() && !main.opening {
+                unisic_shell::notify::problem(text.into(), cx);
+            }
+        });
+        unisic_shell::run(cx, supported().leak(), run_action);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);
+        let history = cx.global::<Main>().history.clone();
+        cx.set_global(unisic_shell::DevCard(Rc::new(move |what, cx| page_capture::card::dev(what, history.clone(), cx))));
+        let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
+        cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));
         match command {
             Command::Show => open_window(start, cx),
             // The original shows its window for these too, and runs the action 300 ms in,
@@ -948,9 +1100,44 @@ fn main() {
     });
 }
 
+/// Everything `run_action` handles; the tray and the Developer pane grey the rest.
+fn supported() -> Vec<Action> {
+    const OWN: &[Action] = &[Action::EditImage, Action::TrimVideo, Action::UploadFile, Action::UploadClipboard, Action::QrClipboard];
+    [page_capture::ACTIONS, page_record::ACTIONS, OWN].concat()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tray_row_has_a_handler() {
+        let all = supported();
+        let greyed: Vec<_> = unisic_shell::tray::MENU.iter().filter(|e| e.3 != unisic_shell::tray::LOCKED_GROUP && !all.contains(&e.1)).map(|e| e.2).collect();
+        assert!(greyed.is_empty(), "{greyed:?}");
+    }
+
+    #[test]
+    fn the_patch_hint_pulses_three_times_then_rests_readable() {
+        let at = |t: f32| (pulse(t) * 100.).round() / 100.;
+        assert_eq!([at(0.), at(1. / 6.), at(2. / 6.), at(3. / 6.), at(5. / 6.), at(1.)], [1., 0.4, 1., 0.4, 0.4, 1.]);
+        assert!(at(1. / 12.) > 0.4 && at(1. / 12.) < 1.);
+    }
+
+    #[test]
+    fn a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind() {
+        let busy = Leave::Refuse("Recording in progress. Stop it before closing");
+        let editors = Leave::Refuse("Close the editor first (unsaved annotations)");
+        // Close: the tray wins over everything, then a recording, then open editors.
+        assert_eq!(leave(true, true, true, 1), Leave::Hide);
+        assert_eq!(leave(true, false, true, 1), busy);
+        assert_eq!(leave(true, false, false, 2), Leave::Hide);
+        assert_eq!(leave(true, false, false, 0), Leave::Quit);
+        // Ctrl+Q ignores the tray.
+        assert_eq!(leave(false, true, true, 0), busy);
+        assert_eq!(leave(false, true, false, 1), editors);
+        assert_eq!(leave(false, true, false, 0), Leave::Quit);
+    }
 
     #[test]
     fn a_save_takes_the_activity_pill_before_an_upload() {

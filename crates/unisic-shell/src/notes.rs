@@ -20,6 +20,39 @@ pub fn version() -> &'static str {
     newest.filter(|_| cfg!(debug_assertions)).unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
+/// App.patchNotesUnseen: this version's notes were not opened yet.
+pub fn unseen(s: &unisic_settings::Settings) -> bool {
+    s.last_seen_version() != env!("CARGO_PKG_VERSION")
+}
+
+/// The one action of the header's version chip and the Settings version row.
+pub fn open(cx: &mut gpui::App) {
+    crate::dialogs::show(crate::dialogs::Dialog::Notes, cx);
+    unisic_kit::settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
+}
+
+/// App.buildNumber: the CI run that built this (UNISIC_BUILD_NUMBER at build time, as the
+/// original's CMake takes it), or "dev".
+pub fn build_number() -> &'static str {
+    option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).unwrap_or("dev")
+}
+
+/// App.buildDate: UNISIC_BUILD_DATE at build time, if given.
+// shortcut: the original falls back to the HEAD commit's date; a build script with git
+// would do the same.
+pub fn build_date() -> Option<&'static str> {
+    option_env!("UNISIC_BUILD_DATE").filter(|d| !d.is_empty())
+}
+
+/// The second line of the version chip's tip: "build 412 · 20250101-1200", or "dev".
+pub fn build() -> String {
+    let number = match build_number() {
+        "dev" => "dev".into(),
+        n => format!("build {n}"),
+    };
+    build_date().map_or(number.clone(), |date| format!("{number} · {date}"))
+}
+
 /// AppContext::changelog: the lines under "## <version>" and its "### <language>".
 fn changelog(md: &str, version: &str, polish: bool) -> String {
     let (version, lang) = (format!("## {version}"), if polish { "### Polski" } else { "### English" });
@@ -89,15 +122,15 @@ fn tint(name: &str) -> gpui::Rgba {
     let n = name.to_lowercase();
     let starts = |prefixes: &[&str]| prefixes.iter().any(|p| n.starts_with(p));
     if n == "new" || starts(&["now"]) {
-        release(RELEASE_NEW)
+        rgb(RELEASE_NEW)
     } else if n == "fixed" || starts(&["napraw", "popraw"]) {
-        release(RELEASE_FIXED)
+        rgb(RELEASE_FIXED)
     } else if n == "improved" || starts(&["ulepsz"]) {
-        release(RELEASE_IMPROVED)
+        rgb(RELEASE_IMPROVED)
     } else if n == "changed" || starts(&["zmien", "zmian"]) {
-        release(RELEASE_CHANGED)
+        rgb(RELEASE_CHANGED)
     } else if n == "removed" || starts(&["usun"]) {
-        release(RELEASE_REMOVED)
+        rgb(RELEASE_REMOVED)
     } else {
         TEXT_SECONDARY.rgba()
     }
@@ -362,6 +395,17 @@ mod tests {
     const MD: &str = "# Notes\n\n## 0.9.0\n\n### English\nLead text.\n\n**New**\n- **Title**: body\n  goes on\n- plain item\n\n**Fixed**:\n* **A** B\n\n### Polski\n**Nowe**\n- **Tytuł**: treść\n\n## 0.8.0\n\n### English\n- old\n";
 
     #[test]
+    fn the_notes_stay_unseen_until_this_version_is_marked() {
+        let mut s = unisic_settings::Settings::defaults();
+        assert!(unseen(&s));
+        s.set_last_seen_version("0.0.1".into());
+        assert!(unseen(&s));
+        s.set_last_seen_version(env!("CARGO_PKG_VERSION").into());
+        assert!(!unseen(&s));
+        assert!(build().starts_with("dev") || build().starts_with("build "));
+    }
+
+    #[test]
     fn the_changelog_gives_one_version_in_one_language() {
         assert_eq!(changelog(MD, "0.9.0", true), "**Nowe**\n- **Tytuł**: treść");
         assert_eq!(changelog(MD, "0.8.0", false), "- old");
@@ -386,8 +430,8 @@ mod tests {
         // Items before any heading get a nameless section; a line after a blank one is lead text.
         let (pre, sections) = parse("- one\n\nafter");
         assert_eq!((pre.as_str(), sections), ("after", vec![Section { name: String::new(), items: vec![item("", "one")] }]));
-        assert_eq!(tint("Nowości"), release(RELEASE_NEW));
-        assert_eq!(tint("Poprawione"), release(RELEASE_FIXED));
+        assert_eq!(tint("Nowości"), rgb(RELEASE_NEW));
+        assert_eq!(tint("Poprawione"), rgb(RELEASE_FIXED));
         assert_eq!(tint("Added"), TEXT_SECONDARY.rgba());
     }
 

@@ -13,11 +13,14 @@ use crate::{
     upload::{self, Status},
 };
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, RenderImage, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, linear_color_stop, linear_gradient, point,
-    prelude::*, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, DispatchPhase, Entity, FileDropEvent, FontWeight, Global, MouseButton,
+    MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, size,
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use unisic_after::Options;
 use unisic_capture::image::{Frame, imageops};
 use unisic_history::Entry;
@@ -26,6 +29,8 @@ use unisic_kit::{kit::*, theme::*};
 /// NotifCard::kPad: a clear gutter around the card so its shadow is not cut off.
 const PAD: f32 = 16.;
 const TICK: Duration = Duration::from_millis(100);
+/// hoverExitTimer: a pointer that only grazes the edge does not restart the countdown.
+const GRACE: Duration = Duration::from_millis(140);
 
 /// UNISIC_GPUI_CARD=window puts the card in an ordinary window, which a window shot
 /// can take; UNISIC_GPUI_CARD=<action> (edit, copy, folder, upload or delete) clicks
@@ -49,6 +54,10 @@ struct Card {
     /// Auto-hide: the whole time and what is left of it; None stays until closed.
     hide: Option<(Duration, Duration)>,
     hovered: bool,
+    /// When the pointer left the card.
+    exited: Option<Instant>,
+    /// From a press on the thumbnail until its release, or the end of its drag out.
+    dragging: bool,
     /// Ticks left of the checkmark on Copy, and on Copy link.
     copied: u8,
     linked: u8,
@@ -93,6 +102,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // "Upload to the server" has sent the capture already: the card follows that one.
     let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
     let can_pick = upload::servers().len() > 1;
+    let native = (capture.clone(), history.clone(), options.clone());
     let build = move |window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
@@ -109,7 +119,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
                 }
             })
             .detach();
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, copied: 0, linked: 0, sent, menu: None, can_pick }
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, can_pick }
         })
     };
     let options_for = |kind, origin| WindowOptions {
@@ -125,9 +135,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         titlebar: None,
         ..Default::default()
     };
-    let (top, left) = (options.popup_position.starts_with("top"), options.popup_position.ends_with("left"));
-    // The gutter is part of the surface, so it comes off the margin.
-    let edge = options.popup_margin as f32 - PAD;
+    let position = options.popup_position.as_str();
+    let edge = options.popup_margin as f32;
     let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
     let layer = cfg!(target_os = "linux") && cx.compositor_name() == "Wayland" && !plain;
     // shortcut: without layer shell, a pop-up window in the corner of the first screen,
@@ -135,16 +144,19 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // likes; a host of its own for GNOME (the original runs an X11 helper there) when
     // someone needs the card on it.
     let screen = cx.primary_display().map(|d| d.bounds()).unwrap_or_default();
-    let x = if left { screen.left() + px(edge) } else { screen.right() - window_size.width - px(edge) };
-    let y = if top { screen.top() + px(edge) } else { screen.bottom() - window_size.height - px(edge) };
-    let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, point(x, y));
+    let at = origin(position, edge, screen, window_size);
+    let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]
     let layered = {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        let (top, left, right) = (position.starts_with("top"), position.ends_with("left"), position.ends_with("right"));
         let kind = WindowKind::LayerShell(LayerShellOptions {
             namespace: "unisic-notification".into(),
             layer: Layer::Overlay,
-            anchor: if top { Anchor::TOP } else { Anchor::BOTTOM } | if left { Anchor::LEFT } else { Anchor::RIGHT },
+            // No side anchor centres the card across the screen.
+            anchor: if top { Anchor::TOP } else { Anchor::BOTTOM }
+                | if left { Anchor::LEFT } else { Anchor::empty() }
+                | if right { Anchor::RIGHT } else { Anchor::empty() },
             // Reserves no space and never takes the keyboard.
             exclusive_zone: Some(px(0.)),
             margin: Some((px(edge), px(edge), px(edge), px(edge))),
@@ -154,7 +166,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         options_for(kind, point(px(0.), px(0.)))
     };
     #[cfg(not(target_os = "linux"))]
-    let layered = options_for(WindowKind::PopUp, point(x, y));
+    let layered = options_for(WindowKind::PopUp, at);
     cx.spawn(async move |cx| {
         let mut opened = Err(None);
         if layer {
@@ -163,6 +175,12 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         if let Err(e) = &opened {
             if let Some(e) = e {
                 eprintln!("unisic-gpui: no layer shell for the capture card ({e}), it opens as a window");
+            }
+            // capNotificationHelper: without layer shell the card needs an X server, as the
+            // original's helper does; with none the desktop's own notification shows it.
+            if layer && std::env::var_os("DISPLAY").is_none() {
+                let (capture, history, options) = native;
+                return cx.update(|cx| notify(capture, history, &options, cx));
             }
             opened = cx.update(|cx| cx.open_window(fallback, build)).await.map_err(Some);
         }
@@ -178,6 +196,169 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     .detach();
 }
 
+/// The capture as the desktop's own notification (DesktopNotifier), when the card is
+/// off or has nowhere to go: Open, Copy, Upload and Delete, and a click on it opens.
+pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
+    dismiss(cx);
+    let thumb = thumb_file(&capture);
+    let note = unisic_shell::notify::Capture {
+        thumb: thumb.as_deref().map(unisic_after::clipboard::file_uri),
+        file: capture.file.as_deref().map(unisic_after::clipboard::file_uri),
+        name: capture.file.as_deref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        secs: options.popup_secs,
+    };
+    let act = move |key: &str, cx: &mut App| match key {
+        "open" | "default" => {
+            if capture.save(&history, cx)
+                && let Some(file) = &capture.file
+            {
+                cx.open_with_system(file);
+            }
+        }
+        "copy" => {
+            let image = capture.image.clone();
+            let copy = cx.background_spawn(async move { after::copy_step(&image) });
+            cx.spawn(async move |cx| match copy.await {
+                Ok(png) => cx.update(|cx| {
+                    after::copy_fallback(png, cx);
+                    unisic_kit::feedback::show_toast(cx, "Copied to clipboard", false);
+                }),
+                Err(e) => eprintln!("unisic-gpui: {e}"),
+            })
+            .detach();
+        }
+        "upload" => after::upload(&capture, None, cx),
+        "delete" => {
+            capture.delete(&history, cx);
+        }
+        _ => {}
+    };
+    let closed = move || {
+        if let Some(thumb) = thumb {
+            let _ = std::fs::remove_file(thumb);
+        }
+    };
+    unisic_shell::notify::show_capture(note, act, closed, cx);
+}
+
+/// The Developer pane's card buttons, as AppContext::devTestNotification ("notification"),
+/// devTestCardPreview ("preview"), devTestNotificationOrder ("order") and
+/// devTestNotificationDrag ("drag"), on devTestImage's flat 320 by 200 frame.
+pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
+    let toast = |text: &str, error: bool, cx: &mut App| unisic_kit::feedback::show_toast(cx, text, error);
+    let image = dev_image();
+    let capture = Capture { image: image.clone(), file: None, entry: None, name: String::new() };
+    let mut options = crate::options(cx);
+    let notifications = unisic_kit::settings::flag(cx, "showNotifications");
+    match what {
+        "notification" if !notifications => toast("Dev: ALL notifications are disabled in Settings (Preferences → Show notifications)", true, cx),
+        "notification" => {
+            if !options.popup {
+                toast("Dev: stylized cards are off - falling back to a native desktop notification", false, cx);
+            }
+            let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() });
+            cx.spawn(async move |cx| {
+                let inhibited = inhibited.await;
+                cx.update(|cx| {
+                    let muted = inhibited && unisic_kit::settings::flag(cx, "muteOnFullscreen");
+                    if muted {
+                        toast("Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)", true, cx);
+                    }
+                    match after::shown_as(true, options.popup, muted) {
+                        Some(true) => show(capture, history, &options, cx),
+                        Some(false) => notify(capture, history, &options, cx),
+                        None => {}
+                    }
+                })
+            })
+            .detach();
+        }
+        "preview" | "order" if !(options.popup && notifications) => {
+            toast("Dev: card preview needs the stylized card enabled (Preferences → Show notifications / capture card)", true, cx);
+        }
+        "preview" | "order" => {
+            let secs = if what == "order" {
+                options.popup_action_order = "folder,upload,copy,edit,link,qr,ocr,trim,delete".into();
+                options.popup_hidden_actions.clear();
+                options.popup_secs = 6;
+                6
+            } else {
+                toast("Dev: card preview - withdrawing in 3 s", false, cx);
+                3
+            };
+            show(capture, history, &options, cx);
+            // hideCapturePopupPreview: only this card, not a capture's that came since.
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(Duration::from_secs(secs)).await;
+                cx.update(|cx| {
+                    let shown = cx.default_global::<Shown>().0.and_then(|w| w.downcast::<Card>());
+                    if shown.is_some_and(|w| w.read(cx).is_ok_and(|card| Arc::ptr_eq(&card.capture.image, &image))) {
+                        dismiss(cx);
+                    }
+                })
+            })
+            .detach();
+        }
+        "drag" => {
+            let ok = drag_payload_check();
+            toast(&format!("Dev: notification drag payload: {ok}"), !ok.starts_with("PASS"), cx);
+        }
+        _ => {}
+    }
+}
+
+fn dev_image() -> Arc<unisic_capture::Image> {
+    Arc::new(unisic_capture::Image::from_pixel(320, 200, unisic_capture::image::Rgba([0x2E, 0x23, 0x6C, 255])))
+}
+
+/// What the thumbnail hands a drop target: a saved capture its own file, one that was
+/// not saved a private scratch PNG.
+fn drag_payload_check() -> String {
+    let image = dev_image();
+    let path = std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id()));
+    let saved = image.save(&path).is_ok()
+        && Capture { image: image.clone(), file: Some(path.clone()), entry: None, name: String::new() }.handover_file() == Some((path.clone(), true));
+    let _ = std::fs::remove_file(&path);
+    let unsaved = Capture { image, file: None, entry: None, name: String::new() }.handover_file();
+    let unsaved_ok = unsaved.as_ref().is_some_and(|(f, own)| !own && f.exists());
+    if let Some((f, _)) = unsaved {
+        let _ = std::fs::remove_file(f);
+    }
+    if saved && unsaved_ok { "PASS".into() } else { format!("FAIL (saved={saved} unsaved={unsaved_ok})") }
+}
+
+/// CaptureNotification's thumbnail: 320 by 200 at most, as a file the server can read.
+/// Leftovers of a run that did not end well go when the first one is made.
+fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = dirs::cache_dir()?.join("unisic-gpui");
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n == 0 {
+        let stale = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("notif-"));
+        stale.for_each(|e| drop(std::fs::remove_file(e.path())));
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let (w, h) = (capture.image.width().max(1), capture.image.height().max(1));
+    let scale = (320. / w as f32).min(200. / h as f32);
+    let small = imageops::thumbnail(&*capture.image, ((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1));
+    let file = dir.join(format!("notif-{}-{n}.png", std::process::id()));
+    small.save(&file).ok().map(|_| file)
+}
+
+/// Where a window holding the card goes: the window sits `edge` from the screen's edge
+/// and the card `PAD` inside it, as the original's helper places it.
+fn origin(position: &str, edge: f32, screen: Bounds<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
+    let x = if position.ends_with("left") {
+        screen.left() + px(edge)
+    } else if position.ends_with("right") {
+        screen.right() - window.width - px(edge)
+    } else {
+        screen.left() + (screen.size.width - window.width) / 2.
+    };
+    let y = if position.starts_with("top") { screen.top() + px(edge) } else { screen.bottom() - window.height - px(edge) };
+    point(x, y)
+}
+
 impl Card {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.default_global::<Shown>().0.take_if(|w| w.window_id() == window.window_handle().window_id());
@@ -190,9 +371,9 @@ impl Card {
         if let Some(id) = dev_click {
             self.act(&id, window, cx);
         }
+        let waits = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now());
         if let Some((_, left)) = &mut self.hide
-            && !self.hovered
-            && self.menu.is_none()
+            && !waits
         {
             *left = left.saturating_sub(TICK);
             if left.is_zero() {
@@ -265,7 +446,14 @@ impl Card {
                 })
                 .detach();
             }
-            "folder" => cx.reveal_path(self.capture.file.as_deref().unwrap_or("".as_ref())),
+            "folder" => {
+                if self.capture.save(&self.history, cx)
+                    && let Some(file) = &self.capture.file
+                {
+                    cx.reveal_path(file);
+                }
+                cx.notify();
+            }
             "upload" => self.upload(None, cx),
             "qr" => {
                 if let Some(url) = self.url(cx) {
@@ -276,6 +464,7 @@ impl Card {
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);
+                    unisic_kit::feedback::show_toast(cx, "Link copied", false);
                     self.linked = 9;
                     cx.notify();
                 }
@@ -287,10 +476,9 @@ impl Card {
                 self.close(window, cx);
             }
             "delete" => {
-                if let Some(entry) = &self.capture.entry {
-                    crate::delete(vec![entry.clone()], self.history.clone(), cx);
+                if self.capture.delete(&self.history, cx) {
+                    self.close(window, cx);
                 }
-                self.close(window, cx);
             }
             _ => {}
         }
@@ -360,7 +548,9 @@ fn offered(id: &str, kind: &str, file: bool, url: bool, uploading: bool) -> bool
         "upload" => !url && !uploading && (image || file),
         "link" => url,
         "trim" => file && matches!(kind, "video" | "gif"),
-        "folder" | "delete" => file,
+        // Show in folder saves an unsaved image first.
+        "folder" => image || file,
+        "delete" => file,
         "qr" => url,
         "ocr" => image,
         _ => false,
@@ -431,6 +621,13 @@ impl Render for Card {
                 } else {
                     "Drag it to another app to hand over the file."
                 })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.dragging = true;
+                        cx.notify();
+                    }),
+                )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if !still {
                         return;
@@ -598,7 +795,7 @@ impl Render for Card {
             Some(Status::Uploading(Some(done))) => Some(done),
             _ => None,
         };
-        let paused = self.hovered || self.menu.is_some() || progress.is_some();
+        let paused = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now()) || progress.is_some();
         let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
         // shortcut: the servers are listed over the card, not in a menu window of their
         // own (a layer surface has no child popup in gpui); more than fit scroll.
@@ -656,6 +853,7 @@ impl Render for Card {
             .line_height(gpui::relative(1.36))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
+                this.exited = (!*hovered).then(Instant::now);
                 cx.notify();
             }))
             .child(body)
@@ -671,8 +869,36 @@ impl Render for Card {
                     .bg(alpha(ACCENT, if paused { 0.9 } else { 0.5 }))
             }))
             .children(menu);
-        div().size_full().p(px(PAD)).font_family(FONT_FAMILY).child(card)
+        // The drag out leaves the window: its end comes as the platform's FileDropEvent::Ended.
+        let release = self.dragging.then(|| {
+            let card = cx.weak_entity();
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    let up = card.clone();
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = up.update(cx, |this, _| this.dragging = false);
+                        }
+                    });
+                    window.on_mouse_event(move |e: &FileDropEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && matches!(e, FileDropEvent::Ended) {
+                            let _ = card.update(cx, |this, _| this.dragging = false);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        });
+        div().size_full().p(px(PAD)).font_family(FONT_FAMILY).child(card).children(release)
     }
+}
+
+/// NotificationPopup.autoHidePaused: the pointer on the card or gone for less than
+/// GRACE, the thumbnail held or dragged out, or the server menu up.
+fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now: Instant) -> bool {
+    hovered || dragging || menu || exited.is_some_and(|t| now.duration_since(t) < GRACE)
 }
 
 #[cfg(test)]
@@ -680,9 +906,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_drag_payload_check_passes_and_leaves_nothing_behind() {
+        assert_eq!(drag_payload_check(), "PASS");
+        assert!(!std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id())).exists());
+    }
+
+    #[test]
     fn action_order_takes_known_ids_once_and_appends_the_rest() {
         assert_eq!(ordered(""), ACTIONS);
         assert_eq!(ordered("delete,nope,copy,delete"), ["delete", "copy", "edit", "link", "qr", "folder", "upload", "ocr", "trim"]);
+    }
+
+    #[test]
+    fn the_countdown_waits_a_moment_after_the_pointer_leaves_and_through_a_drag() {
+        let now = Instant::now();
+        let ago = |ms| Some(now - Duration::from_millis(ms));
+        assert!(waits(false, ago(100), false, false, now));
+        assert!(!waits(false, ago(150), false, false, now));
+        assert!(!waits(false, None, false, false, now));
+        assert!(waits(false, None, true, false, now) && waits(false, None, false, true, now) && waits(true, None, false, false, now));
+    }
+
+    #[test]
+    fn the_margin_is_kept_outside_the_gutter_and_centres_are_centred() {
+        let screen = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1080.)));
+        let window = size(px(400.), px(200.));
+        assert_eq!(origin("top-left", 8., screen, window), point(px(8.), px(8.)));
+        assert_eq!(origin("bottom-right", 8., screen, window), point(px(1512.), px(872.)));
+        assert_eq!(origin("top-center", 8., screen, window), point(px(760.), px(8.)));
+        assert_eq!(origin("bottom-center", 0., screen, window), point(px(760.), px(880.)));
     }
 
     #[test]
@@ -692,7 +944,7 @@ mod tests {
         assert_eq!(shown("gif", true, true, false), ["copy", "link", "qr", "folder", "trim", "delete"]);
         // Moved to the trash after its upload: only the link is left.
         assert_eq!(shown("video", false, true, false), ["link", "qr"]);
-        assert_eq!(shown("image", false, false, false), ["edit", "copy", "upload", "ocr"]);
+        assert_eq!(shown("image", false, false, false), ["edit", "copy", "folder", "upload", "ocr"]);
         assert_eq!(shown("image", true, false, true), ["edit", "copy", "folder", "ocr", "delete"]);
     }
 }

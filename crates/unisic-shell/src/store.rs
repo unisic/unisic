@@ -18,7 +18,6 @@ pub(crate) struct Stored {
 }
 
 // The setting values behind the Welcome tour's pickers, in the pickers' order.
-const THEMES: &[&str] = &["system", "unisic", "dark", "light"];
 const LANGUAGES: &[&str] = &["system", "en", "pl", "es", "it", "fr", "ru", "de", "zh_CN"];
 const POPUP_STYLES: &[&str] = &["casual", "compact", "small", "minimal", "thumbnail"];
 const POPUP_CORNERS: &[&str] = &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
@@ -30,12 +29,12 @@ pub(crate) fn read(s: &Settings) -> Stored {
     Stored {
         options: Options {
             close_to_tray: s.minimize_to_tray_on_close(),
-            // The autostart file is the truth, not the settings.
-            autostart: crate::autostart::enabled(),
+            // The autostart file is the truth, or in a sandbox the portal's last answer.
+            autostart: crate::autostart::enabled(s),
             tray_hidden: s.hidden_tray_items().split(',').filter_map(Action::from_id).collect(),
         },
         prefs: Prefs {
-            theme: at(THEMES, s.theme_name(), d.theme),
+            theme: s.theme_name(),
             language: at(LANGUAGES, s.ui_language(), d.language),
             system_decoration: s.use_system_decoration(),
             auto_save: s.auto_save(),
@@ -61,7 +60,7 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
     let changes: [(bool, &str, Value); 15] = [
         (o.close_to_tray != wo.close_to_tray, "minimizeToTrayOnClose", o.close_to_tray.into()),
         (o.tray_hidden != wo.tray_hidden, "hiddenTrayItems", hidden.into()),
-        (p.theme != wp.theme, "themeName", THEMES[p.theme].into()),
+        (p.theme != wp.theme, "themeName", p.theme.as_str().into()),
         (p.language != wp.language, "uiLanguage", LANGUAGES[p.language].into()),
         (p.system_decoration != wp.system_decoration, "useSystemDecoration", p.system_decoration.into()),
         (p.auto_save != wp.auto_save, "autoSave", p.auto_save.into()),

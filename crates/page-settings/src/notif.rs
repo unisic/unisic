@@ -2,7 +2,7 @@
 //! settings give. Its action buttons are the editor of two settings: a click hides or
 //! shows one (hiddenNotifActions), a drag moves it (notificationActionOrder).
 
-use crate::{SettingsPage, previews::CARD, toggled};
+use crate::toggled;
 use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
     Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
@@ -112,17 +112,36 @@ fn file_line(width: f32, window: &Window) -> Div {
     div().w(px(width)).flex_none().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).whitespace_nowrap().child(name)
 }
 
-impl SettingsPage {
+/// The preview as a view of its own, `width` wide: the Notifications pane and the
+/// Welcome tour's card step each hold one.
+pub struct NotifPreview {
+    drag: Option<Drag>,
+    width: f32,
+}
+
+impl NotifPreview {
+    pub fn new(width: f32) -> Self {
+        Self { drag: None, width }
+    }
+}
+
+impl Render for NotifPreview {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.preview(window, cx)
+    }
+}
+
+impl NotifPreview {
     // The buttons in their order: `size` and `icon_size` each, `spacing` apart, wrapped
     // into `columns` when that is not 0.
     fn notif_buttons(&self, size: f32, icon_size: f32, spacing: f32, columns: usize, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
         let hidden = s.hidden_notif_actions();
-        let order = match &self.notif_drag {
+        let order = match &self.drag {
             Some(drag) => drag.order.clone(),
             None => ordered(&s.notification_action_order()),
         };
-        let dragged = self.notif_drag.as_ref().filter(|d| d.active).map(|d| d.slot);
+        let dragged = self.drag.as_ref().filter(|d| d.active).map(|d| d.slot);
         let page = cx.entity().downgrade();
         let stride = (size + spacing, size + spacing);
         let buttons = order.into_iter().enumerate().map(|(slot, id)| {
@@ -130,7 +149,7 @@ impl SettingsPage {
             let held = dragged == Some(slot);
             let icon_name = ACTIONS.iter().find(|a| a.0 == id).map_or("", |a| a.1);
             let page = page.clone();
-            let order_now = self.notif_drag.is_none().then(|| ordered(&s.notification_action_order()));
+            let order_now = self.drag.is_none().then(|| ordered(&s.notification_action_order()));
             // The press starts what a move turns into a drag and a release into a click.
             let press = canvas(
                 |_, _, _| {},
@@ -140,7 +159,7 @@ impl SettingsPage {
                             cx.stop_propagation();
                             page.update(cx, |this, _| {
                                 if let Some(order) = order_now.clone() {
-                                    this.notif_drag = Some(Drag { start: e.position, from: slot, slot, stride, columns, active: false, order });
+                                    this.drag = Some(Drag { start: e.position, from: slot, slot, stride, columns, active: false, order });
                                 }
                             })
                             .ok();
@@ -201,7 +220,7 @@ impl SettingsPage {
                     }
                     moved
                         .update(cx, |this, cx| {
-                            let Some(drag) = &mut this.notif_drag else { return };
+                            let Some(drag) = &mut this.drag else { return };
                             let by = (f32::from(e.position.x - drag.start.x), f32::from(e.position.y - drag.start.y));
                             drag.active |= by.0.abs().max(by.1.abs()) >= DRAG_FROM;
                             let to = target(drag.from, by, drag.stride, drag.columns, drag.order.len());
@@ -220,7 +239,7 @@ impl SettingsPage {
                         return;
                     }
                     up.update(cx, |this, cx| {
-                        let Some(drag) = this.notif_drag.take() else { return };
+                        let Some(drag) = this.drag.take() else { return };
                         let order = drag.order.join(",");
                         let id = drag.order[drag.slot];
                         settings::update(cx, |s| {
@@ -236,7 +255,7 @@ impl SettingsPage {
         .size_0()
     }
 
-    pub(crate) fn notif_preview(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn preview(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let s = settings::get(cx);
         let (style, position) = (s.capture_popup_style(), s.capture_popup_position());
         let (w, h) = card_size(&style);
@@ -292,9 +311,9 @@ impl SettingsPage {
         let x = if position.contains("left") {
             INSET
         } else if position.contains("right") {
-            CARD - w - INSET
+            self.width - w - INSET
         } else {
-            (CARD - w) / 2.
+            (self.width - w) / 2.
         };
         let y = if position.contains("top") { INSET } else { HEIGHT - h - INSET };
         let card = div()
@@ -311,7 +330,7 @@ impl SettingsPage {
             .child(content);
         div()
             .relative()
-            .w(px(CARD))
+            .w(px(self.width))
             .h(px(HEIGHT))
             .rounded(px(RADIUS_M))
             .overflow_hidden()

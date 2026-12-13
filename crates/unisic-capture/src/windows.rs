@@ -36,13 +36,6 @@ use windows_sys::{
     core::BOOL,
 };
 
-/// Do not disturb while capturing is KDE's only.
-pub struct Quiet;
-
-pub fn quiet_notifications() -> Option<Quiet> {
-    None
-}
-
 /// Only KWin needs a desktop file.
 pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     Ok(None)

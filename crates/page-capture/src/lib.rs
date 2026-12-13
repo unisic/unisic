@@ -87,54 +87,16 @@ pub fn options_for(task: Option<Action>, cx: &App) -> unisic_after::Options {
     options
 }
 
-/// NotificationInhibitor's depth and guard: the desktop's popups are held from a
-/// capture's trigger until it ends, with doNotDisturbWhileCapturing on.
-#[derive(Default)]
-struct Quiet(usize, Option<gpui::Task<Option<unisic_capture::Quiet>>>);
-
-impl Global for Quiet {}
-
-/// AppContext::beginCaptureIsolation's do-not-disturb half; the recorder calls it too.
-/// Each call wants one `quiet_end`.
-pub fn quiet_begin(cx: &mut App) {
-    if !settings::flag(cx, "doNotDisturbWhileCapturing") {
-        return;
-    }
-    let first = cx.try_global::<Quiet>().is_none_or(|q| q.1.is_none());
-    let held = first.then(|| cx.background_spawn(async { unisic_capture::quiet_notifications() }));
-    let quiet = cx.default_global::<Quiet>();
-    quiet.0 += 1;
-    if held.is_some() {
-        quiet.1 = held;
-    }
-}
-
-/// endCaptureIsolation's half: the last one lets the popups through again.
-pub fn quiet_end(cx: &mut App) {
-    if !cx.has_global::<Quiet>() || cx.global::<Quiet>().0 == 0 {
-        return;
-    }
-    let quiet = cx.global_mut::<Quiet>();
-    quiet.0 -= 1;
-    if quiet.0 == 0
-        && let Some(held) = quiet.1.take()
-    {
-        // UnInhibit waits for its answer: off this thread.
-        cx.background_spawn(async move { drop(held.await) }).detach();
-    }
-}
-
-/// Whether a recording and the instant replay run, as the recorder last said.
-/// Recording, instant replay, the tray's red dot.
+/// Whether a recording runs, whether its file is being written, and whether the
+/// instant replay runs, as the recorder last said.
 #[derive(Clone, Copy, PartialEq)]
 struct Recording(bool, bool, bool);
 
 impl gpui::Global for Recording {}
 
-/// The recorder tells the tray what runs, and whether its icon wears the red dot;
-/// called on every change of its state.
-pub fn set_recording_state(recording: bool, replay: bool, badge: bool, cx: &mut App) {
-    let now = Recording(recording, replay, badge);
+/// The recorder tells the tray what runs; called on every change of its state.
+pub fn set_recording_state(recording: bool, encoding: bool, replay: bool, cx: &mut App) {
+    let now = Recording(recording, encoding, replay);
     if cx.try_global::<Recording>() != Some(&now) {
         cx.set_global(now);
         tray_state(cx);
@@ -152,13 +114,13 @@ pub fn dev_options(cx: &mut App) {
 /// and the screens for its "Capture monitor" submenu.
 fn tray_state(cx: &mut App) {
     let has_last_region = options(cx).last_region.is_some();
-    let Recording(recording, replay, badge) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
+    let Recording(recording, encoding, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
     let screens = cx.background_spawn(async { unisic_capture::screens() });
     cx.spawn(async move |cx| {
         // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
         let screens = screens.await;
         cx.update(|cx| {
-            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens, badge }, cx)
+            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, encoding, replay, has_last_region, screens }, cx)
         });
     })
     .detach();
@@ -202,6 +164,10 @@ pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
         Ok(gone) => history.update(cx, |list, cx| {
             list.retain(|e| !gone.contains(&e.id()));
             cx.notify();
+            // One cue for the batch.
+            if !gone.is_empty() {
+                unisic_shell::sound::trash(cx);
+            }
         }),
         Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
     })
@@ -340,7 +306,7 @@ impl CapturePage {
             return;
         }
         set_in_flight(true, cx);
-        quiet_begin(cx);
+        let inhibited = unisic_shell::notify::capture_begins(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -370,7 +336,7 @@ impl CapturePage {
                             window.refresh();
                         });
                     }
-                    cx.spawn(async move |cx| keep(this, history, None, picked, cx).await).detach()
+                    cx.spawn(async move |cx| keep(this, history, None, picked, inhibited, cx).await).detach()
                 };
                 match frozen {
                     Ok(monitors) => scroll::open(monitors, Some(owner.window_id()), cx, done),
@@ -396,7 +362,7 @@ impl CapturePage {
             _ => None,
         };
         set_in_flight(true, cx);
-        quiet_begin(cx);
+        let inhibited = unisic_shell::notify::capture_begins(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
         let owner = window.window_handle().window_id();
@@ -443,12 +409,12 @@ impl CapturePage {
                         unhide(cx);
                     }
                     match frozen {
-                        Err(e) => keep(this, history, task, Err(e.to_string()), cx).await,
+                        Err(e) => keep(this, history, task, Err(e.to_string()), inhibited, cx).await,
                         Ok(monitors) => {
                             AsyncApp::update(cx, |cx| {
                                 region::open(purpose, monitors, Some(owner), cx, move |picked, cx| {
                                     let picked = read_text_of(purpose, picked, cx);
-                                    cx.spawn(async move |cx| keep(this, history, task, picked, cx).await).detach()
+                                    cx.spawn(async move |cx| keep(this, history, task, picked, inhibited, cx).await).detach()
                                 })
                             });
                         }
@@ -460,7 +426,7 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, history, task, shot, cx).await;
+            keep(this, history, task, shot, inhibited, cx).await;
         })
         .detach();
     }
@@ -543,9 +509,9 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
         return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
     }
     set_in_flight(true, cx);
-    quiet_begin(cx);
+    let inhibited = unisic_shell::notify::capture_begins(cx);
     card::dismiss(cx);
-    alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach());
+    alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, inhibited, cx).await).detach());
 }
 
 /// Takes the main window off the screen for a capture, clicks passing through it, or
@@ -566,9 +532,9 @@ pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnc
         None => shot_of(run.action, cx),
     };
     let delay = run.delay_ms.unwrap_or_else(|| options(cx).delay_ms);
-    quiet_begin(cx);
+    unisic_shell::notify::capture_begins(cx);
     alone(run.action, shot, delay, None, cx, |picked, cx| {
-        quiet_end(cx);
+        unisic_shell::notify::capture_ends();
         done(picked, cx)
     })
 }
@@ -683,12 +649,13 @@ async fn keep(
     history: Entity<Vec<Entry>>,
     task: Option<Action>,
     shot: Result<Option<Image>, String>,
+    inhibited: bool,
     cx: &mut impl AppContext,
 ) {
-    history.update(cx, |_, cx| quiet_end(cx));
+    unisic_shell::notify::capture_ends();
     history.update(cx, |_, cx| set_in_flight(false, cx));
     match shot {
-        Ok(Some(image)) => after::finish(image, &history, task, cx).await,
+        Ok(Some(image)) => after::finish(image, &history, task, inhibited, cx).await,
         Ok(None) => {}
         Err(e) => history.update(cx, |_, cx| {
             let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
@@ -1333,7 +1300,7 @@ impl Pen {
     fn rec_badge(&self, window: &mut Window, cx: &mut App, x: f32, y: f32) {
         let line = self.shape(window, "00:12", rgb(REC_BADGE_TEXT));
         let w = f32::from(line.width) / self.k;
-        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., REC_BADGE_BG);
+        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., REC_BADGE_BG.rgba());
         self.rect(window, [x + 6., y + 5., 6., 6.], 3., rgb(REC_DOT));
         self.text(window, cx, &line, x + 16., y + 1.5);
     }

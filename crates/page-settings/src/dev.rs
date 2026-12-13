@@ -1,67 +1,16 @@
 // The Developer pane's own parts (dev build only): what the desktop can do, the smoke
 // test and the single actions. The rows themselves are DEVELOPER in lib.rs.
 
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
-use gpui::{App, ClipboardItem};
-use unisic_settings::{Settings, filename, themes};
+use gpui::{App, AppContext, ClipboardItem};
+use unisic_settings::{Settings, Value, filename, themes};
 use unisic_shell::{Action, dialogs};
 
 /// Whether the pane exists: App.devBuild.
 pub const BUILD: bool = cfg!(debug_assertions);
 
-/// The rows of "Developer", by the name their `Ctl::Cap` carries. Asked once.
-pub fn capable(what: &str) -> bool {
-    static CAPS: OnceLock<[bool; 5]> = OnceLock::new();
-    let [notifications, layer_shell, border, kwin, portal] = *CAPS.get_or_init(|| {
-        let globals = wayland_globals();
-        let has = |name: &str| globals.as_ref().is_some_and(|g| g.iter().any(|i| i == name));
-        let layer_shell = has("zwlr_layer_shell_v1");
-        // capRecordBorder: layer-shell, an X11 session, KWin's fullscreen fallback or XWayland.
-        let border = layer_shell || globals.is_none() || dialogs::on_session_bus("org.kde.KWin") || std::env::var_os("DISPLAY").is_some();
-        [
-            dialogs::on_session_bus("org.freedesktop.Notifications"),
-            layer_shell,
-            border,
-            // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
-            has("zkde_screencast_unstable_v1"),
-            cfg!(target_os = "linux") && dialogs::screencast_portal(),
-        ]
-    });
-    match what {
-        "notifications" => notifications,
-        "layer-shell" => layer_shell,
-        "record-border" => border,
-        "kwin-record" => kwin,
-        "screencast-portal" => portal,
-        // capX11Capture: the recorder's XShm grabber; Windows has no DXGI one yet.
-        "x11-capture" => dialogs::x11_session(),
-        // "video-preview": no video preview in a trim editor.
-        _ => false,
-    }
-}
-
-// The interfaces the compositor offers; None when this is not a Wayland session.
-#[cfg(target_os = "linux")]
-fn wayland_globals() -> Option<Vec<String>> {
-    use wayland_client::{
-        Connection, Dispatch, QueueHandle,
-        globals::{GlobalListContents, registry_queue_init},
-        protocol::wl_registry::{Event, WlRegistry},
-    };
-    struct Nothing;
-    impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
-        fn event(_: &mut Self, _: &WlRegistry, _: Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
-    }
-    let conn = Connection::connect_to_env().ok()?;
-    let (globals, _) = registry_queue_init::<Nothing>(&conn).ok()?;
-    Some(globals.contents().with_list(|list| list.iter().map(|g| g.interface.clone()).collect()))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn wayland_globals() -> Option<Vec<String>> {
-    None
-}
+pub use unisic_shell::dialogs::capable;
 
 /// What a button of "Run a single action" does.
 #[derive(Clone, Copy)]
@@ -74,6 +23,13 @@ pub enum Run {
     Diagnostics,
     /// One check of the smoke test, by its name in CHECKS.
     Check(&'static str),
+    /// Plays the cue of this sound setting ("" for the fixed trash sound).
+    Sound(&'static str),
+    DoNotDisturb,
+    CrashReport,
+    Autostart,
+    /// One of page_capture::card::dev's card checks.
+    Card(&'static str),
     /// A path this build does not have: the button stays, disabled.
     Off,
 }
@@ -96,10 +52,10 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Record border (4 s)", Run::Off),
     ("KWin native record probe", Run::Off),
     ("X11 record grab", Run::Off),
-    ("Native hotkeys probe", Run::Off),
-    ("Test notification", Run::Off),
-    ("Card preview (3 s)", Run::Off),
-    ("Notification action order", Run::Off),
+    ("Native hotkeys probe", Run::Check("native hotkeys (x11)")),
+    ("Test notification", Run::Card("notification")),
+    ("Card preview (3 s)", Run::Card("preview")),
+    ("Notification action order", Run::Card("order")),
     ("Open editor", Run::Off),
     ("Editor zoom", Run::Off),
     ("Editor layouts", Run::Off),
@@ -117,16 +73,16 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Open a file…", Run::Act(Action::EditImage)),
     ("Drop import routing", Run::Off),
     ("Paste import (Ctrl+V)", Run::Off),
-    ("Verify hotkey binds", Run::Off),
+    ("Verify hotkey binds", Run::Check("hotkey binds")),
     ("Alternate hotkeys", Run::Off),
-    ("Desktop shortcuts (bind commands)", Run::Off),
+    ("Desktop shortcuts (bind commands)", Run::Check("desktop shortcuts")),
     ("Upload test image", Run::Off),
     ("Server test upload", Run::Off),
     ("S3 signing", Run::Off),
-    ("Settings round-trip", Run::Check("Settings round-trip")),
+    ("Settings round-trip", Run::Check("settings round-trip")),
     ("Install channel", Run::Off),
     ("Record page mode", Run::Off),
-    ("Tray menu entries", Run::Off),
+    ("Tray menu entries", Run::Check("tray menu entries")),
     ("Copy last capture", Run::Off),
     ("Copy recording file", Run::Off),
     ("Klipper clipboard history", Run::Off),
@@ -142,20 +98,20 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Export ZIP", Run::Off),
     ("Imgur Client-ID guard", Run::Off),
     ("vgy.me support", Run::Off),
-    ("Failure Chain", Run::Off),
+    ("Failure Chain", Run::Check("Failure Chain")),
     ("curl destination", Run::Off),
-    ("Template variables", Run::Check("Template variables")),
+    ("Template variables", Run::Check("template variables")),
     ("Still GIF", Run::Off),
     ("Image conversion", Run::Off),
-    ("Notification drag payload", Run::Off),
+    ("Notification drag payload", Run::Card("drag")),
     ("OCR region", Run::Act(Action::OcrRegion)),
-    ("Capture sound", Run::Off),
-    ("Recording sound", Run::Off),
-    ("Record start sound", Run::Off),
-    ("Trash sound", Run::Off),
+    ("Capture sound", Run::Sound("captureSound")),
+    ("Recording sound", Run::Sound("recordingSound")),
+    ("Record start sound", Run::Sound("recordStartSound")),
+    ("Trash sound", Run::Sound("")),
     ("Text render", Run::Off),
     ("Keystroke badge", Run::Off),
-    ("Custom theme", Run::Check("Custom theme")),
+    ("Custom theme", Run::Check("custom themes")),
     ("Paste clipboard", Run::Off),
     ("Capture delay", Run::Off),
     ("Copy as", Run::Off),
@@ -173,12 +129,12 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Background removal", Run::Off),
     ("Watched folder", Run::Off),
     ("Copy diagnostics", Run::Diagnostics),
-    ("Diagnostic log", Run::Check("Diagnostic log")),
+    ("Diagnostic log", Run::Check("diagnostic log")),
     ("Log viewer", Run::Log),
-    ("Crash report", Run::Off),
-    ("Dependency report", Run::Check("Dependency report")),
+    ("Crash report", Run::CrashReport),
+    ("Dependency report", Run::Check("dependency report")),
     ("System check dialog", Run::SystemCheck),
-    ("Do not disturb", Run::Off),
+    ("Do not disturb", Run::DoNotDisturb),
     ("Hide while capturing", Run::Off),
     ("External action", Run::Off),
     ("External action timeout", Run::Off),
@@ -189,6 +145,49 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Measure", Run::Off),
     ("Hardware encoder", Run::Off),
     ("Freeze recorder (watchdog)", Run::Off),
+    ("Per-app audio", Run::Off),
+    ("Instant replay", Run::Off),
+    ("Trim recording", Run::Off),
+    ("Trim cut (exact + lossless)", Run::Off),
+    ("Recording pause excise", Run::Off),
+    ("Video quality scale", Run::Off),
+    ("Separate audio tracks", Run::Off),
+    ("Audio input devices", Run::Off),
+    ("Live audio capture", Run::Off),
+    ("Trim audio edit", Run::Off),
+    ("Screenshot cursor", Run::Off),
+    ("Shape edit", Run::Off),
+    ("Magnifier", Run::Off),
+    ("Spotlight", Run::Off),
+    ("Rotate and resize", Run::Off),
+    ("Cut out a strip", Run::Off),
+    ("Stickers", Run::Off),
+    ("Eyedropper", Run::Off),
+    ("Pixel loupe", Run::Off),
+    ("Capture on release", Run::Off),
+    ("Overlay mode badge", Run::Off),
+    ("Overlay preview", Run::Off),
+    ("OCR boxes", Run::Off),
+    ("OCR highlight + redact", Run::Off),
+    ("Auto-redact", Run::Off),
+    ("Style presets", Run::Off),
+    ("Cursor overlay", Run::Off),
+    ("OCR auto language", Run::Off),
+    ("OCR engine", Run::Off),
+    ("Language", Run::Off),
+    ("Update check", Run::Off),
+    ("Simulate update", Run::Off),
+    ("Auto-restart gate", Run::Off),
+    ("Installer update (dry-run)", Run::Off),
+    ("Staged update (dry-run)", Run::Off),
+    ("Filename + save routing", Run::Off),
+    ("Save-as dialog", Run::Off),
+    ("Active window geometry", Run::Off),
+    ("Game picture (SteamGridDB)", Run::Off),
+    ("Game picture (Wikipedia)", Run::Off),
+    ("Record countdown", Run::Off),
+    ("Full-screen countdown", Run::Off),
+    ("Toggle autostart", Run::Autostart),
 ];
 
 /// Whether the button can do anything here.
@@ -196,6 +195,9 @@ pub fn enabled(run: Run, cx: &App) -> bool {
     match run {
         Run::Act(action) => unisic_shell::supports(action, cx),
         Run::Off => false,
+        Run::CrashReport => cfg!(all(target_os = "linux", target_env = "gnu")),
+        Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
+        Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
         _ => true,
     }
 }
@@ -207,46 +209,253 @@ pub fn run(run: Run, cx: &mut App) {
         Run::Log => dialogs::show(dialogs::Dialog::Log, cx),
         Run::SystemCheck => dialogs::show(dialogs::Dialog::SystemCheck, cx),
         Run::Diagnostics => {
-            cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text()));
+            cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
             unisic_shell::toast("Diagnostics copied", cx);
         }
         Run::Check(name) => {
             let check = CHECKS.iter().find(|c| c.0 == name).expect("a name from CHECKS");
-            let result = check.1(unisic_kit::settings::get(cx));
-            unisic_shell::toast(line(check.0, result), cx);
+            let result = check.1(cx, unisic_kit::settings::get(cx));
+            unisic_shell::toast(format!("Dev: {}", line(check.0, &result)), cx);
+        }
+        Run::Sound(setting) => {
+            use unisic_shell::sound;
+            let said = match setting {
+                "captureSound" => "capture sound",
+                "recordingSound" => "recording sound",
+                "recordStartSound" => "record-start sound",
+                _ => {
+                    sound::trash(cx);
+                    return unisic_shell::toast("Dev: played the fixed trash sound", cx);
+                }
+            };
+            sound::preview(setting, cx);
+            unisic_shell::toast(format!("Dev: played {said} '{}'", unisic_kit::settings::text(cx, setting)), cx);
+        }
+        Run::DoNotDisturb if !unisic_shell::notify::can_hold() => {
+            unisic_shell::toast("Dev: do not disturb: unsupported on this desktop", cx);
+        }
+        Run::DoNotDisturb => {
+            let held = cx.background_spawn(async { unisic_shell::notify::hold_briefly() });
+            cx.spawn(async move |cx| {
+                let word = if held.await { "PASS" } else { "FAIL" };
+                cx.update(|cx| unisic_shell::toast(format!("Dev: do not disturb: {word}"), cx));
+            })
+            .detach();
+        }
+        Run::CrashReport => {
+            let path = std::env::temp_dir().join(format!("unisic-gpui-crash-{}.txt", std::process::id()));
+            let text = unisic_log::synthetic_crash_report(&path);
+            if text.is_ok() {
+                cx.reveal_path(&path);
+            }
+            let ok = text.is_ok_and(|text| renders(&text) && text.lines().count() > 6);
+            unisic_shell::toast(if ok { "Dev: crash report renders - opened it in the file manager" } else { "Dev: crash report is malformed" }, cx);
+        }
+        Run::Card(what) => {
+            let check = cx.global::<unisic_shell::DevCard>().0.clone();
+            check(what, cx);
+        }
+        Run::Autostart => {
+            let mut options = cx.global::<unisic_shell::Shell>().options.clone();
+            options.autostart = !options.autostart;
+            unisic_shell::set_options(options, cx);
         }
         Run::Off => {}
     }
 }
 
-type Check = fn(&Settings) -> Result<String, String>;
+/// One line of the smoke test: "PASS (…)", "SKIP (…)" or "FAIL (…)", or a plain fact.
+type Check = fn(&App, &Settings) -> String;
 
-// shortcut: the smoke test covers the checks that need no screen, portal or network;
-// each subsystem adds its own here as it gets one.
+// shortcut: the original's offline lines and the ones that only read the desktop; the
+// steps that capture, record, open windows or upload wait for those parts' own checks.
 const CHECKS: &[(&str, Check)] = &[
-    ("Settings round-trip", settings_round_trip),
-    ("Template variables", template_variables),
-    ("Custom theme", custom_theme),
-    ("Diagnostic log", diagnostic_log),
-    ("Dependency report", dependency_report),
+    ("build", |_, _| "dev".into()),
+    ("identity", identity),
+    ("recording", recording),
+    ("KWin native record", kwin_record),
+    ("notifications", notifications),
+    ("show in folder", |_, _| show_in_folder()),
+    ("tray", tray),
+    ("hotkeys", hotkeys),
+    ("hotkey binds", hotkey_binds),
+    ("native hotkeys (x11)", |_, _| native_hotkeys()),
+    ("desktop shortcuts", |cx, _| unisic_shell::binder::check(cx)),
+    ("OCR language data", ocr_data),
+    ("Failure Chain", failure_chain),
+    ("template variables", template_variables),
+    ("diagnostics", diagnostics),
+    ("dependency report", dependency_report),
+    ("log viewer feed", log_viewer_feed),
+    ("diagnostic log", diagnostic_log),
+    ("log file", log_file),
+    ("crash report", crash_report),
+    ("welcome screen", welcome_screen),
+    ("capture sound", |cx, s| unisic_shell::sound::check(&s.capture_sound(), cx)),
+    ("recording sound", |cx, s| unisic_shell::sound::check(&s.recording_sound(), cx)),
+    ("trash sound", |cx, _| unisic_shell::sound::check("trash", cx).replace("played 'trash', bundled", "played fixed 'trash' cue")),
+    ("custom themes", custom_theme),
+    ("tray menu entries", |cx, _| unisic_shell::tray::menu_check(cx.displays().len())),
+    ("settings round-trip", settings_round_trip),
+    ("filename", filename),
+    ("record countdown", |_, s| {
+        let (sound, volume, ask) = (s.record_start_sound(), s.sound_volume(), on(s.ask_where_to_save()));
+        format!("{}s; start sound: {sound}; sound volume: {volume} %; ask-where-to-save: {ask}", s.record_countdown_sec())
+    }),
+    ("update channel", |_, s| format!("{}; autostart: {}", s.update_channel(), if unisic_shell::autostart::enabled(s) { "enabled" } else { "disabled" })),
 ];
 
-fn line(name: &str, result: Result<String, String>) -> String {
-    match result {
-        Ok(what) => format!("PASS {name}: {what}"),
-        Err(why) => format!("FAIL {name}: {why}"),
+fn line(name: &str, result: &str) -> String {
+    format!("{name}: {result}")
+}
+
+fn pass(ok: bool, what: String, why: &str) -> String {
+    if ok { format!("PASS ({what})") } else { format!("FAIL ({why})") }
+}
+
+fn on(b: bool) -> &'static str {
+    if b { "on" } else { "off" }
+}
+
+fn filename(_: &App, s: &Settings) -> String {
+    let name = s.file_name(&jiff::Zoned::now());
+    let (counter, dated, strip) = (s.filename_counter(), on(s.date_subfolders()), on(s.strip_metadata()));
+    let word = if name.is_empty() { "FAIL" } else { "PASS" };
+    format!("{name} (counter={counter}, dateSubfolders={dated}, stripMeta={strip}) - {word}")
+}
+
+fn identity(cx: &App, s: &Settings) -> String {
+    let hotkeys = unisic_shell::hotkeys::backend_name(cx);
+    format!("app=unisic-gpui desktop={} hotkeys={hotkeys} config={}", unisic_shell::APP_ID, s.path().display())
+}
+
+fn recording(_: &App, _: &Settings) -> String {
+    if dialogs::capable("screencast-portal") { "PASS (ScreenCast portal)".into() } else { "SKIP (no ScreenCast portal backend on this desktop)".into() }
+}
+
+fn kwin_record(_: &App, _: &Settings) -> String {
+    if capable("kwin-record") { "PASS (zkde_screencast offered - no portal dialog)".into() } else { "SKIP (not KWin, or the compositor does not offer it)".into() }
+}
+
+fn notifications(_: &App, _: &Settings) -> String {
+    let (native, card) = (capable("notifications"), capable("layer-shell"));
+    let yn = |b: bool| if b { "y" } else { "n" };
+    format!("native={} custom={} -> {}", yn(native), yn(card), if native || card { "PASS" } else { "FAIL" })
+}
+
+fn tray(cx: &App, _: &Settings) -> String {
+    let shown = cx.try_global::<unisic_shell::Shell>().is_some_and(|s| s.tray_shown);
+    if shown { "PASS".into() } else { "SKIP (no tray host)".into() }
+}
+
+fn hotkeys(cx: &App, _: &Settings) -> String {
+    let backend = unisic_shell::hotkeys::backend_name(cx);
+    let word = if backend == "(none)" { "SKIP" } else { "PASS" };
+    format!("{word} ({})", backend.trim_matches(['(', ')']))
+}
+
+// The conflict marks the rows show: every key the desktop refused or gave to another.
+fn hotkey_binds(cx: &App, _: &Settings) -> String {
+    let Some(shell) = cx.try_global::<unisic_shell::Shell>().filter(|s| s.hotkeys.backend != unisic_shell::hotkeys::Backend::None) else {
+        return "SKIP (no hotkey backend)".into();
+    };
+    match shell.hotkeys.conflicts.len() {
+        0 => format!("PASS ({} actions bound)", shell.hotkeys.bindings.values().filter(|b| !b.is_empty()).count()),
+        n => format!("CONFLICT {n} (key owned by another component)"),
+    }
+}
+
+// gpui's reveal_path asks the OpenURI portal to select the file, else opens the folder.
+fn show_in_folder() -> String {
+    if dialogs::on_session_bus("org.freedesktop.portal.Desktop") {
+        "PASS (OpenURI portal live)".into()
+    } else {
+        "SKIP (no portal - falls back to opening the folder)".into()
+    }
+}
+
+fn native_hotkeys() -> String {
+    let x11 = std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_none();
+    if x11 { "FAIL (this build has no XGrabKey backend)".into() } else { "SKIP (not an X11 session)".into() }
+}
+
+fn ocr_data(_: &App, _: &Settings) -> String {
+    let packs: Vec<String> = dialogs::tessdata().into_iter().filter(|p| p != "osd" && p != "equ").collect();
+    if packs.is_empty() { "SKIP (no Tesseract language pack installed)".into() } else { format!("PASS ({})", packs.join("+")) }
+}
+
+// The pure half of uploadChainCheck; its live chain over two scratch servers would
+// write them into the user's own list.
+fn failure_chain(_: &App, _: &Settings) -> String {
+    let order: Vec<String> = ["a", "b", "c"].map(String::from).into();
+    let chain = unisic_upload::upload_chain;
+    let mut fails = Vec::new();
+    if chain("b", &order, &order, true) != ["b", "a", "c"] {
+        fails.push("per-hotkey server first, then the list");
+    }
+    if chain("gone", &order, &["c".to_owned()], true) != ["a", "c"] {
+        fails.push("unknown hotkey server or a server that needs setup");
+    }
+    if chain("", &order, &order, false) != ["a"] {
+        fails.push("chain switched off");
+    }
+    if !chain("", &[], &[], true).is_empty() {
+        fails.push("no servers");
+    }
+    pass(fails.is_empty(), "order, fall-through, off, empty".into(), &fails.join(", "))
+}
+
+fn diagnostics(_: &App, _: &Settings) -> String {
+    let n = dialogs::diagnostics_text(None).chars().count();
+    if n > 40 { format!("PASS ({n} chars)") } else { "FAIL (empty)".into() }
+}
+
+fn dependency_report(_: &App, _: &Settings) -> String {
+    let rows = dialogs::report(&std::env::var_os("PATH").unwrap_or_default());
+    let missing: Vec<&str> = rows.iter().filter(|r| !r.1).map(|r| r.0).collect();
+    match (rows.len(), missing.len()) {
+        (0, _) => "FAIL (no entries)".into(),
+        (n, 0) => format!("PASS ({n} checks, all required deps present)"),
+        (n, k) => format!("PASS ({n} checks; {k} required dep(s) missing: {})", missing.join(", ")),
+    }
+}
+
+fn log_file(_: &App, _: &Settings) -> String {
+    match unisic_log::file_path() {
+        Some(path) => format!("PASS ({}, {} bytes)", path.display(), std::fs::metadata(&path).map_or(0, |m| m.len())),
+        None => "SKIP (memory only - the file could not be opened)".into(),
+    }
+}
+
+fn renders(report: &str) -> bool {
+    report.contains("=== unisic crash report ===") && report.contains("SIGSEGV") && report.contains("backtrace")
+}
+
+fn crash_report(_: &App, _: &Settings) -> String {
+    let path = std::env::temp_dir().join(format!("unisic-gpui-smoke-crash-{}.txt", std::process::id()));
+    let text = unisic_log::synthetic_crash_report(&path);
+    let _ = std::fs::remove_file(&path);
+    match text {
+        Ok(text) => pass(renders(&text), "renders with signal and frames".into(), "missing header, signal or backtrace"),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => "SKIP (no signal handler on this system)".into(),
+        Err(e) => format!("FAIL ({e})"),
     }
 }
 
 // An export read back by settings that start empty gives the same export.
-fn settings_round_trip(s: &Settings) -> Result<String, String> {
+fn settings_round_trip(cx: &App, s: &Settings) -> String {
     let dir = std::env::temp_dir().join(format!("unisic-gpui-smoke-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // A test has no shell, and must not copy the user's servers and their keys out.
+    let servers = match cx.has_global::<unisic_shell::Shell>() {
+        true => unisic_upload::Uploads::open_default().map_or(Value::Null, |u| u.json()),
+        false => Value::Null,
+    };
     let result = (|| {
-        let first = s.export(&dir.join("first.json"), Default::default())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let first = s.export(&dir.join("first.json"), servers.clone())?;
         let mut fresh = Settings::open(dir.join("settings.json"));
         let imported = fresh.import(&first)?;
-        let second = fresh.export(&dir.join("second.json"), Default::default())?;
+        let second = fresh.export(&dir.join("second.json"), servers)?;
         let read = |p: &std::path::Path| std::fs::read_to_string(p).map_err(|e| e.to_string());
         if !imported.skipped.is_empty() {
             return Err(format!("skipped {}", imported.skipped.join(", ")));
@@ -255,48 +464,83 @@ fn settings_round_trip(s: &Settings) -> Result<String, String> {
         if read(&first)? != read(&second)? && !imported.action_disarmed {
             return Err("the second export differs from the first".into());
         }
-        Ok(format!("{} settings", imported.applied))
+        Ok(format!("{} settings + {} destinations", imported.applied, imported.destinations.map_or(0, |d| d.len())))
     })();
     let _ = std::fs::remove_dir_all(&dir);
-    result
+    result.map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
 }
 
-fn template_variables(_: &Settings) -> Result<String, String> {
+fn template_variables(_: &App, _: &Settings) -> String {
     let now = jiff::Zoned::now();
     let name = filename::expand("Shot_%date%_%time%_%i%", 7, &now);
-    if name.contains('%') || name.contains(['/', '\\']) || !name.starts_with("Shot_") {
-        return Err(format!("\"{name}\""));
-    }
-    Ok(name)
+    let ok = !name.contains('%') && !name.contains(['/', '\\']) && name.starts_with("Shot_");
+    pass(ok, name.clone(), &format!("\"{name}\""))
 }
 
-fn custom_theme(_: &Settings) -> Result<String, String> {
+fn custom_theme(_: &App, s: &Settings) -> String {
+    custom_theme_in(s).map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
+}
+
+fn custom_theme_in(s: &Settings) -> Result<String, String> {
     let list = themes::list();
     if themes::parse("{}", "smoke").is_ok() {
         return Err("a file with no colors was taken as a theme".into());
     }
-    if list.len() < 9 {
-        return Err(format!("only {} themes listed", list.len()));
+    // A bundled theme the user deleted stays deleted; one never given is the failure.
+    for stem in ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"] {
+        let listed = list.iter().any(|(id, _)| *id == format!("custom:{stem}"));
+        if !listed && !s.themes_seeded_files().contains(&format!("{stem}.json")) {
+            return Err(format!("bundled theme {stem} not seeded to the folder"));
+        }
     }
     Ok(format!("{} themes", list.len()))
 }
 
-fn diagnostic_log(_: &Settings) -> Result<String, String> {
+// A line with a secret and the home folder in it, as the log viewer and a bug report get it.
+fn log_probe(by: &str) -> (bool, String, String) {
+    let home = std::env::var("HOME").unwrap_or_default();
     let before = unisic_log::revision();
-    unisic_log::info("smoke test: token=smoke-secret-12345");
-    let tail = unisic_log::recent(1);
-    if unisic_log::revision() == before || tail.contains("smoke-secret-12345") || !tail.contains("<redacted>") {
-        return Err(format!("\"{tail}\""));
-    }
-    Ok(format!("{} lines kept", unisic_log::buffered()))
+    // Named after its check: the log folds a line that repeats the one before.
+    unisic_log::warn(&format!("smoke: log probe for the {by}, token=smoketoken987 under {home}"));
+    (unisic_log::revision() > before, unisic_log::recent(3), home)
 }
 
-fn dependency_report(_: &Settings) -> Result<String, String> {
-    let text = dialogs::diagnostics_text();
-    if !text.contains("[Desktop]") {
-        return Err("no [Desktop] section".into());
+// What the viewer polls: the counter moved and its text has the probe, redacted.
+fn log_viewer_feed(_: &App, _: &Settings) -> String {
+    let (moved, _, _) = log_probe("viewer");
+    let text = unisic_log::recent(500);
+    if !moved {
+        "FAIL (revision did not move)".into()
+    } else if !text.contains("smoke: log probe") {
+        "FAIL (probe line missing)".into()
+    } else if text.contains("smoketoken987") {
+        "FAIL (secret visible)".into()
+    } else {
+        "PASS".into()
     }
-    Ok(format!("{} lines", text.lines().count()))
+}
+
+fn diagnostic_log(_: &App, _: &Settings) -> String {
+    let (moved, tail, home) = log_probe("diagnostic log");
+    if !moved {
+        return "FAIL (message handler is not recording)".into();
+    }
+    let clean = !tail.contains("smoketoken987") && (home.is_empty() || !tail.contains(&home));
+    pass(clean, format!("{} lines buffered", unisic_log::buffered()), "a secret or the home path survived redaction")
+}
+
+// The one-shot latch must persist, or the tour shows on every start or never.
+fn welcome_screen(_: &App, s: &Settings) -> String {
+    let path = std::env::temp_dir().join(format!("unisic-gpui-smoke-welcome-{}.json", std::process::id()));
+    let reads = |value: bool| {
+        let mut scratch = Settings::open(&path);
+        scratch.set_show_welcome(value);
+        scratch.save().is_ok() && Settings::open(&path).show_welcome() == value
+    };
+    let ok = reads(false) && reads(true);
+    let _ = std::fs::remove_file(&path);
+    let now = if s.show_welcome() { "pending" } else { "seen" };
+    pass(ok, format!("one-shot latch round-trips; currently {now}"), "showWelcome does not persist")
 }
 
 static LOG: Mutex<String> = Mutex::new(String::new());
@@ -309,31 +553,47 @@ pub fn smoke_log() -> String {
 /// App.runSmokeTest: every check, its line in the log, and the tally as a toast.
 pub fn run_smoke_test(cx: &mut App) {
     let s = unisic_kit::settings::get(cx);
-    let results: Vec<_> = CHECKS.iter().map(|(name, check)| (name, check(s))).collect();
-    let failed = results.iter().filter(|r| r.1.is_err()).count();
-    let mut log: Vec<String> = results.into_iter().map(|(name, result)| line(name, result)).collect();
-    let tally = format!("Smoke test: {} passed, {failed} failed", log.len() - failed);
-    log.push(tally.clone());
+    let mut log = vec!["=== Unisic smoke test ===".to_owned()];
+    log.extend(CHECKS.iter().map(|(name, check)| line(name, &check(cx, s))));
+    log.push(tally(&log.join("\n")));
+    for l in &log {
+        unisic_log::info(&format!("[smoke] {l}"));
+    }
     *LOG.lock().unwrap_or_else(PoisonError::into_inner) = log.join("\n");
-    unisic_shell::toast(tally, cx);
     cx.refresh_windows();
+}
+
+// Tokens, not lines: a line may carry more than one.
+fn tally(log: &str) -> String {
+    let [pass, fail, skip] = ["PASS", "FAIL", "SKIP"].map(|word| log.matches(word).count());
+    let failures = if fail > 0 { " - FAILURES PRESENT" } else { "" };
+    format!("=== smoke test done: {pass} PASS, {fail} FAIL, {skip} SKIP{failures} ===")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_checks_pass_and_every_named_check_exists() {
-        let s = Settings::defaults();
-        for (name, check) in CHECKS {
-            assert!(check(&s).is_ok(), "{}", line(name, check(&s)));
-        }
+    #[gpui::test]
+    fn the_checks_pass_and_every_named_check_exists(cx: &mut gpui::TestAppContext) {
+        let mut s = Settings::defaults();
+        // As after a first start whose themes were all deleted since.
+        s.set_themes_seeded_files(["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"].map(|t| format!("{t}.json")).into());
+        cx.update(|cx| {
+            // The session bus a test run may not have, and sounds nobody should hear.
+            let live = ["notifications", "capture sound", "recording sound", "trash sound"];
+            for (name, check) in CHECKS.iter().filter(|c| !live.contains(&c.0)) {
+                let result = check(cx, &s);
+                assert!(!result.starts_with("FAIL") && !result.starts_with("CONFLICT"), "{}", line(name, &result));
+            }
+            assert!(identity(cx, &s).contains(" hotkeys=(none) config="), "{}", identity(cx, &s));
+        });
         for (label, run) in ACTIONS {
             if let Run::Check(name) = run {
                 assert!(CHECKS.iter().any(|c| c.0 == *name), "{label}");
             }
         }
-        assert_eq!(line("A", Err("b".into())), "FAIL A: b");
+        assert_eq!(line("A", "FAIL (b)"), "A: FAIL (b)");
+        assert_eq!(tally("a: PASS\nb: FAIL (c)\nd: PASS, e: SKIP"), "=== smoke test done: 2 PASS, 1 FAIL, 1 SKIP - FAILURES PRESENT ===");
     }
 }

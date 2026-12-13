@@ -115,6 +115,8 @@ pub struct Options {
     pub keystroke_colors: ([u8; 4], [u8; 4]),
     /// Seconds counted down before the first frame; 0 starts at once.
     pub countdown_secs: u32,
+    /// Wait in `Phase::Armed` for `commit` with no countdown too: a start cue plays first.
+    pub hold: bool,
     /// Video only; a GIF has no sound.
     pub audio: audio::Audio,
     /// How much an instant replay keeps, 10 to 3600 s.
@@ -145,6 +147,7 @@ impl Default for Options {
             keystrokes: false,
             keystroke_colors: ([0, 0, 0, 175], [255; 4]),
             countdown_secs: 0,
+            hold: false,
             audio: audio::Audio::default(),
             replay_secs: 30,
             video_encoder: "auto".into(),
@@ -648,7 +651,7 @@ fn run(
         }
         thread::sleep(Duration::from_millis(5));
     }
-    if options.countdown_secs > 0 {
+    if options.countdown_secs > 0 || options.hold {
         shared.set(Phase::Armed);
         while !shared.commit.load(Relaxed) {
             if shared.aborted() || shared.stopping() {

@@ -2,7 +2,7 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use gpui::{AppContext, ClipboardItem, Entity};
+use gpui::{App, AppContext, ClipboardItem, Entity};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -93,9 +93,60 @@ impl Capture {
         }
         let file = self.key();
         if !file.exists() {
-            self.image.save(&file).ok()?;
+            let mut open = std::fs::OpenOptions::new();
+            open.write(true).create_new(true);
+            // The temp folder is world-listable: the frame is the owner's alone, as in dragUri.
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+            let mut out = std::io::BufWriter::new(open.open(&file).ok()?);
+            if self.image.write_to(&mut out, unisic_capture::image::ImageFormat::Png).is_err() || out.into_inner().is_err() {
+                let _ = std::fs::remove_file(&file);
+                return None;
+            }
         }
         Some((file, false))
+    }
+
+    /// CaptureNotification::save: an image that was not saved gets its file now (Open and
+    /// Show in folder need it), on the history entry it already has. False when there is
+    /// none, which a toast says when the save failed.
+    pub fn save(&mut self, history: &Entity<Vec<Entry>>, cx: &mut gpui::App) -> bool {
+        // A recording's image is only its poster frame, never the recording.
+        if self.file.is_some() || self.entry.as_ref().is_some_and(|e| e.kind != "image") {
+            return self.file.is_some();
+        }
+        let options = Options { save: true, ..crate::options(cx) };
+        let stem = Path::new(&self.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(file) = save_file(&self.image, &options, &stem, None).0 else {
+            show_toast(cx, "Could not save the capture. Check the save folder in Settings", true);
+            return false;
+        };
+        if let Some(entry) = &mut self.entry {
+            let id = entry.id();
+            if let Err(e) = unisic_history::Store::default_location().and_then(|store| store.set_file_by_id(id, &file)) {
+                eprintln!("unisic-gpui: capture history: {e}");
+            }
+            entry.file = file.clone();
+            history.update(cx, |list, cx| {
+                list.iter_mut().filter(|e| e.id() == id).for_each(|e| e.file = file.clone());
+                cx.notify();
+            });
+        }
+        show_toast(cx, format!("Saved {}", file.display()), false);
+        self.file = Some(file);
+        true
+    }
+
+    /// CaptureNotification::deleteCapture: the file to the trash, unless History has it
+    /// starred, which a toast says (false).
+    pub fn delete(&self, history: &Entity<Vec<Entry>>, cx: &mut gpui::App) -> bool {
+        let Some(entry) = self.entry.as_ref().filter(|_| self.file.is_some()) else { return true };
+        if history.read(cx).iter().any(|e| e.id() == entry.id() && e.favorite) {
+            unisic_kit::feedback::show_toast(cx, "Not deleted: this capture is starred in History (unstar it first)", true);
+            return false;
+        }
+        crate::delete(vec![entry.clone()], history.clone(), cx);
+        true
     }
 }
 
@@ -122,6 +173,13 @@ pub const PRINT_FILE: FileHook = Some(page_edit::print::print_file);
 /// file the dialog picked) save it, then over the size limit converted, and its history
 /// entry, which an unsaved capture gets too. Err is the toast that says what failed.
 fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Entry, Vec<(String, bool)>) {
+    let (file, said) = save_file(image, options, stem, chosen);
+    // The thumbnail is made here too, while the picture is still in memory.
+    (unisic_history::record(file.as_deref().unwrap_or(Path::new("")), image), said)
+}
+
+/// `save_step` without the history entry: the file, and the toasts that go with it.
+fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Option<PathBuf>, Vec<(String, bool)>) {
     let mut said = Vec::new();
     let saved = if !options.save {
         None
@@ -156,8 +214,7 @@ fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         said.push((format!("Over {over_mb} MB, so it was converted to {} ({} instead of {})", format.to_uppercase(), size(done.size), size(done.was)), false));
         file = Some(done.path);
     }
-    // The thumbnail is made here too, while the picture is still in memory.
-    (unisic_history::record(file.as_deref().unwrap_or(Path::new("")), image), said)
+    (file, said)
 }
 
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
@@ -200,9 +257,12 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 
 /// finishCapture: runs the steps that are switched on, each saying what went wrong in a
 /// toast. `task` is the capture action a hotkey started, whose task preset applies. The
-/// capture joins `history` whether it was saved or not.
-pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Action>, cx: &mut impl AppContext) {
+/// capture joins `history` whether it was saved or not. `inhibited`: the desktop held
+/// notifications back when the capture began.
+pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Action>, inhibited: bool, cx: &mut impl AppContext) {
     let (options, stamp) = history.update(cx, |_, cx| {
+        // The shutter the moment it lands: a full screen shot shows nothing else.
+        unisic_shell::sound::capture(cx);
         let mut options = crate::options_for(task, cx);
         options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
         cx.set_global(crate::region::CopyAsked(false));
@@ -267,9 +327,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
             copy_fallback(png, cx);
         }
         crate::action::run(capture.file.as_deref(), Some(capture.image.clone()), cx);
-        if options.popup {
-            crate::card::show(capture.clone(), cx.entity(), &options, cx);
-        }
+        present(capture.clone(), cx.entity(), &options, inhibited, cx);
         if options.upload {
             let trash = capture.file.is_some();
             crate::upload::start(crate::upload::Send { server: options.server.clone(), trash, ..capture.send() }, cx);
@@ -283,6 +341,42 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
     if let Some(png) = last.await {
         history.update(cx, |_, cx| cx.set_global(LastCapture(png.into())));
     }
+}
+
+/// AppContext::showCaptureNotification's choice: Some(true) the card, Some(false) the
+/// desktop's notification, None nothing. The master switch silences both; only the
+/// card keeps off a fullscreen app (`muted`), the server judges its own.
+pub(crate) fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
+    (notifications && !(card && muted)).then_some(card)
+}
+
+/// Shows `capture` as `shown_as` decides, for a capture and a finished recording alike.
+pub fn present(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, inhibited: bool, cx: &mut App) {
+    let flag = |name| unisic_kit::settings::flag(cx, name);
+    match shown_as(flag("showNotifications"), options.popup, inhibited && flag("muteOnFullscreen")) {
+        Some(true) => crate::card::show(capture, history, options, cx),
+        Some(false) => crate::card::notify(capture, history, options, cx),
+        None => {}
+    }
+}
+
+#[test]
+fn an_unsaved_capture_is_handed_over_as_a_png_only_its_owner_reads() {
+    let capture = Capture { image: Arc::new(Image::from_pixel(3, 2, unisic_capture::image::Rgba([9, 8, 7, 255]))), file: None, entry: None, name: String::new() };
+    let (file, own) = capture.handover_file().unwrap();
+    assert!(!own);
+    assert_eq!(unisic_capture::image::open(&file).unwrap().to_rgba8(), *capture.image);
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o777, 0o600);
+    assert_eq!(capture.handover_file().unwrap().0, file);
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn the_master_switch_silences_both_and_a_fullscreen_app_only_the_card() {
+    assert_eq!([shown_as(false, true, false), shown_as(false, false, false)], [None, None]);
+    assert_eq!([shown_as(true, true, false), shown_as(true, false, false)], [Some(true), Some(false)]);
+    assert_eq!([shown_as(true, true, true), shown_as(true, false, true)], [None, Some(false)]);
 }
 
 /// AppContext::stampWatermark, the one place the capture watermark settings are read;

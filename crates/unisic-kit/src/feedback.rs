@@ -3,7 +3,7 @@ use crate::theme::*;
 use gpui::{
     AnyView, App, AppContext as _, Context, Div, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px,
 };
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 #[derive(Default)]
 struct Toast {
@@ -14,12 +14,28 @@ struct Toast {
 
 impl Global for Toast {}
 
+struct Unseen(Rc<dyn Fn(SharedString, &mut App)>);
+
+impl Global for Unseen {}
+
+/// Where an important toast also goes, for the case no window shows it (the tray's
+/// message while the main window is closed).
+pub fn on_important(cx: &mut App, f: impl Fn(SharedString, &mut App) + 'static) {
+    cx.set_global(Unseen(Rc::new(f)));
+}
+
 /// App.showToast: `text` at the bottom of the main window for four seconds. An
-/// `important` one is a problem the user was shown, so the log keeps it.
+/// `important` one is a problem the user was shown, so the log keeps it. With
+/// showNotifications off only the important ones show.
 pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) {
     let text = text.into();
     if important {
         eprintln!("unisic-gpui: Toast: {text}");
+    } else if !crate::settings::flag(cx, "showNotifications") {
+        return;
+    }
+    if important && let Some(Unseen(unseen)) = cx.try_global::<Unseen>() {
+        unseen.clone()(text.clone(), cx);
     }
     let toast = cx.default_global::<Toast>();
     toast.seq += 1;
@@ -47,6 +63,9 @@ pub fn toast_layer(window: &Window, cx: &App) -> Option<Div> {
         div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
             div()
                 .id("toast")
+                // Alert is AT-SPI's Notification, Main.qml's role for the toast.
+                .role(gpui::Role::Alert)
+                .aria_label(text.clone())
                 .max_w(px(room))
                 .min_h(px(46.))
                 .px(px(21.))

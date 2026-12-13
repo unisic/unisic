@@ -350,24 +350,6 @@ fn builtins() -> Vec<Destination> {
     ]
 }
 
-impl unisic_settings::Servers for Uploads {
-    fn list(&self) -> Value {
-        serde_json::to_value(&self.destinations).unwrap_or_default()
-    }
-
-    /// replaceAllDestinations: the list of an imported settings file, the server it named
-    /// active on top, the built-ins added back.
-    fn replace(&mut self, list: Value, active: &str) -> Result<(), String> {
-        self.destinations = serde_json::from_value(list).map_err(|_| "The upload servers in the file are damaged".to_string())?;
-        if let Some(at) = self.destinations.iter().position(|d| d.name == active) {
-            let dest = self.destinations.remove(at);
-            self.destinations.insert(0, dest);
-        }
-        self.ensure_builtins();
-        self.persist().map_err(|e| format!("Couldn't save the upload servers: {e}"))
-    }
-}
-
 impl Uploads {
     /// Loads `dir/destinations.json` with the default options, adds the built-in servers
     /// that are missing and writes the file when that changed it. Never fails: what
@@ -487,6 +469,24 @@ impl Uploads {
         }
     }
 
+    /// The list as a settings export carries it.
+    pub fn json(&self) -> Value {
+        serde_json::to_value(&self.destinations).unwrap_or_default()
+    }
+
+    /// UploadManager::replaceAllDestinations: a settings file's servers take the place
+    /// of these. `active`, the server the file names, goes to the top (an older export
+    /// did not keep it there), and a missing built-in server comes back.
+    pub fn replace_all(&mut self, list: Vec<Value>, active: &str) -> io::Result<()> {
+        self.destinations = list.into_iter().filter_map(|d| serde_json::from_value(d).ok()).collect();
+        if let Some(at) = self.destinations.iter().position(|d| d.name == active) {
+            let dest = self.destinations.remove(at);
+            self.destinations.insert(0, dest);
+        }
+        self.ensure_builtins();
+        self.persist()
+    }
+
     pub fn active(&self) -> Option<&Destination> {
         self.destinations.first()
     }
@@ -515,6 +515,44 @@ impl Uploads {
         let ready: Vec<String> = self.destinations.iter().filter(|d| d.needs().is_empty()).map(|d| d.name.clone()).collect();
         upload_chain(primary, &self.names(), &ready, self.options.failure_chain)
     }
+}
+
+/// `--export-settings PATH` and `--import-settings PATH`, as the original's batch
+/// modes: the exit code when `args` asked for one of them, None when the app should
+/// start. No window is involved.
+/// Here, not in unisic-settings, because the file carries the upload servers too.
+pub fn settings_cli(args: &[String]) -> Option<i32> {
+    let at = args.iter().position(|a| a == "--export-settings" || a == "--import-settings")?;
+    let Some(path) = args.get(at + 1) else {
+        eprintln!("{} needs a file", args[at]);
+        return Some(2);
+    };
+    let mut s = unisic_settings::Settings::load();
+    let done = if args[at] == "--export-settings" {
+        let servers = Uploads::open_default().map_or(Value::Null, |u| u.json());
+        s.export(Path::new(path), servers).map(|p| println!("Settings exported to {}", p.display()))
+    } else {
+        s.import(Path::new(path)).and_then(|done| {
+            s.save().map_err(|e| format!("Settings were not saved: {e}"))?;
+            if let Some(list) = done.destinations {
+                Uploads::open_default()
+                    .and_then(|mut u| u.replace_all(list, &s.active_destination()))
+                    .map_err(|e| format!("Couldn't save the upload servers: {e}"))?;
+            }
+            println!("Settings imported: {} applied, {} skipped", done.applied, done.skipped.len());
+            if done.action_disarmed {
+                println!("The external action is off: check its command, then switch it on");
+            }
+            Ok(())
+        })
+    };
+    Some(match done {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    })
 }
 
 /// What an upload gave back, for the history entry and the clipboard.

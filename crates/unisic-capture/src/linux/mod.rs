@@ -4,11 +4,9 @@
 mod gnome;
 mod kwin;
 mod portal;
-mod quiet;
 mod screencopy;
 
 pub use kwin::{ensure_desktop_file, keep_above};
-pub use quiet::{Quiet, quiet_notifications};
 
 use crate::{CaptureError, Image, Monitor, Target};
 use std::time::Duration;

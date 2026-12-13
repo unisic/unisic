@@ -1,9 +1,12 @@
-// The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
-// The Welcome tour's body is in welcome.rs, the activity log's in logview.rs and the
-// release notes' in notes.rs; all share the overlay and its keys.
+// The System check dialog, after USystemCheck.qml and AppContext::dependencyReport, and
+// the Ctrl+/ list after UShortcutsHelp.qml. The Welcome tour's body is in welcome.rs, the
+// activity log's in logview.rs and the release notes' in notes.rs; all share the overlay
+// and its keys.
+
+use std::sync::OnceLock;
 
 use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
-use unisic_kit::kit::{Variant, button};
+use unisic_kit::kit::{Variant, button, icon};
 use unisic_kit::theme::*;
 
 use crate::Shell;
@@ -16,10 +19,34 @@ pub enum Dialog {
     Log,
     /// UPatchNotes: a click on the version.
     Notes,
+    /// UShortcutsHelp: Ctrl+/ in the main window.
+    Shortcuts,
+}
+
+/// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
+pub const SHORTCUTS: [(&[&str], &str); 7] = [
+    (&["Ctrl", "/"], "Show / hide this list"),
+    (&["Ctrl", "W"], "Hide window to tray"),
+    (&["Ctrl", "Q"], "Quit Unisic"),
+    (&["Ctrl", "V"], "Paste an image into the editor"),
+    (&["Ctrl", ","], "Open Settings"),
+    (&["Ctrl", "K"], "Search actions, settings and captures"),
+    (&["Ctrl", "1"], "Jump to a page (Ctrl+1 \u{2026} Ctrl+7)"),
+];
+
+/// Ctrl+/: opens the list, or closes it when it is the open dialog. Another dialog
+/// stays as it is: there is one dialog at a time here.
+pub fn toggle_shortcuts(cx: &mut App) {
+    match cx.try_global::<Shell>().map(|s| s.dialog) {
+        Some(None) => show(Dialog::Shortcuts, cx),
+        Some(Some(Dialog::Shortcuts)) => close(cx),
+        _ => {}
+    }
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
-const TOOLS: [(&str, &[&str]); 6] = [
+#[cfg(not(windows))]
+const TOOLS: &[(&str, &[&str])] = &[
     ("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]),
     ("wl-clipboard", &["wl-copy"]),
     ("curl", &["curl"]),
@@ -27,19 +54,24 @@ const TOOLS: [(&str, &[&str]); 6] = [
     ("grim", &["grim"]),
     ("PipeWire tools", &["pw-record", "pw-dump", "pw-play"]),
 ];
+// RuntimeTools_win.cpp: ffmpeg ships beside the exe and curl in System32; the rest goes
+// through the system's own APIs.
+#[cfg(windows)]
+const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
 
 fn find(name: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
-    std::env::split_paths(path).map(|dir| dir.join(name)).find(|p| p.is_file())
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(path).map(|dir| dir.join(&file)).find(|p| p.is_file())
 }
 
 /// (label, ok, detail) per tool group.
-fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
+pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
     let row = |(label, tools): (&'static str, &[&str])| {
         let missing: Vec<&str> = tools.iter().copied().filter(|t| find(t, path).is_none()).collect();
         let detail = if missing.is_empty() { "Found.".into() } else { format!("Missing from this install: {}.", missing.join(", ")) };
         (label, missing.is_empty(), detail)
     };
-    let mut rows: Vec<_> = TOOLS.into_iter().map(row).collect();
+    let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
     let packs = tessdata();
     let langs = packs.iter().any(|p| p != "osd" && p != "equ");
     rows.push((
@@ -61,7 +93,7 @@ fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
 /// Installed Tesseract packs by name.
 // shortcut: looks in the usual tessdata folders instead of asking Tesseract, which is
 // not linked here; ask the OCR engine once it is ported.
-fn tessdata() -> Vec<String> {
+pub fn tessdata() -> Vec<String> {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("TESSDATA_PREFIX").into_iter().map(Into::into).collect();
     dirs.extend(["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/local/share/tessdata"].map(Into::into));
     if let Ok(versions) = std::fs::read_dir("/usr/share/tesseract-ocr") {
@@ -71,29 +103,105 @@ fn tessdata() -> Vec<String> {
     files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".traineddata")?.to_owned())).collect()
 }
 
-/// Plain English keys on purpose: it is pasted into bug reports.
-fn diagnostics(path: &std::ffi::OsStr) -> String {
+/// AppContext::systemDiagnostics. Plain English keys on purpose: it is pasted into bug
+/// reports. No Qt line, and no screenshot cursor or cursor metadata line: the capture
+/// and recording crates do not offer those probes yet.
+fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) -> String {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(unset)".into());
-    let mut out = format!(
-        "Unisic GPUI {}\n\n[Desktop]\nXDG_CURRENT_DESKTOP: {}\nXDG_SESSION_TYPE: {}\nWayland display: {}\n\n[Tools]\n",
-        env!("CARGO_PKG_VERSION"),
+    let yn = |b: bool| if b { "yes" } else { "no" };
+    let mut out = format!("Unisic GPUI {} (build {})\n", env!("CARGO_PKG_VERSION"), crate::notes::build_number());
+    if let Some(date) = crate::notes::build_date() {
+        out += &format!("Build date: {date}\n");
+    }
+    out += &format!("App id: {}  ·  config: {}\n", crate::APP_ID, config.display());
+    out += &format!(
+        "\n[Desktop]\nXDG_CURRENT_DESKTOP: {}\nXDG_SESSION_TYPE: {}\nWayland display: {}\nKWin on bus: {}\n",
         env("XDG_CURRENT_DESKTOP"),
         env("XDG_SESSION_TYPE"),
         if std::env::var_os("WAYLAND_DISPLAY").is_some() { "yes" } else { "(none)" },
+        yn(on_session_bus("org.kde.KWin")),
     );
+    let card = capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+    let why_no_card = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        " (no layer-shell on X11 and no X display for the helper)"
+    } else if env("XDG_CURRENT_DESKTOP").to_lowercase().contains("cosmic") {
+        " (layer-shell disabled on COSMIC (compositor bug))"
+    } else {
+        " (compositor does not offer wlr-layer-shell)"
+    };
+    out += "\n[Capabilities]\n";
+    out += &format!("Recording (ScreenCast): {}\n", yn(recording_available()));
+    out += &format!("ScreenCast portal backend: {}\n", yn(capable("screencast-portal")));
+    out += &format!("KWin-native screencast: {}\n", yn(capable("kwin-record")));
+    out += &format!("Direct capture (XShm/DXGI): {}\n", yn(capable("x11-capture")));
+    out += &format!("Native notifications: {}\n", yn(capable("notifications")));
+    out += &format!("Custom notification card: {}{}\n", yn(card), if card { "" } else { why_no_card });
+    out += &format!("Record region frame: {}\n", yn(capable("record-border")));
+    out += &format!("Video playback: {}\n", yn(capable("video-preview")));
+    out += &format!("Do not disturb: {}\n", yn(crate::notify::can_hold()));
+    out += &format!("Input device access (click/key overlays): {}\n", yn(input_readable()));
+    out += &format!("Global hotkey backend: {backend}\n");
+    out += "\n[External tools]\n";
     for tool in TOOLS.iter().flat_map(|(_, tools)| tools.iter()) {
         let at = find(tool, path).map_or("MISSING".into(), |p| p.display().to_string());
         out += &format!("{tool}: {at}\n");
+        if *tool == "ffmpeg" && let Some(version) = find(tool, path).and_then(|exe| first_line(&exe)) {
+            out += &format!("  {version}\n");
+        }
     }
+    let packs = tessdata();
+    let mut langs: Vec<&str> = Vec::new();
+    for pack in packs.iter().map(String::as_str).filter(|p| *p != "osd" && *p != "equ") {
+        if !langs.contains(&pack) {
+            langs.push(pack);
+        }
+    }
+    // Tesseract weights the first language most; English is the safe primary.
+    langs.sort_by_key(|l| *l != "eng");
+    out += &format!("Tesseract langpacks: {}\n", if langs.is_empty() { "(none installed)".into() } else { langs.join("+") });
+    out += &format!("OCR script-detect (osd): {}\n", yn(packs.iter().any(|p| p == "osd")));
+    let file = unisic_log::file_path().map_or("(memory only)".into(), |p| p.display().to_string());
+    let previous = match unisic_log::previous_run() {
+        unisic_log::PreviousRun::Crashed { signal, .. } => &format!("crashed ({signal})"),
+        unisic_log::PreviousRun::Clean => "clean exit",
+        unisic_log::PreviousRun::Killed => "ended without a clean exit (kill/OOM/power)",
+        unisic_log::PreviousRun::Unknown => "unknown (no earlier log)",
+    };
+    out += &format!("\n[Log]\nFile: {file}\nBuffered lines: {}\nPrevious run: {previous}\n", unisic_log::buffered());
     out
 }
 
-/// Opens a dialog on request (Settings): closing it latches nothing.
-/// What "Copy diagnostics" puts on the clipboard.
-pub fn diagnostics_text() -> String {
-    diagnostics(&std::env::var_os("PATH").unwrap_or_default())
+// ffmpegVersionLine: "ffmpeg version 7.1 ...", or None when it fails or takes over 1.5 s.
+fn first_line(exe: &std::path::Path) -> Option<String> {
+    let mut child = std::process::Command::new(exe)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = std::time::Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if start.elapsed() > std::time::Duration::from_millis(1500) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().next().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty())
 }
 
+/// What "Copy diagnostics" puts on the clipboard. Without the app (a smoke check) the
+/// hotkey backend reads "(none)".
+pub fn diagnostics_text(cx: Option<&App>) -> String {
+    let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
+    let config = cx.map_or_else(|| unisic_settings::config_dir().join("settings.json"), |cx| unisic_kit::settings::get(cx).path().to_owned());
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config)
+}
+
+/// Opens a dialog on request (Settings): closing it latches nothing.
 pub fn show(dialog: Dialog, cx: &mut App) {
     open(dialog, false, cx);
 }
@@ -109,8 +217,9 @@ fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
 }
 
 /// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
-/// check once if something is missing. Not on a start hidden in the tray, and not on
-/// a dev run (UNISIC_GPUI_DIALOG=first-run asks for it there).
+/// check once if something is missing, else the crash notice once per crash. Not on a
+/// start hidden in the tray, and not on a dev run (UNISIC_GPUI_DIALOG=first-run asks
+/// for it there).
 pub(crate) fn first_run(cx: &mut App) {
     let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
     if !asked && !crate::desktop_enabled("first-run") {
@@ -125,6 +234,14 @@ pub(crate) fn first_run(cx: &mut App) {
                 open(Dialog::Welcome, true, cx);
             } else if !shell.system_check_seen && has_warnings() {
                 open(Dialog::SystemCheck, true, cx);
+            } else {
+                let key = unisic_log::previous_run_key();
+                // A toast, not a dialog: the run is over and there is nothing to decide.
+                if !key.is_empty() && unisic_kit::settings::get(cx).crash_notice_seen() != key {
+                    let text = "Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.";
+                    unisic_kit::feedback::show_toast(cx, text, true);
+                    unisic_kit::settings::update(cx, |s| s.set_crash_notice_seen(&key));
+                }
             }
         });
     })
@@ -189,6 +306,70 @@ pub fn screencast_portal() -> bool {
     true
 }
 
+/// What the desktop can do, by the name a Developer pane row carries. Asked once.
+pub fn capable(what: &str) -> bool {
+    static CAPS: OnceLock<[bool; 5]> = OnceLock::new();
+    let [notifications, layer_shell, border, kwin, portal] = *CAPS.get_or_init(|| {
+        let globals = wayland_globals();
+        let has = |name: &str| globals.as_ref().is_some_and(|g| g.iter().any(|i| i == name));
+        let layer_shell = has("zwlr_layer_shell_v1");
+        // capRecordBorder: layer-shell, an X11 session, KWin's fullscreen fallback or XWayland.
+        let border = layer_shell || globals.is_none() || on_session_bus("org.kde.KWin") || std::env::var_os("DISPLAY").is_some();
+        [
+            on_session_bus("org.freedesktop.Notifications"),
+            layer_shell,
+            border,
+            // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
+            has("zkde_screencast_unstable_v1"),
+            cfg!(target_os = "linux") && screencast_portal(),
+        ]
+    });
+    match what {
+        "notifications" => notifications,
+        "layer-shell" => layer_shell,
+        "record-border" => border,
+        "kwin-record" => kwin,
+        "screencast-portal" => portal,
+        // capX11Capture: the recorder's XShm grabber; Windows has no DXGI one yet.
+        "x11-capture" => x11_session(),
+        // "video-preview": no video preview in a trim editor.
+        _ => false,
+    }
+}
+
+// The interfaces the compositor offers; None when this is not a Wayland session.
+#[cfg(target_os = "linux")]
+fn wayland_globals() -> Option<Vec<String>> {
+    use wayland_client::{
+        Connection, Dispatch, QueueHandle,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::wl_registry::{Event, WlRegistry},
+    };
+    struct Nothing;
+    impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
+        fn event(_: &mut Self, _: &WlRegistry, _: Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    }
+    let conn = Connection::connect_to_env().ok()?;
+    let (globals, _) = registry_queue_init::<Nothing>(&conn).ok()?;
+    Some(globals.contents().with_list(|list| list.iter().map(|g| g.interface.clone()).collect()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wayland_globals() -> Option<Vec<String>> {
+    None
+}
+
+/// InputPermission::probe: the click and key overlays can read the input devices.
+// shortcut: any readable event device counts, the original asks libinput for one with a pointer; the same answer unless only some devices are readable.
+pub fn input_readable() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
+        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
+    })
+}
+
 /// Whether somebody owns `name` on the session bus (QDBusConnectionInterface::isServiceRegistered).
 #[cfg(target_os = "linux")]
 pub fn on_session_bus(name: &str) -> bool {
@@ -204,7 +385,7 @@ pub fn on_session_bus(_: &str) -> bool {
     false
 }
 
-/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log or notes opens it at startup,
+/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log, notes or shortcuts opens it at startup,
 /// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {
     let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
@@ -213,21 +394,29 @@ pub(crate) fn from_env() -> (Option<Dialog>, usize) {
         ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
         ("log", _) => (Some(Dialog::Log), 0),
         ("notes", _) => (Some(Dialog::Notes), 0),
+        ("shortcuts", _) => (Some(Dialog::Shortcuts), 0),
         _ => (None, 0),
     }
 }
 
-fn key(dialog: Dialog, e: &KeyDownEvent, window: &Window, cx: &mut App) {
+fn key(dialog: Dialog, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     // A listening recorder owns every key, Escape included.
     if cx.global::<Shell>().hotkeys.recording.is_some() {
         return;
     }
+    let focus = cx.global::<Shell>().dialog_focus.clone();
     match (dialog, e.keystroke.key.as_str()) {
         (_, "escape") => close(cx),
-        (Dialog::Welcome, "enter" | "right") => crate::welcome::go(1, cx),
+        // Modal: Tab goes round the dialog's own stops.
+        (_, "tab") if !e.keystroke.modifiers.control && !e.keystroke.modifiers.alt => {
+            unisic_kit::kit::tab_within(&focus, e.keystroke.modifiers.shift, window, cx)
+        }
+        // A focused button takes its own Enter, as UButton accepts it before UWelcome sees it.
+        (Dialog::Welcome, "enter") if focus.is_focused(window) => crate::welcome::go(1, cx),
+        (Dialog::Welcome, "right") => crate::welcome::go(1, cx),
         (Dialog::Welcome, "left") => crate::welcome::go(-1, cx),
         // Home and End belong to the filter field while it has the keyboard.
-        (Dialog::Log, key) if cx.global::<Shell>().dialog_focus.is_focused(window) => {
+        (Dialog::Log, key) if focus.is_focused(window) => {
             let Some(log) = cx.global::<Shell>().log.clone() else { return };
             if !log.update(cx, |log, cx| log.key(key, cx)) {
                 return;
@@ -249,7 +438,19 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     }
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
-        Dialog::Welcome => crate::welcome::body(cx.global::<Shell>()).into_any_element(),
+        Dialog::Shortcuts => shortcuts(),
+        Dialog::Welcome => {
+            let read = Some(unisic_kit::settings::theme_files(cx));
+            if cx.global::<Shell>().themes.0 != read {
+                // shortcut: the names are leaked, once per change in the themes folder while
+                // the tour is open; give the combo owned options if that ever adds up.
+                let (ids, names): (Vec<String>, Vec<&'static str>) =
+                    unisic_settings::themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
+                cx.global_mut::<Shell>().themes = (read, ids, names.leak());
+            }
+            let preview = cx.try_global::<crate::welcome::CardPreview>().map(|p| p.0.clone());
+            crate::welcome::body(cx.global::<Shell>(), preview).into_any_element()
+        }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
             cx.global_mut::<Shell>().log = Some(view.clone());
@@ -261,9 +462,13 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             view.into_any_element()
         }
     };
+    let (name, about) = identity(dialog, cx.global::<Shell>().step);
     Some(
         div()
             .id("dialog")
+            .role(gpui::Role::Dialog)
+            .aria_label(name)
+            .when_some(about, |d, about| d.aria_description(about))
             .track_focus(&focus)
             .on_key_down(move |e, window, cx| key(dialog, e, window, cx))
             .absolute()
@@ -274,6 +479,20 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .child(body)
             .into_any_element(),
     )
+}
+
+/// The screen reader's name for the dialog, and for the tour where it is.
+fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
+    match dialog {
+        Dialog::SystemCheck => ("System check".into(), None),
+        Dialog::Shortcuts => ("Keyboard shortcuts".into(), None),
+        Dialog::Log => ("Activity log".into(), None),
+        Dialog::Notes => (format!("What's new in Unisic {}", crate::notes::version()), None),
+        Dialog::Welcome => {
+            let (n, title) = (crate::welcome::STEPS, crate::welcome::TITLES[step]);
+            ("Welcome to Unisic".into(), Some(format!("Setup step {} of {n}: {title}", step + 1)))
+        }
+    }
 }
 
 fn system_check() -> AnyElement {
@@ -336,8 +555,9 @@ fn system_check() -> AnyElement {
                 .flex()
                 .justify_end()
                 .gap(px(SPACING_S))
-                .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(diagnostics(&path)));
+                .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(|_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(diagnostics_text(Some(cx))));
+                    crate::toast("Diagnostics copied", cx);
                 }))
                 .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
         );
@@ -353,22 +573,112 @@ fn system_check() -> AnyElement {
         .into_any_element()
 }
 
+fn shortcuts() -> AnyElement {
+    let rows = SHORTCUTS.into_iter().map(|(keys, label)| {
+        let caps = keys.iter().enumerate().flat_map(|(i, key)| {
+            let plus = (i > 0).then(|| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("+").into_any_element());
+            let cap = div()
+                .min_w(px(24.))
+                .h(px(24.))
+                .px(px(7.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIUS_S))
+                .bg(rgb(SURFACE_HI))
+                .border_1()
+                .border_color(DIVIDER)
+                .text_size(px(FONT_S + 1.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(*key);
+            plus.into_iter().chain([cap.into_any_element()])
+        });
+        div()
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .gap(px(SPACING_M))
+            .child(div().flex_1().min_w_0().truncate().text_color(TEXT_SECONDARY).child(label))
+            .child(div().flex().flex_none().items_center().gap(px(4.)).children(caps))
+    });
+    let sheet = div()
+        .id("shortcuts")
+        .w(px(460.))
+        .max_w_full()
+        .max_h_full()
+        .overflow_y_scroll()
+        .p(px(SPACING_XL))
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_M))
+        .rounded(px(RADIUS_L))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACING_S))
+                .child(icon("keyboard", 20.).text_color(rgb(ACCENT)))
+                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("Keyboard shortcuts")),
+        )
+        .child(div().h(px(1.)).flex_none().bg(DIVIDER))
+        .child(div().flex().flex_col().gap(px(SPACING_S)).children(rows))
+        .child(
+            div()
+                .pt(px(SPACING_S))
+                .text_center()
+                .text_size(px(FONT_S))
+                .text_color(TEXT_TERTIARY)
+                .child("Press Ctrl+/ or Esc to close"),
+        );
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(SPACING_XL))
+        .bg(MODAL_SCRIM)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
+        .child(sheet)
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn every_dialog_has_a_name_and_the_tour_says_where_it_is() {
+        assert_eq!(identity(Dialog::SystemCheck, 0).0, "System check");
+        assert_eq!(identity(Dialog::Log, 0).0, "Activity log");
+        assert!(identity(Dialog::Notes, 0).0.starts_with("What's new in Unisic "));
+        let (name, about) = identity(Dialog::Welcome, 3);
+        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 7: How Unisic behaves")));
+    }
+
+    #[test]
     fn report_names_what_is_missing() {
         let dir = std::env::temp_dir().join(format!("unisic-syscheck-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for tool in ["ffmpeg", "curl"] {
-            std::fs::write(dir.join(tool), "").unwrap();
-        }
+        std::fs::write(dir.join("ffmpeg"), "#!/bin/sh\necho 'ffmpeg version 9.9 test'\n").unwrap();
+        std::fs::write(dir.join("curl"), "").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(dir.join("ffmpeg"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
-        assert_eq!(rows[2], ("curl", true, "Found.".into()));
-        let text = diagnostics(dir.as_os_str());
+        assert!(rows.contains(&("curl", true, "Found.".into())));
+        let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"));
         assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
+        assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
+        assert!(text.starts_with(&format!("Unisic GPUI {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
+        assert!(text.contains("config: /cfg/settings.json\n\n[Desktop]\n") && text.contains("\nKWin on bus: "), "{text}");
+        assert!(text.contains("\n\n[Capabilities]\nRecording (ScreenCast): ") && text.contains("\nGlobal hotkey backend: portal\n\n[External tools]\n"), "{text}");
+        #[cfg(unix)]
+        assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", dir.join("ffmpeg").display())), "{text}");
+        assert!(text.contains("\nTesseract langpacks: ") && text.contains("\nOCR script-detect (osd): "), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

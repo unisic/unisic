@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("settings.json"));
-    assert_eq!(DEFS.len(), 184);
+    assert_eq!(DEFS.len(), 186);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 200);
     assert_eq!(s.image_format(), "png");
@@ -22,6 +22,23 @@ fn defaults_are_the_originals() {
     assert_eq!(s.record_app_audio_apps(), Vec::<String>::new());
     assert!(s.save_directory().ends_with("Unisic-gpui") || std::env::var_os("UNISIC_GPUI_PICTURES").is_some());
     assert!(s.problem().is_none() && !s.dirty());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound() {
+    let path = temp("hotkeys").join("settings.json");
+    let mut s = Settings::open(&path);
+    let defaults = [s.hotkey_full_screen(), s.hotkey_region(), s.hotkey_window(), s.hotkey_record(), s.hotkey_ocr(), s.hotkey_copy_last()];
+    assert_eq!(defaults, ["Meta+Shift+1", "Meta+Shift+2", "Meta+Shift+3", "Meta+Shift+R", "Meta+Shift+T", "Meta+Shift+C"]);
+    assert_eq!((s.hotkey_gif().as_str(), s.hotkey_instant_replay().as_str(), s.hotkey_scroll().as_str()), ("Meta+Shift+G", "Meta+Shift+I", ""));
+    assert_eq!(s.hotkey_emergency_stop(), "Ctrl+Escape");
+    assert!(s.set_hotkey_region("") && s.set_hotkey_emergency_stop(""));
+    s.save().unwrap();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!((&saved["settings"]["hotkeyRegion"], &saved["settings"]["hotkeyEmergencyStop"]), (&"".into(), &"".into()));
+    let s = Settings::open(&path);
+    assert_eq!((s.hotkey_region().as_str(), s.hotkey_emergency_stop().as_str()), ("", ""));
 }
 
 #[test]
@@ -153,17 +170,21 @@ fn export_carries_defaults_and_import_takes_them_back() {
     let mut a = Settings::open(dir.join("a/settings.json"));
     a.set_capture_delay_ms(500);
     a.set_theme_name("nord");
-    let file = a.export(&dir.join("backup"), Value::Null).unwrap();
+    let servers = serde_json::json!([{ "name": "mine", "requestURL": "https://x" }, { "name": "catbox.moe" }]);
+    let file = a.export(&dir.join("backup"), servers.clone()).unwrap();
     assert_eq!(file, dir.join("backup.json"));
     let root: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(root["app"], "unisic");
     assert_eq!(root["settings"].as_object().unwrap().len(), DEFS.len());
     assert_eq!(root["settings"]["autoSave"], true);
     assert_eq!(root["settings"]["themeName"], "nord");
+    // The file names the server on top as the active one, as the original keeps them.
+    assert_eq!((&root["destinations"], &root["settings"]["activeDestination"]), (&servers, &"mine".into()));
 
     let mut b = Settings::open(dir.join("b/settings.json"));
     let done = b.import(&file).unwrap();
     assert_eq!((done.applied, done.skipped.len(), done.action_disarmed), (DEFS.len(), 0, false));
+    assert_eq!(done.destinations.as_deref(), servers.as_array().map(Vec::as_slice));
     assert_eq!((b.capture_delay_ms(), b.theme_name().as_str()), (500, "nord"));
     assert!(b.import(&dir.join("missing.json")).is_err());
     fs::write(dir.join("other.json"), "{\"app\": \"else\"}").unwrap();
@@ -194,38 +215,3 @@ fn import_reads_the_originals_file_and_its_old_keys() {
     assert_eq!((s.ocr_languages().as_str(), s.hotkey_region().as_str()), ("pol+eng", "Print"));
 }
 
-#[test]
-fn cli_modes_run_without_the_app() {
-    use std::cell::RefCell;
-    impl Servers for &RefCell<(Value, String)> {
-        fn list(&self) -> Value {
-            self.borrow().0.clone()
-        }
-        fn replace(&mut self, list: Value, active: &str) -> Result<(), String> {
-            *self.borrow_mut() = (list, active.into());
-            Ok(())
-        }
-    }
-    let dir = temp("cli");
-    // Only this test reads the settings from config_dir.
-    unsafe { std::env::set_var("UNISIC_GPUI_CONFIG", dir.join("config")) };
-    let out = dir.join("out.json");
-    let kept = RefCell::new((serde_json::json!([{ "name": "mine" }]), String::new()));
-    let servers = || Ok::<_, String>(&kept);
-    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(cli(&args(&["unisic", "--version"]), servers), None);
-    assert_eq!(cli(&args(&["unisic", "--export-settings"]), servers), Some(2));
-    assert_eq!(cli(&args(&["unisic", "--import-settings", dir.join("nope.json").to_str().unwrap()]), servers), Some(1));
-    assert_eq!(cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()]), servers), Some(0));
-    let root: Value = serde_json::from_str(&fs::read_to_string(&out).unwrap()).unwrap();
-    assert_eq!(root["destinations"], serde_json::json!([{ "name": "mine" }]));
-    // An import replaces the servers and puts the one it names on top; a file with none keeps them.
-    let file = dir.join("in.json");
-    fs::write(&file, r#"{"app":"unisic","settings":{"activeDestination":"theirs"},"destinations":[{"name":"theirs"}]}"#).unwrap();
-    assert_eq!(cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()]), servers), Some(0));
-    assert_eq!(*kept.borrow(), (serde_json::json!([{ "name": "theirs" }]), "theirs".to_string()));
-    fs::write(&file, r#"{"app":"unisic","settings":{}}"#).unwrap();
-    kept.borrow_mut().1.clear();
-    assert_eq!(cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()]), servers), Some(0));
-    assert_eq!(kept.borrow().1, "");
-}

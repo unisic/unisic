@@ -3,9 +3,9 @@
 // Nothing requests a frame once the value has arrived.
 use crate::theme::*;
 use gpui::{
-    AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior,
+    AnyElement, App, Bounds, Div, DispatchPhase, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior,
     InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    Pixels, Rgba, StatefulInteractiveElement, StyleRefinement, Styled, Window,
+    Pixels, Rgba, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use std::{
     cell::Cell,
@@ -103,6 +103,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
             hover: false,
             depth: 0.,
             apply: Some(Box::new(move |e, v, _| apply(e, v))),
+            keys: None,
         }
     }
 
@@ -115,7 +116,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         dur: Duration,
         apply: impl FnOnce(Self, f32, f32) -> Self + 'static,
     ) -> Animated<Self> {
-        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)) }
+        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)), keys: None }
     }
 
     /// gpui's `hover`, faded: the background, border and text colours `hover` sets are
@@ -153,6 +154,8 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
 impl<E: IntoElement + 'static> AnimateExt for E {}
 
 type Apply<E> = Box<dyn FnOnce(E, f32, f32) -> E>;
+/// Puts the focus handle and the ring, at the opacity given, on the built element.
+type Keys<E> = Box<dyn FnOnce(E, &FocusHandle, f32) -> E>;
 
 /// The element `ease_to` and `fade` return. Styling and listeners pass through to the
 /// wrapped element, so a call site chains on it as before.
@@ -165,6 +168,7 @@ pub struct Animated<E> {
     hover: bool,
     depth: f32,
     apply: Option<Apply<E>>,
+    keys: Option<Keys<E>>,
 }
 
 impl<E> Animated<E> {
@@ -188,11 +192,43 @@ impl Inert for gpui::Div {}
 impl Inert for gpui::Stateful<gpui::Div> {}
 
 // Its hitbox lies over the child's, and so over the layer `disabled` puts there.
+// A control that does not apply leaves the Tab chain too (activeFocusOnTab: enabled).
 impl<E> Inert for Animated<E> {
     fn inert(mut self) -> Self {
-        (self.hover, self.depth) = (false, 0.);
+        (self.hover, self.depth, self.keys) = (false, 0., None);
         self
     }
+}
+
+impl Animated<Stateful<Div>> {
+    /// activeFocusOnTab with UFocusRing: Tab reaches the control, Enter and Space click
+    /// it, and a 2 px accent ring shows while it has the keyboard. A press does not
+    /// focus it, as in QML. `inset` and `radius` place the ring in the control's padding
+    /// box (inside its border); a negative inset draws it outside.
+    pub fn tab_stop(mut self, inset: f32, radius: f32) -> Self {
+        self.keys = Some(Box::new(move |mut d, focus, ring| {
+            // The ring needs a positioned host; a caller's `absolute` already is one.
+            if d.style().position.is_none() {
+                d = d.relative();
+            }
+            d.track_focus(focus)
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    // Keeps the keyboard where it is, except in a text field: a press on a
+                    // control leaves that, as the window's own focus took it before.
+                    window.prevent_default();
+                    if cx.try_global::<crate::input::Typing>().is_some_and(|t| t.0.is_focused(window)) {
+                        window.blur(cx);
+                    }
+                })
+                .when(ring > 0., |d| d.child(focus_ring(inset, radius).opacity(ring)))
+        }));
+        self
+    }
+}
+
+/// UFocusRing, `inset` into its host's padding box.
+pub fn focus_ring(inset: f32, radius: f32) -> Div {
+    div().absolute().inset(px(inset)).rounded(px(radius)).border_2().border_color(ACCENT_FULL)
 }
 
 /// The middle of a box as it is painted: gpui puts each edge on a device pixel, and the
@@ -207,6 +243,9 @@ struct AnimState {
     value: Tween,
     hover: Tween,
     press: Tween,
+    /// The Tab stop's handle and its ring's opacity, for a control with `tab_stop`.
+    focus: Option<FocusHandle>,
+    ring: Tween,
     /// Pointer over the element, left button held on it.
     pointer: Rc<(Cell<bool>, Cell<bool>)>,
 }
@@ -233,22 +272,28 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         let now = Instant::now();
         let (target, dur, ease) = (self.target, self.dur, self.ease);
         let calm = cx.reduce_motion();
-        let (v, h, p, pointer) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
+        let keys = self.keys.is_some();
+        let ((v, h, p, pointer), focus) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
             let mut s = state.unwrap_or_else(|| AnimState {
                 value: Tween::new(target, now),
                 hover: Tween::new(0., now),
                 press: Tween::new(0., now),
+                focus: None,
+                ring: Tween::new(0., now),
                 pointer: Rc::default(),
             });
+            let focus = keys.then(|| s.focus.get_or_insert_with(|| cx.focus_handle().tab_stop(true)).clone());
+            let ring_to = f32::from(u8::from(focus.as_ref().is_some_and(|f| f.is_focused(window))));
             let hover_to = f32::from(u8::from(s.pointer.0.get()));
             let press_to = f32::from(u8::from(s.pointer.1.get()));
             s.value.set(target, now, dur, ease);
             s.hover.set(hover_to, now, ANIM_FAST, LINEAR);
             s.press.set(press_to, now, ANIM_FAST, OUT_BACK);
+            s.ring.set(ring_to, now, ANIM_FAST, LINEAR);
             let out = if calm {
                 (target, hover_to, press_to, s.pointer.clone())
             } else {
-                if s.value.running(now, dur) || s.hover.running(now, ANIM_FAST) || s.press.running(now, ANIM_FAST) {
+                if [s.hover, s.press, s.ring].iter().any(|t| t.running(now, ANIM_FAST)) || s.value.running(now, dur) {
                     window.request_animation_frame();
                 }
                 (
@@ -258,10 +303,15 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
                     s.pointer.clone(),
                 )
             };
-            (out, s)
+            let ring = if calm { ring_to } else { s.ring.value(now, ANIM_FAST, LINEAR) };
+            ((out, focus.map(|f| (f, ring))), s)
         });
         let apply = self.apply.take().expect("laid out once");
-        let mut el = apply(self.child.take().expect("laid out once"), v, h).into_any_element();
+        let mut el = apply(self.child.take().expect("laid out once"), v, h);
+        if let (Some(keys), Some((focus, ring))) = (self.keys.take(), focus) {
+            el = keys(el, &focus, ring);
+        }
+        let mut el = el.into_any_element();
         (el.request_layout(window, cx), (el, pointer, 1. - self.depth * p))
     }
 

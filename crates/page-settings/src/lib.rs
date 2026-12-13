@@ -8,7 +8,7 @@ mod audio;
 mod color;
 pub mod dev;
 mod help;
-mod notif;
+pub mod notif;
 pub mod previews;
 pub mod watermark;
 
@@ -113,6 +113,9 @@ enum Ctl {
     Task(&'static str),
     // Like Note, in the danger colour.
     Warn,
+    // ThemeController.customThemeErrors: the theme files that are not themes, each with
+    // its reason, in the danger colour; nothing while there are none.
+    Rejected,
     // UOverlayPreview: the capture overlay on a mock screen, in the mode the combo of
     // the next row picked (which saves nothing).
     OverlayPreview,
@@ -155,6 +158,8 @@ enum Bind {
     Dest(&'static str),
     // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
     Mic,
+    // Combo: "off", the bundled cues and the user's sounds, by id.
+    Sound(&'static str),
     // Slider over the setting's range; the number in the row's label follows it.
     Level(&'static str),
     // Field or path row: the text.
@@ -169,7 +174,7 @@ impl Bind {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
             Bind::Mic => Some("microphoneSource"),
-            Bind::Dest(n) => Some(n),
+            Bind::Dest(n) | Bind::Sound(n) => Some(n),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
@@ -241,6 +246,13 @@ fn holds(cond: &str, s: &Settings) -> bool {
     })
 }
 
+// Whether a greyed row shows its hint: one that needs a capability and a setting tells
+// only why the capability is missing.
+fn warns(needs: &str, hint: &str, s: &Settings) -> bool {
+    let cap_off = needs.split(',').any(|c| c.contains('?') && !holds(c, s));
+    !hint.is_empty() && (cap_off || !needs.contains('?'))
+}
+
 // What the computer can do, for a condition word that starts with "?". Asked once:
 // the answers do not change while the app runs, and two of them open devices or the bus.
 fn probe(what: &str, s: &Settings) -> bool {
@@ -255,7 +267,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "ocr-tesseract" => ocr_engine(s) == "tesseract",
         // A test sees the page as on a computer that can do everything.
         _ if cfg!(test) => true,
-        "input" => *INPUT.get_or_init(input_readable),
+        "input" => *INPUT.get_or_init(dialogs::input_readable),
         "tesseract" => *TESSERACT.get_or_init(unisic_ocr::tesseract::installed),
         "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
         "mic-monitor" => audio::on_path("ffmpeg"),
@@ -264,21 +276,14 @@ fn probe(what: &str, s: &Settings) -> bool {
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
         "dev" => dev::BUILD,
-        // NotificationInhibitor::supportedDesktop.
-        "dnd" => std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE")),
+        // App.capCustomNotification: layer shell, or an X server for the card's window.
+        "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
+        // App.capNativeNotification || App.capCustomNotification.
+        "notifier" => dev::capable("notifications") || probe("custom-card", s),
+        // App.capDoNotDisturb (NotificationInhibitor::supportedDesktop).
+        "dnd" => unisic_shell::notify::can_hold(),
         _ => false,
     }
-}
-
-// InputPermission::probe. shortcut: any readable event device counts, the original asks
-// libinput for one with a pointer; the same answer unless only some devices are readable.
-fn input_readable() -> bool {
-    if !cfg!(target_os = "linux") {
-        return true;
-    }
-    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
-        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
-    })
 }
 
 // OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
@@ -404,6 +409,9 @@ pub struct SettingsPage {
     picked: HashMap<usize, usize>,
     // The theme list: ids, and the names as the combo wants them.
     themes: (Vec<String>, &'static [&'static str]),
+    // The theme files that are not themes, and the read of the folder both are from.
+    rejected: Vec<String>,
+    theme_files: usize,
     query: String,
     // Counts the searches done: a new search field, so an empty one, after each jump.
     searches: usize,
@@ -413,8 +421,7 @@ pub struct SettingsPage {
     notice: Option<(String, bool)>,
     // The file name template's text, kept here so the variable bar can type into it.
     template: Entity<TextInput>,
-    // A button of the notification preview that is held down.
-    notif_drag: Option<notif::Drag>,
+    notif_preview: Entity<notif::NotifPreview>,
     // UColorPopup, while it is open.
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
@@ -431,6 +438,8 @@ pub struct SettingsPage {
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
     dests: (Vec<String>, &'static [&'static str]),
+    // captureSoundIds, and the labels for the combo.
+    sounds: (Vec<String>, &'static [&'static str]),
     // MicMonitor: ffmpeg playing the microphone back, with the tab, the device and the
     // volume it was started for.
     monitor: Option<(std::process::Child, usize, String, i32)>,
@@ -440,8 +449,6 @@ pub struct SettingsPage {
     apps: Vec<audio::App>,
 }
 
-// shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
-// and once per press of Reload. Give the combo owned options if that ever adds up.
 // The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
 fn icon_overrides(json: &str) -> serde_json::Map<String, serde_json::Value> {
     serde_json::from_str(json).unwrap_or_default()
@@ -520,6 +527,14 @@ fn destination_names() -> Vec<String> {
     unisic_upload::Uploads::open_default().map(|u| u.names()).unwrap_or_default()
 }
 
+// SettingsPage's labelFor: a bundled cue by its name, the user's by the file's.
+fn sound_list() -> (Vec<String>, &'static [&'static str]) {
+    let ids = unisic_shell::sound::ids();
+    // shortcut: leaked on every read, as name_list does; fine for a list read on a click.
+    let labels = ids.iter().map(|id| SOUND_IDS.iter().position(|b| b == id).map_or_else(|| &*id.clone().leak(), |i| SOUND[i])).collect::<Vec<_>>().leak();
+    (ids, labels)
+}
+
 fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
     name_list("Default input", mics)
 }
@@ -536,6 +551,8 @@ fn name_list(first: &'static str, rest: impl IntoIterator<Item = (String, String
     (ids, names.leak())
 }
 
+// shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
+// and once per change in the themes folder. Give the combo owned options if that ever adds up.
 fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     let (ids, names): (Vec<String>, Vec<&'static str>) =
         themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
@@ -603,6 +620,8 @@ impl SettingsPage {
             flipped: HashSet::new(),
             picked: HashMap::new(),
             themes: theme_list(),
+            rejected: themes::rejected(),
+            theme_files: settings::theme_files(cx),
             query: String::new(),
             searches: 0,
             found: None,
@@ -612,10 +631,11 @@ impl SettingsPage {
             bg_tick: Default::default(),
             picker: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
-            notif_drag: None,
+            notif_preview: cx.new(|_| notif::NotifPreview::new(previews::CARD)),
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
+            sounds: sound_list(),
             dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
             apps: vec![],
             monitor: None,
@@ -825,11 +845,34 @@ impl SettingsPage {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
             this.update(cx, |this, cx| {
-                let servers = unisic_upload::Uploads::open_default().map(|u| unisic_settings::Servers::list(&u)).unwrap_or_default();
+                let servers = unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json());
                 this.notice = Some(match settings::get(cx).export(&path, servers) {
                     Ok(_) => ("Settings exported".into(), false),
                     Err(why) => (why, true),
                 });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // App.addCustomSound: the file goes into the sounds folder and becomes the row's cue.
+    fn add_sound(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add capture sound".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            let added = unisic_shell::sound::add(path);
+            this.update(cx, |this, cx| {
+                match added {
+                    Ok(id) => {
+                        set(cx, name, id.clone());
+                        this.sounds = sound_list();
+                        unisic_kit::feedback::show_toast(cx, format!("Added capture sound \"{id}\""), false);
+                    }
+                    Err(why) => unisic_kit::feedback::show_toast(cx, why, true),
+                }
                 cx.notify();
             })
             .ok();
@@ -925,20 +968,19 @@ impl SettingsPage {
 
     fn import_from(&mut self, path: &Path, cx: &mut Context<Self>) {
         let mut done = None;
+        let mut active = String::new();
         settings::update(cx, |s| {
             done = Some(s.import(path));
+            active = s.active_destination();
             matches!(done, Some(Ok(_)))
         });
-        // Then the servers, so the active one the file named goes on top.
-        let servers = match &mut done {
-            Some(Ok(i)) => i.servers.take().map(|list| {
-                let active = settings::get(cx).active_destination();
-                unisic_upload::Uploads::open_default().map_err(|e| e.to_string()).and_then(|mut u| unisic_settings::Servers::replace(&mut u, list, &active))
-            }),
-            _ => None,
-        };
+        if let Some(Ok(unisic_settings::Imported { destinations: Some(list), .. })) = &mut done {
+            let replaced = unisic_upload::Uploads::open_default().and_then(|mut u| u.replace_all(std::mem::take(list), &active));
+            if let Err(e) = replaced {
+                done = Some(Err(format!("Couldn't save the upload servers: {e}")));
+            }
+        }
         self.notice = Some(match done {
-            Some(Ok(_)) if let Some(Err(why)) = servers => (why, true),
             Some(Ok(i)) if i.action_disarmed => {
                 ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
             }
@@ -1031,6 +1073,9 @@ impl SettingsPage {
         let active = self.tab == tab;
         div()
             .id(("nav", tab))
+            .role(gpui::Role::ListItem)
+            .aria_label(label)
+            .aria_selected(active)
             .h(px(36.))
             .flex_none()
             .flex()
@@ -1061,11 +1106,15 @@ impl SettingsPage {
                 this.found = None;
                 cx.notify();
             }))
+            .tab_stop(1., RADIUS_S - 1.)
     }
 
     fn nav_section(&self, ix: usize, title: &'static str, active: bool, cx: &mut Context<Self>) -> unisic_kit::anim::Animated<Stateful<Div>> {
         div()
             .id(("section", ix))
+            .role(gpui::Role::ListItem)
+            .aria_label(title)
+            .aria_selected(active)
             .relative()
             .h(px(30.))
             .flex_none()
@@ -1097,6 +1146,7 @@ impl SettingsPage {
                 this.pick = Some((ix, f32::from(y)));
                 cx.notify();
             }))
+            .tab_stop(1., RADIUS_S - 1.)
     }
 
     // SettingsPage.currentSection: ostatnia grupa, ktorej tytul minal gorna tercje.
@@ -1170,7 +1220,8 @@ impl SettingsPage {
 
     fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
-        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)).collect();
+        let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty());
+        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -1199,7 +1250,7 @@ impl SettingsPage {
                 };
                 return previews::overlay(&look, window).into_any_element();
             }
-            Ctl::NotifPreview => return self.notif_preview(window, cx),
+            Ctl::NotifPreview => return self.notif_preview.clone().into_any_element(),
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -1227,6 +1278,7 @@ impl SettingsPage {
                     .into_any_element();
             }
             Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
+            Ctl::Rejected => return mark(small_text(self.rejected.join("\n"), rgb(DANGER)), "theme-errors".into()).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
                     .flex()
@@ -1329,7 +1381,7 @@ impl SettingsPage {
         let s = settings::get(cx);
         let on = !r.dim && holds(r.needs, s);
         let live = on && holds(r.live, s) && !(matches!(r.bind, Bind::Mic) && !audio::input_list_available());
-        let warn = !on && !r.hint.is_empty();
+        let warn = !on && warns(r.needs, r.hint, s);
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
             _ => r.label.into(),
@@ -1383,10 +1435,12 @@ impl SettingsPage {
                             .child(name),
                     )
                     .when(!more.is_empty() || warn, |d| {
-                        let badge = help_badge(("help", key)).on_click(cx.listener(move |this, _, _, cx| {
-                            this.help = Some((help_title.clone(), help_text.clone()));
-                            cx.notify();
-                        }));
+                        let badge = help_badge(("help", key)).aria_label(format!("More about {help_title}")).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.help = Some((help_title.clone(), help_text.clone()));
+                                cx.notify();
+                            },
+                        ));
                         d.child(mark(div().flex_none().child(badge), format!("help.{}", r.label)))
                     }),
             )
@@ -1439,6 +1493,11 @@ impl SettingsPage {
                 .child(label)
                 .children(ctl)
         };
+        // A hotkey another owner holds: danger frame and tint until it is resolved.
+        let problem = match r.ctl {
+            Ctl::Keys(action) => cx.try_global::<Shell>().is_some_and(|s| s.hotkeys.conflicts.contains_key(&action)),
+            _ => false,
+        };
         div()
             .w_full()
             .p(px(SPACING_M))
@@ -1446,9 +1505,7 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgb(SURFACE))
             .border_1()
-            .border_color(ACCENT_10)
             .child(head)
             // InputFixFooter: the command that lets the account read input devices.
             .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED), |d| {
@@ -1465,15 +1522,15 @@ impl SettingsPage {
                 },
                 |d, action| {
                     let keys = cx.try_global::<Shell>().map(|s| &s.hotkeys);
-                    // Bez sposobu na skrot globalny wiersz zostaje, wylaczony.
-                    let on = on && (keys.is_some_and(|k| k.backend != hotkeys::Backend::None) || binder::auto(cx));
                     let list = keys.map_or("", |k| k.binding(action));
                     let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
+                    // The list's chips and recorder carry the conflict line as their description.
+                    let name = conflict.as_ref().map_or(r.label.into(), |text| format!("{}. {text}", r.label));
                     let l = shortcut_list(
                         ("keys", key),
                         list,
-                        r.label,
+                        name,
                         recording.map(|r| (&r.focus, r.held.as_str())),
                         move |window, cx| hotkeys::record(action, window, cx),
                         move |&i, _, cx| {
@@ -1487,6 +1544,9 @@ impl SettingsPage {
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
                 },
             )
+            .ease_to(("row-problem", key), f32::from(u8::from(problem)), ANIM_MED, LINEAR, |d, t| {
+                d.bg(unisic_kit::anim::mix(rgb(SURFACE), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(ACCENT_10, rgb(DANGER), t))
+            })
             .into_any_element()
     }
 
@@ -1918,6 +1978,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.1,
             Bind::Mic => self.mics.1,
             Bind::Dest(_) => self.dests.1,
+            Bind::Sound(_) => self.sounds.1,
             _ => options,
         };
         let at = match bind {
@@ -1928,6 +1989,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
             Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
+            Bind::Sound(n) => self.sounds.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -1936,6 +1998,7 @@ impl SettingsPage {
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
                 Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
+                Bind::Sound(n) => set(cx, n, this.sounds.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Mic => {
                     let id = this.mics.0.get(ix).cloned().unwrap_or_default();
                     settings::update(cx, |s| s.set_microphone_source(&id));
@@ -2088,10 +2151,7 @@ impl SettingsPage {
                 .text_color(TEXT_SECONDARY)
                 .hover_fade(|d| d.text_color(rgb(ACCENT)))
                 .cursor_pointer()
-                .on_click(|_, _, cx| {
-                    dialogs::show(dialogs::Dialog::Notes, cx);
-                    settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
-                })
+                .on_click(|_, _, cx| unisic_shell::notes::open(cx))
                 .child(text)
                 .into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
@@ -2122,13 +2182,7 @@ impl SettingsPage {
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
                 .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
-                .when(text == "Reload", |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| {
-                        this.themes = theme_list();
-                        settings::reload_theme(cx);
-                        cx.notify();
-                    }))
-                })
+                .when(text == "Reload", |b| b.on_click(|_, _, cx| settings::reload_theme(cx)))
                 .when(text == "Open folder with icons", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = tray_icons_dir();
@@ -2145,8 +2199,11 @@ impl SettingsPage {
                 .when(text == "Open themes folder", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = themes::themes_dir();
-                        match std::fs::create_dir_all(&dir) {
-                            Ok(()) => cx.open_with_system(&dir),
+                        match themes::make_folder(&dir) {
+                            Ok(()) => {
+                                settings::reload_theme(cx);
+                                cx.open_with_system(&dir);
+                            }
                             Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
                         }
                     })
@@ -2154,7 +2211,7 @@ impl SettingsPage {
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
                 .when(text == "Copy diagnostics", |b| {
                     b.on_click(|_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text()));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
                         unisic_shell::toast("Diagnostics copied", cx);
                     })
                 })
@@ -2169,23 +2226,37 @@ impl SettingsPage {
                     let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).on_click(move |_, _, cx| match i {
                         0 => dialogs::show(dialogs::Dialog::Log, cx),
                         1 => {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log()));
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log(cx)));
                             unisic_shell::toast("Diagnostics and log copied", cx);
                         }
                         _ => unisic_shell::logview::show_log_file(cx),
                     });
-                    // The tip is made for a 40 px anchor; this box centres one on the 34 px button.
-                    let anchor = div().absolute().top(px(-3.)).left(px(-3.)).size(px(40.));
-                    div()
-                        .relative()
-                        .child(button)
-                        .fade(("icon-tip", key * 10 + i), 0., ANIM_FAST, move |d, _, h| d.when(h > 0., |d| d.child(anchor.child(hover_tip(tip.into(), h)))))
+                    tipped(button, tip, key * 10 + i)
                 }))
                 .into_any_element(),
+            // A sound row's Preview, off while its cue is, and Add custom sound.
+            Ctl::Icons(names @ ["play", "list-add"]) => {
+                let Bind::Sound(n) = bind else { return None };
+                let off = text(s, n) == "off";
+                div()
+                    .flex()
+                    .gap(px(SPACING_S))
+                    .children(names.iter().zip(["Preview", "Add custom sound"]).enumerate().map(|(i, (icon, tip))| {
+                        let id = ("icon-button", key * 10 + i);
+                        if i == 0 && off {
+                            return icon_button_inert(id, icon, 15.).size(px(34.)).into_any_element();
+                        }
+                        let button = icon_button(id, icon, 15., false).size(px(34.)).aria_label(tip).on_click(cx.listener(move |this, _, _, cx| match i {
+                            0 => unisic_shell::sound::preview(n, cx),
+                            _ => this.add_sound(n, cx),
+                        }));
+                        tipped(button, tip, key * 10 + i)
+                    }))
+                    .into_any_element()
+            }
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                // Disabled: the sounds they act on are not in this build yet.
                 .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {
@@ -2203,13 +2274,13 @@ impl SettingsPage {
                 }
                 div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
             }
-            // The setting belongs to the first of the two.
+            // The setting belongs to the first of the two; a sound row's buttons act on it.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
                 .children(self.control(key, *a, bind, live, window, cx))
-                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, if matches!(bind, Bind::Sound(_)) { bind } else { Bind::None }, live, window, cx))
                 .into_any_element(),
             Ctl::Task(dest) => {
                 // taskPresetCard.usesUpload.
@@ -2311,7 +2382,8 @@ impl SettingsPage {
                         )
                         .child(icon(icon_name, 14.).text_color(TEXT_SECONDARY))
                         .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(place))
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx)))
+                        .tab_stop(0., RADIUS_M - 1.),
                 )
             }))
     }
@@ -2337,6 +2409,10 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.theme_files != settings::theme_files(cx) {
+            self.theme_files = settings::theme_files(cx);
+            (self.themes, self.rejected) = (theme_list(), themes::rejected());
+        }
         if std::mem::take(&mut self.dev_record) {
             window.defer(cx, hotkeys::dev_record);
         }
@@ -2425,9 +2501,32 @@ impl Drop for SettingsPage {
 // A group holds fewer rows than this, so the second control of a Pair takes a key no row has.
 const PAIR_SECOND: usize = 500;
 
-// Ostatnia grupa panelu Hotkeys jest tylko tam, gdzie pulpit nie da zwiazac skrotu.
+// A 34 px icon button with its tooltip on hover.
+fn tipped(button: impl IntoElement, tip: &'static str, key: usize) -> AnyElement {
+    // The tip is made for a 40 px anchor; this box centres one on the 34 px button.
+    let anchor = div().absolute().top(px(-3.)).left(px(-3.)).size(px(40.));
+    div()
+        .relative()
+        .child(button)
+        .fade(("icon-tip", key), 0., ANIM_FAST, move |d, _, h| d.when(h > 0., |d| d.child(anchor.child(hover_tip(tip.into(), h)))))
+        .into_any_element()
+}
+
+// Grupy panelu Hotkeys (SettingsPage.qml visible:): klawisze tam, gdzie jest backend albo
+// magazyn skrotow pulpitu, presety tylko z backendem, ostatnia grupa tylko bez backendu.
 fn shown(g: &Group, cx: &gpui::App) -> bool {
-    (g.title != NO_HOTKEYS || binder::unavailable(cx)) && (g.title != BG_REMOVAL || background::available())
+    let has = |f: fn(&Ctl) -> bool| g.rows.iter().any(|r| f(&r.ctl));
+    if g.title == NO_HOTKEYS {
+        binder::unavailable(cx)
+    } else if g.title == BG_REMOVAL {
+        background::available()
+    } else if has(|c| matches!(c, Ctl::Task(_))) {
+        !binder::unavailable(cx)
+    } else if has(|c| matches!(c, Ctl::Keys(_) | Ctl::HotkeyHead)) {
+        !binder::unavailable(cx) || binder::auto(cx)
+    } else {
+        true
+    }
 }
 
 const BG_REMOVAL: &str = "Background removal";
@@ -2511,7 +2610,7 @@ const CAPTURE: &[Group] = &[
                 "Temporarily pauses desktop notifications during captures and recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).live("?dnd"),
+            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd|?dev").hint("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor."),
             row(
                 "line-click",
                 "Capture on release",
@@ -3378,32 +3477,33 @@ const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Notifications",
         rows: &[
-            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup"),
+            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup,?custom-card"),
             note(
                 "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
-            ).shown("showCapturePopup"),
-            row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true)).more().set(Bind::Flag("showNotifications")),
+            ).shown("showCapturePopup,?custom-card"),
+            row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true))
+            .more().set(Bind::Flag("showNotifications")).needs("?notifier").hint("No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification."),
             row(
                 "line-card",
                 "Show Unisic's own card",
                 "Draws capture notifications as Unisic's own themed card.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("showCapturePopup")),
+            .more().set(Bind::Flag("showCapturePopup")).needs("showNotifications,?custom-card").hint("This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead."),
             row(
                 "line-palette",
                 "Notification style",
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup"),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup").needs("?custom-card").hint("The style only applies to the card Unisic draws itself; a native notification is drawn by the system server."),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup"),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system notification server decides the position here, because this compositor has no card for Unisic to place."),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
@@ -3436,21 +3536,21 @@ const NOTIFICATIONS: &[Group] = &[
                 "Plays a short sound when a screenshot is taken.",
                 Ctl::Pair(&Ctl::Combo(SOUND, 1, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("captureSound", SOUND_IDS)),
+            .more().set(Bind::Sound("captureSound")),
             row(
                 "line-music",
                 "Recording sound",
                 "Plays a short sound when a recording or GIF is finished.",
                 Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("recordingSound", SOUND_IDS)),
+            .more().set(Bind::Sound("recordingSound")),
             row(
                 "line-music",
                 "Recording start sound",
                 "Plays a short sound the moment recording begins (after the countdown).",
                 Ctl::Pair(&Ctl::Combo(SOUND, 3, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("recordStartSound", SOUND_IDS)),
+            .more().set(Bind::Sound("recordStartSound")),
             row(
                 "line-volume",
                 "Sound volume: 75 %",
@@ -3480,6 +3580,7 @@ const APPEARANCE: &[Group] = &[
                 ),
             )
             .more(),
+            row("", "", "", Ctl::Rejected),
         ],
     },
     Group {
@@ -3866,6 +3967,7 @@ mod tests {
                 Bind::Index(n) => matches!(kind(n), &Kind::Int(_, 0, hi) if hi as usize + 1 == combo.unwrap().len()),
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
+                Bind::Sound(n) => matches!(kind(n), Kind::Str(_)) && combo == Some(SOUND),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
                 Bind::Theme | Bind::FileName | Bind::Mic | Bind::Dest(_) => true,
             };
@@ -3877,6 +3979,7 @@ mod tests {
                 (Bind::Flag(n), Ctl::Switch(shown)) => assert_eq!(flag(&s, n), shown, "{}", r.label),
                 (Bind::Num(n) | Bind::Value(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
                 (Bind::Ids(n, ids), Ctl::Combo(_, at, _)) => assert_eq!(ids[at], text(&s, n), "{}", r.label),
+                (Bind::Sound(n), Ctl::Pair(Ctl::Combo(_, at, _), _)) => assert_eq!(SOUND_IDS[*at], text(&s, n), "{}", r.label),
                 (Bind::Level(n), Ctl::Slider(..)) => assert_eq!(with_value(r.label, int(&s, n)), r.label),
                 _ => {}
             }
@@ -4057,6 +4160,31 @@ mod tests {
     }
 
     #[gpui::test]
+    fn rejected_theme_files_are_listed_and_a_new_read_of_the_folder_reaches_the_page(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("rejected", cx);
+        let set = |rejected: Vec<String>, view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
+            view.update(cx, |v, cx| {
+                (v.rejected, v.themes.0) = (rejected, vec![]);
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        set(vec![], &view, cx);
+        show(&view, "Appearance", cx);
+        assert!(cx.debug_bounds("theme-errors").is_none());
+        set(vec!["mine.json: missing required color \"primary\"".into()], &view, cx);
+        assert!(cx.debug_bounds("theme-errors").is_some());
+        // What the watcher and Reload do: the page reads the folder again. Not through
+        // reload_theme, which repaints the token table the theme test is checking.
+        view.update(cx, |v, cx| {
+            v.theme_files = usize::MAX;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
+    }
+
+    #[gpui::test]
     fn search_lists_rows_and_a_result_opens_its_pane(cx: &mut TestAppContext) {
         let (view, cx, _) = page("search", cx);
         view.update(cx, |v, cx| {
@@ -4187,6 +4315,16 @@ mod tests {
         assert_eq!(monitor_failure("  \n"), "The microphone stopped");
     }
 
+    #[test]
+    fn a_greyed_row_names_a_missing_capability_not_a_switched_off_setting() {
+        let mut s = Settings::defaults();
+        s.set_show_notifications(false);
+        assert!(!warns("showNotifications,?watch-folder", "no card", &s));
+        assert!(warns("clipSystemAudio", "Turn on Record system audio first.", &s) && !warns("clipSystemAudio", "", &s));
+        s.set_watch_folder("/no/such/folder");
+        assert!(warns("showNotifications,?watch-folder", "no card", &s));
+    }
+
     #[gpui::test]
     fn more_colors_picks_any_colour_for_the_halo(cx: &mut TestAppContext) {
         let (view, cx, file) = page("picker", cx);
@@ -4233,6 +4371,17 @@ mod tests {
         let s = saved(&file, cx);
         assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
         assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
+    }
+
+    #[gpui::test]
+    fn the_welcome_tour_holds_the_same_card_preview_at_its_own_width(cx: &mut TestAppContext) {
+        let (_, cx, file) = page("notif-welcome", cx);
+        let (_, cx) = cx.add_window_view(|_, _| notif::NotifPreview::new(520.));
+        cx.run_until_parked();
+        // Bottom right: the last button ends inside the 520 px column.
+        assert!(at("notif.delete", cx).right() <= px(520.));
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
     }
 
     #[gpui::test]
@@ -4295,7 +4444,7 @@ mod tests {
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_capture_delay_ms(500));
-            settings::get(cx).export(&out, Default::default()).unwrap();
+            settings::get(cx).export(&out, unisic_settings::Value::Null).unwrap();
             settings::update(cx, |s| s.set_capture_delay_ms(0));
         });
         view.update(cx, |v, cx| v.import_from(&out, cx));

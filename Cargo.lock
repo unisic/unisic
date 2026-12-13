@@ -4074,6 +4074,7 @@ dependencies = [
 name = "page-capture"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "gpui",
  "page-edit",
  "page-servers",
@@ -4187,7 +4188,6 @@ dependencies = [
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
- "wayland-client",
 ]
 
 [[package]]
@@ -6093,6 +6093,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-log",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
@@ -6167,6 +6168,7 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "jiff 0.2.46",
+ "libc",
  "serde_json",
 ]
 
@@ -6186,6 +6188,7 @@ dependencies = [
  "unisic-kit",
  "unisic-log",
  "unisic-settings",
+ "wayland-client",
  "zbus 5.19.0",
 ]
 

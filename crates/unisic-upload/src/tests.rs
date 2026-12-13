@@ -137,6 +137,51 @@ fn urls_and_tokens() {
     assert_eq!(server_error_message(b"<html>"), "");
 }
 
+// AppContext::importSettings: the file's servers replace the list, the one it names goes on top.
+#[test]
+fn a_settings_import_replaces_the_servers() {
+    let dir = scratch("replace");
+    let mut up = Uploads::open(&dir);
+    up.save_destination(dest(serde_json::json!({"name": "gone", "requestUrl": "https://a"})), "").unwrap();
+    let file = serde_json::json!([{"name": "old", "requestUrl": "https://b"}, {"name": "named", "requestUrl": "https://c"}, 7]);
+    up.replace_all(file.as_array().unwrap().clone(), "named").unwrap();
+    let names = Uploads::open(&dir).names();
+    assert_eq!(names[..2], ["named", "old"]);
+    // The built-in servers come back; what was only here does not.
+    assert!(names.contains(&"catbox.moe".to_string()) && !names.contains(&"gone".to_string()), "{names:?}");
+    assert_eq!(up.json()[0]["requestUrl"], "https://c");
+}
+
+#[test]
+fn settings_cli_exports_and_imports_the_servers_too() {
+    let dir = scratch("cli");
+    // Only this test reads the settings and the servers from the default folders.
+    unsafe {
+        std::env::set_var("UNISIC_GPUI_CONFIG", dir.join("config"));
+        std::env::set_var("UNISIC_GPUI_DATA", dir.join("data"));
+    }
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(settings_cli(&args(&["unisic", "--version"])), None);
+    assert_eq!(settings_cli(&args(&["unisic", "--export-settings"])), Some(2));
+    let missing = dir.join("nope.json");
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", missing.to_str().unwrap()])), Some(1));
+    let mut up = Uploads::open(dir.join("data"));
+    up.save_destination(dest(serde_json::json!({"name": "mine", "requestUrl": "https://m"})), "").unwrap();
+    up.set_active("mine").unwrap();
+    let out = dir.join("out.json");
+    assert_eq!(settings_cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()])), Some(0));
+    let root: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!((&root["destinations"][0]["name"], &root["settings"]["activeDestination"]), (&"mine".into(), &"mine".into()));
+    // An import replaces the servers and puts the one it names on top; a file with none keeps them.
+    let file = dir.join("in.json");
+    std::fs::write(&file, r#"{"app":"unisic","settings":{"activeDestination":"theirs"},"destinations":[{"name":"x","requestUrl":"https://x"},{"name":"theirs","requestUrl":"https://t"}]}"#).unwrap();
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
+    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
+    std::fs::write(&file, r#"{"app":"unisic","settings":{}}"#).unwrap();
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
+    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
+}
+
 // tests/UploadUrlTest.cpp: uploadChain
 #[test]
 fn chain_and_store() {
@@ -199,13 +244,11 @@ fn chain_and_store() {
 
     // A settings import: its list replaces ours, the server it names goes on top, the
     // built-ins come back, and the list it exports is the one it took.
-    use unisic_settings::Servers;
-    let list = serde_json::json!([{ "name": "a", "requestUrl": "https://a.test" }, { "name": "b", "requestUrl": "https://b.test" }]);
-    up.replace(list, "b").unwrap();
+    let list = vec![serde_json::json!({ "name": "a", "requestUrl": "https://a.test" }), serde_json::json!({ "name": "b", "requestUrl": "https://b.test" })];
+    up.replace_all(list, "b").unwrap();
     assert_eq!(up.names()[..3], ["b", "a", "catbox.moe"]);
     assert!(up.find("second").is_none());
-    assert_eq!(Uploads::open(&dir).list(), up.list());
-    assert!(up.replace(serde_json::json!([{ "name": 1 }]), "").is_err());
+    assert_eq!(Uploads::open(&dir).json(), up.json());
 
     // A damaged file is set aside, not overwritten with the built-ins.
     std::fs::write(up.file(), r#"[{"name": "mine", "user": "bob:hunter2""#).unwrap();

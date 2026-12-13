@@ -1,13 +1,16 @@
 //! The palettes the `themeName` setting names, after unisic-kit's Theme.qml and
 //! ThemeController: "system", "unisic", "dark", "light" and "custom:<file stem>" for
-//! the five bundled themes and for every `<config>/themes/*.json`.
+//! every `<config>/themes/*.json`, the five bundled themes among them once [`seed`]
+//! has put them there.
 //!
 //! [`palette`] gives the colours of a theme; `unisic_kit::theme` puts them behind
-//! its tokens. shortcut: only the tokens below can be set by a theme file; the
-//! original's thumb, media, release-note, recording and capture-mode overrides keep
-//! their defaults. Add them to [`Token`] when a theme needs them.
+//! its tokens. shortcut: a theme file cannot set `swatches`, which the editor stores
+//! as stroke colours from a fixed list; that needs the list read at run time.
 use serde_json::Value;
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// A themed colour. The discriminant is the index into [`Palette::colors`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,16 +36,43 @@ pub enum Token {
     DangerText,
     TooltipBg,
     TooltipText,
+    ThumbTop,
+    ThumbBottom,
+    MediaBase,
+    MediaText,
+    ModalScrim,
+    ReleaseNew,
+    ReleaseFixed,
+    ReleaseImproved,
+    ReleaseChanged,
+    ReleaseRemoved,
+    RecBadgeBg,
+    RecBadgeText,
+    RecDot,
+    RecordFrameContrast,
+    CountdownBg,
+    CountdownNumber,
+    KeystrokeBg,
+    KeystrokeText,
+    ModeShot,
+    ModeMeasure,
+    ModeOcr,
+    ModeGif,
+    ModeVideo,
 }
 use Token::*;
 
-pub const TOKENS: usize = TooltipText as usize + 1;
+pub const TOKENS: usize = ModeVideo as usize + 1;
 
 // A theme file's key for each token, in Token order.
 const KEYS: [&str; TOKENS] = [
     "primary", "secondary", "tertiary", "accent", "bg", "backgroundDeep", "surface", "surfaceTop",
     "surfaceBottom", "surfaceHi", "surfaceHiTop", "divider", "edgeLight", "shadow", "text", "textOnAccent",
-    "success", "danger", "dangerText", "tooltipBg", "tooltipText",
+    "success", "danger", "dangerText", "tooltipBg", "tooltipText", "thumbTop", "thumbBottom", "mediaBase",
+    "mediaText", "modalScrim", "releaseNew", "releaseFixed", "releaseImproved", "releaseChanged",
+    "releaseRemoved", "recBadgeBg", "recBadgeText", "recDot", "recordFrameContrast", "countdownBg",
+    "countdownNumber", "keystrokeBg", "keystrokeText", "modeShot", "modeMeasure", "modeOcr", "modeGif",
+    "modeVideo",
 ];
 const REQUIRED: [Token; 8] = [Primary, Secondary, Tertiary, Accent, Background, Surface, TextPrimary, TextOnAccent];
 
@@ -60,11 +90,17 @@ impl Palette {
 }
 
 /// A theme as its file gives it: the required colours and any overrides.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Def {
     pub name: String,
     pub is_dark: bool,
     colors: [Option<u32>; TOKENS],
+}
+
+impl Default for Def {
+    fn default() -> Self {
+        Def { name: String::new(), is_dark: false, colors: [None; TOKENS] }
+    }
 }
 
 const OPAQUE: u32 = 0xFF00_0000;
@@ -135,6 +171,23 @@ impl Def {
             DangerText | TooltipText => 0xFFFF_FFFF,
             TooltipBg if dark => with_alpha(0, 0.85),
             TooltipBg => with_alpha(0x1E1B2D, 0.92),
+            ThumbTop | MediaText | RecBadgeText | KeystrokeText => 0xFFFF_FFFF,
+            ThumbBottom => 0xFFDD_D6EC,
+            MediaBase => OPAQUE,
+            ModalScrim => with_alpha(0, 0.45),
+            ReleaseNew => if dark { 0xFF3F_B950 } else { 0xFF1A_7F37 },
+            ReleaseFixed => if dark { 0xFF58_A6FF } else { 0xFF09_69DA },
+            ReleaseImproved => if dark { 0xFFA3_71F7 } else { 0xFF82_50DF },
+            ReleaseChanged => if dark { 0xFFD2_9922 } else { 0xFF9A_6700 },
+            ReleaseRemoved => if dark { 0xFFF8_5149 } else { 0xFFCF_222E },
+            RecBadgeBg => with_alpha(0, 0.78),
+            RecDot | ModeVideo => 0xFFFF_4D4D,
+            RecordFrameContrast | CountdownBg => with_alpha(0, 0.55),
+            CountdownNumber | ModeShot => base(Accent),
+            KeystrokeBg => with_alpha(0, 0.69),
+            ModeMeasure => 0xFF4F_C3F7,
+            ModeOcr => 0xFF5A_D17A,
+            ModeGif => 0xFFFF_B020,
             _ => OPAQUE,
         };
         let mut colors = [0; TOKENS];
@@ -148,7 +201,9 @@ impl Def {
 const ALL: [Token; TOKENS] = [
     Primary, Secondary, Tertiary, Accent, Background, BackgroundDeep, Surface, SurfaceTop, SurfaceBottom, SurfaceHi,
     SurfaceHiTop, Divider, EdgeLight, Shadow, TextPrimary, TextOnAccent, Success, Danger, DangerText, TooltipBg,
-    TooltipText,
+    TooltipText, ThumbTop, ThumbBottom, MediaBase, MediaText, ModalScrim, ReleaseNew, ReleaseFixed, ReleaseImproved,
+    ReleaseChanged, ReleaseRemoved, RecBadgeBg, RecBadgeText, RecDot, RecordFrameContrast, CountdownBg,
+    CountdownNumber, KeystrokeBg, KeystrokeText, ModeShot, ModeMeasure, ModeOcr, ModeGif, ModeVideo,
 ];
 
 /// The themes Theme.qml defines in code, by id; None for any other id.
@@ -185,15 +240,39 @@ fn core(id: &str) -> Option<Def> {
     })
 }
 
-// The original's resources/themes/*.json, which it copies into the user's themes
-// folder on first run; here they are built in under the ids those copies get.
+// The original's resources/themes, which `seed` puts in the themes folder as files
+// the user can edit or delete.
 const BUNDLED: [(&str, &str); 5] = [
-    ("custom:catppuccin-latte", r##"{"name":"Catppuccin Latte","isDark":false,"primary":"#EFF1F5","secondary":"#E6E9EF","tertiary":"#CCD0DA","accent":"#8839EF","bg":"#EFF1F5","surface":"#FFFFFF","surfaceHi":"#E6E9EF","text":"#4C4F69","textOnAccent":"#FFFFFF","danger":"#D20F39","success":"#40A02B"}"##),
-    ("custom:catppuccin-mocha", r##"{"name":"Catppuccin Mocha","isDark":true,"primary":"#1E1E2E","secondary":"#181825","tertiary":"#45475A","accent":"#CBA6F7","bg":"#1E1E2E","backgroundDeep":"#11111B","surface":"#313244","surfaceHi":"#45475A","text":"#CDD6F4","textOnAccent":"#1E1E2E","danger":"#F38BA8","success":"#A6E3A1"}"##),
-    ("custom:dracula", r##"{"name":"Dracula","isDark":true,"primary":"#282A36","secondary":"#343746","tertiary":"#44475A","accent":"#BD93F9","bg":"#282A36","backgroundDeep":"#1E202A","surface":"#343746","surfaceHi":"#44475A","text":"#F8F8F2","textOnAccent":"#282A36","danger":"#FF5555","success":"#50FA7B"}"##),
-    ("custom:gruvbox", r##"{"name":"Gruvbox","isDark":true,"primary":"#282828","secondary":"#3C3836","tertiary":"#504945","accent":"#FABD2F","bg":"#282828","backgroundDeep":"#1D2021","surface":"#3C3836","surfaceHi":"#504945","text":"#EBDBB2","textOnAccent":"#282828","danger":"#FB4934","success":"#B8BB26"}"##),
-    ("custom:nord", r##"{"name":"Nord","isDark":true,"primary":"#2E3440","secondary":"#3B4252","tertiary":"#434C5E","accent":"#88C0D0","bg":"#2E3440","backgroundDeep":"#272C36","surface":"#3B4252","surfaceHi":"#434C5E","text":"#ECEFF4","textOnAccent":"#2E3440","danger":"#BF616A","success":"#A3BE8C"}"##),
+    ("catppuccin-latte.json", include_str!("../../../assets/themes/catppuccin-latte.json")),
+    ("catppuccin-mocha.json", include_str!("../../../assets/themes/catppuccin-mocha.json")),
+    ("dracula.json", include_str!("../../../assets/themes/dracula.json")),
+    ("gruvbox.json", include_str!("../../../assets/themes/gruvbox.json")),
+    ("nord.json", include_str!("../../../assets/themes/nord.json")),
 ];
+
+// ThemeController.cpp exampleThemeJson: the stock palette under a new name, with the
+// keys a theme may set in "_comment" keys, since JSON has no comments.
+const EXAMPLE: &str = r##"{
+  "_comment": "Unisic custom theme. Save as <anything>.json in this folder;",
+  "_comment2": "the app reloads it live. Colors are #RRGGBB or #AARRGGBB.",
+  "_comment3": "Optional override keys: backgroundDeep, surfaceTop, surfaceBottom,",
+  "_comment4": "surfaceHi, surfaceHiTop, divider, edgeLight, shadow, danger, success,",
+  "_comment5": "dangerText, tooltipBg, tooltipText, thumbTop, thumbBottom, swatches,",
+  "_comment6": "mediaBase, mediaText, modalScrim, releaseNew, releaseFixed,",
+  "_comment7": "releaseImproved, releaseChanged, releaseRemoved, recBadgeBg, recBadgeText,",
+  "_comment8": "recDot, recordFrameContrast, countdownBg, countdownNumber, keystrokeBg, keystrokeText.",
+  "name": "My Theme",
+  "isDark": true,
+  "primary": "#17153B",
+  "secondary": "#2E236C",
+  "tertiary": "#433D8B",
+  "accent": "#C8ACD6",
+  "bg": "#100E2C",
+  "surface": "#1E1B4A",
+  "text": "#F3F0FA",
+  "textOnAccent": "#1B1834"
+}
+"##;
 
 // "#RGB", "#RRGGBB" or "#AARRGGBB", as QColor reads them.
 // shortcut: no SVG colour names, which QColor also takes; add a table if a theme uses one.
@@ -213,19 +292,20 @@ fn color(s: &str) -> Option<u32> {
 pub fn parse(text: &str, fallback_name: &str) -> Result<Def, String> {
     let root: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
     let obj = root.as_object().ok_or("top level must be a JSON object")?;
-    let is_dark = obj.get("isDark").and_then(Value::as_bool).ok_or("\"isDark\" must be true or false")?;
-    let name = obj.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).unwrap_or(fallback_name);
-    let mut def = Def { name: name.into(), is_dark, ..Default::default() };
-    for (i, key) in KEYS.iter().enumerate() {
-        match obj.get(*key) {
-            None if REQUIRED.contains(&ALL[i]) => return Err(format!("missing required color \"{key}\"")),
-            None => {}
-            Some(v) => {
-                def.colors[i] =
-                    Some(v.as_str().and_then(color).ok_or_else(|| format!("\"{key}\" is not a valid color"))?)
-            }
+    let mut def = Def::default();
+    for t in REQUIRED {
+        let key = KEYS[t as usize];
+        let v = obj.get(key).and_then(Value::as_str).ok_or_else(|| format!("missing required color \"{key}\""))?;
+        def.colors[t as usize] = Some(color(v).ok_or_else(|| format!("\"{key}\" is not a color: \"{v}\""))?);
+    }
+    for (i, key) in KEYS.iter().enumerate().filter(|(i, _)| !REQUIRED.contains(&ALL[*i])) {
+        if let Some(v) = obj.get(*key) {
+            def.colors[i] = Some(v.as_str().and_then(color).ok_or_else(|| format!("\"{key}\" is not a color"))?);
         }
     }
+    def.is_dark = obj.get("isDark").and_then(Value::as_bool).ok_or("missing required boolean \"isDark\"")?;
+    let name = obj.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    def.name = if name.is_empty() { fallback_name } else { name }.into();
     Ok(def)
 }
 
@@ -234,32 +314,196 @@ pub fn themes_dir() -> PathBuf {
     crate::config_dir().join("themes")
 }
 
-/// The community themes: the bundled five, then the readable files of
-/// [`themes_dir`] by id, a file replacing a bundled theme of its stem. A file that
-/// is not a theme is reported on stderr and left out.
-pub fn custom() -> Vec<(String, Def)> {
-    let mut all: Vec<(String, Def)> =
-        BUNDLED.iter().filter_map(|(id, json)| Some((id.to_string(), parse(json, id).ok()?))).collect();
-    let mut files: Vec<PathBuf> = fs::read_dir(themes_dir())
+// The *.json files of `dir` by name.
+fn theme_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .filter_map(|e| Some(e.ok()?.path()))
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) && p.is_file())
         .collect();
     files.sort();
-    for file in files {
-        let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        // shortcut: a theme file is small; a huge one is read whole. Cap the size if that bites.
-        match fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|text| parse(&text, &stem)) {
-            Ok(def) => {
-                let id = format!("custom:{stem}");
-                all.retain(|(other, _)| *other != id);
-                all.push((id, def));
+    files
+}
+
+/// ThemeController::seedThemesFolder: puts each bundled theme in `dir` once. `seeded`
+/// names the files given before, so one the user deleted stays gone; a folder that is
+/// gone gets them all again, the way back to the bundled set. A file already there is
+/// never replaced. Returns the files given, to keep for the next start.
+pub fn seed(dir: &Path, seeded: Vec<String>) -> Vec<String> {
+    let mut seeded = if dir.is_dir() { seeded } else { Vec::new() };
+    let made = fs::create_dir_all(dir);
+    for (name, text) in BUNDLED {
+        if seeded.iter().any(|s| s == name) {
+            continue;
+        }
+        seeded.push(name.into());
+        let dest = dir.join(name);
+        if made.is_ok() && !dest.exists() {
+            if let Err(e) = fs::write(&dest, text) {
+                eprintln!("unisic-gpui: {}: {e}", dest.display());
             }
-            Err(why) => eprintln!("theme {}: {why}", file.display()),
         }
     }
-    all
+    seeded
+}
+
+/// ThemeController::openThemesFolder before it opens `dir`: makes it, with the
+/// commented example theme in it when it holds no theme file at all.
+pub fn make_folder(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    if theme_files(dir).is_empty() {
+        fs::write(dir.join("my-theme.json"), EXAMPLE)?;
+    }
+    Ok(())
+}
+
+/// ThemeController::reloadCustomThemes: the themes of `dir` by id in name order, and
+/// "file: reason" for each file that is not a theme.
+pub fn scan(dir: &Path) -> (Vec<(String, Def)>, Vec<String>) {
+    let (mut themes, mut rejected) = (Vec::new(), Vec::new());
+    for file in theme_files(dir) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+        // shortcut: a theme file is small; a huge one is read whole. Cap the size if that bites.
+        match fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|text| parse(&text, &stem)) {
+            Ok(def) => themes.push((format!("custom:{stem}"), def)),
+            Err(why) => rejected.push(format!("{name}: {why}")),
+        }
+    }
+    // shortcut: lower case stands in for localeAwareCompare; enough for Latin names.
+    themes.sort_by_cached_key(|(_, def)| def.name.to_lowercase());
+    (themes, rejected)
+}
+
+/// The themes of the themes folder, as [`scan`] gives them.
+pub fn custom() -> Vec<(String, Def)> {
+    scan(&themes_dir()).0
+}
+
+/// The files of the themes folder that are not themes, each with its reason.
+pub fn rejected() -> Vec<String> {
+    scan(&themes_dir()).1
+}
+
+/// What a [`Watch`] saw change.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Change {
+    /// A file of the themes folder, or the folder itself.
+    pub files: bool,
+    /// Plasma's colour scheme, and its accent with it.
+    pub desktop: bool,
+}
+
+/// Tells when a theme file is written, added or removed, and when Plasma writes its
+/// colour scheme: QFileSystemWatcher in ThemeController, and the palette change Qt
+/// sees after Plasma rewrites kdeglobals. Sleeps in the kernel between changes.
+pub struct Watch {
+    #[cfg(target_os = "linux")]
+    fd: std::os::fd::OwnedFd,
+    #[cfg(target_os = "linux")]
+    themes: PathBuf,
+    // The watch descriptors of the themes folder (-1 while it is gone), its parent and
+    // the folder kdeglobals is in.
+    #[cfg(target_os = "linux")]
+    wds: [i32; 3],
+}
+
+#[cfg(target_os = "linux")]
+impl Watch {
+    /// Watches `themes`, its parent for the folder coming back after a delete, and
+    /// `kdeglobals` when given.
+    pub fn new(themes: &Path, kdeglobals: Option<&Path>) -> std::io::Result<Self> {
+        use libc::*;
+        use std::os::fd::FromRawFd;
+        let fd = unsafe { inotify_init1(IN_CLOEXEC) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut w = Watch { fd: unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }, themes: themes.into(), wds: [-1; 3] };
+        if let Some(parent) = themes.parent() {
+            w.wds[1] = w.add(parent, IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE)?;
+        }
+        if let Some(dir) = kdeglobals.and_then(Path::parent) {
+            w.wds[2] = w.add(dir, IN_CLOSE_WRITE | IN_MOVED_TO)?;
+        }
+        w.arm();
+        Ok(w)
+    }
+
+    fn add(&self, dir: &Path, mask: u32) -> std::io::Result<i32> {
+        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+        // MASK_ADD: two of the folders may be one.
+        let mask = mask | libc::IN_MASK_ADD | libc::IN_ONLYDIR;
+        match unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), path.as_ptr(), mask) } {
+            wd if wd < 0 => Err(std::io::Error::last_os_error()),
+            wd => Ok(wd),
+        }
+    }
+
+    // The themes folder, when it is there.
+    fn arm(&mut self) {
+        use libc::*;
+        let mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF;
+        self.wds[0] = self.add(&self.themes.clone(), mask).unwrap_or(-1);
+    }
+
+    /// Blocks until a theme file or Plasma's scheme changed.
+    pub fn wait(&mut self) -> std::io::Result<Change> {
+        use libc::*;
+        use std::os::fd::AsRawFd;
+        let mut events = [0u8; 4096];
+        loop {
+            let n = unsafe { read(self.fd.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+            if n < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            let (mut change, mut at) = (Change::default(), 0);
+            while at + 16 <= n as usize {
+                let field = |i: usize| u32::from_ne_bytes(events[at + i..at + i + 4].try_into().unwrap());
+                let (wd, mask, len) = (field(0) as i32, field(4), field(12) as usize);
+                let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
+                let name = name.split(|&b| b == 0).next().unwrap_or_default();
+                at += 16 + len;
+                let json = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(b".json");
+                if mask & IN_Q_OVERFLOW != 0 {
+                    change = Change { files: true, desktop: self.wds[2] >= 0 };
+                } else if wd == self.wds[0] && mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED) != 0 {
+                    self.wds[0] = -1;
+                    change.files = true;
+                } else if wd == self.wds[0] && json {
+                    change.files = true;
+                }
+                if wd == self.wds[1] && Some(name) == self.themes.file_name().map(|n| n.as_encoded_bytes()) {
+                    self.arm();
+                    change.files = true;
+                }
+                if wd == self.wds[2] && name == b"kdeglobals" && mask & (IN_CLOSE_WRITE | IN_MOVED_TO) != 0 {
+                    change.desktop = true;
+                }
+            }
+            if change != Change::default() {
+                return Ok(change);
+            }
+        }
+    }
+}
+
+// shortcut: off Linux nothing watches; the Reload button reads the folder again.
+#[cfg(not(target_os = "linux"))]
+impl Watch {
+    pub fn new(_: &Path, _: Option<&Path>) -> std::io::Result<Self> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn wait(&mut self) -> std::io::Result<Change> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Every theme id with the name to show, in the order of the Settings list.
@@ -267,6 +511,12 @@ pub fn list() -> Vec<(String, String)> {
     let core = [("system", "System Theme"), ("unisic", "Unisic"), ("dark", "Dark"), ("light", "Light")];
     let core = core.iter().map(|(id, name)| (id.to_string(), name.to_string()));
     core.chain(custom().into_iter().map(|(id, def)| (id, def.name))).collect()
+}
+
+/// Where Plasma keeps its colour scheme, when the session is Plasma's.
+pub fn kdeglobals() -> Option<PathBuf> {
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    desktops.split(':').any(|d| d.eq_ignore_ascii_case("KDE")).then(|| dirs::config_dir().map(|d| d.join("kdeglobals")))?
 }
 
 /// The desktop's colours, which "system" follows.
@@ -280,9 +530,10 @@ pub struct System {
 }
 
 impl System {
-    /// Reads kdeglobals of this session.
+    /// Reads kdeglobals of this session, on Plasma only: one left behind elsewhere
+    /// must not win.
     pub fn read(dark: bool) -> Self {
-        let kdeglobals = dirs::config_dir().and_then(|dir| fs::read_to_string(dir.join("kdeglobals")).ok());
+        let kdeglobals = kdeglobals().and_then(|path| fs::read_to_string(path).ok());
         System { dark, kdeglobals }
     }
 
@@ -363,16 +614,73 @@ mod tests {
         assert_eq!(KEYS[TooltipText as usize], "tooltipText");
     }
 
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("unisic-themes-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
     #[test]
-    fn nine_themes_and_each_expands() {
-        let ids: Vec<String> = list().into_iter().map(|(id, _)| id).collect();
-        // More when the user keeps theme files of their own.
-        assert!(ids.len() >= 9, "{ids:?}");
-        for id in &ids {
-            let p = palette(id, &System::default());
-            assert!(p.colors.iter().all(|c| c >> 24 != 0), "{id}: a token is transparent");
+    fn bundled_themes_are_seeded_once_and_each_expands() {
+        let dir = temp("seed").join("themes");
+        let all = seed(&dir, vec![]);
+        assert_eq!(all.len(), 5);
+        let (found, rejected) = scan(&dir);
+        let names: Vec<&str> = found.iter().map(|(_, def)| def.name.as_str()).collect();
+        assert_eq!(names, ["Catppuccin Latte", "Catppuccin Mocha", "Dracula", "Gruvbox", "Nord"]);
+        assert!(rejected.is_empty(), "{rejected:?}");
+        for (_, def) in &found {
+            assert!(def.expand().colors.iter().all(|c| c >> 24 != 0), "{}: a token is transparent", def.name);
         }
+        // A deleted one stays gone and an edited one is kept; a new folder gets them all.
+        fs::remove_file(dir.join("nord.json")).unwrap();
+        fs::write(dir.join("dracula.json"), "{}").unwrap();
+        assert_eq!(seed(&dir, all.clone()), all);
+        assert!(!dir.join("nord.json").exists());
+        assert_eq!(seed(&dir, vec![]).len(), 5);
+        assert_eq!(fs::read_to_string(dir.join("dracula.json")).unwrap(), "{}");
+        assert_eq!(scan(&dir).1, ["dracula.json: missing required color \"primary\""]);
+        fs::remove_dir_all(&dir).unwrap();
+        seed(&dir, all);
+        assert!(dir.join("nord.json").exists());
         assert_eq!(palette("custom:gone", &System::default()), palette("unisic", &System::default()));
+    }
+
+    #[test]
+    fn the_folder_opens_with_an_example_only_when_it_has_no_theme() {
+        let dir = temp("example").join("themes");
+        make_folder(&dir).unwrap();
+        let (found, rejected) = scan(&dir);
+        assert_eq!((found[0].0.as_str(), found[0].1.name.as_str(), rejected.len()), ("custom:my-theme", "My Theme", 0));
+        assert_eq!(found[0].1.expand().get(Accent), 0xFFC8ACD6);
+        fs::remove_file(dir.join("my-theme.json")).unwrap();
+        fs::write(dir.join("mine.json"), "not json").unwrap();
+        make_folder(&dir).unwrap();
+        assert!(!dir.join("my-theme.json").exists());
+        assert!(scan(&dir).1[0].starts_with("mine.json: not valid JSON"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_watch_wakes_for_theme_files_the_folder_and_kdeglobals() {
+        let root = temp("watch");
+        let (dir, kde) = (root.join("themes"), root.join("kde"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&kde).unwrap();
+        let mut watch = Watch::new(&dir, Some(&kde.join("kdeglobals"))).unwrap();
+        fs::write(dir.join("notes.txt"), "x").unwrap();
+        fs::write(dir.join("a.JSON"), "{}").unwrap();
+        assert_eq!(watch.wait().unwrap(), Change { files: true, desktop: false });
+        // Plasma writes a new file and renames it over the old one.
+        fs::write(kde.join("kdeglobals.new"), "x").unwrap();
+        fs::rename(kde.join("kdeglobals.new"), kde.join("kdeglobals")).unwrap();
+        assert!(watch.wait().unwrap().desktop);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(watch.wait().unwrap().files);
+        fs::create_dir_all(&dir).unwrap();
+        assert!(watch.wait().unwrap().files);
+        fs::write(dir.join("b.json"), "{}").unwrap();
+        assert!(watch.wait().unwrap().files);
     }
 
     #[test]
@@ -388,7 +696,11 @@ mod tests {
         assert!(!light.is_dark);
         assert_eq!((light.get(Shadow), light.get(DangerText)), (0x29000000, 0xFFFFFFFF));
         assert_eq!(light.get(SurfaceHiTop), 0xFFFFFFFF);
-        assert_eq!(palette("custom:nord", &System::default()).get(Danger), 0xFFBF616A);
+        assert_eq!(parse(BUNDLED[4].1, "nord").unwrap().expand().get(Danger), 0xFFBF616A);
+        // The colours over captures keep fixed hues unless a theme sets them.
+        assert_eq!((dark.get(ReleaseNew), light.get(ReleaseNew)), (0xFF3FB950, 0xFF1A7F37));
+        assert_eq!((light.get(ModeShot), light.get(CountdownNumber)), (0xFF4C6EF5, 0xFF4C6EF5));
+        assert_eq!((light.get(RecBadgeBg), light.get(MediaBase), light.get(ModeGif)), (0xC7000000, 0xFF000000, 0xFFFFB020));
     }
 
     #[test]
@@ -400,8 +712,12 @@ mod tests {
         assert_eq!((def.expand().get(Primary), def.expand().get(Accent)), (0xFF112233, 0x80FF0000));
         assert!(parse("[]", "x").unwrap_err().contains("object"));
         assert!(parse(&ok.replace("\"bg\"", "\"gb\""), "x").unwrap_err().contains("\"bg\""));
-        assert!(parse(&ok.replace("#123", "red-ish"), "x").unwrap_err().contains("\"primary\""));
-        assert!(parse(&ok.replace("true", "1"), "x").is_err());
+        assert_eq!(parse(&ok.replace("#123", "red-ish"), "x").unwrap_err(), "\"primary\" is not a color: \"red-ish\"");
+        assert_eq!(parse(&ok.replace("true", "1"), "x").unwrap_err(), "missing required boolean \"isDark\"");
+        assert_eq!(parse(&ok.replace("_comment", "danger"), "x").unwrap_err(), "\"danger\" is not a color");
+        let modes = ok.replace("\"_comment\":\"x\"", "\"modeGif\":\"#010203\",\"recBadgeBg\":\"#20FFFFFF\",\"releaseRemoved\":\"#ABC\"");
+        let p = parse(&modes, "x").unwrap().expand();
+        assert_eq!((p.get(ModeGif), p.get(RecBadgeBg), p.get(ReleaseRemoved)), (0xFF010203, 0x20FFFFFF, 0xFFAABBCC));
     }
 
     const BREEZE_DARK: &str = "[Colors:Button]\nBackgroundNormal=49,54,59\nDecorationHover=61,174,233\n\n\

@@ -77,6 +77,8 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
         })
         .await;
     cx.update(|cx| {
+        // The encode may have taken a while: this says the file is ready.
+        unisic_shell::sound::recording(cx);
         if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
             history.update(cx, |list, cx| {
                 list.insert(0, entry.clone());
@@ -92,7 +94,8 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
 /// recording, a clip, a kept session or a trimmed copy.
 pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
     let (entry, poster) = remember_file(file, kind, origin, cx).await;
-    cx.update(|cx| after(entry, poster, origin, cx));
+    let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() }).await;
+    cx.update(|cx| after(entry, poster, origin, inhibited, cx));
 }
 
 /// A kept session is up to an hour of everything on screen: only ever sent by hand.
@@ -114,9 +117,8 @@ pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
     f(cx.try_global::<History>().map(|h| h.0.read(cx).as_slice()).unwrap_or_default())
 }
 
-// shortcut: no external action (runExternalAction), it waits for the capture session's action
-// runner; the finish sound (playRecordingSound) is the shell session's, in remember_file.
-fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
+// The finish sound (playRecordingSound) is in remember_file.
+fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx: &mut App) {
     let file = entry.file.clone();
     unisic_kit::feedback::show_toast(cx, format!("Saved {}", file.display()), false);
     let options = page_capture::options(cx);
@@ -131,6 +133,7 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
         })
         .detach();
     }
+    page_capture::action::run(Some(&file), None, cx);
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match origin {
         "replay" => {
@@ -146,10 +149,11 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
         // finishRecordingEntry: a recording's own upload may send its file to the trash too.
         page_capture::upload::start(page_capture::upload::Send { trash: true, ..page_capture::upload::Send::file(&file) }, cx);
     }
-    if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
+    if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
         // The poster stands for the recording; without one the card shows a blank thumbnail.
         let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
-        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry), name: String::new() }, history, &options, cx);
+        let capture = Capture { image, file: Some(file), entry: Some(entry), name: String::new() };
+        page_capture::after::present(capture, history, &options, inhibited, cx);
     }
 }
 
@@ -315,6 +319,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         None => unisic_record::default_path(output, videos)?,
     };
     let (cursor, fps, countdown) = (options.pointer(), options.fps(output), options.countdown_secs.min(10));
+    let cue = cx.update(|cx| unisic_shell::sound::has_start_cue(cx));
+    let options = Options { hold: cue, ..options };
     let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);
     session.update(cx, |s, cx| {
         (s.preparing, s.recorder) = (false, Some(recorder));
@@ -323,8 +329,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     let open = async |place, only, cx: &mut AsyncApp| border::open(place, only, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
     let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
     let mut frame = None;
-    if countdown > 0 {
-        // The source first (a portal's share dialog), then the countdown: startRecorderCountdown.
+    if countdown > 0 || cue {
+        // The source first (a portal's share dialog), then the countdown and the start cue: startRecorderCountdown.
         while phase(cx) == Some(Phase::Starting) {
             cx.background_executor().timer(Duration::from_millis(30)).await;
         }
@@ -339,6 +345,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             // A region counts down inside its frame; a screen or window has none, so the
             // number alone shows in the middle of the screen and goes before the first frame.
             let (over, shown) = match (&place, whole) {
+                // Only the start cue to wait for: no number to show anywhere.
+                _ if countdown == 0 => (None, true),
                 (Some(place), _) => {
                     frame = open(place.clone(), false, cx).await;
                     (None, frame.is_some())
@@ -378,8 +386,11 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 let _ = over.update(cx, |_, window, _| window.remove_window());
             }
             set(0, cx);
-            // The compositor has to show a frame without the number before the first one is taken.
-            cx.background_executor().timer(Duration::from_millis(150)).await;
+            // The compositor has to show a frame without the number before the first one is
+            // taken, and the start cue has to end before it, or a recording of the system's
+            // sound would have it.
+            let tail = if cue { cx.update(|cx| unisic_shell::sound::record_start(cx)) } else { Duration::from_millis(150) };
+            cx.background_executor().timer(tail).await;
             session.update(cx, |s, _| s.recorder.iter().for_each(Recorder::commit));
         }
     }

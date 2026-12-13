@@ -361,6 +361,13 @@ impl Store {
         self.change(|entries| entries.iter_mut().find(|e| e.id() == id).map(|e| (e.url, e.delete_url) = (url.into(), delete_url.into())).is_some())
     }
 
+    /// HistoryStore::setFilePathById: a capture saved after the fact gets its file on the
+    /// entry it already has. False when that entry is gone.
+    pub fn set_file_by_id(&self, id: Id, file: &Path) -> io::Result<bool> {
+        let file = std::path::absolute(file)?;
+        self.change(|entries| entries.iter_mut().find(|e| e.id() == id).map(|e| e.file = file).is_some())
+    }
+
     /// AppContext::trashAfterUpload's move: `file` goes to the trash, never a hard delete
     /// (the link may die, and then the trash holds the only copy), and its entry keeps
     /// the link alone (setFilePathById with no path). Under the list's lock, so a load in
@@ -751,7 +758,12 @@ mod tests {
         store.move_out(&file, |f| fs::remove_file(f)).unwrap();
         let loaded = store.load().unwrap();
         let gone = store.set_links_by_id(12345, "x", "").unwrap();
+        // The card's save of the unsaved one lands on that same entry.
+        image.save(&file).unwrap();
+        assert!(store.set_file_by_id(unsaved.id(), &file).unwrap());
+        let saved = store.load().unwrap().into_iter().find(|e| e.id() == unsaved.id()).unwrap();
         fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((saved.file, saved.url.as_str()), (file, "https://h.test/u"));
         let links: Vec<_> = loaded.iter().map(|e| (e.file.clone(), e.url.as_str(), e.thumb.is_some())).collect();
         assert_eq!(links, [(PathBuf::new(), "https://h.test/f", true), (PathBuf::new(), "https://h.test/u", true)]);
         assert_eq!((unsaved.width, uploaded.id() != unsaved.id(), gone), (8, true, false));

@@ -6,7 +6,7 @@
 use crate::{APP_ID, Action, Event};
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicI32, Ordering},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 /// A capture or region pick in flight in this instance. A `--output` launch captures in
@@ -266,7 +266,7 @@ pub fn quit_on_signals() {
             let mut signal = 0;
             loop {
                 if libc::sigwait(&set, &mut signal) == 0 {
-                    SIGNAL.store(signal, Ordering::Relaxed);
+                    unisic_log::set_quit_reason(&signal_reason(signal));
                     crate::send(Event::Action(Action::Quit));
                 }
             }
@@ -277,25 +277,19 @@ pub fn quit_on_signals() {
 #[cfg(not(unix))]
 pub fn quit_on_signals() {}
 
-// The last of those signals that arrived, 0 for none.
-static SIGNAL: AtomicI32 = AtomicI32::new(0);
-
-/// Why the app quits, for the log's clean exit line: the signal, as the original's, or
-/// "quit" when something in the app asked.
-pub fn quit_reason() -> String {
+/// The log's clean exit reason for a signal, as the original's.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn signal_reason(n: i32) -> String {
     #[cfg(unix)]
-    let name = |n| match n {
+    let name = match n {
         libc::SIGTERM => "SIGTERM",
         libc::SIGINT => "SIGINT",
         libc::SIGHUP => "SIGHUP",
         _ => "other",
     };
     #[cfg(not(unix))]
-    let name = |_| "other";
-    match SIGNAL.load(Ordering::Relaxed) {
-        0 => "quit".into(),
-        n => format!("signal {n} ({})", name(n)),
-    }
+    let name = "other";
+    format!("signal {n} ({name})")
 }
 
 #[cfg(test)]
@@ -320,10 +314,7 @@ mod tests {
 
     #[test]
     fn the_quit_reason_names_the_signal() {
-        assert_eq!(quit_reason(), "quit");
-        SIGNAL.store(15, Ordering::Relaxed);
-        assert_eq!(quit_reason(), if cfg!(unix) { "signal 15 (SIGTERM)" } else { "signal 15 (other)" });
-        SIGNAL.store(0, Ordering::Relaxed);
+        assert_eq!(signal_reason(15), if cfg!(unix) { "signal 15 (SIGTERM)" } else { "signal 15 (other)" });
     }
 
     #[test]

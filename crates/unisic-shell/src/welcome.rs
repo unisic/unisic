@@ -1,8 +1,7 @@
 // The first-run tour, after UWelcome.qml: seven steps over the whole window.
-// shortcut: the capture card step has no live UNotifPreview (the kit has none yet), and a
-// new step fades in without the old one fading out.
+// shortcut: a new step fades in without the old one fading out.
 
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px};
+use gpui::{AnyElement, AnyView, App, Div, FontWeight, Global, SharedString, div, img, prelude::*, px};
 use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
@@ -12,13 +11,24 @@ use unisic_kit::theme::*;
 use crate::{Action, Shell, hotkeys};
 
 pub(crate) const STEPS: usize = 7;
+/// The step headings, also read out in the dialog's description.
+pub(crate) const TITLES: [&str; STEPS] = [
+    "Welcome to Unisic",
+    "Make it yours",
+    "What happens after a capture",
+    "How Unisic behaves",
+    "The capture card",
+    "Your shortcuts",
+    "You're all set",
+];
 const DOT: Duration = Duration::from_millis(140);
 const FADE: Duration = Duration::from_millis(160);
 
 /// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
-    pub theme: usize,
+    /// The theme's id, one of `Shell::themes` or one that is gone.
+    pub theme: String,
     pub language: usize,
     pub system_decoration: bool,
     pub auto_save: bool,
@@ -31,10 +41,10 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
-    // Settings.h defaults: unisic theme, system language, casual card, bottom right.
+    // Settings.h defaults: system language, casual card, bottom right.
     fn default() -> Self {
         Self {
-            theme: 1,
+            theme: "system".into(),
             language: 0,
             system_decoration: false,
             auto_save: true,
@@ -48,7 +58,6 @@ impl Default for Prefs {
     }
 }
 
-pub const THEMES: &[&str] = &["System Theme", "Unisic", "Dark", "Light"];
 pub const LANGUAGES: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 pub const POPUP_STYLES: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
 pub const POPUP_CORNERS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
@@ -120,7 +129,7 @@ fn picker(id: &'static str, label: &'static str, options: &'static [&'static str
     div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label).child(combo.w_full())
 }
 
-fn step(shell: &Shell) -> Vec<AnyElement> {
+fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     let p = &shell.welcome;
     let o = &shell.options;
     let keys_on = shell.hotkeys.backend != hotkeys::Backend::None;
@@ -130,7 +139,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
     match shell.step {
         0 => {
             add(div().flex().justify_center().child(img("unisic.svg").size(px(112.))));
-            add(title("Welcome to Unisic", 30.).text_center());
+            add(title(TITLES[0], 30.).text_center());
             add(sub("Screenshots and screen recording, built for Wayland.").text_size(px(FONT_L)).text_center());
             add(gap());
             add(div().text_center().text_color(TEXT_TERTIARY).child(
@@ -138,10 +147,16 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         1 => {
-            add(title("Make it yours", FONT_XL));
+            add(title(TITLES[1], FONT_XL));
             add(sub("Both apply as you pick them, so you can see the result right away."));
             add(gap());
-            add(picker("welcome-theme", "Theme", THEMES, p.theme, |p| &mut p.theme)
+            let (ids, names) = (&shell.themes.1, shell.themes.2);
+            // Math.max(0, indexOf): a theme whose file is gone shows as the first entry.
+            let at = ids.iter().position(|id| *id == p.theme).unwrap_or(0);
+            let ids = ids.clone();
+            let combo = combo_box("welcome-theme", names, at)
+                .on_select(move |&ix: &usize, _, cx| edit(cx, |s| s.welcome.theme = ids[ix].clone()));
+            add(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child("Theme").child(combo.w_full())
                 .child(note("Write your own as a small .json file - Settings › Appearance opens the folder.")));
             add(picker("welcome-language", "Language", LANGUAGES, p.language, |p| &mut p.language));
             add(pref(
@@ -153,7 +168,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         2 => {
-            add(title("What happens after a capture", FONT_XL));
+            add(title(TITLES[2], FONT_XL));
             add(sub("Each of these runs on its own, so you can have several at once."));
             add(gap());
             let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
@@ -174,7 +189,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             ));
         }
         3 => {
-            add(title("How Unisic behaves", FONT_XL));
+            add(title(TITLES[3], FONT_XL));
             add(sub("The few habits worth deciding on now."));
             add(gap());
             add(pref(
@@ -207,8 +222,19 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             add(if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) });
         }
         4 => {
-            add(title("The capture card", FONT_XL));
+            add(title(TITLES[4], FONT_XL));
             add(sub("What pops up after each capture. The preview below is empty - nothing is being captured."));
+            // App.capCustomNotification: a desktop with neither places the notification itself.
+            let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+            if let Some(preview) = preview {
+                let shown = if p.show_capture_popup { 1. } else { 0.35 };
+                add(div().child(div().child(preview).ease_to("welcome-preview", shown, Duration::from_millis(140), LINEAR, |d, o| d.opacity(o))));
+            }
+            add(note(if p.popup_style != 3 {
+                "Hover an action to see what it does. Click one to remove it, click the faded one to put it back, or hold and drag to reorder. A button still only shows up when the capture can back it."
+            } else {
+                "This style is just the filename, so it carries no action buttons."
+            }));
             add(pref(
                 "welcome-card",
                 "Show the card after each capture",
@@ -220,11 +246,17 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
                 .flex()
                 .gap(px(SPACING_M))
                 .child(picker("welcome-style", "Style", POPUP_STYLES, p.popup_style, |p| &mut p.popup_style))
-                .child(picker("welcome-corner", "Corner", POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner));
+                .child({
+                    let corner = picker("welcome-corner", "Corner", POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner);
+                    if own_card { corner } else { disabled(corner, 0.5) }
+                });
             add(if p.show_capture_popup { row } else { disabled(row, 0.45) });
+            if !own_card {
+                add(note("This desktop places notifications itself, so the corner is up to it."));
+            }
         }
         5 => {
-            add(title("Your shortcuts", FONT_XL));
+            add(title(TITLES[5], FONT_XL));
             add(sub(if keys_on {
                 "These work anywhere, without the Unisic window open."
             } else {
@@ -267,7 +299,7 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             }
         }
         _ => {
-            add(title("You're all set", 30.).text_center());
+            add(title(TITLES[6], 30.).text_center());
             let region = shell.hotkeys.binding(Action::CaptureRegion);
             add(sub(if keys_on && !region.is_empty() {
                 format!("Press {region} to grab your first region - or use the tray icon and the Capture page.")
@@ -282,7 +314,12 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
     v
 }
 
-pub(crate) fn body(shell: &Shell) -> Div {
+/// UNotifPreview for the card step; the settings page draws it, the app hands it over.
+pub struct CardPreview(pub AnyView);
+
+impl Global for CardPreview {}
+
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
     let at = shell.step;
     let dots = (0..STEPS).map(move |i| {
         div()
@@ -312,7 +349,7 @@ pub(crate) fn body(shell: &Shell) -> Div {
                 .justify_center()
                 // One tween walks from the old step's number to the new one's, so the
                 // distance left is the fade: a fresh id would start at its target.
-                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell)).ease_to(
+                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
                     "welcome-step",
                     at as f32,
                     FADE,

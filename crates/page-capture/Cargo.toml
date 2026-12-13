@@ -11,6 +11,8 @@ unisic-history = { path = "../unisic-history" }
 unisic-after = { path = "../unisic-after" }
 unisic-annotate = { path = "../unisic-annotate" }
 unisic-shell = { path = "../unisic-shell" }
+# In the tree already (unisic-shell): the cache folder for the notification's thumbnail.
+dirs = "6"
 unisic-upload = { path = "../unisic-upload" }
 page-servers = { path = "../page-servers" }
 page-edit = { path = "../page-edit" }

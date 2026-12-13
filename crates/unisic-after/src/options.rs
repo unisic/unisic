@@ -53,6 +53,14 @@ pub struct Options {
     /// capture/lastRegion: the screen's name, then x, y, width, height in that
     /// screen's logical pixels.
     pub last_region: Option<(String, [i32; 4])>,
+    /// A hotkey task's upload server, tried before the failure chain; None is the active one.
+    pub server: Option<String>,
+    /// askWhereToSave: the save dialog picks each capture's file.
+    pub ask_where: bool,
+    /// openAfterSave
+    pub open_after_save: bool,
+    /// autoConvertLarge with autoConvertOverMb and autoConvertFormat.
+    pub convert_large: Option<(u32, String)>,
 }
 
 impl Options {
@@ -104,6 +112,25 @@ impl Options {
         Ok(())
     }
 
+    /// taskFromId: a hotkey's preset takes the place of the four step switches; "default"
+    /// and an unknown id leave them. Its server goes first whatever the preset.
+    pub fn apply_task(&mut self, id: &str, server: &str) {
+        self.server = Some(server.to_string()).filter(|s| !s.is_empty());
+        (self.save, self.copy, self.open_editor, self.upload) = match id {
+            "copy" => (false, true, false, false),
+            "edit" => (false, false, true, false),
+            "save" => (true, false, false, false),
+            "upload" => (false, false, false, true),
+            "copy-save" => (true, true, false, false),
+            "copy-edit" => (false, true, true, false),
+            "copy-upload" => (false, true, false, true),
+            "save-upload" => (true, false, false, true),
+            "copy-save-upload" => (true, true, false, true),
+            "all" => (true, true, true, true),
+            _ => return,
+        };
+    }
+
     /// `set` for each "key=value" of a ';' separated list; the first error stops it.
     pub fn set_all(&mut self, list: &str) -> Result<(), String> {
         list.split(';').filter(|p| !p.trim().is_empty()).try_for_each(|pair| {
@@ -139,6 +166,10 @@ impl Default for Options {
             popup_hidden_actions: String::new(),
             popup_action_order: String::new(),
             last_region: None,
+            server: None,
+            ask_where: false,
+            open_after_save: false,
+            convert_large: None,
         }
     }
 }
@@ -157,5 +188,23 @@ mod tests {
         for bad in ["format=gif", "quality=0", "cursor=maybe", "last_region=10,20,300,200", "last_region=DP-1|1,1,1,1", "nope=1", "delay"] {
             assert!(o.clone().set_all(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_hotkey_task_replaces_the_four_switches() {
+        let steps = |o: &Options| (o.save, o.copy, o.open_editor, o.upload, o.server.clone());
+        let mut o = Options::default();
+        o.apply_task("default", "");
+        assert_eq!(steps(&o), (true, true, true, false, None));
+        o.apply_task("copy-upload", "Imgur");
+        assert_eq!(steps(&o), (false, true, false, true, Some("Imgur".into())));
+        o.apply_task("save", "");
+        assert_eq!(steps(&o), (true, false, false, false, None));
+        o.apply_task("all", "");
+        assert_eq!(steps(&o), (true, true, true, true, None));
+        // The server goes first even when the switches are the global ones.
+        let mut o = Options::default();
+        o.apply_task("nonsense", "my-sftp");
+        assert_eq!(steps(&o), (true, true, true, false, Some("my-sftp".into())));
     }
 }

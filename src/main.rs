@@ -387,7 +387,7 @@ fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String)
         unisic_kit::settings::init(cx);
         page_capture::cli_shot(run, cx, move |picked, cx| {
             let saved = match picked {
-                Ok(Some(image)) => page_capture::after::save_cli(&image, &output, &format),
+                Ok(Some(image)) => page_capture::after::save_cli(&image, &output, &format, cx),
                 Ok(None) => Err("Capture canceled".into()),
                 Err(e) => Err(e),
             };

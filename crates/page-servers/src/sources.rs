@@ -98,10 +98,12 @@ fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job>
     start(Payload::File(path.clone()), Some(path), watched, cx)
 }
 
-// shortcut: the bytes go as they are. The original re-encodes a still image to the
-// "upload format" setting first; this port has no encoder for those formats yet.
+/// A file goes re-encoded when an upload format is set and it is a still image in
+/// another; the file on disk is never touched.
 fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
     let options = Options::of(settings::get(cx));
+    let wanted = unisic_after::template::upload_format(&settings::get(cx).upload_format());
+    let quality = settings::get(cx).image_quality().clamp(1, 100) as u8;
     let job = Arc::new(Job::default());
     let quiet_cancel = watched.is_some();
     let work = cx.background_spawn({
@@ -114,6 +116,18 @@ fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: 
             {
                 return Err(String::new());
             }
+            let payload = match (&payload, wanted) {
+                (Payload::File(path), Some(wanted)) => match unisic_after::save::reencode_still(path, wanted, quality) {
+                    Some(e) => {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let e = e.map_err(|_| format!("Could not encode {name} for upload"))?;
+                        let name = unisic_after::template::with_extension(&name, e.ext);
+                        Payload::Data { name, mime: unisic_after::save::mime(e.ext), bytes: e.bytes }
+                    }
+                    None => payload,
+                },
+                _ => payload,
+            };
             let mut uploads = Uploads::open_default().map_err(|e| e.to_string())?;
             // The settings in memory are ahead of the file.
             uploads.options = options;

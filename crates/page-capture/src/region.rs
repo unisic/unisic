@@ -56,6 +56,8 @@ struct Session {
     confirm: &'static str,
     /// This desktop can take a scrolling capture, so the toolbar offers the switch.
     scroll_ok: bool,
+    /// captureOnRelease, read when the overlays open.
+    on_release: bool,
 }
 
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
@@ -136,6 +138,9 @@ fn open_with(
     cx: &mut App,
     done: impl FnOnce(Picked, Option<crate::scroll::Spot>, &mut App) + 'static,
 ) {
+    let options = crate::options(cx);
+    let remembered = options.last_region.filter(|_| !scroll && unisic_kit::settings::flag(cx, "rememberRegion"));
+    let on_release = unisic_kit::settings::flag(cx, "captureOnRelease");
     let screens: Vec<Screen> = monitors
         .into_iter()
         .map(|Monitor { name, geometry, mut image }| {
@@ -143,7 +148,12 @@ fn open_with(
                 p.0.swap(0, 2);
             }
             let size = image.dimensions();
-            let selection = Selection::new(size.0, size.1);
+            let mut selection = Selection::new(size.0, size.1);
+            // rememberRegion: a shot opens with the last region on its screen selected,
+            // stored in that screen's logical pixels.
+            if let Some((_, rect)) = remembered.as_ref().filter(|(screen, _)| *screen == name) {
+                selection.set_logical(*rect, geometry[2]);
+            }
             Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection, marks: Default::default() }
         })
         .collect();
@@ -161,7 +171,7 @@ fn open_with(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, confirm, scroll_ok: false }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, confirm, scroll_ok: false, on_release }
     });
     if !scroll {
         let supported = crate::scroll::supported(cx);
@@ -322,6 +332,14 @@ impl Session {
             }
             done(picked, cx);
         });
+    }
+
+    /// The end of a selection gesture; with captureOnRelease, a shot's new selection
+    /// is taken at once. The pickers for a recording or a scroll keep their button.
+    fn released(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.screens[index].selection.release() && !self.scroll && self.on_release {
+            self.confirm(cx);
+        }
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
@@ -485,7 +503,10 @@ impl Overlay {
                 return Some(selection.hit(p, reach));
             }
             // A release we never saw (outside every overlay) ends the drag here.
-            if held { selection.drag_to(p) } else { selection.release() }
+            match held {
+                true => selection.drag_to(p),
+                false => s.released(index, cx),
+            }
             cx.notify();
             None
         });
@@ -506,7 +527,7 @@ impl Overlay {
             if s.draw_release(p, drawing::mods(&e.modifiers)) {
                 cx.notify();
             } else if s.screens[index].selection.dragging() {
-                s.screens[index].selection.release();
+                s.released(index, cx);
                 cx.notify();
             }
         });
@@ -556,7 +577,8 @@ impl Render for Overlay {
             Hit::Outside => CursorStyle::Crosshair,
         };
         let chrome = session.chrome(self.index);
-        let bar = shown.map(|sel| self.toolbar(sel, window, cx));
+        // Capture on release takes the shot as the drag ends: the bar would only flash.
+        let bar = shown.filter(|_| scroll || !session.on_release).map(|sel| self.toolbar(sel, window, cx));
         let this = cx.entity();
         div()
             .id("region-overlay")

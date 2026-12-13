@@ -2,16 +2,17 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use crate::options;
 use gpui::{AppContext, ClipboardItem, Entity};
 use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
 };
-use unisic_after::{Options, clipboard, save};
+use unisic_after::{Options, clipboard, save, template};
 use unisic_capture::Image;
 use unisic_history::{Entry, label::Zoned};
+use unisic_kit::feedback::show_toast;
+use unisic_shell::Action;
 
 /// A finished capture, as the hooks and the card get it.
 #[derive(Clone)]
@@ -19,17 +20,17 @@ pub struct Capture {
     pub image: Arc<Image>,
     /// Where it was saved; None with "Save to disk" off or after a failed save.
     pub file: Option<PathBuf>,
-    /// Its history entry, when it was saved.
+    /// Its history entry; every capture has one, a saved one or not.
     pub entry: Option<Entry>,
+    /// Its file name from the template, which an upload of an unsaved capture takes.
+    pub name: String,
 }
 
-/// "Upload to the server", and the card's Upload button: the saved file goes up, or a
-/// scratch PNG of a capture that was not saved. `server` None is the active one.
+/// The card's Upload button: the capture's pixels in the upload format, to `server`
+/// alone or to the active one and its failure chain.
 pub fn upload(capture: &Capture, server: Option<String>, cx: &mut gpui::App) {
-    match capture.handover_file() {
-        Some((file, _)) => crate::upload::start(&file, server, cx),
-        None => unisic_kit::feedback::show_toast(cx, "Upload failed: the capture could not be written", true),
-    }
+    let only = server.is_some();
+    crate::upload::start(crate::upload::Send { server, only, ..capture.send() }, cx);
 }
 
 /// "Open the editor", and the card's Edit button: a fresh capture, Save writes a new file.
@@ -38,6 +39,25 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
 }
 
 impl Capture {
+    /// What an upload of this capture is found by: its file, else a stand-in no file has.
+    pub fn key(&self) -> PathBuf {
+        self.file.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image))))
+    }
+
+    /// The upload of this capture to the active server: its pixels, under its file's
+    /// name, the link on its entry.
+    pub fn send(&self) -> crate::upload::Send {
+        let name = self.file.as_deref().map_or_else(|| self.name.clone(), crate::files::file_name);
+        crate::upload::Send {
+            key: self.key(),
+            image: Some((self.image.clone(), name)),
+            entry: self.entry.as_ref().map(Entry::id),
+            server: None,
+            only: false,
+            trash: false,
+        }
+    }
+
     /// The capture as a file: its own when it was saved (true), else a scratch PNG,
     /// as CaptureNotification::dragUri writes.
     // shortcut: the scratch PNG is encoded on the calling thread, some 100 ms for a 4K
@@ -46,7 +66,7 @@ impl Capture {
         if let Some(file) = self.file.clone().filter(|f| f.exists()) {
             return Some((file, true));
         }
-        let file = std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)));
+        let file = self.key();
         if !file.exists() {
             self.image.save(&file).ok()?;
         }
@@ -73,11 +93,39 @@ pub const OCR_FILE: FileHook = None;
 /// HOOK: print this image (App.printFromHistory).
 pub const PRINT_FILE: FileHook = None;
 
-fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>), String> {
-    let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &Zoned::now())
-        .map_err(|e| format!("Could not save the capture: {e}"))?;
+/// The capture on disk, as saveImageAuto (into the save folder) or saveImageExact (the
+/// file the dialog picked) save it, then over the size limit converted, and its history
+/// entry, which an unsaved capture gets too. Err is the toast that says what failed.
+fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Entry, Vec<(String, bool)>) {
+    let mut said = Vec::new();
+    let saved = if !options.save {
+        None
+    } else if let Some(chosen) = chosen {
+        save::save_chosen(image, chosen, &options.format, options.quality)
+            .inspect_err(|e| said.push((format!("Could not save to {}: {e}", chosen.display()), true)))
+            .ok()
+    } else {
+        let mut dir = options.folder.clone().or_else(unisic_capture::default_folder).unwrap_or_default();
+        if options.date_subfolders {
+            dir.push(Zoned::now().strftime("%Y-%m").to_string());
+        }
+        save::save_named(image, &dir, stem, &options.format, options.quality)
+            .inspect_err(|e| said.push((format!("Could not save to {}. Check the save folder in Settings ({e})", dir.display()), true)))
+            .ok()
+    };
+    let mut file = saved.map(|saved| {
+        said.extend(saved.note.map(|note| (note, false)));
+        saved.path
+    });
+    if let (Some(path), Some((over_mb, format))) = (&file, &options.convert_large)
+        && let Some(done) = save::convert_if_large(path, image, format, *over_mb, options.quality)
+    {
+        let size = |bytes| format!("{:.1} {}", bytes as f64 / 1024f64.powi(if bytes < 1 << 20 { 1 } else { 2 }), if bytes < 1 << 20 { "KiB" } else { "MiB" });
+        said.push((format!("Over {over_mb} MB, so it was converted to {} ({} instead of {})", format.to_uppercase(), size(done.size), size(done.was)), false));
+        file = Some(done.path);
+    }
     // The thumbnail is made here too, while the picture is still in memory.
-    Ok((unisic_history::record(&saved.path, image), saved.note))
+    (unisic_history::record(file.as_deref().unwrap_or(Path::new("")), image), said)
 }
 
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
@@ -97,72 +145,89 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     }
 }
 
-/// Runs the steps that are switched on and returns what went wrong, if anything.
-/// The capture joins `history` as soon as it is saved.
-pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
-    let options = history.read_with(cx, |_, cx| options(cx));
+/// finishCapture: runs the steps that are switched on, each saying what went wrong in a
+/// toast. `task` is the capture action a hotkey started, whose task preset applies. The
+/// capture joins `history` whether it was saved or not.
+pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Action>, cx: &mut impl AppContext) {
+    let options = history.read_with(cx, |_, cx| crate::options_for(task, cx));
     let image = Arc::new(image);
-    // Both start now; neither waits for the other.
-    let save = options.save.then(|| {
-        let (image, options) = (image.clone(), options.clone());
-        cx.background_spawn(async move { save_step(&image, &options) })
-    });
+    // One name per capture: the save and the upload must agree.
+    let stem = template::expand(&options.template, options.counter, &Zoned::now());
+    let name = format!("{stem}.{}", template::extension_for(&options.format));
     let copy = options.copy.then(|| {
         let image = image.clone();
         cx.background_spawn(async move { copy_step(&image) })
     });
-    let mut problems = Vec::new();
-    let mut capture = Capture { image, file: None, entry: None };
-    match save {
-        Some(save) => match save.await {
-            Ok((entry, note)) => {
-                problems.extend(note);
-                capture.file = Some(entry.file.clone());
-                capture.entry = Some(entry);
+    // The dialog's Cancel skips the save without a word; the capture stays in the history.
+    let chosen = match options.save && options.ask_where {
+        true => {
+            let mut dir = options.folder.clone().or_else(unisic_capture::default_folder).unwrap_or_default();
+            if options.date_subfolders {
+                dir.push(Zoned::now().strftime("%Y-%m").to_string());
             }
-            Err(e) => problems.push(e),
-        },
-        None => {}
-    }
+            let _ = std::fs::create_dir_all(&dir);
+            let asked = history.update(cx, |_, cx| cx.prompt_for_new_path(&dir, Some(&name)));
+            Some(asked.await.ok().and_then(Result::ok).flatten())
+        }
+        false => None,
+    };
+    let saving = Options { save: options.save && chosen.as_ref().is_none_or(Option::is_some), ..options.clone() };
+    let (entry, said) = {
+        let image = image.clone();
+        cx.background_spawn(async move { save_step(&image, &saving, &stem, chosen.flatten().as_deref()) }).await
+    };
     let png = match copy {
-        Some(copy) => copy.await.unwrap_or_else(|e| {
-            problems.push(e);
-            None
-        }),
-        None => None,
+        Some(copy) => copy.await.map_err(|e| (e, true)),
+        None => Ok(None),
     };
     history.update(cx, |list, cx| {
-        if let Some(entry) = &capture.entry {
-            list.insert(0, entry.clone());
-            list.truncate(unisic_history::LIMIT);
-            cx.notify();
-            // %i% counts the captures saved under it.
-            if options.template.contains("%i%") {
-                unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
-            }
+        let file = Some(entry.file.clone()).filter(|f| !f.as_os_str().is_empty());
+        let capture = Capture { image, file, entry: Some(entry.clone()), name };
+        for (text, important) in said.into_iter().chain(png.as_ref().err().cloned()) {
+            show_toast(cx, text, important);
         }
-        copy_fallback(png, cx);
+        if let Some(path) = capture.file.as_ref().filter(|_| options.open_after_save) {
+            cx.open_with_system(path);
+        }
+        list.insert(0, entry);
+        list.truncate(unisic_history::LIMIT);
+        cx.notify();
+        // %i% counts the captures, saved or not.
+        if options.template.contains("%i%") {
+            unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
+        }
+        if let Ok(png) = png {
+            copy_fallback(png, cx);
+        }
+        if options.popup {
+            crate::card::show(capture.clone(), cx.entity(), &options, cx);
+        }
         if options.upload {
-            upload(&capture, None, cx);
+            let trash = capture.file.is_some();
+            crate::upload::start(crate::upload::Send { server: options.server.clone(), trash, ..capture.send() }, cx);
+        } else if let Some(path) = &capture.file {
+            show_toast(cx, format!("Saved {}", path.display()), false);
         }
         if options.open_editor {
             open_in_editor(&capture, cx);
         }
-        if options.popup {
-            crate::card::show(capture, cx.entity(), &options, cx);
-        }
     });
-    (!problems.is_empty()).then(|| problems.join("; "))
 }
 
 /// `--output` on the command line: exactly that file (see save_exact), or the bytes on
 /// stdout for `-`. Nothing else: setNextCaptureOutput keeps a CLI shot out of the history.
-pub fn save_cli(image: &Image, output: &Path, format: &str) -> Result<(), String> {
+pub fn save_cli(image: &Image, output: &Path, format: &str, cx: &mut gpui::App) -> Result<(), String> {
+    let quality = crate::options(cx).quality;
     if output != Path::new("-") {
-        return save::save_exact(image, output, format).map(|_| ()).map_err(|e| e.to_string());
+        let path = save::save_exact(image, output, format, quality).map_err(|e| e.to_string())?;
+        // Not cx.open_with_system: its thread would not outlive the quit that follows.
+        if unisic_kit::settings::flag(cx, "openAfterSave") {
+            let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&path).spawn();
+        }
+        return Ok(());
     }
     let want = unisic_after::template::extension_for(format);
-    let encoded = save::encode(image, want, Options::default().quality).map_err(|e| e.to_string())?;
+    let encoded = save::encode(image, want, quality).map_err(|e| e.to_string())?;
     if encoded.ext != want {
         return Err(format!("Could not encode the capture as {want}: {}", encoded.note.unwrap_or_default()));
     }

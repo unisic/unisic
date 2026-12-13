@@ -79,6 +79,15 @@ impl Selection {
         self.rect = Rect { left: l.clamp(0, w), top: t.clamp(0, h), right: r.clamp(0, w), bottom: b.clamp(0, h) };
     }
 
+    /// rememberRegion's preselection: `[x, y, w, h]` in the logical pixels of a screen
+    /// `logical_width` wide, scaled into the frozen image, which can be larger.
+    pub fn set_logical(&mut self, [x, y, w, h]: [i32; 4], logical_width: i32) {
+        if w > 2 && h > 2 && logical_width > 0 {
+            let s = self.size.0 as f64 / logical_width as f64;
+            self.set((x as f64 * s, y as f64 * s), ((x + w) as f64 * s, (y + h) as f64 * s));
+        }
+    }
+
     pub fn hit(&self, p: (f64, f64), tolerance: f64) -> Hit {
         if !self.exists() {
             return Hit::Outside;
@@ -145,13 +154,15 @@ impl Selection {
     }
 
     /// A click that made no selection on an overlay with none before selects it all.
-    pub fn release(&mut self) {
+    /// True when this gesture made the selection there is now, which capture on
+    /// release confirms; a move or a resize did not.
+    pub fn release(&mut self) -> bool {
         if let Some((Drag::New { had: false }, _)) = self.drag
             && !self.exists()
         {
             self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
         }
-        self.drag = None;
+        matches!(self.drag.take(), Some((Drag::New { .. }, _))) && self.exists()
     }
 
     /// nudgeSelection: the move stops at the image edge instead of shrinking the rectangle.
@@ -266,6 +277,36 @@ mod tests {
         s.drag_to((31., 41.));
         s.release();
         assert_eq!(s.rect, rect(30, 40, 40, 50));
+    }
+
+    #[test]
+    fn only_a_gesture_that_made_the_selection_is_taken_on_release() {
+        let release = |s: &mut Selection, from, to| {
+            s.press(from, TOL, false);
+            s.drag_to(to);
+            s.release()
+        };
+        let mut s = Selection::new(200, 100);
+        // A click on an empty overlay takes the whole screen.
+        assert!(release(&mut s, (50., 50.), (50., 50.)));
+        assert_eq!(s.rect, rect(0, 0, 200, 100));
+        s.set((10., 10.), (60., 40.));
+        assert!(!release(&mut s, (30., 20.), (40., 30.)), "a move");
+        assert!(!release(&mut s, (60., 40.), (90., 60.)), "a resize");
+        assert!(release(&mut s, (100., 50.), (150., 90.)), "a new one over the old");
+        // A click with a selection up drops it and takes nothing.
+        assert!(!release(&mut s, (5., 95.), (5., 95.)));
+        assert!(!s.exists());
+    }
+
+    #[test]
+    fn a_remembered_region_is_scaled_into_the_image() {
+        let mut s = Selection::new(3840, 2160);
+        s.set_logical([100, 50, 400, 300], 1920);
+        assert_eq!(s.rect, rect(200, 100, 1000, 700));
+        let mut thin = Selection::new(200, 100);
+        thin.set_logical([10, 10, 2, 50], 200);
+        assert!(!thin.exists());
     }
 
     #[test]

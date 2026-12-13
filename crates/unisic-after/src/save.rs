@@ -127,7 +127,7 @@ pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quali
 /// `--output`: exactly this file, replaced, in the format its suffix names; a path
 /// without an image suffix gets `format`'s. Fails rather than write another format or
 /// name, so a script never reads the previous run's file.
-pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<PathBuf> {
+pub fn save_exact(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<PathBuf> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut path = path.to_path_buf();
     let want = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) {
@@ -138,7 +138,7 @@ pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<Pa
         want
     };
     let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
-    let encoded = encode(image, want, Options::default().quality)?;
+    let encoded = encode(image, want, quality)?;
     if encoded.ext != want {
         let why = encoded.note.unwrap_or_default();
         return Err(io::Error::other(format!("{}: not written as {want} ({why})", path.display())));
@@ -146,6 +146,101 @@ pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<Pa
     let file = fs::File::create(&path).map_err(wrap)?;
     write_or_remove(file, &path, &encoded.bytes).map_err(wrap)?;
     Ok(path)
+}
+
+/// saveImageExact for a file the save dialog picked, which already asked before
+/// replacing it: its suffix names the format (else `format` does). A name the encoder
+/// changed (no suffix, or a PNG for a JPEG's alpha) was never shown, so it never
+/// replaces a file.
+pub fn save_chosen(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<Saved> {
+    let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let asked = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) { suffix.as_str() } else { format };
+    let Encoded { bytes, ext, note } = encode(image, asked, quality)?;
+    let mut target = path.to_path_buf();
+    if suffix.is_empty() {
+        target.as_mut_os_string().push(format!(".{ext}"));
+    } else if !template::same_format(&suffix, ext) {
+        target.set_extension(ext);
+    }
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let mut n = 0;
+    while target != path && target.exists() {
+        n += 1;
+        target.set_file_name(format!("{stem}-{n}.{ext}"));
+    }
+    let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", target.display()));
+    fs::create_dir_all(target.parent().unwrap_or(Path::new("."))).map_err(wrap)?;
+    // Written aside and renamed over, as QSaveFile: a failed write keeps the old file.
+    let mut aside = target.clone().into_os_string();
+    aside.push(format!(".{}.tmp", std::process::id()));
+    let aside = PathBuf::from(aside);
+    write_or_remove(fs::File::create(&aside).map_err(wrap)?, &aside, &bytes).and_then(|()| fs::rename(&aside, &target)).map_err(wrap)?;
+    Ok(Saved { path: target, note })
+}
+
+/// What autoConvertIfLarge did: the capture is now `path`, `size` bytes where it had `was`.
+pub struct Converted {
+    pub path: PathBuf,
+    pub size: u64,
+    pub was: u64,
+}
+
+/// autoConvertIfLarge: a saved file over `over_mb` MB (of 1024 KB) is written again in
+/// `format` beside it, and the first removed, when that comes out smaller. None keeps
+/// the file: small enough, already that format, or nothing smaller came out.
+pub fn convert_if_large(path: &Path, image: &RgbaImage, format: &str, over_mb: u32, quality: u8) -> Option<Converted> {
+    let target = template::extension_for(format);
+    if template::same_format(path.extension().and_then(|s| s.to_str()).unwrap_or(""), target) {
+        return None;
+    }
+    let was = fs::metadata(path).ok()?.len();
+    if was <= u64::from(over_mb.max(1)) * 1024 * 1024 {
+        return None;
+    }
+    let encoded = encode(image, target, quality).ok()?;
+    if encoded.ext != target || encoded.bytes.len() as u64 >= was {
+        return None;
+    }
+    let stem = path.file_stem()?.to_string_lossy().into_owned();
+    let (mut out, mut n) = (path.with_extension(target), 0);
+    loop {
+        match fs::OpenOptions::new().write(true).create_new(true).open(&out) {
+            Ok(file) => break write_or_remove(file, &out, &encoded.bytes).ok()?,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
+            Err(_) => return None,
+        }
+        out.set_file_name(format!("{stem}-{n}.{target}"));
+    }
+    // Only now: removing it first could leave neither file.
+    let _ = fs::remove_file(path);
+    Some(Converted { path: out, size: encoded.bytes.len() as u64, was })
+}
+
+/// uploadFile's re-encode for an upload format: a still image file not already in
+/// `format`, encoded in it. None sends the file as it is: already that format, more
+/// frames than one (an animated WebP or PNG), or no image (a recording).
+// shortcut: no GIF decoder here, so a GIF goes as it is; the original re-encodes a
+// one-frame GIF. Enable the image crate's gif feature when that is asked for.
+pub fn reencode_still(path: &Path, format: &str, quality: u8) -> Option<io::Result<Encoded>> {
+    use image::{ImageFormat, ImageReader};
+    if template::same_format(path.extension().and_then(|s| s.to_str()).unwrap_or(""), template::extension_for(format)) {
+        return None;
+    }
+    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let file = || fs::File::open(path).map(io::BufReader::new).ok();
+    let animated = match reader.format()? {
+        ImageFormat::WebP => codecs::webp::WebPDecoder::new(file()?).ok()?.has_animation(),
+        ImageFormat::Png => codecs::png::PngDecoder::new(file()?).ok()?.is_apng().ok()?,
+        ImageFormat::Jpeg => false,
+        _ => return None,
+    };
+    let image = reader.decode().ok().filter(|_| !animated)?.to_rgba8();
+    Some(encode(&image, format, quality))
+}
+
+/// The mime type of the bytes `encode` gave with `ext`.
+pub fn mime(ext: &str) -> String {
+    format!("image/{}", if ext == "jpg" { "jpeg" } else { ext })
 }
 
 // A short write on a full disk must not leave a cut-off file that looks saved.
@@ -195,6 +290,20 @@ mod tests {
         }
     }
 
+    // stripMetadata holds by construction: nothing but pixels goes in, so no text,
+    // DPI or EXIF comes out.
+    #[test]
+    fn a_saved_file_carries_no_metadata() {
+        let png = encode(&opaque(), "png", 90).unwrap().bytes;
+        for chunk in [b"tEXt", b"iTXt", b"zTXt", b"pHYs", b"eXIf", b"tIME"] {
+            assert!(!png.windows(4).any(|w| w == chunk), "{}", String::from_utf8_lossy(chunk));
+        }
+        let jpg = encode(&opaque(), "jpg", 90).unwrap().bytes;
+        assert!(!jpg.windows(4).any(|w| w == b"Exif"));
+        let webp = encode(&opaque(), "webp", 90).unwrap().bytes;
+        assert!(!webp.windows(4).any(|w| w == b"EXIF" || w == b"XMP "));
+    }
+
     #[test]
     fn what_a_format_cannot_hold_becomes_png() {
         let mut clear = opaque();
@@ -237,16 +346,16 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let format_of = |p: &Path| image::ImageReader::open(p).unwrap().with_guessed_format().unwrap().format().unwrap();
         // The suffix wins over --format; without one --format names it.
-        let a = save_exact(&opaque(), &dir.join("a.webp"), "jpg").unwrap();
-        let b = save_exact(&opaque(), &dir.join("b"), "jpg").unwrap();
-        let c = save_exact(&opaque(), &dir.join("c.txt"), "png").unwrap();
+        let a = save_exact(&opaque(), &dir.join("a.webp"), "jpg", 90).unwrap();
+        let b = save_exact(&opaque(), &dir.join("b"), "jpg", 90).unwrap();
+        let c = save_exact(&opaque(), &dir.join("c.txt"), "png", 90).unwrap();
         fs::write(dir.join("d.png"), b"old").unwrap();
-        let d = save_exact(&opaque(), &dir.join("d.png"), "png").unwrap();
+        let d = save_exact(&opaque(), &dir.join("d.png"), "png", 90).unwrap();
         let mut clear = opaque();
         clear.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
-        let refused = save_exact(&clear, &dir.join("e.jpg"), "png");
+        let refused = save_exact(&clear, &dir.join("e.jpg"), "png", 90);
         // A .gif path is a still GIF, or nothing without ffmpeg; never a PNG beside it.
-        let gif = save_exact(&opaque(), &dir.join("f.gif"), "png");
+        let gif = save_exact(&opaque(), &dir.join("f.gif"), "png", 90);
         assert_eq!(gif.is_ok(), ffmpeg_available());
         assert!(!dir.join("f.gif.png").exists());
         if gif.is_ok() {
@@ -258,5 +367,74 @@ mod tests {
         use image::ImageFormat::*;
         assert_eq!(got, (WebP, Jpeg, Png, Png, false, false));
         assert!(refused.is_err());
+    }
+
+    #[test]
+    fn a_chosen_file_is_replaced_and_a_changed_name_never_replaces_one() {
+        let dir = temp("chosen");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.png"), b"old").unwrap();
+        fs::write(dir.join("b.png"), b"other").unwrap();
+        let mut clear = opaque();
+        clear.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
+        let a = save_chosen(&opaque(), &dir.join("a.png"), "jpg", 90).unwrap();
+        let b = save_chosen(&opaque(), &dir.join("b"), "png", 90).unwrap();
+        let c = save_chosen(&clear, &dir.join("c.jpg"), "png", 90).unwrap();
+        let d = save_chosen(&opaque(), &dir.join("d.txt"), "webp", 90).unwrap();
+        let a_png = image::ImageReader::open(&a.path).unwrap().with_guessed_format().unwrap().format();
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().into_string().unwrap()).filter(|n| n.contains("tmp")).collect();
+        let other = fs::read(dir.join("b.png")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((a.path, a_png), (dir.join("a.png"), Some(image::ImageFormat::Png)));
+        assert_eq!((b.path, other), (dir.join("b-1.png"), b"other".to_vec()));
+        assert_eq!((c.path, c.note.is_some()), (dir.join("c.png"), true));
+        assert_eq!(d.path, dir.join("d.webp"));
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn only_a_still_in_another_format_is_reencoded_for_upload() {
+        let dir = temp("reencode");
+        fs::create_dir_all(&dir).unwrap();
+        let png = save_named(&opaque(), &dir, "a", "png", 90).unwrap().path;
+        // A JPEG named .png: what is in it decides, not the name.
+        let named = dir.join("b.png");
+        fs::write(&named, encode(&opaque(), "jpg", 90).unwrap().bytes).unwrap();
+        fs::write(dir.join("c.mp4"), b"not an image").unwrap();
+        let as_jpg = reencode_still(&png, "jpeg", 90).unwrap().unwrap();
+        let same = reencode_still(&png, "PNG", 90).is_none();
+        let from_jpg = reencode_still(&named, "webp", 90).unwrap().unwrap();
+        let video = reencode_still(&dir.join("c.mp4"), "jpg", 90).is_none();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((as_jpg.ext, &as_jpg.bytes[..2]), ("jpg", &[0xFF, 0xD8][..]));
+        assert_eq!((same, from_jpg.ext, video), (true, "webp", true));
+        assert_eq!(mime("jpg"), "image/jpeg");
+    }
+
+    #[test]
+    fn a_large_file_is_converted_only_when_that_makes_it_smaller() {
+        let dir = temp("convert");
+        fs::create_dir_all(&dir).unwrap();
+        // Noise: some 3 MB as PNG, far less as JPEG.
+        let mut seed = 7u32;
+        let noise = RgbaImage::from_fn(1024, 768, |_, _| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            Rgba([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8, 255])
+        });
+        let big = save_named(&noise, &dir, "big", "png", 90).unwrap().path;
+        fs::write(dir.join("big.jpg"), b"taken").unwrap();
+        let was = fs::metadata(&big).unwrap().len();
+        assert!(convert_if_large(&big, &noise, "jpg", 50, 90).is_none(), "under the limit");
+        assert!(convert_if_large(&big, &noise, "png", 1, 90).is_none(), "already that format");
+        let done = convert_if_large(&big, &noise, "jpg", 1, 90).unwrap();
+        // 1.5 MB on disk, and the PNG of the picture would be twice that.
+        let small = dir.join("small.jpg");
+        fs::write(&small, vec![0; 1536 * 1024]).unwrap();
+        let bigger = convert_if_large(&small, &noise, "png", 1, 90).is_none() && small.exists() && !dir.join("small.png").exists();
+        let gone = big.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((done.path, done.was, gone), (dir.join("big-1.jpg"), was, false));
+        assert!(done.size < was && was > 1024 * 1024);
+        assert!(bigger);
     }
 }

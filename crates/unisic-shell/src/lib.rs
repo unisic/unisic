@@ -290,6 +290,8 @@ pub struct Shell {
     pub picked_monitor: Option<String>,
     /// A `--delay` for the next capture only (setNextCaptureDelayMs); the capture takes it.
     pub next_delay_ms: Option<u32>,
+    /// The capture a hotkey started, whose task preset the next capture takes.
+    pub next_task: Option<Action>,
     /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
     /// not removed them since.
     shortcuts_installed: bool,
@@ -370,6 +372,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         dialog_focus: cx.focus_handle(),
         picked_monitor: None,
         next_delay_ms: None,
+        next_task: None,
         shortcuts_installed,
         manual_open: false,
         toast: None,
@@ -419,6 +422,7 @@ pub fn dispatch(action: Action, cx: &mut App) {
 pub fn launch(run: instance::Run, cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     shell.next_delay_ms = run.delay_ms;
+    shell.next_task = run.hotkey.then_some(run.action);
     if run.screen.is_some() {
         shell.picked_monitor = run.screen;
     }

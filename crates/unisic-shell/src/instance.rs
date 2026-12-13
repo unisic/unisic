@@ -34,6 +34,11 @@ impl Run {
     pub fn new(action: Action) -> Run {
         Run { action, hotkey: false, screen: None, delay_ms: None }
     }
+
+    /// A press of a global shortcut, which goes through dispatchHotkey as `--hotkey` does.
+    pub fn hotkey(action: Action) -> Run {
+        Run { hotkey: true, ..Run::new(action) }
+    }
 }
 
 /// The longest `--delay`, as setNextCaptureDelayMs bounds it.

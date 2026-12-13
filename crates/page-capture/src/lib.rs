@@ -59,6 +59,10 @@ pub fn options(cx: &App) -> unisic_after::Options {
         popup_hidden_actions: text("hiddenNotifActions"),
         popup_action_order: text("notificationActionOrder"),
         last_region: None,
+        server: None,
+        ask_where: flag("askWhereToSave"),
+        open_after_save: flag("openAfterSave"),
+        convert_large: flag("autoConvertLarge").then(|| (int("autoConvertOverMb"), text("autoConvertFormat"))),
     };
     // "<screen>|x,y,w,h"; one that does not parse is no region.
     let _ = o.set("last_region", &text("lastCaptureRegion"));
@@ -68,6 +72,57 @@ pub fn options(cx: &App) -> unisic_after::Options {
         eprintln!("UNISIC_GPUI_OPTIONS: {e}");
     }
     o
+}
+
+/// `options` for a capture a hotkey started (`task`), which follows that hotkey's task
+/// preset and upload server, as dispatchHotkey sets them.
+pub fn options_for(task: Option<Action>, cx: &App) -> unisic_after::Options {
+    let mut options = options(cx);
+    let key = match task {
+        Some(Action::CaptureFullscreen) => "fullScreenTask",
+        Some(Action::CaptureRegion) => "regionTask",
+        Some(Action::CaptureWindow) => "windowTask",
+        _ => return options,
+    };
+    options.apply_task(&settings::text(cx, key), &settings::text(cx, &format!("{key}Destination")));
+    options
+}
+
+/// NotificationInhibitor's depth and guard: the desktop's popups are held from a
+/// capture's trigger until it ends, with doNotDisturbWhileCapturing on.
+#[derive(Default)]
+struct Quiet(usize, Option<gpui::Task<Option<unisic_capture::Quiet>>>);
+
+impl Global for Quiet {}
+
+/// AppContext::beginCaptureIsolation's do-not-disturb half; the recorder calls it too.
+/// Each call wants one `quiet_end`.
+pub fn quiet_begin(cx: &mut App) {
+    if !settings::flag(cx, "doNotDisturbWhileCapturing") {
+        return;
+    }
+    let first = cx.try_global::<Quiet>().is_none_or(|q| q.1.is_none());
+    let held = first.then(|| cx.background_spawn(async { unisic_capture::quiet_notifications() }));
+    let quiet = cx.default_global::<Quiet>();
+    quiet.0 += 1;
+    if held.is_some() {
+        quiet.1 = held;
+    }
+}
+
+/// endCaptureIsolation's half: the last one lets the popups through again.
+pub fn quiet_end(cx: &mut App) {
+    if !cx.has_global::<Quiet>() || cx.global::<Quiet>().0 == 0 {
+        return;
+    }
+    let quiet = cx.global_mut::<Quiet>();
+    quiet.0 -= 1;
+    if quiet.0 == 0
+        && let Some(held) = quiet.1.take()
+    {
+        // UnInhibit waits for its answer: off this thread.
+        cx.background_spawn(async move { drop(held.await) }).detach();
+    }
 }
 
 /// Whether a recording and the instant replay run, as the recorder last said.
@@ -226,11 +281,12 @@ impl CapturePage {
     /// stays down and lets clicks through until the capture ends, as the original's
     /// scroll isolation keeps it.
     fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let delay = delay_now(cx);
+        let (delay, _) = delay_now(cx);
         if self.busy {
             return;
         }
         self.busy = true;
+        quiet_begin(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -259,7 +315,7 @@ impl CapturePage {
                             window.refresh();
                         });
                     }
-                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                    cx.spawn(async move |cx| keep(this, history, None, picked, cx).await).detach()
                 };
                 match frozen {
                     Ok(monitors) => scroll::open(monitors, Some(owner.window_id()), cx, done),
@@ -272,11 +328,11 @@ impl CapturePage {
 
     /// A region is every monitor frozen, then picked from on the overlays.
     fn shoot(&mut self, shot: Shot, window: &mut Window, cx: &mut Context<Self>) {
-        let delay = delay_now(cx);
+        let (delay, task) = delay_now(cx);
         if self.busy {
             return;
         }
-        let options = options(cx);
+        let options = options_for(task, cx);
         let last = match (&shot, &options.last_region) {
             (Shot::Last, None) => {
                 self.error = Some("No region to re-capture yet - take a region screenshot first".into());
@@ -286,6 +342,7 @@ impl CapturePage {
             _ => None,
         };
         self.busy = true;
+        quiet_begin(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
         let owner = window.window_handle().window_id();
@@ -328,11 +385,11 @@ impl CapturePage {
                         unhide(cx);
                     }
                     match frozen {
-                        Err(e) => keep(this, history, Err(e.to_string()), cx).await,
+                        Err(e) => keep(this, history, task, Err(e.to_string()), cx).await,
                         Ok(monitors) => {
                             let _ = cx.update(|_, cx| {
                                 region::open(monitors, Some(owner), cx, move |picked, cx| {
-                                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                                    cx.spawn(async move |cx| keep(this, history, task, picked, cx).await).detach()
                                 })
                             });
                         }
@@ -344,7 +401,7 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, history, shot.map(Some), cx).await;
+            keep(this, history, task, shot.map(Some), cx).await;
         })
         .detach();
     }
@@ -379,11 +436,18 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
     })
 }
 
-/// The wait before the capture starting now: a `--delay` given for it, else
-/// captureDelayMs. A refused capture takes it too, so it never carries over.
-fn delay_now(cx: &mut App) -> u32 {
-    let once = if cx.has_global::<unisic_shell::Shell>() { cx.global_mut::<unisic_shell::Shell>().next_delay_ms.take() } else { None };
-    once.unwrap_or_else(|| options(cx).delay_ms)
+/// The wait before the capture starting now (a `--delay` given for it, else
+/// captureDelayMs) and the hotkey that started it, if one did. A refused capture takes
+/// them too, so they never carry over.
+fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
+    let (once, task) = match cx.has_global::<unisic_shell::Shell>() {
+        true => {
+            let shell = cx.global_mut::<unisic_shell::Shell>();
+            (shell.next_delay_ms.take(), shell.next_task.take())
+        }
+        false => (None, None),
+    };
+    (once.unwrap_or_else(|| options(cx).delay_ms), task)
 }
 
 /// AppContext::withDelay: under a second waits quietly; from a second up the toast counts
@@ -404,11 +468,12 @@ async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
 pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
     let page = WeakEntity::new_invalid();
     let shot = shot_of(action, cx);
-    let delay = delay_now(cx);
+    let (delay, task) = delay_now(cx);
+    quiet_begin(cx);
     card::dismiss(cx);
     alone(action, shot, delay, cx, move |picked, cx| {
         let picked = picked.inspect_err(|e| unisic_kit::feedback::show_toast(cx, e.clone(), true));
-        cx.spawn(async move |cx| keep(page, history, picked, cx).await).detach()
+        cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach()
     });
 }
 
@@ -420,7 +485,11 @@ pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnc
         None => shot_of(run.action, cx),
     };
     let delay = run.delay_ms.unwrap_or_else(|| options(cx).delay_ms);
-    alone(run.action, shot, delay, cx, done)
+    quiet_begin(cx);
+    alone(run.action, shot, delay, cx, |picked, cx| {
+        quiet_end(cx);
+        done(picked, cx)
+    })
 }
 
 /// The wait, then the shot, or the overlay it is picked on (a region, or a scrolling
@@ -455,18 +524,23 @@ fn alone(action: Action, shot: Option<Shot>, delay: u32, cx: &mut App, done: imp
 async fn keep(
     this: WeakEntity<CapturePage>,
     history: Entity<Vec<Entry>>,
+    task: Option<Action>,
     shot: Result<Option<Image>, String>,
     cx: &mut impl AppContext,
 ) {
-    let problem = match shot {
-        Ok(Some(image)) => Some(after::finish(image, &history, cx).await),
+    history.update(cx, |_, cx| quiet_end(cx));
+    let error = match shot {
+        Ok(Some(image)) => {
+            after::finish(image, &history, task, cx).await;
+            Some(None)
+        }
         Ok(None) => None,
         Err(e) => Some(Some(e)),
     };
     let _ = this.update(cx, |this, cx| {
         this.busy = false;
-        if let Some(problem) = problem {
-            this.error = problem.map(Into::into);
+        if let Some(error) = error {
+            this.error = error.map(Into::into);
         }
         cx.notify();
     });

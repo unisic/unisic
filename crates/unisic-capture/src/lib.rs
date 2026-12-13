@@ -19,7 +19,7 @@ use std::{
 };
 
 pub use image;
-pub use platform::ensure_desktop_file;
+pub use platform::{Quiet, ensure_desktop_file, quiet_notifications};
 
 /// Straight-alpha RGBA, rows tightly packed.
 pub type Image = image::RgbaImage;

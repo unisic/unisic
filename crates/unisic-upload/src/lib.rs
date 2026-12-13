@@ -572,7 +572,13 @@ pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Lin
 /// `upload_file_with` for anything that can be sent: bytes in memory too (a copied
 /// image, a copied text).
 pub fn upload_payload_with(uploads: &Uploads, payload: &Payload, job: &Job) -> Result<Links, String> {
-    let done = upload_to(&uploads.destinations, &uploads.chain_for(""), payload, job)?;
+    upload_payload_to(uploads, "", payload, job)
+}
+
+/// `upload_payload_with` that tries `primary` first (a hotkey task's server; "" is the
+/// active one), then the failure chain.
+pub fn upload_payload_to(uploads: &Uploads, primary: &str, payload: &Payload, job: &Job) -> Result<Links, String> {
+    let done = upload_to(&uploads.destinations, &uploads.chain_for(primary), payload, job)?;
     let mut links = Links {
         url: done.url,
         delete_url: done.delete_url,
@@ -582,10 +588,10 @@ pub fn upload_payload_with(uploads: &Uploads, payload: &Payload, job: &Job) -> R
     };
     if let Some(first) = done.failed.first() {
         // Why the server the user picked failed: the link lives on another host.
-        let names = uploads.chain_for("");
+        let names = uploads.chain_for(primary);
         let names = names[..done.failed.len().min(names.len())].join(", ");
         links.note = format!("{names} failed, uploaded to {}. {first}", links.server);
-        links.fell_back_from = uploads.chain_for("").first().cloned().unwrap_or_default();
+        links.fell_back_from = uploads.chain_for(primary).first().cloned().unwrap_or_default();
         // Each failure reads "server: what it said".
         links.fell_back_why = first.strip_prefix(&format!("{}: ", links.fell_back_from)).unwrap_or(first).into();
     }

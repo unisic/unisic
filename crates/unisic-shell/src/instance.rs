@@ -6,7 +6,7 @@
 use crate::{APP_ID, Action, Event};
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
 /// A capture or region pick in flight in this instance. A `--output` launch captures in
@@ -149,16 +149,18 @@ pub enum Start {
     Forwarded(i32),
 }
 
-/// `app.unisic.UnisicGpui.<uid>`. UNISIC_GPUI_INSTANCE=<name> appends a suffix, so a
-/// test run neither reaches nor blocks the instance the user has open.
+/// `app.unisic.UnisicGpui.<uid>`, `app.unisic.UnisicGpuiDev.<uid>` for a debug build so it
+/// runs beside the release one, as the original's dev build. UNISIC_GPUI_INSTANCE=<name>
+/// appends a suffix, so a test run neither reaches nor blocks the instance the user has open.
 fn name() -> String {
     #[cfg(unix)]
     let uid = unsafe { libc::getuid() }.to_string();
     #[cfg(not(unix))]
     let uid = std::env::var("USERNAME").unwrap_or_default();
+    let app = if cfg!(debug_assertions) { format!("{APP_ID}Dev") } else { APP_ID.to_string() };
     match std::env::var("UNISIC_GPUI_INSTANCE") {
-        Ok(suffix) if !suffix.is_empty() => format!("{APP_ID}.{uid}.{suffix}"),
-        _ => format!("{APP_ID}.{uid}"),
+        Ok(suffix) if !suffix.is_empty() => format!("{app}.{uid}.{suffix}"),
+        _ => format!("{app}.{uid}"),
     }
 }
 
@@ -264,6 +266,7 @@ pub fn quit_on_signals() {
             let mut signal = 0;
             loop {
                 if libc::sigwait(&set, &mut signal) == 0 {
+                    SIGNAL.store(signal, Ordering::Relaxed);
                     crate::send(Event::Action(Action::Quit));
                 }
             }
@@ -273,6 +276,27 @@ pub fn quit_on_signals() {
 
 #[cfg(not(unix))]
 pub fn quit_on_signals() {}
+
+// The last of those signals that arrived, 0 for none.
+static SIGNAL: AtomicI32 = AtomicI32::new(0);
+
+/// Why the app quits, for the log's clean exit line: the signal, as the original's, or
+/// "quit" when something in the app asked.
+pub fn quit_reason() -> String {
+    #[cfg(unix)]
+    let name = |n| match n {
+        libc::SIGTERM => "SIGTERM",
+        libc::SIGINT => "SIGINT",
+        libc::SIGHUP => "SIGHUP",
+        _ => "other",
+    };
+    #[cfg(not(unix))]
+    let name = |_| "other";
+    match SIGNAL.load(Ordering::Relaxed) {
+        0 => "quit".into(),
+        n => format!("signal {n} ({})", name(n)),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -292,6 +316,21 @@ mod tests {
         }
         assert_eq!(Command::from_wire("run bogus"), None);
         assert_eq!(Command::from_wire(""), None);
+    }
+
+    #[test]
+    fn the_quit_reason_names_the_signal() {
+        assert_eq!(quit_reason(), "quit");
+        SIGNAL.store(15, Ordering::Relaxed);
+        assert_eq!(quit_reason(), if cfg!(unix) { "signal 15 (SIGTERM)" } else { "signal 15 (other)" });
+        SIGNAL.store(0, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_debug_build_has_a_socket_of_its_own() {
+        let path = socket_path();
+        let file = path.file_name().unwrap().to_str().unwrap();
+        assert!(file.starts_with(if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev." } else { "app.unisic.UnisicGpui." }), "{file}");
     }
 
     #[test]

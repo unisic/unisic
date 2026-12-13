@@ -261,7 +261,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | One instance per user, socket named after the UID only | src/main.cpp:197-220, src/main.cpp:894 | crates/unisic-shell/src/instance.rs:89-104 | done | none |
-| Dev build has its own socket, runs beside the stable one | src/main.cpp:215-216 | crates/unisic-shell/src/instance.rs:96-99 (UNISIC_GPUI_INSTANCE suffix), crates/unisic-shell/src/lib.rs:244-251 (dev variables skip the socket) | partial (a debug build shares the release socket unless one of those variables is set) | none |
+| Dev build has its own socket, runs beside the stable one | src/main.cpp:215-216 | crates/unisic-shell/src/instance.rs:151-166 (`app.unisic.UnisicGpuiDev.<uid>` for a debug build), crates/unisic-shell/src/lib.rs:244-251 (dev variables skip the socket) | done | `a_debug_build_has_a_socket_of_its_own` (crates/unisic-shell/src/instance.rs:330) |
 | Start lock serializes near-simultaneous launches | src/main.cpp:475-485 | crates/unisic-shell/src/instance.rs:128-139 | done | none |
 | Stale socket from a crash removed | src/main.cpp:507-510 | crates/unisic-shell/src/instance.rs:152-153 | done | none |
 | A peer that took the name meanwhile gets the command, no duplicate start | src/main.cpp:487-505, src/main.cpp:512-520 | crates/unisic-shell/src/instance.rs:154-161 | done | none |
@@ -285,7 +285,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | SIGINT, SIGTERM, SIGHUP quit through the app (settings flushed, socket removed) | src/main.cpp:157-194, src/main.cpp:914 | crates/unisic-shell/src/instance.rs:190-213, src/main.rs:614 | done | none |
-| The log's quit reason names the signal | src/main.cpp:177-186 | crates/unisic-shell/src/lib.rs:347 (always "quit") | partial (the log does not say which signal) | none |
+| The log's quit reason names the signal | src/main.cpp:177-186 | crates/unisic-shell/src/instance.rs:280-302 (`SIGNAL` kept by the signal thread, `quit_reason`), crates/unisic-shell/src/lib.rs:353 ("signal 15 (SIGTERM)" or "quit") | done | `the_quit_reason_names_the_signal` (crates/unisic-shell/src/instance.rs:322) |
 | Windows Ctrl+C, Ctrl+Break and console close quit cleanly | src/main.cpp:131-155 | crates/unisic-shell/src/instance.rs:215-216 (no-op) | missing | none |
 | A launch hands its flags to a staged newer build | src/main.cpp:779, src/update/StagedUpdate.cpp:30-74 | missing | missing | none |
 | Internal helper modes `--record-border-helper`, `--notification-helper`, `--osd-helper` | src/main.cpp:701-715 | none | not applicable (helper processes the app spawns itself; their features belong to other parts) | none |

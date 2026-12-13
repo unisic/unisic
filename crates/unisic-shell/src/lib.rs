@@ -350,7 +350,7 @@ fn show_tray_icon(cx: &App) {
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
     // Only here, in the window process: a batch mode's stderr is its output.
     unisic_log::install();
-    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit("quit") }).detach();
+    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit(&instance::quit_reason()) }).detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();

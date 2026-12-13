@@ -28,7 +28,8 @@ const FADE: Duration = Duration::from_millis(160);
 /// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
-    pub theme: usize,
+    /// The theme's id, one of `Shell::themes` or one that is gone.
+    pub theme: String,
     pub language: usize,
     pub system_decoration: bool,
     pub auto_save: bool,
@@ -41,10 +42,10 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
-    // Settings.h defaults: unisic theme, system language, casual card, bottom right.
+    // Settings.h defaults: system language, casual card, bottom right.
     fn default() -> Self {
         Self {
-            theme: 1,
+            theme: "system".into(),
             language: 0,
             system_decoration: false,
             auto_save: true,
@@ -58,7 +59,6 @@ impl Default for Prefs {
     }
 }
 
-pub const THEMES: &[&str] = &["System Theme", "Unisic", "Dark", "Light"];
 pub const LANGUAGES: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 pub const POPUP_STYLES: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
 pub const POPUP_CORNERS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
@@ -151,7 +151,13 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
             add(title(TITLES[1], FONT_XL));
             add(sub("Both apply as you pick them, so you can see the result right away."));
             add(gap());
-            add(picker("welcome-theme", "Theme", THEMES, p.theme, |p| &mut p.theme)
+            let (ids, names) = (&shell.themes.1, shell.themes.2);
+            // Math.max(0, indexOf): a theme whose file is gone shows as the first entry.
+            let at = ids.iter().position(|id| *id == p.theme).unwrap_or(0);
+            let ids = ids.clone();
+            let combo = combo_box("welcome-theme", names, at)
+                .on_select(move |&ix: &usize, _, cx| edit(cx, |s| s.welcome.theme = ids[ix].clone()));
+            add(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child("Theme").child(combo.w_full())
                 .child(note("Write your own as a small .json file - Settings › Appearance opens the folder.")));
             add(picker("welcome-language", "Language", LANGUAGES, p.language, |p| &mut p.language));
             add(pref(

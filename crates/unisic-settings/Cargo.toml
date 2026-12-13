@@ -7,4 +7,6 @@ edition.workspace = true
 dirs = "6"
 # The date and time in a capture's file name; the version unisic-capture already uses.
 jiff = "0.2.46"
+# inotify on the themes folder; the version the other crates use.
+libc = "0.2"
 serde_json = "1"

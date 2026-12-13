@@ -18,6 +18,8 @@ pub struct Store {
     // What the tokens show now, to repaint for a theme only when it changes.
     theme: String,
     system: themes::System,
+    // Counts the reads of the themes folder, for a view that lists its themes.
+    theme_files: usize,
     save: Option<Task<()>>,
 }
 
@@ -30,9 +32,13 @@ fn system(cx: &App) -> themes::System {
     themes::System::read(matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark))
 }
 
-/// Loads the settings file and applies its theme.
+/// Loads the settings file, gives the themes folder the bundled themes it has not
+/// had yet and applies the theme.
 pub fn init(cx: &mut App) {
-    init_with(cx, Settings::load());
+    let mut settings = Settings::load();
+    let seeded = themes::seed(&themes::themes_dir(), settings.themes_seeded_files());
+    settings.set_themes_seeded_files(seeded);
+    init_with(cx, settings);
     // UNISIC_GPUI_SET="name=value;name=value" changes settings as a control would,
     // so a run can be driven without the pointer.
     if let Ok(list) = std::env::var("UNISIC_GPUI_SET") {
@@ -47,7 +53,7 @@ pub fn init(cx: &mut App) {
 pub fn init_with(cx: &mut App, settings: Settings) {
     let (theme, system) = (settings.theme_name(), system(cx));
     theme::apply(&themes::palette(&theme, &system));
-    cx.set_global(Store { settings, theme, system, save: None });
+    cx.set_global(Store { settings, theme, system, theme_files: 0, save: None });
     // Dropping the global writes too, but gpui does not promise to drop it on quit.
     cx.on_app_quit(|cx| {
         let saved = cx.global_mut::<Store>().settings.save();
@@ -61,22 +67,30 @@ pub fn init_with(cx: &mut App, settings: Settings) {
 
 /// The "system" theme follows the desktop's dark or light scheme through `window`.
 pub fn follow_system(window: &mut Window) {
-    window
-        .observe_window_appearance(|_, cx| {
-            let system = system(cx);
-            // shortcut: Plasma's colours are read again only when dark and light
-            // swap; watch kdeglobals to follow an accent change at once.
-            cx.global_mut::<Store>().system = system;
-            retheme(cx, true, false);
-        })
-        .detach();
+    window.observe_window_appearance(|_, cx| follow_desktop(cx)).detach();
 }
 
-/// Reads the theme in use again: its file in the themes folder may have changed.
+/// Reads the desktop's colours again: its scheme flipped, or Plasma wrote a new one.
+pub fn follow_desktop(cx: &mut App) {
+    if cx.has_global::<Store>() {
+        let system = system(cx);
+        cx.global_mut::<Store>().system = system;
+        retheme(cx, true, false);
+    }
+}
+
+/// Reads the themes folder again: a file in it may have changed, the theme in use too.
 pub fn reload_theme(cx: &mut App) {
     if cx.has_global::<Store>() {
+        cx.global_mut::<Store>().theme_files += 1;
         retheme(cx, true, true);
     }
+}
+
+/// Changes each time the themes folder is read again, so a list of its themes knows
+/// when to read it too.
+pub fn theme_files(cx: &App) -> usize {
+    cx.try_global::<Store>().map_or(0, |store| store.theme_files)
 }
 
 fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {

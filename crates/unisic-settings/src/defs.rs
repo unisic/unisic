@@ -196,4 +196,6 @@ settings! {
     int filename_counter set_filename_counter "filenameCounter" "image/filenameCounter" = 1, 0..=i32::MAX;
     // ThemeController's own key in the original; an export carries it as themeName.
     str theme_name set_theme_name "themeName" "ui/theme" = "system";
+    // ThemeController's too: the bundled theme files the themes folder was given.
+    list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
 }

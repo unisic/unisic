@@ -109,6 +109,9 @@ enum Ctl {
     Task(&'static str),
     // Like Note, in the danger colour.
     Warn,
+    // ThemeController.customThemeErrors: the theme files that are not themes, each with
+    // its reason, in the danger colour; nothing while there are none.
+    Rejected,
     // UOverlayPreview: the capture overlay on a mock screen, in the mode the combo of
     // the next row picked (which saves nothing).
     OverlayPreview,
@@ -402,6 +405,9 @@ pub struct SettingsPage {
     picked: HashMap<usize, usize>,
     // The theme list: ids, and the names as the combo wants them.
     themes: (Vec<String>, &'static [&'static str]),
+    // The theme files that are not themes, and the read of the folder both are from.
+    rejected: Vec<String>,
+    theme_files: usize,
     query: String,
     // Counts the searches done: a new search field, so an empty one, after each jump.
     searches: usize,
@@ -436,8 +442,6 @@ pub struct SettingsPage {
     apps: Vec<audio::App>,
 }
 
-// shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
-// and once per press of Reload. Give the combo owned options if that ever adds up.
 // The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
 fn icon_overrides(json: &str) -> serde_json::Map<String, serde_json::Value> {
     serde_json::from_str(json).unwrap_or_default()
@@ -540,6 +544,8 @@ fn name_list(first: &'static str, rest: impl IntoIterator<Item = (String, String
     (ids, names.leak())
 }
 
+// shortcut: the names are leaked, a few hundred bytes per call; it runs once per page
+// and once per change in the themes folder. Give the combo owned options if that ever adds up.
 fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     let (ids, names): (Vec<String>, Vec<&'static str>) =
         themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
@@ -600,6 +606,8 @@ impl SettingsPage {
             flipped: HashSet::new(),
             picked: HashMap::new(),
             themes: theme_list(),
+            rejected: themes::rejected(),
+            theme_files: settings::theme_files(cx),
             query: String::new(),
             searches: 0,
             found: None,
@@ -1170,7 +1178,8 @@ impl SettingsPage {
 
     fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
-        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)).collect();
+        let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty());
+        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -1226,6 +1235,7 @@ impl SettingsPage {
                     .into_any_element();
             }
             Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
+            Ctl::Rejected => return mark(small_text(self.rejected.join("\n"), rgb(DANGER)), "theme-errors".into()).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
                     .flex()
@@ -2092,13 +2102,7 @@ impl SettingsPage {
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
                 .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
-                .when(text == "Reload", |b| {
-                    b.on_click(cx.listener(|this, _, _, cx| {
-                        this.themes = theme_list();
-                        settings::reload_theme(cx);
-                        cx.notify();
-                    }))
-                })
+                .when(text == "Reload", |b| b.on_click(|_, _, cx| settings::reload_theme(cx)))
                 .when(text == "Open folder with icons", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = tray_icons_dir();
@@ -2115,8 +2119,11 @@ impl SettingsPage {
                 .when(text == "Open themes folder", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = themes::themes_dir();
-                        match std::fs::create_dir_all(&dir) {
-                            Ok(()) => cx.open_with_system(&dir),
+                        match themes::make_folder(&dir) {
+                            Ok(()) => {
+                                settings::reload_theme(cx);
+                                cx.open_with_system(&dir);
+                            }
                             Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
                         }
                     })
@@ -2322,6 +2329,10 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.theme_files != settings::theme_files(cx) {
+            self.theme_files = settings::theme_files(cx);
+            (self.themes, self.rejected) = (theme_list(), themes::rejected());
+        }
         if std::mem::take(&mut self.dev_record) {
             window.defer(cx, hotkeys::dev_record);
         }
@@ -3477,6 +3488,7 @@ const APPEARANCE: &[Group] = &[
                 ),
             )
             .more(),
+            row("", "", "", Ctl::Rejected),
         ],
     },
     Group {
@@ -3990,6 +4002,31 @@ mod tests {
         assert_eq!(saved(&file, cx).theme_name(), "dark");
         cx.update(|_, cx| settings::update(cx, |s| s.set_theme_name("system")));
         assert_eq!(rgb(BACKGROUND), before);
+    }
+
+    #[gpui::test]
+    fn rejected_theme_files_are_listed_and_a_new_read_of_the_folder_reaches_the_page(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("rejected", cx);
+        let set = |rejected: Vec<String>, view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
+            view.update(cx, |v, cx| {
+                (v.rejected, v.themes.0) = (rejected, vec![]);
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        set(vec![], &view, cx);
+        show(&view, "Appearance", cx);
+        assert!(cx.debug_bounds("theme-errors").is_none());
+        set(vec!["mine.json: missing required color \"primary\"".into()], &view, cx);
+        assert!(cx.debug_bounds("theme-errors").is_some());
+        // What the watcher and Reload do: the page reads the folder again. Not through
+        // reload_theme, which repaints the token table the theme test is checking.
+        view.update(cx, |v, cx| {
+            v.theme_files = usize::MAX;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
     }
 
     #[gpui::test]

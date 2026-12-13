@@ -288,7 +288,17 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
         Dialog::Shortcuts => shortcuts(),
-        Dialog::Welcome => crate::welcome::body(cx.global::<Shell>()).into_any_element(),
+        Dialog::Welcome => {
+            let read = Some(unisic_kit::settings::theme_files(cx));
+            if cx.global::<Shell>().themes.0 != read {
+                // shortcut: the names are leaked, once per change in the themes folder while
+                // the tour is open; give the combo owned options if that ever adds up.
+                let (ids, names): (Vec<String>, Vec<&'static str>) =
+                    unisic_settings::themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
+                cx.global_mut::<Shell>().themes = (read, ids, names.leak());
+            }
+            crate::welcome::body(cx.global::<Shell>()).into_any_element()
+        }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
             cx.global_mut::<Shell>().log = Some(view.clone());

@@ -257,6 +257,9 @@ pub struct Shell {
     pub tray_shown: bool,
     /// What the Welcome tour edits that belongs to the settings crate.
     pub welcome: welcome::Prefs,
+    /// The tour's theme list: the read of the themes folder it is from, the ids, and
+    /// the names as the combo wants them.
+    themes: (Option<usize>, Vec<String>, &'static [&'static str]),
     dialog: Option<dialogs::Dialog>,
     /// The open activity log and release notes: what they filter and show.
     log: Option<gpui::Entity<logview::LogView>>,
@@ -324,6 +327,43 @@ fn show_tray_icon(cx: &App) {
     }
 }
 
+// ThemeController's watcher: a theme file saved shows at once, and on Plasma a new
+// colour scheme or accent reaches the System theme with no dark/light flip.
+fn follow_theme_files(cx: &mut App) {
+    let (changed, changes) = async_channel::unbounded();
+    let kdeglobals = unisic_settings::themes::kdeglobals();
+    std::thread::spawn(move || {
+        let mut watch = match unisic_settings::themes::Watch::new(&unisic_settings::themes::themes_dir(), kdeglobals.as_deref()) {
+            Ok(watch) => watch,
+            Err(e) => return eprintln!("unisic-gpui: themes folder not watched: {e}"),
+        };
+        while let Ok(change) = watch.wait() {
+            if changed.send_blocking(change).is_err() {
+                return;
+            }
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(first) = changes.recv().await {
+            // Editors write in bursts (truncate, write, rename): one read for all of it.
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+            let (mut files, mut desktop) = (first.files, first.desktop);
+            while let Ok(change) = changes.try_recv() {
+                (files, desktop) = (files || change.files, desktop || change.desktop);
+            }
+            cx.update(|cx| {
+                if desktop {
+                    settings::follow_desktop(cx);
+                }
+                if files {
+                    settings::reload_theme(cx);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
 /// Starts the shell inside the running gpui app: hotkeys, tray, and the loop that
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
@@ -349,6 +389,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         hotkeys,
         tray_shown: false,
         welcome,
+        themes: (None, vec![], &[]),
         dialog,
         log: None,
         notes: None,
@@ -370,6 +411,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
     notify::start(cx);
+    follow_theme_files(cx);
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);

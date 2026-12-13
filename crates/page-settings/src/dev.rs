@@ -269,13 +269,17 @@ fn template_variables(_: &Settings) -> Result<String, String> {
     Ok(name)
 }
 
-fn custom_theme(_: &Settings) -> Result<String, String> {
+fn custom_theme(s: &Settings) -> Result<String, String> {
     let list = themes::list();
     if themes::parse("{}", "smoke").is_ok() {
         return Err("a file with no colors was taken as a theme".into());
     }
-    if list.len() < 9 {
-        return Err(format!("only {} themes listed", list.len()));
+    // A bundled theme the user deleted stays deleted; one never given is the failure.
+    for stem in ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"] {
+        let listed = list.iter().any(|(id, _)| *id == format!("custom:{stem}"));
+        if !listed && !s.themes_seeded_files().contains(&format!("{stem}.json")) {
+            return Err(format!("bundled theme {stem} not seeded to the folder"));
+        }
     }
     Ok(format!("{} themes", list.len()))
 }
@@ -324,7 +328,9 @@ mod tests {
 
     #[test]
     fn the_checks_pass_and_every_named_check_exists() {
-        let s = Settings::defaults();
+        let mut s = Settings::defaults();
+        // As after a first start whose themes were all deleted since.
+        s.set_themes_seeded_files(["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"].map(|t| format!("{t}.json")).into());
         for (name, check) in CHECKS {
             assert!(check(&s).is_ok(), "{}", line(name, check(&s)));
         }

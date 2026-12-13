@@ -6083,6 +6083,7 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "jiff 0.2.46",
+ "libc",
  "serde_json",
 ]
 

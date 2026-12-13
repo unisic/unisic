@@ -117,8 +117,6 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 
 - Whether `manual:` rows count as tested: no test drives a real compositor, portal or tray.
 - Whether tests that skip without ffmpeg or ONNX Runtime ever run in CI; no test was run for this audit.
-- Whether a focused text field stops the main window's Ctrl+V handler (`src/main.rs:290-294`), which depends on gpui's key listener order.
-- Whether a click on the hotkey "set one" link falls through to its tile and starts a capture.
 - Whether current kglobalacceld still sends `yourShortcutGotChanged`; if not, edits in the KDE shortcut settings never reach the port.
 - Whether gpui pop-up windows are click-through and topmost on Windows and X11, and whether gpui's layer surface on COSMIC hits the disconnect the original avoids.
 - Whether the original's Windows OCR path (`src/ocr/WindowsOcr.cpp`) matters for builds this port targets.
@@ -342,7 +340,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Version chip opens the release notes | qml/Main.qml:323-362 | src/main.rs:115-133 (`CARGO_PKG_VERSION`; a click shows the release notes and marks them seen, as the Settings version row) | partial (no keyboard focus or Enter on the chip, and the unseen dot is the Shell part's) | manual: click the chip |
 | Drop a file: overlay says where it goes, a still opens in the editor, a recording in trim | qml/Main.qml:1011-1017, qml/Main.qml:1082-1085, src/AppContext.cpp:4473 | src/main.rs:283-289, crates/page-edit/src/open.rs:142-154, crates/page-edit/src/open.rs:209-260 | done | `a_drop_opens_its_first_file_and_says_where_the_rest_went` (crates/page-edit/src/open.rs:361), `the_overlay_promises_what_the_first_openable_name_says` (crates/page-edit/src/open.rs:388) |
 | Browser drag of an http link: "only files from this computer" toast | src/AppContext.cpp:4481-4491 | crates/page-edit/src/open.rs:142, src/main.rs:288-289 | partial (gpui hands over local paths only, so the toast never shows) | none |
-| Ctrl+V opens a clipboard image or file in the editor unless a text field takes it | qml/Main.qml:161-167, src/AppContext.cpp:4555 | src/main.rs:290-294, crates/page-edit/src/open.rs:155-178 | done | manual: needs real keyboard |
+| Ctrl+V opens a clipboard image or file in the editor unless a text field takes it | qml/Main.qml:161-167, src/AppContext.cpp:4555 | src/main.rs:419-422, crates/page-edit/src/open.rs:155-178 | done | `a_focused_field_takes_ctrl_v_and_the_window_never_hears_it` (crates/unisic-kit/src/input.rs:1081), the field's half; manual: an image or file on the real clipboard opens in the editor |
 | Drop and Ctrl+V stand down while a dialog is up or a page drags out | qml/Main.qml:108-120, qml/Main.qml:903 | src/main.rs:266-267, src/main.rs:281-283, src/main.rs:327 | partial (only shell dialogs count; page dialogs and drag out are not checked) | none |
 | Pages open Settings at a tab with a search query | qml/Main.qml:62 | crates/page-edit/src/lib.rs:32-39 | partial (switches to Settings, no tab or query) | none |
 
@@ -422,7 +420,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 - **Recent strip (partial, S):** Capture's tiles open to edit instead of the preview window or system player; no "Uploaded" badge on either page.
 - **Open dialog (partial, S, blocked on gpui):** `PathPromptOptions` takes no title, filter or start folder, so Edit an image and Trim a video share one bare dialog.
 - **Drops (partial, blocked on gpui):** only local paths arrive, so image bytes from a browser and the "only files from this computer" toast are out of reach; drop and Ctrl+V ignore page dialogs and drags out.
-- **Undetermined:** whether a focused text field stops the window's Ctrl+V `on_key_down` (`src/main.rs:290-294`) depends on gpui's order of key-down listeners and bindings, not checked by running. The Edit page's Share tiles now send the same actions as their hotkeys (`src/main.rs:502-504`).
+- **Ctrl+V in a text field (determined):** gpui runs a key's bindings before any key-down listener and a handled action stops the event, so a focused field's `PasteText` takes Ctrl+V and the window's `on_key_down` (`src/main.rs:419-422`) never hears it; `a_focused_field_takes_ctrl_v_and_the_window_never_hears_it` (crates/unisic-kit/src/input.rs) holds it. The "set one" link stops its click (`set_one_opens_settings_and_never_starts_the_tile`). The Edit page's Share tiles now send the same actions as their hotkeys (`src/main.rs:502-504`).
 
 ## Record and Clips pages
 

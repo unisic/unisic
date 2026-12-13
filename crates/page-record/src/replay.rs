@@ -166,10 +166,11 @@ fn begin(auto: bool, cx: &mut App) {
     let clips = ["clipSaveDirectory", "videoSaveDirectory"].iter().map(|name| settings::text(cx, name)).find(|d| !d.is_empty()).map(std::path::PathBuf::from);
     cx.spawn(async move |cx| {
         let started = async {
-            let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+            let monitors = cx.background_spawn(async { crate::session::screens() }).await?;
             let monitor = monitors.first().ok_or("no screen")?;
             let scale = monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64;
-            let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale };
+            let (name, all) = (monitor.name.clone(), monitors.iter().map(|m| m.geometry).collect());
+            let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale, name, monitors: all };
             if window && cx.background_spawn(async { windows_known() }).await {
                 // An automatic start waits up to 30 s for a game still loading to open its window.
                 let mut tries = 0;

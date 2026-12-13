@@ -87,8 +87,9 @@ impl Pointer {
 pub enum Target {
     /// `rect` (x, y, width, height, logical desktop layout) on the monitor whose
     /// logical geometry is `screen` and which shows `scale` pixels per logical one.
-    /// A whole screen is the area that equals its monitor.
-    Area { rect: [i32; 4], screen: [i32; 4], scale: f64 },
+    /// A whole screen is the area that equals its monitor. `name` is that monitor's,
+    /// `monitors` the geometry of every one: the portal's answer is checked against them.
+    Area { rect: [i32; 4], screen: [i32; 4], scale: f64, name: String, monitors: Vec<[i32; 4]> },
     /// The active window, or the topmost other one when the active one is of process
     /// `skip`; with `of`, the biggest window of those processes (a dev hook).
     Window { of: Vec<u32>, skip: Option<u32> },
@@ -122,7 +123,7 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
     use crate::{kwin_cast, kwin_window, portal, x11};
     // GifRecorder::start: an X11 session grabs the screen straight from the X server; a
     // window still goes to the portal.
-    if let (Target::Area { rect, screen, scale }, Backend::Auto, true) = (target, backend, x11::session()) {
+    if let (Target::Area { rect, screen, scale, .. }, Backend::Auto, true) = (target, backend, x11::session()) {
         let px = |r: &[i32; 4]| r.map(|v| (v as f64 * scale).round() as i32);
         return Ok(Box::new(x11::Grab::open(None, px(rect), px(screen), cursor != Pointer::Hidden, fps)?));
     }
@@ -137,14 +138,33 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
         Target::Window { .. } => Err("KWin stills cannot follow a window".to_string()),
     };
     let portal = || match target {
-        Target::Area { rect, screen, scale } => {
-            let stream = portal::open(false, cursor, fps)?;
+        Target::Area { rect, screen, scale, name, monitors } => {
+            // GifRecorder::openPortalSession. shortcut: an area that is a whole monitor counts
+            // as a screen recording, a region drawn over all of one too; tell them apart in
+            // Target when that matters.
+            let region = rect != screen;
+            let token = if region && !name.is_empty() { format!("record/portalRestoreTokenMonitor@{name}") } else { "record/portalRestoreTokenMonitor".into() };
+            // With several monitors the share dialog is the screen picker: a token would skip it
+            // and replay whatever was shared, the whole desktop too.
+            let (mut stream, placed) = portal::open(false, cursor, fps, Some(&token), region || monitors.len() <= 1)?;
+            // The wrong-monitor guard, with one round that shows the dialog again.
+            if region && !portal::stream_matches(placed, *screen, *scale, monitors) {
+                drop(stream);
+                portal::forget(&token);
+                let placed;
+                (stream, placed) = portal::open(false, cursor, fps, Some(&token), false)?;
+                if !portal::stream_matches(placed, *screen, *scale, monitors) {
+                    portal::forget(&token);
+                    return Err(format!("The shared screen doesn't match the one the region was selected on - pick \"{name}\" in the sharing dialog"));
+                }
+            }
             // The portal shares the whole monitor the user picked; the region is cut out of it.
             let px = |v: i32| (v as f64 * scale).round() as u32;
             let crop = [px(rect[0] - screen[0]), px(rect[1] - screen[1]), px(rect[2]), px(rect[3])];
             Ok(if rect == screen { boxed(stream) } else { Box::new(Cropped { inner: stream, crop, whole: Frame::default() }) })
         }
-        Target::Window { .. } => portal::open(true, cursor, fps).map(boxed),
+        // A window the app named (a game's) is not the user's pick: it keeps no token.
+        Target::Window { of, .. } => portal::open(true, cursor, fps, of.is_empty().then_some("record/portalRestoreTokenWindow"), true).map(|(s, _)| boxed(s)),
     };
     match backend {
         Backend::KwinCast => cast(),

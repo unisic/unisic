@@ -240,7 +240,7 @@ fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
 
 /// The screens. An X11 session asks the X server, where the screenshot backends may have no
 /// way in; there the first is the one under the pointer.
-fn screens() -> Result<Vec<Monitor>, String> {
+pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
     #[cfg(target_os = "linux")]
     if unisic_record::x11::session() {
         // Root pixels at scale 1; scale_of reads the image's width only.
@@ -269,14 +269,16 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 None => monitors.first().ok_or("no screen")?,
             };
             whole = Some(region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) });
-            Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor) }
+            let all = monitors.iter().map(|m| m.geometry).collect();
+            Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor), name: monitor.name.clone(), monitors: all }
         }
         Kind::Region => {
-            let picked = match area {
+            let geometries = |monitors: &[Monitor]| monitors.iter().map(|m| m.geometry).collect::<Vec<_>>();
+            let (picked, all) = match area {
                 Some(rect) => {
                     let monitors = cx.background_spawn(async { screens() }).await?;
                     let monitor = monitor_of(&monitors, rect).ok_or("no screen")?;
-                    region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }
+                    (region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }, geometries(&monitors))
                 }
                 None => {
                     hide(owner, true, cx);
@@ -284,6 +286,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                     cx.background_executor().timer(Duration::from_millis(180)).await;
                     let frozen = cx.background_spawn(async { region::freeze() }).await;
                     let (tx, rx) = futures_channel();
+                    let all = frozen.as_ref().map(|m| geometries(m)).unwrap_or_default();
                     match frozen {
                         Ok(monitors) => cx.update(|cx| region::pick("Record", monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
                         Err(e) => tx(Err(e.to_string())),
@@ -291,12 +294,12 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                     let picked = rx.await;
                     hide(owner, false, cx);
                     match picked? {
-                        Some(place) => place,
+                        Some(place) => (place, all),
                         None => return Ok(None),
                     }
                 }
             };
-            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale };
+            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all };
             place = Some(picked);
             target
         }

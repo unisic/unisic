@@ -238,11 +238,18 @@ pub struct CapturePage {
     dev_shot: Option<Shot>,
     // This desktop can take a scrolling capture; the tile is disabled until that is known.
     scroll_ok: bool,
+    // The upload servers by name, the active one first, and which of them are curl commands.
+    servers: &'static [&'static str],
+    curl: Vec<bool>,
 }
 
-// The servers ServersPage lists, and what the face says under each name.
-const DESTINATIONS: &[&str] = &["catbox.moe", "Imgur (anonymous)", "my-sftp"];
-const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl command"];
+/// The Servers page's list, read when the page is built as that page reads it.
+// shortcut: the names are leaked, once per visit to the page, since the kit's combo wants static labels.
+fn servers() -> (&'static [&'static str], Vec<bool>) {
+    let destinations = unisic_upload::Uploads::open_default().map(|u| u.destinations).unwrap_or_default();
+    let (names, curl): (Vec<&'static str>, _) = destinations.into_iter().map(|d| (&*d.name.leak(), d.kind.eq_ignore_ascii_case("curl"))).unzip();
+    (names.leak(), curl)
+}
 
 impl CapturePage {
     pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
@@ -268,13 +275,28 @@ impl CapturePage {
             });
         })
         .detach();
+        let (servers, curl) = servers();
         Self {
             strip_top: [0.],
             error: None,
             history,
             dev_shot,
             scroll_ok: false,
+            servers,
+            curl,
         }
+    }
+
+    /// The combo's pick becomes the active server: the top of the list, as the Servers
+    /// page orders it, and the setting that names it.
+    fn pick_server(&mut self, name: &str, cx: &mut Context<Self>) {
+        let moved = unisic_upload::Uploads::open_default().and_then(|mut u| u.set_active(name));
+        if let Err(e) = moved {
+            unisic_kit::feedback::show_toast(cx, format!("Could not save the servers: {e}"), true);
+        }
+        settings::set(cx, "activeDestination", name.to_string());
+        (self.servers, self.curl) = servers();
+        cx.notify();
     }
 
     /// What `unisic_shell::dispatch` ends in while this page is up: the tiles, the tray
@@ -738,8 +760,7 @@ impl Render for CapturePage {
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
         let save_dir = settings::text(cx, "saveDirectory");
-        // shortcut: the server list is the Servers page's sample, so an unset name shows the first one.
-        let server = format!("To {}", DESTINATIONS[settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"))]);
+        let server = self.servers.first().map_or("No server yet".into(), |name| format!("To {name}"));
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
             let sub: SharedString = match i {
                 0 => save_dir.clone().into(),
@@ -888,8 +909,10 @@ impl Render for CapturePage {
                     .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
-        let destination = settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"));
-        let (name, kind) = (DESTINATIONS[destination], DESTINATION_KINDS[destination]);
+        let (name, kind) = match self.curl.first() {
+            None => ("No server yet", "Add one on the Servers page"),
+            Some(&curl) => (self.servers[0], if curl { "curl command" } else { "HTTP upload" }),
+        };
         let upload = inspector_section(COMPACT, false)
             .child(
                 div()
@@ -901,7 +924,7 @@ impl Render for CapturePage {
             )
             .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                combo_box("destination", DESTINATIONS, destination)
+                combo_box("destination", self.servers, 0)
                     .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
@@ -934,13 +957,20 @@ impl Render for CapturePage {
                             )
                             .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
                     })
-                    .on_select(|&ix: &usize, _, cx| {
-                        settings::set(cx, "activeDestination", DESTINATIONS[ix]);
-                    })
+                    .on_select(cx.listener({
+                        let servers = self.servers;
+                        move |this, &ix: &usize, _, cx| this.pick_server(servers[ix], cx)
+                    }))
+                    .aria_label("Upload server")
                     .w_full()
                     .h(px(48.))
                     .p_0()
-                    .rounded(px(8.)),
+                    .rounded(px(8.))
+                    .map(|combo| match self.servers.is_empty() {
+                        // enabled: model.length > 0, and a disabled UComboBox looks the same.
+                        true => disabled(div().w_full().child(combo.inert(true)), 1.).into_any_element(),
+                        false => combo.into_any_element(),
+                    }),
             );
 
         let status = div()

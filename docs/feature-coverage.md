@@ -368,8 +368,8 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Delay: Off, 3 s, 5 s, 10 s (Off keeps up to the 200 ms default) | qml/pages/CapturePage.qml:476-510 | crates/page-capture/src/lib.rs:716-733 | done | none |
 | Include mouse cursor switch, off where the backend cannot draw it | qml/pages/CapturePage.qml:512-520 | crates/page-capture/src/lib.rs:734-741 | partial (always enabled) | none |
 | Repeat last region row with its size, dim while there is none | qml/pages/CapturePage.qml:526-584, src/AppContext.cpp:1706 | crates/page-capture/src/lib.rs:708-714, crates/page-capture/src/lib.rs:744-771 | done | `a_region_is_cropped_in_the_screens_logical_pixels` (crates/page-capture/src/lib.rs:1133) |
-| Upload to: Manage link to the Servers page | qml/pages/CapturePage.qml:616-619 | crates/page-capture/src/lib.rs:861 | done | none |
-| Upload to: server combo over the real servers, "No server yet" with a hint | qml/pages/CapturePage.qml:625-690, qml/pages/CapturePage.qml:370-372 | crates/page-capture/src/lib.rs:184-185, crates/page-capture/src/lib.rs:773-822, crates/page-capture/src/lib.rs:623-624, crates/page-capture/src/lib.rs:628 | partial (a fixed sample list of three; see Uploads part) | none |
+| Upload to: Manage link to the Servers page | qml/pages/CapturePage.qml:616-619 | crates/page-capture/src/lib.rs:923 | done | none |
+| Upload to: server combo over the real servers, "No server yet" with a hint | qml/pages/CapturePage.qml:625-690, qml/pages/CapturePage.qml:370-372 | crates/page-capture/src/lib.rs:244-252 (`servers`, the Servers page's store, read per visit), crates/page-capture/src/lib.rs:290-300 (`pick_server`: the pick moves to the top and becomes `activeDestination`, as UploadManager::moveActiveToTop), crates/page-capture/src/lib.rs:763, crates/page-capture/src/lib.rs:911-973 (face, curl kind, inert while the list is empty) | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137, set_active); manual: Capture page with a scratch data folder lists the built-in servers with the top one ticked, and after moving uguu.se to the top the face and the After capture step name it (/tmp/pc-shot/servers.png, /tmp/pc-shot/servers2.png, virtual KWin, UNISIC_GPUI_OPEN=destination) |
 | Status line: session and backends of the next capture | qml/pages/CapturePage.qml:706-773 | crates/page-capture/src/lib.rs:823-866 | partial (fixed "Ready on Wayland", "KWin ScreenShot2 · PipeWire") | none |
 | Compact layout below 760 px high or when four tiles do not fit | qml/pages/CapturePage.qml:28 | crates/page-capture/src/lib.rs:3 | partial (always compact) | none |
 
@@ -416,7 +416,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 - **Header search results (done):** `src/search.rs` lists six actions at most, every matching Settings pane, the "Search settings for" row and four captures; the flyout under the field (`src/main.rs:140`) picks with Up and Down and runs with Return, and Settings opens at a pane or a query through `kit::open_settings`.
 - **Header pills (missing, S to M):** the recording pill never shows (`src/main.rs:534`), and there is no Saving/Uploading or Instant Replay pill. Needs recording, conversion and upload state published by page-record and unisic-upload.
 - **OCR and Measure (missing, M to L):** the actions are not ported at all; see the Capture part.
-- **Capture page placeholders (partial, S each):** sample Recent captures before the first real one, a fixed server list, a fixed status line, always-compact geometry, the cursor switch never greyed out.
+- **Capture page placeholders (partial, S each):** a fixed status line, always-compact geometry, the cursor switch never greyed out. The Recent strip and the server list are real.
 - **Recent strip (done):** Capture's tiles open a still in the preview window and a recording in the system player (`page_capture::open_recent`), Edit's open to edit; both pages badge an upload. The kit's global opener (`set_recent_open`) now serves only `recent_strip` (Record and Clips pages), so the Record page's own row stays with that page.
 - **Open dialog (partial, S, blocked on gpui):** `PathPromptOptions` takes no title, filter or start folder, so Edit an image and Trim a video share one bare dialog.
 - **Drops (partial, blocked on gpui):** only local paths arrive, so image bytes from a browser and the "only files from this computer" toast are out of reach; drop and Ctrl+V ignore page dialogs and drags out.
@@ -957,7 +957,7 @@ Properties of `src/Settings.h` that no row of `qml/pages/SettingsPage.qml` (or a
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| `activeDestination` (default `catbox.moe`), Capture page server pick | src/Settings.h:478, qml/pages/CapturePage.qml:48, qml/pages/CapturePage.qml:371 | crates/unisic-settings/src/defs.rs:30, crates/page-capture/src/lib.rs:773, crates/page-capture/src/lib.rs:820 | done | none |
+| `activeDestination` (default `catbox.moe`), Capture page server pick | src/Settings.h:478, qml/pages/CapturePage.qml:48, qml/pages/CapturePage.qml:371 | crates/unisic-settings/src/defs.rs:30, crates/page-capture/src/lib.rs:290-300, crates/page-capture/src/lib.rs:763 | done | none |
 | `uploadFailureChain` (default `true`), Servers page switch | src/Settings.h:482, qml/pages/DestinationsPage.qml:317 | crates/unisic-settings/src/defs.rs:31, crates/page-servers/src/lib.rs:176, crates/unisic-upload/src/lib.rs:233 | done | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461) |
 | `lastCaptureRegion` (default empty), "repeat last region" | src/Settings.h:490, qml/pages/CapturePage.qml:528, src/overlay/OverlayController.cpp | crates/unisic-settings/src/defs.rs:39, crates/page-capture/src/lib.rs:68, crates/page-capture/src/lib.rs:121, crates/page-capture/src/lib.rs:710 | done | `options_from_text` (crates/unisic-after/src/options.rs:151) |
 | `showWelcome` (default `true`), first-run welcome | src/Settings.h:552, qml/Main.qml:790 | crates/unisic-settings/src/defs.rs:68, crates/unisic-shell/src/store.rs:49, crates/unisic-shell/src/dialogs.rs:124 | done | `the_settings_hold_what_the_shell_changes` (crates/unisic-shell/src/store.rs:130) |
@@ -2165,7 +2165,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Upload after capture | qml/pages/CapturePage.qml:369 | crates/page-capture/src/after.rs:27-29, crates/page-capture/src/upload.rs:57 | done | `an_upload_ends_in_the_history_entry_and_a_failure_names_the_picked_server` (crates/page-capture/src/upload.rs:178) |
-| Capture page names the active server | qml/pages/CapturePage.qml:371 | crates/page-capture/src/lib.rs:184, crates/page-capture/src/lib.rs:624 | partial (three fixed names, not the store) | none |
+| Capture page names the active server | qml/pages/CapturePage.qml:371 | crates/page-capture/src/lib.rs:244-252, crates/page-capture/src/lib.rs:290-300, crates/page-capture/src/lib.rs:763 | done | manual: /tmp/pc-shot/servers2.png (the top server of destinations.json named on the step and the combo) |
 | Upload from History (one, selection) | qml/pages/HistoryPage.qml:412 | crates/page-history/src/lib.rs:400-406, :465 | done | manual: needs real pointer |
 | Card Upload button | src/notify/CaptureNotification.h:84 | crates/page-capture/src/card.rs:264 | done | manual: needs the card window |
 | Card right-click server menu | src/notify/CaptureNotification.h:86, qml/NotificationPopup.qml:252 | crates/page-capture/src/card.rs:312-318, crates/page-capture/src/card.rs:534-536 | partial (list over the card, not a popup menu) | manual: needs real pointer |
@@ -2242,7 +2242,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 - **Upload format (done):** captures are encoded in it, still files re-encoded (`crates/unisic-after/src/save.rs:224`); a GIF or animated file goes as it is.
 - **QR of an uploaded link (partial, S):** `crates/page-servers/src/sources.rs:309` `show_qr` exists; `crates/page-capture/src/after.rs:63` `SHOW_QR` is still None and the card's `qr` action is off. The QR window itself is a plain window (preview tools: M, depends on the preview window port).
 - **Main-window upload progress bar (missing, S):** only the capture card shows progress; file, clipboard and watched-folder uploads show a toast at start and end.
-- **Capture page server name (partial, S):** `crates/page-capture/src/lib.rs:184` is a fixed list writing `activeDestination`, which the uploader does not read (top of the list is active).
+- **Capture page server name (done):** the combo lists the store and a pick moves to its top, which the uploader takes as active (`crates/page-capture/src/lib.rs:290-300`).
 - **Link-only History tiles (partial, M):** a copied image or an unsaved editor picture gets no History entry; needs the store to take an entry without a file.
 - **File dialogs (partial, S, blocked on gpui):** `prompt_for_paths` takes no title, filter or start folder.
 - **$regex:$ (partial, S):** look-around and back-references are unsupported by the regex crate; `fancy-regex` would close it.

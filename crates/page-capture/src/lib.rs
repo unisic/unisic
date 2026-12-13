@@ -1,6 +1,4 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
-// Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
-const COMPACT: bool = true;
 pub mod action;
 pub mod after;
 pub mod upload;
@@ -241,6 +239,9 @@ pub struct CapturePage {
     // The upload servers by name, the active one first, and which of them are curl commands.
     servers: &'static [&'static str],
     curl: Vec<bool>,
+    // The status line's backend and whether it draws the pointer, and whether recording works;
+    // read once per visit to the page, off the UI thread.
+    backend: Option<(String, bool, bool)>,
 }
 
 /// The Servers page's list, read when the page is built as that page reads it.
@@ -275,6 +276,19 @@ impl CapturePage {
             });
         })
         .detach();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async {
+                    let (name, cursor) = unisic_capture::next_backend();
+                    (name, cursor, unisic_shell::dialogs::recording_available())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.backend = Some(found);
+                cx.notify();
+            });
+        })
+        .detach();
         let (servers, curl) = servers();
         Self {
             strip_top: [0.],
@@ -284,6 +298,7 @@ impl CapturePage {
             scroll_ok: false,
             servers,
             curl,
+            backend: None,
         }
     }
 
@@ -643,10 +658,13 @@ impl Render for CapturePage {
         }
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
-        // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
-        let fits = ((w + 12.) / (130. + 12.)).floor();
+        // The default 1060x700 window is compact; a roomy page spaces everything out.
+        let compact = page_h < 760. || w < 4. * 200. + 3. * 14.;
+        let (min_card, spacing) = if compact { (130., 12.) } else { (200., 14.) };
+        // Only a count of tiles per row that divides the four, as in QML.
+        let fits = ((w + spacing) / (min_card + spacing)).floor();
         let per_row: f32 = if fits >= 4. { 4. } else if fits >= 2. { 2. } else { 1. };
-        let card_w = ((w - (per_row - 1.) * 12.) / per_row).floor();
+        let card_w = ((w - (per_row - 1.) * spacing) / per_row).floor();
         let header = div()
             .flex()
             .items_end()
@@ -692,9 +710,9 @@ impl Render for CapturePage {
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let enabled = id != "scroll" || scroll_ok;
-            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: "", sub_lines: 2, enabled };
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: "", sub_lines: if compact { 2 } else { 1 }, enabled };
             let tile =
-                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
+                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, compact);
             let action = match id {
                 "fullScreen" => Action::CaptureFullscreen,
                 "window" => Action::CaptureWindow,
@@ -725,20 +743,21 @@ impl Render for CapturePage {
                 "recordGif" => Action::RecordGif,
                 _ => Action::RecordVideo,
             };
-            action_tile(id, t, card_w, COMPACT, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
+            action_tile(id, t, card_w, compact, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
 
         let history = self.history.read(cx);
         let now = label::Zoned::now();
         let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
         let opens: Vec<_> = history.iter().map(|e| (e.file.clone(), e.kind == "image")).collect();
+        let col_y = if compact { 20. } else { 28. };
         let col = div()
             .flex()
             .flex_col()
-            .gap(px(18.))
+            .gap(px(if compact { 18. } else { 30. }))
             .child(header)
-            .child(section("Screenshot", div().flex().flex_wrap().gap(px(12.)).children(shots)))
-            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(12.)).children(more)))
+            .child(section("Screenshot", div().flex().flex_wrap().gap(px(spacing)).children(shots)))
+            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(spacing)).children(more)))
             .child(recent_strip_on(
                 "captureRecentGrid",
                 "Recent",
@@ -746,7 +765,7 @@ impl Render for CapturePage {
                 "Your captures will show up here.",
                 &recent,
                 w,
-                page_h - 2. * 20. - self.strip_top[0],
+                page_h - 2. * col_y - self.strip_top[0],
                 qt_line(window),
                 move |item, window, cx| match item.map(|i| &opens[i]) {
                     Some((file, image)) if !file.as_os_str().is_empty() => open_recent(file, *image, cx),
@@ -755,7 +774,7 @@ impl Render for CapturePage {
                 },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
-        let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
+        let main = main_column_at("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)], col_y);
 
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
@@ -793,7 +812,7 @@ impl Render for CapturePage {
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .py(px(6.))
+                .py(px(if compact { 6. } else { 9. }))
                 .when(!enabled, |d| disabled(d, 0.5))
                 .child(marker)
                 .child(
@@ -808,7 +827,7 @@ impl Render for CapturePage {
                 .child(switch)
         });
 
-        let after = inspector_section(COMPACT, true)
+        let after = inspector_section(compact, true)
             .gap(px(12.))
             .child(
                 div()
@@ -851,7 +870,7 @@ impl Render for CapturePage {
             let g: Vec<&str> = last_region.split('|').nth(1).unwrap_or("").split(',').collect();
             if g.len() == 4 { format!("{}×{}", g[2], g[3]) } else { String::new() }
         });
-        let capture = inspector_section(COMPACT, false)
+        let capture = inspector_section(compact, false)
             .child(section_label("Capture"))
             .child(labeled(
                 "Delay",
@@ -878,7 +897,8 @@ impl Render for CapturePage {
                         settings::toggle(cx, "includeCursor");
                     }),
                 ),
-            ))
+            )
+            .when(self.backend.as_ref().is_some_and(|b| !b.1) && !page_settings::dev::BUILD, |row| disabled(row, 0.5)))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
                 div()
@@ -913,7 +933,7 @@ impl Render for CapturePage {
             None => ("No server yet", "Add one on the Servers page"),
             Some(&curl) => (self.servers[0], if curl { "curl command" } else { "HTTP upload" }),
         };
-        let upload = inspector_section(COMPACT, false)
+        let upload = inspector_section(compact, false)
             .child(
                 div()
                     .flex()
@@ -973,14 +993,23 @@ impl Render for CapturePage {
                     }),
             );
 
+        let session = match cx.compositor_name() {
+            _ if cfg!(windows) => "Windows",
+            "X11" => "X11",
+            _ => "Wayland",
+        };
+        let (title, backends, dot) = match &self.backend {
+            None => (String::new(), String::new(), TEXT_SECONDARY.rgba()),
+            Some((name, _, true)) => (format!("Ready on {session}"), format!("{name} · {}", if cfg!(windows) { "DXGI" } else { "PipeWire" }), rgb(SUCCESS)),
+            Some((name, _, false)) => (format!("Screenshots only on {session}"), name.clone(), TEXT_SECONDARY.rgba()),
+        };
         let status = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.))
             .px(px(20.))
-            .pt(px(10.))
-            .pb(px(10.))
+            .py(px(if compact { 10. } else { 16. }))
             .border_t_1()
             .border_color(alpha(ACCENT, 0.10))
             .child(
@@ -991,8 +1020,8 @@ impl Render for CapturePage {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(alpha(SUCCESS, 0.14))
-                    .child(div().size(px(8.)).rounded_full().bg(rgb(SUCCESS))),
+                    .bg(gpui::Rgba { a: dot.a * 0.14, ..dot })
+                    .child(div().size(px(8.)).rounded_full().bg(dot)),
             )
             .child(
                 div()
@@ -1003,14 +1032,14 @@ impl Render for CapturePage {
                         txt(12.)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child("Ready on Wayland"),
+                            .child(title),
                     )
                     .child(
                         txt(11.)
                             .font_family(FONT_MONO)
                             .text_color(TEXT_SECONDARY)
                             .truncate()
-                            .child("KWin ScreenShot2 · PipeWire"),
+                            .child(backends),
                     ),
             );
 

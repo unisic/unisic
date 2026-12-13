@@ -76,6 +76,13 @@ pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError>
     platform::capture(&target, cursor)
 }
 
+/// The backend a full-screen capture tries first, by name, and whether it draws the
+/// pointer in when asked (App.screenshotBackend, App.capScreenshotCursor). Blocks for
+/// a few D-Bus calls.
+pub fn next_backend() -> (String, bool) {
+    platform::next_backend()
+}
+
 /// Keeps our windows titled `caption` over the others, or lets them go again. Blocks
 /// for a moment. Err where nothing can be asked (anything but KWin so far).
 pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {

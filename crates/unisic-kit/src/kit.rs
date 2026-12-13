@@ -929,8 +929,13 @@ pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
 
 /// The page's own Flickable: margins 40 and 20, children 18 apart.
 pub fn main_column(id: impl Into<ElementId>, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
+    main_column_at(id, children, 20.)
+}
+
+/// main_column with `y` above and below the column, which spaces its children itself.
+pub fn main_column_at(id: impl Into<ElementId>, children: impl IntoIterator<Item = Div>, y: f32) -> Stateful<Div> {
     div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
-        div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
+        div().px(px(40.)).py(px(y)).flex().flex_col().gap(px(18.)).children(children),
     )
 }
 

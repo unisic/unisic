@@ -243,6 +243,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static INPUT: OnceLock<bool> = OnceLock::new();
     static PACKS: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
+    static CURSOR: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
@@ -252,6 +253,9 @@ fn probe(what: &str, s: &Settings) -> bool {
         "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        // App.capScreenshotCursor; a dev build keeps the switch on anyway.
+        "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
+        "dev" => dev::BUILD,
         // NotificationInhibitor::supportedDesktop.
         "dnd" => std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE")),
         _ => false,
@@ -1312,6 +1316,7 @@ impl SettingsPage {
             _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
                 "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
             }
+            _ if r.label == "Include mouse cursor" && !probe("cursor", s) => "The plain Screenshot portal cannot include the cursor on this desktop.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
@@ -2425,7 +2430,7 @@ const CAPTURE: &[Group] = &[
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("hideWindowOnCapture")),
-            row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more().set(Bind::Flag("includeCursor")),
+            row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more().set(Bind::Flag("includeCursor")).live("?cursor|?dev"),
             row(
                 "line-moon",
                 "Do not disturb while capturing",

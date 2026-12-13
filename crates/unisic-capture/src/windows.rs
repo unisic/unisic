@@ -64,6 +64,10 @@ impl Area {
     }
 }
 
+pub fn next_backend() -> (String, bool) {
+    ("GDI".into(), false)
+}
+
 pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {

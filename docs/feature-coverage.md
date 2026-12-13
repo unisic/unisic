@@ -72,7 +72,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 15 | Copy last capture. | S to M | Keep the last encoded capture in memory. | Capture, Hotkeys, CLI |
 | 16 | History: Show QR code, Copy text (OCR), Print are disabled. Editor Print goes straight to `lp` with no dialog. | M each, OCR S | Print dialog needs the print portal, which gpui does not expose. | History, Editor |
 | 17 | External action runner (`externalActionCommand`, timeout, enabled are stored, nothing runs them). | M | None | Capture, Settings B |
-| 18 | Native desktop notifications (`org.freedesktop.Notifications`) and the tray red dot while recording. | M and S | zbus is already a dependency. | Notify, Shell, Recording |
+| 18 | Native desktop notifications (`org.freedesktop.Notifications`). The tray red dot while recording is done. | M | zbus is already a dependency. | Notify, Shell |
 | 19 | Header search shows no results. The recording, upload and replay pills are done. | M | none | Pages A |
 | 20 | Clips page: "Playing now", game card filter, recordings strip and the unavailable state are placeholders (`crates/page-clips/src/lib.rs:12`, `:20`, `:222`, `:294-303`); game art lookups (SteamGridDB, Wikipedia) missing. | M | Game detection from the recorder. | Pages B, Recording, Settings A |
 | 21 | Trim window: preview has no sound, icon buttons have no tooltips, no pause on focus loss. | M, S, S | Audio sink choice for the sound. | Trim |
@@ -1654,7 +1654,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | External action after a recording | src/AppContext.cpp:3956 | missing (crates/page-record/src/session.rs:117-118 names the seam: the capture session's action runner) | missing | none |
 | Capture notification card | src/AppContext.cpp:3968-3969 | crates/page-record/src/session.rs:147-152, crates/page-capture/src/card.rs:347-359 | done | `a_recording_offers_its_file_and_trim_and_never_the_editor` (crates/page-capture/src/card.rs:680) |
 | Upload after capture for recordings (uploadAfterCapture) | src/AppContext.cpp:3971-3993 | crates/page-record/src/session.rs:99-101, crates/page-record/src/session.rs:145-147 | done | `what_follows_a_recording_matches_finish_recording_entry` (crates/page-record/src/session.rs:435) |
-| Red dot on the tray icon while recording or buffering | src/AppContext.cpp:7562-7587 | crates/unisic-shell/src/tray.rs:491-492 (shortcut) | missing | none |
+| Red dot on the tray icon while recording or buffering | src/AppContext.cpp:7562-7587 | crates/unisic-shell/src/tray.rs:405-427, crates/unisic-shell/src/lib.rs:464-469, crates/page-record/src/lib.rs:47-52 | done | `the_red_dot_sits_in_the_bottom_right_corner` (crates/unisic-shell/src/tray.rs:430) |
 
 ### Instant replay
 
@@ -1726,7 +1726,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 - **GNOME and X11 helpers for the frame, pill and dot (missing, M):** the original runs an override-redirect XWayland helper process; gpui would need an X11 override-redirect window or a helper binary.
 - **After a recording (done but the external action):** `session::finished` (`crates/page-record/src/session.rs:93`) runs finishRecordingEntry for a recording, a clip, a session and a trimmed copy. The external action waits for the capture session's action runner; call it from `after` in `crates/page-record/src/session.rs:119` once it is merged.
 - **Sounds (partial, S):** start cue timed before the first frame and the finish sound; needs the sound player the capture part uses.
-- **Isolation (partial, S):** hide the main window for the whole recording, do not disturb, the tray red dot.
+- **Isolation (partial, S):** hide the main window for the whole recording, do not disturb.
 - **Ring gaps (partial, S):** clip volumes, application audio and separate tracks in the ring, clipKeystrokes, the region frame painted into the clip on KWin.
 - **Window resized mid recording (partial, S):** hold the last frame (or scale to the first size) instead of ending.
 - **Save folder and month subfolders (partial and missing, S):** GIFs into videoSaveDirectory, dateSubfolders for recordings. Needs a user decision: the port's choice to keep GIFs with captures may be intended.
@@ -2540,7 +2540,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 | Hide menu entries (hiddenTrayItems), Open and Quit locked | src/Settings.h:841, qml/pages/SettingsPage.qml:429-440, qml/pages/SettingsPage.qml:4424-4432 | crates/unisic-shell/src/tray.rs:33, crates/page-settings/src/lib.rs:1687, crates/page-settings/src/lib.rs:3414-3419, crates/unisic-shell/src/lib.rs:437 | done | `menu_layout_hides_disables_and_separates` (crates/unisic-shell/src/tray.rs:520) |
 | Custom tray icon: tiles, icons folder, add, reset | src/Settings.h:835, qml/pages/SettingsPage.qml:4247-4387, src/AppContext.cpp:7590 | crates/page-settings/src/lib.rs:442, crates/page-settings/src/lib.rs:1745, crates/page-settings/src/lib.rs:1807, crates/page-settings/src/lib.rs:2039-2051 | done | `a_tray_icon_is_copied_under_a_free_name_and_listed_by_its_stem` (crates/page-settings/src/lib.rs:3809) |
 | Tray icon recoloured for a light or dark panel | src/AppContext.cpp:7491, src/AppContext.cpp:7498 | crates/unisic-shell/src/lib.rs:331-338, crates/unisic-shell/src/tray.rs:340 | partial (follows the scheme only when a setting changes, not on a desktop flip) | `the_tray_picture_follows_the_path_and_the_scheme` (crates/unisic-shell/src/tray.rs:399) |
-| Red dot on the tray icon while recording | src/AppContext.cpp:7562-7587 | crates/unisic-shell/src/tray.rs:491 (shortcut comment) | missing | none |
+| Red dot on the tray icon while recording | src/AppContext.cpp:7562-7587 | crates/unisic-shell/src/tray.rs:405-427, crates/unisic-shell/src/lib.rs:464-469 | done | `the_red_dot_sits_in_the_bottom_right_corner` (crates/unisic-shell/src/tray.rs:430) |
 | Tooltip | src/AppContext.cpp:7441 | crates/unisic-shell/src/tray.rs:184-186 | done | none |
 | Tray notifications (update found, a problem while the window is hidden), click opens the window | src/AppContext.cpp:220-226, src/AppContext.cpp:1111-1121, src/AppContext.cpp:7447 | missing | missing | none |
 | Tray on Windows | src/AppContext.cpp:7391 (QSystemTrayIcon) | crates/unisic-shell/src/tray.rs:102-112 (stub off Linux) | missing | none |
@@ -2687,7 +2687,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 - **useSystemDecoration (partial, S to M):** stored and offered in Welcome and Appearance, but `src/main.rs:514` always asks for client decorations; needs server decorations plus hiding the drawn title bar.
 - **Close while recording (missing, S):** the window close quits mid-recording when close-to-tray is off or no tray host exists; add a should-close guard with the toast.
 - **Window keys (missing, S):** Ctrl+W, Ctrl+Q, Ctrl+/ and the shortcuts list.
-- **Tray polish (partial or missing, S each):** menu row icons, recording red dot, recolour on a desktop scheme flip, tray notifications (needs org.freedesktop.Notifications).
+- **Tray polish (partial or missing, S each):** menu row icons, recolour on a desktop scheme flip, tray notifications (needs org.freedesktop.Notifications).
 - **Tray and autostart on Windows (missing, M):** Shell_NotifyIcon and the HKCU Run key; depends on the port targeting Windows at all.
 - **Autostart upkeep (missing, S):** rewrite a stale Exec at start; Flatpak Background portal (M, only if the port ships as a Flatpak).
 - **Themes (partial, S each):** show rejected files in the pane, watch the folder, seed an example theme, list community themes in the Welcome picker, extra override keys; follow a KDE accent change without a flip.

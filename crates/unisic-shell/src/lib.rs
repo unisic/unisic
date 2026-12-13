@@ -465,6 +465,7 @@ pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }
+    show_tray_icon(cx);
 }
 
 /// Bindings by action, for callers that only show them.

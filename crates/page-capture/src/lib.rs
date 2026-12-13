@@ -72,14 +72,16 @@ pub fn options(cx: &App) -> unisic_after::Options {
 }
 
 /// Whether a recording and the instant replay run, as the recorder last said.
+/// Recording, instant replay, the tray's red dot.
 #[derive(Clone, Copy, PartialEq)]
-struct Recording(bool, bool);
+struct Recording(bool, bool, bool);
 
 impl gpui::Global for Recording {}
 
-/// The recorder tells the tray what runs; called on every change of its state.
-pub fn set_recording_state(recording: bool, replay: bool, cx: &mut App) {
-    let now = Recording(recording, replay);
+/// The recorder tells the tray what runs, and whether its icon wears the red dot;
+/// called on every change of its state.
+pub fn set_recording_state(recording: bool, replay: bool, badge: bool, cx: &mut App) {
+    let now = Recording(recording, replay, badge);
     if cx.try_global::<Recording>() != Some(&now) {
         cx.set_global(now);
         tray_state(cx);
@@ -97,13 +99,13 @@ pub fn dev_options(cx: &mut App) {
 /// and the screens for its "Capture monitor" submenu.
 fn tray_state(cx: &mut App) {
     let has_last_region = options(cx).last_region.is_some();
-    let Recording(recording, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false));
+    let Recording(recording, replay, badge) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
     let screens = cx.background_spawn(async { unisic_capture::screens() });
     cx.spawn(async move |cx| {
         // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
         let screens = screens.await;
         cx.update(|cx| {
-            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens }, cx)
+            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens, badge }, cx)
         });
     })
     .detach();

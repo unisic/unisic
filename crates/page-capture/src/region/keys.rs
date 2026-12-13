@@ -138,7 +138,8 @@ mod tests {
 
     /// Two 200 x 100 screens side by side, the right one at scale 2.
     fn session(purpose: Purpose, cx: &mut TestAppContext) -> (Entity<Session>, Rc<RefCell<Option<Picked>>>) {
-        let dir = std::env::temp_dir().join(format!("unisic-overlay-keys-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("unisic-overlay-keys-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
         let screen = |name: &str, geometry: [i32; 4], size: (u32, u32)| Screen {
@@ -151,17 +152,21 @@ mod tests {
         };
         let picked = Rc::new(RefCell::new(None));
         let out = picked.clone();
-        let session = cx.new(|cx| Session {
+        let session = cx.new(|cx| {
+            let (drawing, memory) = super::super::new_drawing(purpose, cx);
+            Session {
             screens: vec![screen("A", [0, 0, 200, 100], (200, 100)), screen("B", [200, 0, 100, 50], (200, 100))],
             windows: Vec::new(),
             done: Some(Box::new(move |p, _| *out.borrow_mut() = Some(p))),
             _watch: super::super::watch(None, cx),
+            memory,
             shown: None,
-            drawing: Default::default(),
+            drawing,
             spot: Default::default(),
             purpose,
             scroll_ok: false,
             active_window: None,
+        }
         });
         (session, picked)
     }
@@ -275,6 +280,80 @@ mod tests {
             s.drawing.tools.pick(Tool::Select);
             s.act(Action::Draw(unisic_tools::Action::Shapes), cx);
             assert_eq!(s.drawing.tools.active, Tool::Line, "the first shape left");
+        });
+    }
+
+    #[gpui::test]
+    fn tool_options_go_to_the_editor_defaults_unless_a_mark_is_selected(cx: &mut TestAppContext) {
+        use super::super::toolbar::Action;
+        use unisic_tools::Action as Draw;
+        let (session, _) = session(Purpose::Shot, cx);
+        session.update(cx, |s, cx| {
+            s.whole_screen(0);
+            s.act(Action::Draw(Draw::Width(12.)), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| settings::int(cx, "editorStrokeWidth")), 12);
+        // Restyling a selected mark leaves the defaults alone.
+        session.update(cx, |s, cx| {
+            s.drawing.tools.pick(Tool::Rect);
+            s.draw_press(0, (10., 10.), Default::default());
+            s.draw_move((60., 60.), true, Default::default());
+            s.draw_release((60., 60.), Default::default());
+            s.act(Action::Draw(Draw::Width(2.)), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| settings::int(cx, "editorStrokeWidth")), 12);
+        // A stroke colour picked in the popup is no recent one on the overlay.
+        press(&session, "escape", 0, cx);
+        session.update(cx, |s, cx| {
+            s.act(Action::Draw(Draw::MoreColors), cx);
+            s.act(Action::Draw(Draw::Hsv(120., 1., 1.)), cx);
+            s.act(Action::Draw(Draw::PickerDone), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|cx| settings::text(cx, "recentColors")), "");
+        assert_eq!(cx.update(|cx| settings::text(cx, "editorStrokeColor")), "#00ff00");
+        // The next overlay starts from them.
+        let (next, _) = cx.update(|cx| super::super::new_drawing(Purpose::Shot, cx));
+        assert_eq!((next.width, next.color, next.keeps_recent), (12., Some([0, 255, 0, 255]), false));
+    }
+
+    #[gpui::test]
+    fn the_edit_tool_takes_several_marks_and_turns_a_box(cx: &mut TestAppContext) {
+        use super::super::toolbar::Action;
+        let (session, _) = session(Purpose::Shot, cx);
+        let m = Default::default();
+        let shift = unisic_annotate::Mods { shift: true, ..m };
+        session.update(cx, |s, cx| {
+            s.whole_screen(0);
+            s.drawing.tools.pick(Tool::Rect);
+            for (a, b) in [((10., 10.), (50., 40.)), ((100., 50.), (150., 90.))] {
+                s.draw_press(0, a, m);
+                s.draw_move(b, true, m);
+                s.draw_release(b, m);
+            }
+            s.act(Action::Draw(unisic_tools::Action::Pick(Tool::Edit)), cx);
+            // A rubber band over both, drawn while it is pulled.
+            s.draw_press(0, (2., 98.), m);
+            s.draw_move((160., 2.), true, m);
+            assert_eq!(s.chrome(0).and_then(|c| c.marquee), Some([2., 2., 160., 98.]));
+            s.draw_release((160., 2.), m);
+            assert_eq!(s.chrome(0).unwrap().outlines.len(), 2);
+            // A click narrows to one, Shift+click adds the other back.
+            s.draw_press(0, (10., 25.), m);
+            s.draw_release((10., 25.), m);
+            s.draw_press(0, (150., 70.), shift);
+            s.draw_release((150., 70.), shift);
+            assert_eq!(s.drawing.selection().len(), 2);
+            // One alone shows the grip, which turns it.
+            s.draw_press(0, (10., 25.), m);
+            s.draw_release((10., 25.), m);
+            let grip = s.chrome(0).unwrap().grip.unwrap();
+            s.draw_press(0, (grip[0] as f64, grip[1] as f64), m);
+            s.draw_move((80., 25.), true, m);
+            s.draw_release((80., 25.), m);
+            assert_ne!(s.screens[0].marks.items()[0].angle, 0.);
         });
     }
 }

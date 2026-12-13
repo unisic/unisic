@@ -148,13 +148,21 @@ impl Selection {
     }
 
     /// A click that made no selection on an overlay with none before selects it all.
-    pub fn release(&mut self) {
-        if let Some((Drag::New { had: false }, _)) = self.drag
+    /// Whether a new selection came of it, which captureOnRelease confirms.
+    pub fn release(&mut self) -> bool {
+        let Some((drag, _)) = self.drag.take() else { return false };
+        if let Drag::New { had: false } = drag
             && !self.exists()
             && self.click_selects_all
         {
-            self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
+            self.select_all();
         }
+        matches!(drag, Drag::New { .. }) && self.exists()
+    }
+
+    /// selectAll: the whole image.
+    pub fn select_all(&mut self) {
+        self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
         self.drag = None;
     }
 
@@ -186,10 +194,10 @@ mod tests {
         Rect { left, top, right, bottom }
     }
 
-    fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) {
+    fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) -> bool {
         s.press(from, TOL, false);
         s.drag_to(to);
-        s.release();
+        s.release()
     }
 
     #[test]
@@ -223,8 +231,9 @@ mod tests {
     #[test]
     fn click_without_drag_selects_all_only_from_nothing() {
         let mut s = Selection::new(200, 100);
-        dragged(&mut s, (40., 40.), (41., 41.));
+        assert!(dragged(&mut s, (40., 40.), (41., 41.)), "made, so captureOnRelease takes it");
         assert_eq!(s.rect, rect(0, 0, 200, 100));
+        assert!(!dragged(&mut s, (50., 50.), (60., 60.)), "moved, not made");
 
         // A click outside an existing selection clears it instead.
         let mut s = Selection::new(200, 100);
@@ -238,7 +247,7 @@ mod tests {
         // A picker for a recording ignores a bare click.
         let mut s = Selection::new(200, 100);
         s.click_selects_all = false;
-        dragged(&mut s, (40., 40.), (41., 41.));
+        assert!(!dragged(&mut s, (40., 40.), (41., 41.)));
         assert!(!s.exists());
     }
 

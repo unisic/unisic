@@ -99,7 +99,12 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 /// Runs the steps that are switched on and returns what went wrong, if anything.
 /// The capture joins `history` as soon as it is saved.
 pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
-    let options = history.read_with(cx, |_, cx| options(cx));
+    let options = history.update(cx, |_, cx| {
+        let mut options = options(cx);
+        options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
+        cx.set_global(crate::region::CopyAsked(false));
+        options
+    });
     let image = Arc::new(image);
     // Both start now; neither waits for the other.
     let save = options.save.then(|| {

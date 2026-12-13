@@ -15,7 +15,7 @@ pub(super) type Layer = unisic_tools::Layer<(u64, crate::selection::Rect)>;
 
 impl Session {
     /// The screen holding the selection, the only one that takes marks.
-    fn drawn(&self) -> Option<usize> {
+    pub(super) fn drawn(&self) -> Option<usize> {
         self.screens.iter().position(|s| s.selection.exists())
     }
 
@@ -100,7 +100,7 @@ impl Session {
     }
 }
 
-fn bounds(r: crate::selection::Rect) -> [f32; 4] {
+pub(super) fn bounds(r: crate::selection::Rect) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom].map(|v| v as f32)
 }
 

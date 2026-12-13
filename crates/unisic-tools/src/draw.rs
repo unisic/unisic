@@ -803,7 +803,7 @@ impl Drawing {
         action.inspect(|&a| self.act(a, marks, bounds)).is_some()
     }
 
-    /// A key while a text is typed: Enter commits (Shift+Enter breaks the line), Escape
+    /// A key while a text is typed: Ctrl+Enter commits (Enter breaks the line), Escape
     /// drops what was typed, the arrows, Home and End move the caret, Backspace and Delete
     /// take a whole grapheme (an emoji with its modifiers, a letter with its accents),
     /// anything printable goes in at the caret. Every key is taken then, so a letter never
@@ -831,7 +831,7 @@ impl Drawing {
                 text.clear();
                 (*caret, commit) = (0, true);
             }
-            "enter" if !m.shift => commit = true,
+            "enter" if m.control => commit = true,
             "enter" => typed = Some("\n"),
             "backspace" => {
                 text.replace_range(before..*caret, "");
@@ -1275,6 +1275,14 @@ impl Drawing {
         self.picking
     }
 
+    /// The overlay's Escape while the eyedropper waits: the popup comes back instead of
+    /// the capture ending. Whether the eyedropper was waiting.
+    pub fn back_to_picker(&mut self) -> bool {
+        let Some(target) = self.picking.take() else { return false };
+        self.picker = Some(Picker::of(target, self.target_color(target)));
+        true
+    }
+
     pub fn target_color(&self, target: Target) -> Color {
         match target {
             Target::Stroke => self.color(),
@@ -1628,6 +1636,9 @@ mod tests {
         d.edit_key(&key("end"), &mut marks, b);
         d.edit_type("!");
         assert!(d.edit_key(&key("enter"), &mut marks, b));
+        assert!(marks.is_empty(), "Enter breaks the line");
+        d.edit_key(&key("backspace"), &mut marks, b);
+        assert!(d.edit_key(&Keystroke::parse("ctrl-enter").unwrap(), &mut marks, b));
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "xb!".into() });
     }
 
@@ -1694,5 +1705,10 @@ mod tests {
         d.act(Action::Eyedrop, &mut marks, b);
         assert!(d.key(&key("escape"), Tool::for_key, &mut marks, b));
         assert!(d.picking().is_none() && d.picker().is_none());
+        // The overlay's Escape brings the popup back instead.
+        d.act(Action::MoreColors, &mut marks, b);
+        d.act(Action::Eyedrop, &mut marks, b);
+        assert!(d.back_to_picker() && d.picking().is_none() && d.picker().is_some());
+        assert!(!d.back_to_picker(), "only while the eyedropper waits");
     }
 }

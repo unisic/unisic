@@ -16,10 +16,12 @@ use uuid::Uuid;
 
 mod dev;
 mod drawing;
+mod keys;
 mod mode;
 mod toolbar;
 
 pub use dev::freeze;
+pub(crate) use keys::CopyAsked;
 pub use mode::Purpose;
 
 /// The confirmed crop, None when cancelled.
@@ -55,6 +57,21 @@ struct Session {
     purpose: Purpose,
     /// This desktop can take a scrolling capture, so the toolbar offers the switch.
     scroll_ok: bool,
+    /// Where the window active before the overlays was, in logical desktop pixels, once
+    /// KWin has said; W selects it.
+    active_window: Option<[i32; 4]>,
+}
+
+/// The active window, asked for while the screens freeze: once an overlay is up, it is
+/// the active one (OverlayController::begin).
+static ACTIVE_WINDOW: std::sync::Mutex<Option<std::sync::mpsc::Receiver<Option<[i32; 4]>>>> = std::sync::Mutex::new(None);
+
+fn ask_active_window() {
+    let (answer, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || answer.send(unisic_capture::active_window()));
+    if let Ok(mut slot) = ACTIVE_WINDOW.lock() {
+        *slot = Some(asked);
+    }
 }
 
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
@@ -142,6 +159,12 @@ fn open_with(
             let size = image.dimensions();
             let mut selection = Selection::new(size.0, size.1);
             selection.click_selects_all = purpose.tools();
+            // The ruler starts on the whole screen, so the first drag measures.
+            if purpose == Purpose::Measure {
+                selection.select_all();
+            } else if purpose.tools() && settings::flag(cx, "rememberRegion") {
+                last_region(&settings::text(cx, "lastCaptureRegion"), &name, geometry, size, &mut selection);
+            }
             Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection, marks: Default::default() }
         })
         .collect();
@@ -159,8 +182,24 @@ fn open_with(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, purpose, scroll_ok: false }
+        let mut drawing = unisic_tools::Drawing::default();
+        if purpose == Purpose::Measure {
+            drawing.tools.pick(unisic_tools::Tool::Measure);
+        }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None }
     });
+    cx.set_global(CopyAsked(false));
+    if let Some(asked) = ACTIVE_WINDOW.lock().ok().and_then(|mut slot| slot.take()) {
+        let session = session.downgrade();
+        cx.spawn(async move |cx| {
+            let rect = cx.background_spawn(async move { asked.recv_timeout(Duration::from_secs(3)).ok().flatten() }).await;
+            let _ = session.update(cx, |s, cx| {
+                s.active_window = rect;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     if purpose.tools() {
         let supported = crate::scroll::supported(cx);
         let session = session.downgrade();
@@ -347,11 +386,10 @@ impl Session {
         self.finish(Ok(None), cx);
     }
 
-    fn nudge(&mut self, dx: i32, dy: i32, cx: &mut Context<Self>) {
+    fn nudge(&mut self, dx: i32, dy: i32) {
         for screen in &mut self.screens {
             screen.selection.nudge(dx, dy);
         }
-        cx.notify();
     }
 }
 
@@ -422,6 +460,22 @@ fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
     }
 }
 
+/// Keep region between captures: "screen|x,y,w,h" in logical pixels of that screen, which
+/// at `size` image pixels may be scaled.
+fn last_region(stored: &str, name: &str, geometry: [i32; 4], size: (u32, u32), selection: &mut Selection) {
+    let Some((screen, rect)) = stored.split_once('|').filter(|(s, _)| *s == name) else { return };
+    let v: Option<Vec<i32>> = rect.split(',').map(|v| v.trim().parse().ok()).collect();
+    if let Some(&[x, y, w, h]) = v.as_deref()
+        && w > 2
+        && h > 2
+        && geometry[2] > 0
+        && !screen.is_empty()
+    {
+        let s = f64::from(size.0) / f64::from(geometry[2]);
+        selection.set((f64::from(x) * s, f64::from(y) * s), (f64::from(x + w) * s, f64::from(y + h) * s));
+    }
+}
+
 /// "x,y,w,h" or "x,y,w,h@screen", in logical pixels of that screen.
 fn parse_region(spec: &str) -> Option<([f64; 4], Option<&str>)> {
     let (rect, name) = spec.split_once('@').map_or((spec, None), |(r, n)| (r, Some(n)));
@@ -459,15 +513,20 @@ impl Overlay {
             cx.notify();
             // Image pixels per logical one, so a mark's handles reach as far as the selection's.
             s.drawing.reach = scale;
+            // Qt sends the second press of a double click as the double click alone.
+            if e.click_count >= 2 {
+                return s.double_click(index, p, cx);
+            }
+            // One selection across all monitors, so Enter on any overlay confirms it. A
+            // press on a selected screen takes it first, as the ruler starts with all selected.
+            let others = |s: &mut Session| s.screens.iter_mut().enumerate().filter(|(i, _)| *i != index).for_each(|(_, screen)| screen.selection.clear());
+            if s.screens[index].selection.exists() {
+                others(s);
+            }
             if s.draw_press(index, p, drawing::mods(&e.modifiers)) {
                 return;
             }
-            // One selection across all monitors, so Enter on any overlay confirms it.
-            for (i, screen) in s.screens.iter_mut().enumerate() {
-                if i != index {
-                    screen.selection.clear();
-                }
-            }
+            others(s);
             s.screens[index].selection.press(p, reach, e.modifiers.control);
         });
     }
@@ -485,7 +544,11 @@ impl Overlay {
                 return Some(selection.hit(p, reach));
             }
             // A release we never saw (outside every overlay) ends the drag here.
-            if held { selection.drag_to(p) } else { selection.release() }
+            if held {
+                selection.drag_to(p)
+            } else {
+                selection.release();
+            }
             cx.notify();
             None
         });
@@ -506,26 +569,18 @@ impl Overlay {
             if s.draw_release(p, drawing::mods(&e.modifiers)) {
                 cx.notify();
             } else if s.screens[index].selection.dragging() {
-                s.screens[index].selection.release();
+                // captureOnRelease: a drag (or bare click) that made the selection captures it.
+                if s.screens[index].selection.release() && s.purpose.tools() && settings::flag(cx, "captureOnRelease") {
+                    s.confirm(cx);
+                }
                 cx.notify();
             }
         });
     }
 
     fn key_down(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
-        if self.session.update(cx, |s, cx| s.edit_key(&e.keystroke).then(|| cx.notify()).is_some() || s.tool_key(&e.keystroke, cx)) {
-            return;
-        }
-        let step = if e.keystroke.modifiers.shift { 10 } else { 1 };
-        self.session.update(cx, |s, cx| match e.keystroke.key.as_str() {
-            "escape" => s.finish(Ok(None), cx),
-            "enter" | "space" => s.confirm(cx),
-            "left" => s.nudge(-step, 0, cx),
-            "right" => s.nudge(step, 0, cx),
-            "up" => s.nudge(0, -step, cx),
-            "down" => s.nudge(0, step, cx),
-            _ => {}
-        });
+        let index = self.index;
+        self.session.update(cx, |s, cx| s.key(&e.keystroke, index, None, cx));
     }
 }
 
@@ -551,7 +606,7 @@ impl Render for Overlay {
         let as_glyph = show_mode && settings::text(cx, "overlayModeStyle") == "icon";
         let tint = rgb(purpose.colour());
         let accent = if show_mode { purpose.colour() } else { ACCENT };
-        let hint = mode::hint(purpose, session.drawing.tools.active == unisic_tools::Tool::Measure, false, false);
+        let hint = mode::hint(purpose, session.drawing.tools.active == unisic_tools::Tool::Measure, session.active_window.is_some(), false);
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
@@ -725,6 +780,19 @@ fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_kept_region_opens_on_its_screen_at_its_scale() {
+        let opened = |stored: &str, name: &str| {
+            let mut s = Selection::new(400, 200);
+            last_region(stored, name, [100, 0, 200, 100], (400, 200), &mut s);
+            s.rect
+        };
+        assert_eq!(opened("DP-1|10,20,30,40", "DP-1"), crate::selection::Rect { left: 20, top: 40, right: 80, bottom: 120 });
+        for (stored, name) in [("DP-1|10,20,30,40", "DP-2"), ("DP-1|10,20,2,40", "DP-1"), ("DP-1|10,20,30", "DP-1"), ("", "DP-1"), ("|1,2,30,40", "")] {
+            assert_eq!(opened(stored, name), Default::default(), "{stored:?} on {name:?}");
+        }
+    }
 
     #[test]
     fn dev_region_spec() {

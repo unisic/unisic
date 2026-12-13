@@ -85,6 +85,15 @@ pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
     Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
 }
 
+/// The active window's frame, x, y, width and height in logical desktop pixels. Only
+/// KWin can say (a KWin script); None anywhere else. Blocks for up to two seconds.
+pub fn active_window() -> Option<[i32; 4]> {
+    #[cfg(target_os = "linux")]
+    return linux::active_window();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// Name and logical size of each connected screen, for a menu of them. Empty where
 /// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
 pub fn screens() -> Vec<(String, u32, u32)> {

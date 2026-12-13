@@ -228,6 +228,7 @@ mod tests {
         assert_eq!(parse(&[]), Ok(Some(Command::Show)));
         assert_eq!(parse(&["--tray-only"]), Ok(Some(Command::Tray)));
         assert_eq!(parse(&["--region"]), Ok(Some(Command::Run(Action::CaptureRegion))));
+        assert_eq!(parse(&["--measure"]), Ok(Some(Command::Run(Action::Measure))));
         assert_eq!(parse(&["--hotkey", "copy-last"]), Ok(Some(Command::Run(Action::CopyLast))));
         // The one-shot capture and unknown flags stay with main.
         assert_eq!(parse(&["--region", "--output", "a.png"]), Ok(None));

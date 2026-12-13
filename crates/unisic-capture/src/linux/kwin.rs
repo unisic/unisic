@@ -37,21 +37,12 @@ pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image,
 
 /// KWin's id of the topmost window of another process, when the active window is ours
 /// (the Window tile was just clicked); None when the active one is the one to take.
-/// Only a KWin script sees the stacking order, and it answers by calling a method on
-/// this connection: nothing serves it, the call is read off the wire.
 fn window_to_capture() -> Result<Option<String>, String> {
-    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    // A connection of its own: the stream below would also swallow the capture's replies.
-    let bus = Connection::session().map_err(|e| e.to_string())?;
-    let me = bus.unique_name().ok_or("no unique bus name")?.to_string();
     let pid = std::process::id();
-    let plugin = format!("unisic-gpui-window-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
-    // It always answers, with "" when the active window is fine or nothing else is up,
-    // so the wait below ends.
-    let script = format!(
-        r#"var id = "";
+    // It always answers, with "" when the active window is fine or nothing else is up.
+    let id = ask_script("window", |answer| {
+        format!(
+            r#"var id = "";
 try {{
     var active = workspace.activeWindow;
     if (active && active.pid == {pid}) {{
@@ -66,17 +57,61 @@ try {{
         }}
     }}
 }} catch (e) {{}}
-callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Window", id);
+{answer}(id);
 "#
-    );
-    fs::write(&path, script).map_err(|e| format!("{}: {e}", path.display()))?;
+        )
+    })?;
+    Ok((!id.is_empty()).then_some(id))
+}
+
+/// KWinWindowGeometry::queryActiveWindow: the active window's frame, x, y, width and
+/// height in logical desktop pixels; None when there is none.
+pub fn active_window() -> Result<Option<[i32; 4]>, String> {
+    let rect = ask_script("active", |answer| {
+        format!(
+            r#"var g = "";
+try {{
+    var w = workspace.activeWindow || workspace.activeClient;
+    if (w) {{
+        var f = w.frameGeometry;
+        g = [f.x, f.y, f.width, f.height].map(Math.round).join(",");
+    }}
+}} catch (e) {{}}
+{answer}(g);
+"#
+        )
+    })?;
+    Ok(parse_rect(&rect))
+}
+
+fn parse_rect(text: &str) -> Option<[i32; 4]> {
+    let v: Vec<i32> = text.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+    let [x, y, w, h] = v[..] else { return None };
+    (w > 0 && h > 0).then_some([x, y, w, h])
+}
+
+/// Runs a script in KWin and returns the string it hands to the function named in the
+/// call `script` makes of its argument. Only a KWin script sees the stacking order and
+/// the active window, and it answers by calling a method on this connection: nothing
+/// serves it, the call is read off the wire.
+fn ask_script(kind: &str, script: impl FnOnce(&str) -> String) -> Result<String, String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // A connection of its own: the stream below would also swallow the capture's replies.
+    let bus = Connection::session().map_err(|e| e.to_string())?;
+    let me = bus.unique_name().ok_or("no unique bus name")?.to_string();
+    let pid = std::process::id();
+    let plugin = format!("unisic-gpui-{kind}-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
+    let answer = format!(r#"function (a) {{ callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Answer", a); }}"#);
+    fs::write(&path, script(&format!("({answer})"))).map_err(|e| format!("{}: {e}", path.display()))?;
     let (answer, heard) = std::sync::mpsc::channel();
     let calls = zbus::blocking::MessageIterator::from(&bus);
     // shortcut: a thread per ask, and one that waits for ever if KWin never calls back;
     // move to an async wait with a timeout if that is ever seen.
     std::thread::spawn(move || {
         for message in calls.flatten() {
-            if message.header().member().is_some_and(|m| m.as_str() == "Window") {
+            if message.header().member().is_some_and(|m| m.as_str() == "Answer") {
                 return drop(answer.send(message.body().deserialize::<String>().unwrap_or_default()));
             }
         }
@@ -87,10 +122,10 @@ callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Window", id);
         Ok(())
     };
     let ran = run().map_err(|e| e.to_string());
-    let id = ran.and_then(|()| heard.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "no answer from the script".to_string()));
+    let said = ran.and_then(|()| heard.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "no answer from the script".to_string()));
     let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
     let _ = fs::remove_file(&path);
-    id.map(|id| (!id.is_empty()).then_some(id))
+    said
 }
 
 /// One rectangle of the desktop in logical coordinates, at native resolution.
@@ -213,6 +248,14 @@ mod tests {
     fn live_window_script_answers() {
         let picked = window_to_capture().unwrap();
         println!("picked: {}", picked.map_or("the active window".into(), |id| format!("another window, id of {} chars", id.len())));
+    }
+
+    #[test]
+    fn the_active_window_answer_is_a_rectangle_or_nothing() {
+        assert_eq!(parse_rect("10,-20,800,600"), Some([10, -20, 800, 600]));
+        assert_eq!(parse_rect(""), None);
+        assert_eq!(parse_rect("1,2,0,5"), None);
+        assert_eq!(parse_rect("1,2,3"), None);
     }
 
     #[test]

@@ -50,19 +50,10 @@ pub fn shortcut(key: &Keystroke, ocr: bool, selection: bool) -> Option<Command> 
     })
 }
 
-/// The keys of the text being typed on the picture, as the canvas wants them: here
-/// Ctrl+Enter finishes and a plain Enter breaks the line, and Tab types nothing.
+/// The keys of the text being typed on the picture: all but Tab, which types nothing.
+/// The drawing finishes the text on Ctrl+Enter and breaks the line on Enter.
 pub fn text_key(key: &Keystroke) -> Option<Keystroke> {
-    let mut key = key.clone();
-    match key.key.as_str() {
-        "tab" => return None,
-        "enter" => {
-            key.modifiers.shift = !key.modifiers.control;
-            key.modifiers.control = false;
-        }
-        _ => {}
-    }
-    Some(key)
+    (key.key != "tab").then(|| key.clone())
 }
 
 #[cfg(test)]
@@ -117,8 +108,8 @@ mod tests {
     #[test]
     fn a_text_being_typed_finishes_on_ctrl_enter() {
         let finish = text_key(&key("ctrl+enter")).expect("kept");
-        assert!(finish.key == "enter" && !finish.modifiers.shift && !finish.modifiers.control);
-        assert!(text_key(&key("enter")).expect("kept").modifiers.shift, "a plain Enter is a new line");
+        assert!(finish.key == "enter" && finish.modifiers.control, "the drawing finishes on it");
+        assert!(!text_key(&key("enter")).expect("kept").modifiers.control, "a plain Enter is a new line");
         assert!(text_key(&key("tab")).is_none() && text_key(&key("shift+tab")).is_none());
         assert_eq!(text_key(&key("a")).map(|k| k.key), Some("a".into()));
     }

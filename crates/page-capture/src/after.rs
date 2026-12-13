@@ -36,6 +36,28 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
     page_edit::editor::open_in_editor((*capture.image).clone(), None, cx);
 }
 
+/// AppContext::ocrImage: the text in `image`, a barcode's payload first, to the clipboard,
+/// with the toasts the editor's Copy text shows.
+pub fn read_text(image: Image, cx: &mut gpui::App) {
+    use page_edit::editor::session::{copy_text_blocking, copy_text_done, copy_text_started};
+    let toast = |after: page_edit::editor::session::After, important: bool, cx: &mut gpui::App| {
+        if let Some(text) = after.copy {
+            crate::files::copy_text(text, cx);
+        }
+        if let Some(text) = after.toast {
+            unisic_kit::feedback::show_toast(cx, text, important);
+        }
+    };
+    toast(copy_text_started(), false, cx);
+    let read = cx.background_spawn(async move { copy_text_blocking(&image) });
+    cx.spawn(async move |cx| {
+        let result = read.await;
+        let failed = result.is_err();
+        cx.update(|cx| toast(copy_text_done(result), failed, cx));
+    })
+    .detach();
+}
+
 impl Capture {
     /// The capture as a file: its own when it was saved (true), else a scratch PNG,
     /// as CaptureNotification::dragUri writes.
@@ -99,7 +121,12 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 /// Runs the steps that are switched on and returns what went wrong, if anything.
 /// The capture joins `history` as soon as it is saved.
 pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
-    let options = history.read_with(cx, |_, cx| options(cx));
+    let options = history.update(cx, |_, cx| {
+        let mut options = options(cx);
+        options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
+        cx.set_global(crate::region::CopyAsked(false));
+        options
+    });
     let image = Arc::new(image);
     // Both start now; neither waits for the other.
     let save = options.save.then(|| {

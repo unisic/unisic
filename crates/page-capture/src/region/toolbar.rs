@@ -168,6 +168,7 @@ pub fn toolbar(
     });
     let pill = div()
         .id("capture-toolbar")
+        .aria_label("Capture tools")
         .absolute()
         .left(px(x))
         .top(px(y))
@@ -213,14 +214,15 @@ pub fn toolbar(
                         .child(if state.can_scroll {
                             icon_button("scroll", "chevron-down", 15., false)
                                 .aria_label("Scrolling capture")
+                                .aria_description("Capture long screenshot by scrolling")
                                 .on_click(on(Action::Scroll))
                                 .into_any_element()
                         } else {
                             icon_button_inert("scroll", "chevron-down", 15.).into_any_element()
                         })
                 })
-                .child(button("capture", confirm, "checkmark", Variant::Filled, true).on_click(on(Action::Confirm)))
-                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").on_click(on(Action::Cancel))),
+                .child(button("capture", confirm, "checkmark", Variant::Filled, true).aria_description("Space or Enter also confirms").on_click(on(Action::Confirm)))
+                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").aria_description("Escape also cancels").on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {
             d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))

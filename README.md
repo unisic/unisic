@@ -5,11 +5,14 @@ An experimental rewrite of [Unisic](https://github.com/unisic/unisic) in Rust on
 the product; this is a port in progress that copies its interface 1:1 and is replacing
 its subsystems one at a time.
 
-**State today:** all seven pages are drawn, screenshots work (full screen, active
-window, region with annotation tools, scrolling capture on KDE) with a capture history,
-and the screen can be recorded to MP4, WebM or GIF with sound and trimmed afterwards (screen, region, window; KDE checked).
-Everything else on the pages is a faithful skeleton: the controls are there and respond, but the editor, uploads, global
-hotkeys are not behind them yet. Settings and themes are persisted. Do not use it in place of Unisic.
+**State today:** most of the original works: screenshots (full screen, active window,
+region with annotation tools, scrolling capture on KDE), the editor, the after-capture
+pipeline with the capture card, uploads, History, recording to MP4, WebM or GIF with
+sound, trimming, instant replay, global hotkeys, the tray, notifications, sounds, themes
+and settings files. Of the 1779 features of the original listed in
+`docs/feature-coverage.md`, 80% are done, 13% partly done and 4% missing (the rest do
+not apply); see [Gaps and plans](#gaps-and-plans). It is checked by tests and in an
+isolated KWin, barely on a real desktop. Do not use it in place of Unisic.
 
 ## Build and run
 
@@ -116,7 +119,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Area | C++ / Qt Quick | This port |
 |---|---|---|
 | Language, UI | C++20, Qt 6, QML | Rust, GPUI from our own fork (GPU-rendered, no QML, no scripting layer) |
-| Build | CMake, about 20 system `-devel` packages | `cargo build`, crates only |
+| Build | CMake, about 20 system `-devel` packages | `cargo build`, with the few `-devel` packages GPUI links plus PipeWire and libclang |
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
@@ -127,14 +130,14 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossy at the quality setting through `ffmpeg`'s libwebp, lossless at 100 or without it) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, or the desktop's own notification (Open, Copy, Upload, Delete, thumbnail) when the card is off or there is no layer shell; the master notification switch and Hide during fullscreen (the server's Inhibited flag); delay in milliseconds, pointer in the shot, repeat last region, one-monitor scope, the editor, the upload with the card's progress and link, a save dialog when asked (askWhereToSave), open after save, conversion of a file over the size limit, trash after upload, per-hotkey task presets with their server, capture on release, the last region kept between captures, KDE's do-not-disturb while capturing, Copy last capture (hotkey, tray), and the external action (the program set up in Settings, run on each capture with `$input` and `$output`, four at a time, stopped at its timeout); the original's sound cues (capture, recording start and finish, trash) through `pw-play`, `paplay` or `aplay`, with custom sounds from `<config>/sounds`. Every capture gets a History entry, saved or not; the card's QR opens in the floating preview and its OCR copies the text |
 | History | list, thumbnails, favourites, rename, search, delete, upload links, recordings | the same page: search, kind and Starred/Uploaded filters, selection (click, Shift, Ctrl, keyboard), stars, copy, copy as path/Markdown/HTML, open, floating preview (a layer-shell surface on the screen under the pointer that stays above fullscreen windows while pinned; without layer shell a window that only KWin keeps above), convert, ZIP export (the `zip` program), drag-out, trash with confirmations, follows captures made by another process. QR opens in the floating preview, OCR copies the text, Print goes through the print portal; recordings join it as they finish |
 | Settings | persisted, export/import | persisted in one JSON file, hotkey bindings and the shell's options included (an older `hotkeys.json` or `shell.json` is taken over once and renamed `.migrated`); the hotkeys start on the original's default chords, a cleared one is stored as `""` and stays unbound; export/import with the upload servers (also `--export-settings`, `--import-settings`); the watermark rows show a live preview of the stamp (text or logo, five patterns), and the same drawing is stamped on every capture before it is saved, copied, uploaded or edited; the capture overlay, capture card, clip indicator and watermark previews are drawn from the settings (the card's buttons are hidden by a click and reordered by a drag); the file name template offers its variables as chips while it has the keyboard; the question mark opens each row's explanation; a colour popup behind "More colors"; rows the original hides are hidden; a click on the version opens the release notes (this version's section of `CHANGELOG.md`, in English or Polish); the activity log keeps the last 500 lines of the run with secrets and the home folder taken out, writes them to `<data>/logs/unisic.log` (the two runs before stay as `.1` and `.2`) and has a viewer with a filter; a fatal signal or a panic that ends the app leaves a crash report in `<data>/logs/last-crash.log` (Linux), the next start says once that the app did not shut down properly, and the diagnostics name how the previous run ended. Many features the settings steer are not ported, so their controls are disabled or absent: the update check, the Statistics group. A dev build has the Developer pane: what the compositor offers, a smoke test (also F8) of the original's steps that need no capture, editor window or network (identity, portals, notifications, tray and its menu, hotkeys and desktop shortcuts, OCR packs, upload order, file name template, diagnostics and dependencies, activity log and crash report, Welcome latch, sounds, themes, settings round trip with the upload servers), ending in the original's PASS/FAIL/SKIP tally, and the original's 152 single actions, where a button whose path is not in this build is disabled |
-| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; the share dialog's answer kept for next time (portal restore token, none for a full screen on several monitors) and a region's stream checked to be its monitor; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples, keystroke badge and countdown, all read from the settings file like every recording option (the command line starts from the defaults and takes flags); recordings in the history, then what the original does after a recording (the "Saved" toast, the file on the clipboard, the external action, the capture card with the VIDEO or GIF badge, Copy file and Trim, or the desktop's notification, upload after capture, clip upload), and do not disturb while recording; recording and instant replay from hotkeys, the tray, `--gif` and `--record`; the header's recording, Saving and Instant replay pills; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); the `videoEncoder` setting (NVENC, VAAPI, AV1 NVENC for WebM, each probed by a real encode and falling back to software; AMF and Quick Sync for the replay ring); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list; the watermark (the Settings preview's own drawing, blended into every frame), the whole session kept as one file, the on-screen pill and the corner dot (layer-shell surfaces); game detection on Linux (Steam, Proton outside Steam, cloud clients and their app windows, GameMode) that names clips and sessions, fills Recently played, starts the ring while a game runs and picks the game's window as its source; game pictures from Steam, Heroic and Lutris on disk, SteamGridDB (only with the user's own key), Wikipedia (only when switched on) and the game's icon, each asked for once and kept. Not there: game detection on Windows, icons of the desktop's own icon theme (hicolor and pixmaps only), the pill on GNOME (the original's X11 helper), the external action and the finish sound after a recording |
+| Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; the share dialog's answer kept for next time (portal restore token, none for a full screen on several monitors) and a region's stream checked to be its monitor; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples, keystroke badge and countdown, all read from the settings file like every recording option (the command line starts from the defaults and takes flags); recordings in the history, then what the original does after a recording (the "Saved" toast, the file on the clipboard, the external action, the capture card with the VIDEO or GIF badge, Copy file and Trim, or the desktop's notification, upload after capture, clip upload), and do not disturb while recording; recording and instant replay from hotkeys, the tray, `--gif` and `--record`; the header's recording, Saving and Instant replay pills; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); the `videoEncoder` setting (NVENC, VAAPI, AV1 NVENC for WebM, each probed by a real encode and falling back to software; AMF and Quick Sync for the replay ring); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list; the watermark (the Settings preview's own drawing, blended into every frame), the whole session kept as one file, the on-screen pill and the corner dot (layer-shell surfaces); game detection on Linux (Steam, Proton outside Steam, cloud clients and their app windows, GameMode) that names clips and sessions, fills Recently played, starts the ring while a game runs and picks the game's window as its source; game pictures from Steam, Heroic and Lutris on disk, SteamGridDB (only with the user's own key), Wikipedia (only when switched on) and the game's icon, each asked for once and kept. Not there: game detection on Windows, icons of the desktop's own icon theme (hicolor and pixmaps only), the pill on GNOME (the original's X11 helper) |
 | Clips (instant replay) | yes | start, stop and save from the Clips and Record pages, the tray told what runs; the ring with the recording's sound under the clips' own switches, volumes and key badge; Playing now, Recently played cards that narrow the Recordings (whole sessions) and Clips strips to a game, the unavailable state without a ScreenCast portal; a recording opened from History, a drop or Open lands in the trim window. The rest is in the Recording row's "Not there" |
 | Editor | yes | the editor window: four layouts, every tool with its options, style presets, crop, turn, resize, insert, shape list, zoom and pan, save in PNG/JPEG/WebP/GIF, copy, upload to the default server, print through the print portal's dialog (Linux). Text recognition: Copy text, the text selection mode (copy, highlight, redact), Auto-redact with its review list, the highlighter's Text mode. Remove background (see below). Stickers: Twemoji library with search and skin tones, quick row. Tool options, recent colours, quick stickers, style presets and skin tone are kept in the settings file. GIF goes through `ffmpeg` as in the original (greyed out without it, Save as then writes a PNG). Typing takes input methods (preedit and commits); the words being typed select with the mouse, Shift and Ctrl+A, and copy, cut and paste the selection. Differences: on X11 the window opens on the primary display, not the one under the pointer |
 | OCR | Tesseract or PaddleOCR | both, PaddleOCR the default: PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time (`ORT_DYLIB_PATH`, the 1.31.1 that background removal downloads, then the system's `libonnxruntime.so.1`). Without the runtime Tesseract reads instead, as in the original: the system `libtesseract` through its C API, with the language setting or automatic script detection (the `osd` pack). Without either the editor says so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
 | Background removal | yes | the same: "Remove background" in the editor cuts the subject out with the BiRefNet lite model on ONNX Runtime 1.25 or newer, on this computer, one run at a time, with the original's free-memory check; Settings > Editor downloads the model (173 MB) and, on x86_64 outside the Flatpak when no runtime new enough is installed, ONNX Runtime 1.31.1 (11 MB), both checked by size and SHA-256, and deletes them. Linux only, as in the original. A runtime downloaded after another one loaded is used from the next start |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload), `--upload <file>`, "Upload a file…", "Upload clipboard" (file, image or text), the watched folder and a QR code of the copied text, every transfer through the `curl` program; uploads after a capture, from History, the capture card and the editor, with the header's Uploading pill; a still goes up in the "Upload format" (a GIF or an animated file as it is); a right-click on the card's Upload sends to one server with no fallback chain, and a picture with no file (a copied image, an unsaved editor picture) gets a History tile with its link; the QR code opens in the floating preview; the edit sheet draws the template variables as pills and offers them as chips under the focused field; no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>` (`UnisicGpuiDev` for a debug build, so it runs beside a release one), `--screen` and `--delay` included; `--output` is not handed over, the launch takes the shot itself after asking the instance whether a capture is in flight there; Linux only |
-| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run; a failed bind is retried, a portal restart binds again). Ctrl+Escape is the fixed emergency stop, as in the original, with no row; `"hotkeyEmergencyStop": ""` in `settings.json` binds none. Without either, the desktop shortcut stores: COSMIC and labwc files, gsettings for GNOME and Cinnamon, xfconf for Xfce, pasted commands elsewhere (the gsettings and xfconf calls are pinned by tests, never run on a real desktop). Entries carry `unisic-gpui`, so the C++ app's stay untouched; the C++ app, matching on `unisic`, removes ours when it installs its own. No X11 or Windows grabs (gpui is linked for Wayland only). The default chords are the original's, so on a desktop that also runs the C++ app one of the two holds each key and the other names it on the row. Bindings live in the settings file |
+| Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run; a failed bind is retried, a portal restart binds again). Ctrl+Escape is the fixed emergency stop, as in the original, with no row; `"hotkeyEmergencyStop": ""` in `settings.json` binds none. Without either, the desktop shortcut stores: COSMIC and labwc files, gsettings for GNOME and Cinnamon, xfconf for Xfce, pasted commands elsewhere (the gsettings and xfconf calls are pinned by tests, never run on a real desktop). Entries carry `unisic-gpui`, so the C++ app's stay untouched; the C++ app, matching on `unisic`, removes ours when it installs its own. No X11 or Windows grabs yet. The default chords are the original's, so on a desktop that also runs the C++ app one of the two holds each key and the other names it on the row. Bindings live in the settings file |
 | Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu and the same rules for what shows (recording, replay, last region, a submenu of screens once something reports them); menu icons in the desktop's text colour; the icon recoloured when the desktop flips light and dark; a red dot on it while recording (gone once the file encodes) or while the replay ring runs; an important message raised while the window is closed goes out as a desktop notification, a click on it opens the window. Ctrl+W hides the window to the tray, Ctrl+Q and the close button refuse while a recording runs and Ctrl+Q while an editor is open, as in the original, and Ctrl+/ lists the window keys. Autostart file `app.unisic.UnisicGpui.desktop`, written again at start when its Exec names another binary; inside a Flatpak the Background portal writes it instead. Linux only. Stored in the settings file |
 | Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is written to the settings (theme, language, capture and popup choices), with the same live card preview as Settings. System check finds OCR packs by looking in the tessdata folders |
 | Translations | eight languages | English only |
@@ -144,9 +147,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 
 ## Where it is better
 
-- **One toolchain, no system `-devel` packages.** `cargo build` on a fresh machine is
-  the whole setup. The C++ build stops at configure until about twenty packages are
-  installed, and each one must be carried by every packaging recipe.
+- **One toolchain, few system `-devel` packages.** Besides what GPUI links, only
+  PipeWire's headers and libclang. The C++ build stops at configure until about twenty
+  packages are installed, and each one must be carried by every packaging recipe.
 - **No capture helper programs.** wlroots and niri capture does not depend on `grim`
   being installed; the protocol is implemented in the crate.
 - **Capture and history are plain libraries.** `unisic-capture` and `unisic-history`
@@ -160,9 +163,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 
 ## Where it is worse
 
-- **It does a fraction of the job.** See the table: of the capture, annotate, share and
-  record workflow, only "capture, annotate on the overlay and save" and
-  recording with trimming exist.
+- **It is not finished.** About one feature in five of the original is partly done or
+  missing; see [Gaps and plans](#gaps-and-plans).
 - **Recording is checked on KDE only.** The KWin screencast and KWin stills were run;
   the portal path (every other desktop) is written but its share dialog was never
   answered, so it has never produced a frame, and its kept answer (the restore token) was
@@ -191,6 +193,42 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   3000 px/s and can keep a bar that pins itself in the very last frame.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
+
+## Gaps and plans
+
+`docs/feature-coverage.md` lists every feature of the original, row by row, with where
+it lives in both codebases, its state and the test that covers it.
+
+Missing or partly done:
+
+- **Developer pane:** about 110 of the original's 152 single actions are drawn disabled,
+  and the smoke test runs only the steps that need no capture, editor window or network.
+- **X11:** global hotkeys (XGrabKey) and releasing them while a shortcut recorder
+  listens; the capture card, recording frame and pill on GNOME and X11 (the original's
+  override-redirect helper). The app's window and screen recording work on X11.
+- **Scrolling capture** outside KWin on Wayland (X11, the ScreenCast portal, Windows).
+- **GPUI limits:** file dialogs have no title, filter or start folder; no keep-above
+  window; a window cannot hide itself on Wayland; the shortcut recorder cannot tell the
+  physical key behind Shift and a symbol; colour emoji draw blank. Each needs a change in
+  our GPUI fork.
+- **Windows:** the code compiles and was never run; recording, hotkeys, tray, autostart
+  and single instance have no Windows side.
+- **Updater, translations, packaging:** none yet (English only, built from source).
+- **Verification:** global hotkeys, the tray, notifications, sounds, the portals and every
+  desktop other than KDE Plasma on Wayland are written and tested in code, not used on a
+  real desktop.
+
+Plans, in order:
+
+1. Use it on a real KDE Plasma session and fix what that finds.
+2. The remaining partly done rows in Settings, the editor, recording, History, hotkeys
+   and notifications, X11 hotkeys among them.
+3. The GPUI fork changes above (file dialog options, keep-above, physical keys).
+4. GNOME, wlroots, niri and X11 sessions.
+5. Later: Windows, the updater, translations (Fluent) and packages.
+
+Not planned: the capture statistics file (`unisic.stats`), whose signing belongs to the
+original.
 
 ## Dev switches
 

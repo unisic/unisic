@@ -41,12 +41,13 @@ pub fn extract_token(token: &str, response: &[u8]) -> String {
     }
     if let Some(pattern) = inner("$regex:") {
         // No match, or a pattern that does not compile, is no link: never the raw spec.
-        // shortcut: the regex crate has no look-around or back-references, unlike the
-        // PCRE of the C++ app; such a pattern yields no link here.
-        return Regex::new(pattern)
-            .ok()
-            .and_then(|re| re.captures(&text).map(|m| m.get(1).or(m.get(0)).map_or("", |g| g.as_str()).to_string()))
-            .unwrap_or_default();
+        // fancy-regex for the look-around and back-references of the C++ app's PCRE.
+        let Some(m) = fancy_regex::Regex::new(pattern).ok().and_then(|re| re.captures(&text).ok().flatten()) else {
+            return String::new();
+        };
+        // QRegularExpressionMatch::lastCapturedIndex: group 1 once any group took part.
+        let group = if (1..m.len()).any(|i| m.get(i).is_some()) { 1 } else { 0 };
+        return m.get(group).map_or("", |g| g.as_str()).to_string();
     }
     token.to_string()
 }

@@ -10,10 +10,10 @@ unisic-annotate = { path = "../unisic-annotate" }
 unisic-tools = { path = "../unisic-tools" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
+unisic-after = { path = "../unisic-after" }
 unisic-ocr = { path = "../unisic-ocr" }
 unisic-upload = { path = "../unisic-upload" }
-# A GIF is saved through ffmpeg as the capture pipeline saves one, with the same fallbacks.
-unisic-after = { path = "../unisic-after" }
+unisic-shell = { path = "../unisic-shell" }
 # All three already built for the workspace. The sticker catalogue is JSON; resvg draws the
 # sticker art and the pointer; flate2 (png's) unpacks the art, 8.5 MB of SVG in 1.7 MB.
 serde_json = "1"

@@ -196,6 +196,9 @@ pub struct Drawing {
     typed: Option<u32>,
     /// Image pixels per screen pixel, so handles keep their reach on screen at any zoom.
     pub reach: f32,
+    /// Whether a stroke colour the popup leaves joins the recent ones: the editor's do,
+    /// the overlay keeps none.
+    pub keeps_recent: bool,
     /// The mark being dragged out and where it was pressed.
     current: Option<(Point, Item)>,
     /// A press with a drawing tool that has not moved 4 px yet: a click selects, a drag draws.
@@ -253,6 +256,7 @@ impl Default for Drawing {
             cut: None,
             typed: None,
             reach: 1.,
+            keeps_recent: true,
             current: None,
             armed: None,
             straight: None,
@@ -389,6 +393,11 @@ impl Drawing {
     /// A byte of the typed words in the drawn ones, which have the caret bar.
     fn to_shown(&self, at: usize) -> usize {
         at + self.editing.as_ref().is_some_and(|e| at > e.1) as usize
+    }
+
+    /// Whether a text box is open.
+    pub fn editing(&self) -> bool {
+        self.editing.is_some()
     }
 
     pub fn has_pending(&self) -> bool {
@@ -1460,7 +1469,7 @@ impl Drawing {
 
     /// Closes the colour popup; a stroke colour it leaves joins the recent ones.
     pub fn close_picker(&mut self) {
-        if self.picker.take().is_some_and(|p| p.target == Target::Stroke) {
+        if self.picker.take().is_some_and(|p| p.target == Target::Stroke) && self.keeps_recent {
             crate::color::remember(self.color());
         }
     }
@@ -1529,6 +1538,20 @@ pub fn paint_chrome(chrome: &Chrome, to: impl Fn(Point) -> gpui::Point<gpui::Pix
         let at = Bounds::new(gpui::point(c.x - d / 2., c.y - d / 2.), size(d, d));
         window.paint_quad(quad(at, d / 2., rgb(ACCENT), px(1.), rgb(PRIMARY), BorderStyle::Solid));
     };
+    // The Edit tool's rubber band: a dashed accent edge over a faint accent fill.
+    if let Some([l, t, r, b]) = chrome.marquee {
+        let (a, z) = (to([l, t]), to([r, b]));
+        window.paint_quad(gpui::fill(Bounds::from_corners(a, z), unisic_kit::theme::alpha(ACCENT, 40. / 255.)));
+        let mut path = PathBuilder::stroke(px(1.)).dash_array(&[px(4.), px(2.)]);
+        path.move_to(a);
+        path.line_to(gpui::point(z.x, a.y));
+        path.line_to(z);
+        path.line_to(gpui::point(a.x, z.y));
+        path.close();
+        if let Ok(path) = path.build() {
+            window.paint_path(path, rgb(ACCENT));
+        }
+    }
     if let (Some(grip), [o, ..]) = (chrome.grip, &chrome.outlines[..]) {
         line([(o[0][0] + o[1][0]) / 2., (o[0][1] + o[1][1]) / 2.], grip, window);
         dot(grip, window);

@@ -519,9 +519,13 @@ impl Editor {
                 let file = self.saved.clone().or_else(|| self.path.clone());
                 let image = self.composited();
                 let job = self.session.begin_upload(image, file);
+                // As an unsaved capture goes: the upload format, else the save format.
+                let s = unisic_kit::settings::get(cx);
+                let format = unisic_after::template::upload_format(&s.upload_format()).unwrap_or(unisic_after::template::extension_for(&s.image_format()));
+                let (name, quality) = (s.next_file_name(), s.image_quality().clamp(1, 100) as u8);
                 cx.spawn(async move |this, cx| {
                     let edits = job.edits;
-                    let result = cx.background_spawn(async move { session::upload_blocking(&job) }).await;
+                    let result = cx.background_spawn(async move { session::upload_blocking(&job, &name, format, quality) }).await;
                     let _ = this.update(cx, |this, cx| {
                         this.session.sync(&this.marks);
                         let after = this.session.finish_upload(edits, result);

@@ -1949,7 +1949,7 @@ impl SettingsPage {
                         .text_color(TEXT_SECONDARY)
                         .cursor_pointer()
                         .child(*label)
-                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, window, cx))),
+                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, 0, window, cx))),
                 ),
                 format!("var.{token}"),
             )
@@ -3869,6 +3869,10 @@ mod tests {
         assert!(search("no such row").is_empty());
     }
 
+    // The theme tokens are one table for the process: init_with in a parallel test
+    // would repaint them while the theme test compares them.
+    static THEME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // The page in gpui's headless window, over a settings file of the test's own.
     fn page<'a>(
         name: &str,
@@ -3880,6 +3884,7 @@ mod tests {
         let file = dir.join("settings.json");
         cx.update(|cx| {
             bind_text_keys(cx);
+            let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
             settings::init_with(cx, Settings::open(&file));
         });
         let (view, cx) = cx.add_window_view(|_, cx| SettingsPage::new(cx));
@@ -3998,6 +4003,7 @@ mod tests {
     #[gpui::test]
     fn the_theme_setting_repaints_the_tokens_at_once(cx: &mut TestAppContext) {
         let (view, cx, file) = page("theme", cx);
+        let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
         let before = rgb(BACKGROUND);
         assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
         // The headless window is light, and so is "system" there; the tokens are one

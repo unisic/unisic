@@ -220,14 +220,16 @@ impl Card {
 
     fn available(&self, id: &str, cx: &App) -> bool {
         let uploading = matches!(self.upload_status(cx), Some(Status::Uploading(_)));
-        offered(id, self.kind(), self.capture.file.is_some(), self.url(cx).is_some(), uploading)
+        // forgetFile: a file the upload sent to the trash is gone from the card.
+        let file = self.capture.file.as_ref().is_some_and(|f| f.exists());
+        offered(id, self.kind(), file, self.url(cx).is_some(), uploading)
     }
 
     /// The Upload button, or a server of its menu: `server` None is the active one.
     fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
         self.sent = self.capture.handover_file().map(|(file, _)| file);
-        after::upload(&self.capture, server, cx);
+        after::upload(&self.capture, server, false, cx);
         cx.notify();
     }
 

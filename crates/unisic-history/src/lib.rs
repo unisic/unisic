@@ -244,6 +244,14 @@ impl Store {
         self.add_entry(Entry::new(file, image), Some(image))
     }
 
+    /// HistoryStore::addEntry with no path: a picture uploaded but never saved, whose
+    /// tile holds the thumbnail and the link alone.
+    pub fn add_link(&self, image: &RgbaImage, url: &str, delete_url: &str) -> io::Result<Entry> {
+        let mut entry = Entry::new(Path::new(""), image);
+        (entry.file, entry.url, entry.delete_url) = (PathBuf::new(), url.into(), delete_url.into());
+        self.add_entry(entry, Some(image))
+    }
+
     /// Records a GIF or a recording just saved at `file`: `kind` is "gif" or "video",
     /// `origin` as in `Entry`, and `poster` a frame of it for the thumbnail, when the
     /// recorder has one. The size in pixels is the poster's.
@@ -345,6 +353,25 @@ impl Store {
         let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(false) };
         (entry.url, entry.delete_url) = (url.into(), delete_url.into());
         self.write(&entries).map(|()| true)
+    }
+
+    /// AppContext::trashAfterUpload's move: `file` goes to the trash, never a hard delete
+    /// (the link may die, and then the trash holds the only copy), and its entry keeps
+    /// the link alone (setFilePathById with no path). Under the list's lock, so a load in
+    /// between never sees the file gone and drops the entry.
+    pub fn trash_uploaded(&self, file: &Path) -> io::Result<()> {
+        self.move_out(file, |f| trash::delete(f).map_err(io::Error::other))
+    }
+
+    fn move_out(&self, file: &Path, mover: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+        let file = std::path::absolute(file)?;
+        self.change(|entries| {
+            mover(&file)?;
+            if let Some(entry) = entries.iter_mut().find(|e| e.file == file) {
+                entry.file = PathBuf::new();
+            }
+            Ok(())
+        })?
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {
@@ -540,6 +567,30 @@ mod tests {
         let aside = fs::read_dir(&dir).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("history.json.broken-"));
         fs::remove_dir_all(&dir).unwrap();
         assert!(back.is_empty() && aside);
+    }
+
+    #[test]
+    fn an_uploaded_file_moved_out_leaves_its_entry_with_the_link_alone() {
+        let dir = temp("moved-out");
+        let store = Store::new(dir.join("store"));
+        let file = dir.join("shot.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        store.set_links(&file, "https://h.test/x", "").unwrap();
+        // A mover that fails leaves the file and the entry as they were.
+        assert!(store.move_out(&file, |_| Err(io::Error::other("no trash"))).is_err());
+        assert_eq!(store.load().unwrap()[0].file, file);
+        store.move_out(&file, |f| fs::remove_file(f)).unwrap();
+        let entries = store.load().unwrap();
+        assert_eq!((entries.len(), entries[0].file.as_os_str().is_empty(), entries[0].url.as_str()), (1, true, "https://h.test/x"));
+        // A picture that was never saved gets the same kind of entry, with a thumbnail.
+        store.add_link(&image, "https://h.test/y", "https://h.test/del").unwrap();
+        let entries = store.load().unwrap();
+        let new = &entries[0];
+        assert_eq!((entries.len(), new.file.as_os_str().is_empty(), new.url.as_str(), new.delete_url.as_str()), (2, true, "https://h.test/y", "https://h.test/del"));
+        assert!(new.thumb.as_ref().is_some_and(|t| t.exists()) && (new.width, new.height) == (4, 4));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

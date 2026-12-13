@@ -23,10 +23,11 @@ pub struct Capture {
 }
 
 /// "Upload to the server", and the card's Upload button: the saved file goes up, or a
-/// scratch PNG of a capture that was not saved. `server` None is the active one.
-pub fn upload(capture: &Capture, server: Option<String>, cx: &mut gpui::App) {
+/// scratch PNG of a capture that was not saved. `server` None is the active one; `auto`
+/// is the capture's own step, the one whose saved file may go to the trash after.
+pub fn upload(capture: &Capture, server: Option<String>, auto: bool, cx: &mut gpui::App) {
     match capture.handover_file() {
-        Some((file, _)) => crate::upload::start(&file, server, cx),
+        Some((file, saved)) => crate::upload::start(&file, server, auto && saved, cx),
         None => unisic_kit::feedback::show_toast(cx, "Upload failed: the capture could not be written", true),
     }
 }
@@ -171,7 +172,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
         }
         copy_fallback(png, cx);
         if options.upload {
-            upload(&capture, None, cx);
+            upload(&capture, None, true, cx);
         }
         if options.open_editor {
             open_in_editor(&capture, cx);

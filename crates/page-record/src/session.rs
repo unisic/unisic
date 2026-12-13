@@ -143,7 +143,8 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
         _ => {}
     }
     if uploads(origin, options.upload, settings::flag(cx, "clipUpload")) {
-        page_capture::upload::start(&file, None, cx);
+        // finishRecordingEntry: a recording's own upload may send its file to the trash too.
+        page_capture::upload::start(&file, None, true, cx);
     }
     if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
         // The poster stands for the recording; without one the card shows a blank thumbnail.

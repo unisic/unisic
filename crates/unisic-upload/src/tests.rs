@@ -120,6 +120,11 @@ fn urls_and_tokens() {
     assert_eq!(extract_url("$json:files[1].url$", answer), "u1");
     assert_eq!(extract_url("$json:n$", answer), "7");
     assert_eq!(extract_url(r#"$regex:"link":"([^"]+)"$"#, answer), "https://host/x.png");
+    // PCRE as in QRegularExpression: look-around, back-references, group 1 only once a group took part.
+    assert_eq!(extract_url(r#"$regex:(?<="link":")[^"]+$"#, answer), "https://host/x.png");
+    assert_eq!(extract_url(r#"$regex:"url":(["'])(u1)\1$"#, answer), "\"");
+    assert_eq!(extract_url(r#"$regex:(x)?"n":(\d)$"#, answer), "");
+    assert_eq!(extract_url(r#"$regex:(?:x)?"n":\d$"#, answer), r#""n":7"#);
     assert_eq!(extract_url("$json:data.link$?d=$json:n$", answer), "https://host/x.png?d=7");
     // Nothing found is no link, never the spec itself.
     assert_eq!(extract_url("$json:nope.deeper$", answer), "");

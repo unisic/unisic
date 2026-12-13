@@ -47,27 +47,28 @@ pub fn servers() -> Vec<String> {
 /// History's Upload (App.uploadFromHistory): says so, then uploads to the active server.
 pub fn upload_file(file: &Path, cx: &mut App) {
     show_toast(cx, format!("Uploading {}…", files::file_name(file)), false);
-    start(file, None, cx);
+    start(file, None, false, cx);
 }
 
 /// Uploads `file` to `server`, or to the active one and down its failure chain.
-/// A file already on its way is left alone.
-// shortcut: the file goes up as it is; the original re-encodes a still to the "upload
-// format" setting first. Add that here when the setting gets its encoder.
-pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
+/// A file already on its way is left alone. `trash`: the capture's own upload of the
+/// file it saved, after which "Move to the trash after upload" may take the file.
+/// A still goes up in the "Upload format"; the file on disk is never touched.
+pub fn start(file: &Path, server: Option<String>, trash: bool, cx: &mut App) {
     let uploads = cx.default_global::<Uploaded>();
     if matches!(uploads.0.get(file), Some(Upload::Running(_))) {
         return;
     }
     let job = Arc::new(Job::default());
     uploads.0.insert(file.into(), Upload::Running(job.clone()));
-    let (path, picked) = (file.to_path_buf(), server.clone());
+    let (path, picked, format) = (file.to_path_buf(), server.clone(), page_servers::sources::upload_format(cx));
     let upload = cx.background_spawn(async move {
+        let uploads = Uploads::open_default().map_err(|e| e.to_string())?;
+        let payload = page_servers::sources::in_format(Payload::File(path.clone()), format);
         let links = match picked {
-            None => unisic_upload::upload_file(&path, &job)?,
+            None => unisic_upload::upload_payload_with(&uploads, &payload, &job)?,
             Some(name) => {
-                let uploads = Uploads::open_default().map_err(|e| e.to_string())?;
-                let done = unisic_upload::upload_to(&uploads.destinations, &[name], &Payload::File(path.clone()), &job)?;
+                let done = unisic_upload::upload_to(&uploads.destinations, &[name], &payload, &job)?;
                 Links { url: done.url, delete_url: done.delete_url, thumbnail_url: done.thumbnail_url, server: done.server, ..Default::default() }
             }
         };
@@ -85,6 +86,9 @@ pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
             let status = match result {
                 Ok(links) => {
                     after_upload(&links, cx);
+                    if trash && trashes(cx) {
+                        trash_after_upload(&file, cx);
+                    }
                     Status::Done(links.link().into())
                 }
                 Err(e) => {
@@ -101,6 +105,20 @@ pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Whether an upload the capture made by itself sends its file to the trash: never
+/// while an after-capture program is set, which got the path and may still be reading it.
+fn trashes(cx: &App) -> bool {
+    settings::flag(cx, "afterUploadTrashFile")
+        && !(settings::flag(cx, "externalActionEnabled") && !settings::text(cx, "externalActionCommand").trim().is_empty())
+}
+
+/// AppContext::trashAfterUpload: the file to the trash, its History entry keeps the link.
+fn trash_after_upload(file: &Path, cx: &mut App) {
+    if unisic_history::Store::default_location().and_then(|store| store.trash_uploaded(file)).is_err() {
+        show_toast(cx, format!("Uploaded, but {} could not be moved to the trash", file.display()), true);
+    }
 }
 
 /// AppContext::afterUploadActions.
@@ -145,11 +163,30 @@ mod tests {
         assert_eq!(toast_text("https://h/a", "A failed, uploaded to B. A: 500", false), "A failed, uploaded to B. A: 500 https://h/a");
     }
 
-    // Answers every request on a free loopback port with `body`.
-    fn serve(status: u16, body: &'static str) -> String {
+    #[gpui::test]
+    fn the_trash_waits_for_its_switch_and_never_takes_a_file_a_program_reads(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-trash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            assert!(!trashes(cx));
+            settings::set(cx, "afterUploadTrashFile", true);
+            assert!(trashes(cx));
+            settings::set(cx, "externalActionEnabled", true);
+            assert!(trashes(cx), "switched on with no command: nothing reads the file");
+            settings::set(cx, "externalActionCommand", "cat %f");
+            assert!(!trashes(cx));
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Answers every request on a free loopback port with `body`, and hands over what
+    // each one sent.
+    fn serve(status: u16, body: &'static str) -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, got) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -165,11 +202,13 @@ mod tests {
                 if expect {
                     let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
                 }
-                let _ = reader.read_exact(&mut vec![0; length]);
+                let mut request = vec![0; length];
+                let _ = reader.read_exact(&mut request);
+                let _ = sent.send(request);
                 let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
-        url
+        (url, got)
     }
 
     // Real curl against a server of the test's own, a data folder of the test's own,
@@ -188,11 +227,13 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "name": name, "requestUrl": url, "fileFormName": "file", "urlPath": "$json:url$" })).unwrap()
         };
         let mut uploads = Uploads::open_default().unwrap();
-        uploads.save_destination(dest("Good", serve(200, r#"{"url":"https://h.test/shot"}"#)), "").unwrap();
-        uploads.save_destination(dest("Bad", serve(500, "no")), "").unwrap();
+        let (good, got) = serve(200, r#"{"url":"https://h.test/shot"}"#);
+        uploads.save_destination(dest("Good", good), "").unwrap();
+        uploads.save_destination(dest("Bad", serve(500, "no").0), "").unwrap();
         uploads.set_active("Good").unwrap();
         let file = dir.join("shot.png");
-        let image = unisic_capture::Image::new(4, 4);
+        // Opaque: a JPEG cannot hold transparency, and that one would go up as a PNG.
+        let image = unisic_capture::Image::from_pixel(4, 4, unisic_capture::image::Rgba([40, 90, 200, 255]));
         image.save(&file).unwrap();
         let store = unisic_history::Store::default_location().unwrap();
         store.add(&file, &image).unwrap();
@@ -202,10 +243,10 @@ mod tests {
             // The active server leads; the built-in ones are listed too.
             assert_eq!(servers()[0], "Good");
             assert!(servers().contains(&"Bad".to_string()));
-            start(&file, None, cx);
+            start(&file, None, false, cx);
             assert!(matches!(status(&file, cx), Some(Status::Uploading(_))));
             // A second press while it runs starts nothing.
-            start(&file, None, cx);
+            start(&file, None, false, cx);
         });
         let wait = |cx: &mut gpui::TestAppContext| {
             for _ in 0..600 {
@@ -219,8 +260,32 @@ mod tests {
         wait(cx);
         assert_eq!(cx.update(|cx| status(&file, cx)), Some(Status::Done("https://h.test/shot".into())));
         assert_eq!(store.load().unwrap()[0].url, "https://h.test/shot");
+        let has = |body: &[u8], part: &[u8]| body.windows(part.len()).any(|w| w == part);
+        let body = got.recv().unwrap();
+        assert!(has(&body, b"filename=\"shot.png\"") && has(&body, b"\x89PNG"), "no upload format: the file as it is");
+        // An upload format: the bytes sent are a JPEG named for it, the file stays a PNG.
+        cx.update(|cx| {
+            settings::set(cx, "uploadFormat", "jpg");
+            start(&file, None, false, cx);
+        });
+        wait(cx);
+        let body = got.recv().unwrap();
+        assert!(has(&body, b"filename=\"shot.jpg\"") && has(&body, b"\xff\xd8\xff"));
+        assert!(std::fs::read(&file).unwrap().starts_with(b"\x89PNG"));
+        // A copied picture has no file: History gets a tile with its link alone.
+        unsafe { std::env::set_var("UNISIC_GPUI_CLIPBOARD", format!("image:{}", file.display())) };
+        cx.update(page_servers::sources::upload_clipboard);
+        unsafe { std::env::remove_var("UNISIC_GPUI_CLIPBOARD") };
+        let linked = (0..600).find_map(|_| {
+            cx.run_until_parked();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            store.load().unwrap().into_iter().find(|e| e.file.as_os_str().is_empty())
+        });
+        assert_eq!(linked.map(|e| (e.url, e.width)), Some(("https://h.test/shot".into(), 4)));
+        let body = got.recv().unwrap();
+        assert!(has(&body, b".jpg\"") && has(&body, b"\xff\xd8\xff"));
         // A server picked by hand has no chain behind it: Bad fails and Good is not tried.
-        cx.update(|cx| start(&file, Some("Bad".into()), cx));
+        cx.update(|cx| start(&file, Some("Bad".into()), false, cx));
         wait(cx);
         assert!(matches!(cx.update(|cx| status(&file, cx)), Some(Status::Failed(_))));
         let _ = std::fs::remove_dir_all(&dir);

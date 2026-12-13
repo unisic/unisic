@@ -109,6 +109,23 @@ pub fn same_format(have: &str, want: &str) -> bool {
     have == want || (want == "jpg" && have == "jpeg")
 }
 
+/// AppContext::uploadImageFormat: the `uploadFormat` setting as an extension, None for
+/// "" or "same", which upload whatever the save format is.
+pub fn upload_format(setting: &str) -> Option<&'static str> {
+    let setting = setting.trim().to_lowercase();
+    (!setting.is_empty() && setting != "same").then(|| extension_for(&setting))
+}
+
+/// The mime type of an extension `extension_for` gives.
+pub fn mime_for(ext: &str) -> &'static str {
+    match ext {
+        "jpg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "image/png",
+    }
+}
+
 /// The extension the bytes earned, from the mime type the encoder reported.
 pub fn extension_for_mime(mime: &str) -> &'static str {
     extension_for(mime.rsplit('/').next().unwrap_or(mime))

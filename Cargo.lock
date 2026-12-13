@@ -4117,6 +4117,7 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-ocr",
+ "unisic-shell",
  "unisic-tools",
  "unisic-upload",
  "zbus 5.19.0",
@@ -4162,8 +4163,10 @@ dependencies = [
  "image",
  "qrcode",
  "serde_json",
+ "unisic-after",
  "unisic-history",
  "unisic-kit",
+ "unisic-settings",
  "unisic-upload",
 ]
 
@@ -6202,6 +6205,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "dirs",
+ "fancy-regex",
  "image",
  "libc",
  "percent-encoding",

@@ -383,19 +383,29 @@ pub fn findings(ocr: &Ocr) -> Vec<Finding> {
     found.map(|m| Finding { start: bytes[m.start], len: bytes[m.start + m.len] - bytes[m.start], kind: m.kind.into() }).collect()
 }
 
-/// Sends the job's picture to the active server. Blocking.
-pub fn upload_blocking(job: &UploadJob) -> Result<unisic_upload::Links, String> {
-    let dir = unisic_upload::data_dir().map_err(|e| e.to_string())?.join("uploads");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Named like a capture: the server shows the name.
-    let file = unisic_capture::save_new(&job.image, &dir).map_err(|e| e.to_string())?;
-    let result = unisic_upload::upload_file(&file, &unisic_upload::Job::default());
-    let _ = std::fs::remove_file(&file);
-    let links = result?;
-    // shortcut: a picture that is in no history entry gets none for its link, where the
-    // original adds a link-only tile; add one once the history store takes an entry without a file.
-    if let (Some(of), false) = (&job.history_file, links.url.is_empty()) {
-        let _ = unisic_history::Store::default_location().and_then(|store| store.set_links(of, links.link(), &links.delete_url));
+/// Sends the job's picture to the active server as `name` (the server shows it),
+/// encoded in `format`, which takes over the extension. Its history entry gets the
+/// link; a picture in none gets a tile with the link alone. Blocking.
+pub fn upload_blocking(job: &UploadJob, name: &str, format: &str, quality: u8) -> Result<unisic_upload::Links, String> {
+    let encoded = unisic_after::save::encode(&job.image, format, quality).map_err(|e| e.to_string())?;
+    let (name, mime) = (unisic_after::template::with_extension(name, encoded.ext), unisic_after::template::mime_for(encoded.ext));
+    let payload = unisic_upload::Payload::Data { bytes: encoded.bytes, name, mime: mime.into() };
+    let uploads = unisic_upload::Uploads::open_default().map_err(|e| e.to_string())?;
+    let links = unisic_upload::upload_payload_with(&uploads, &payload, &unisic_upload::Job::default())?;
+    if !links.url.is_empty() {
+        let stored = unisic_history::Store::default_location().and_then(|store| {
+            let linked = match &job.history_file {
+                Some(of) => store.set_links(of, links.link(), &links.delete_url)?,
+                None => false,
+            };
+            if !linked {
+                store.add_link(&job.image, links.link(), &links.delete_url)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = stored {
+            eprintln!("unisic-gpui: capture history: {e}");
+        }
     }
     Ok(links)
 }
@@ -572,6 +582,62 @@ mod tests {
         let job = s.begin_upload((**marks.base()).clone(), None);
         s.finish_upload(job.edits, Ok(links("https://h.test/c")));
         assert!(s.exported);
+    }
+
+    // Real curl against a loopback server of the test's own, in a data folder of its own.
+    #[test]
+    fn the_upload_goes_in_its_format_and_a_picture_in_no_entry_gets_a_link_tile() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        if unisic_upload::find_curl().is_none() {
+            return eprintln!("skipped: no curl");
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (sent, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut line, mut length) = (String::new(), 0);
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    if let Some(l) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = l.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let _ = sent.send(body);
+                let answer = r#"{"url":"https://h.test/e"}"#;
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("unisic-page-edit-upload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        let mut uploads = unisic_upload::Uploads::open_default().unwrap();
+        let local = serde_json::json!({ "name": "Local", "requestUrl": url, "fileFormName": "file", "urlPath": "$json:url$" });
+        uploads.save_destination(serde_json::from_value(local).unwrap(), "").unwrap();
+        uploads.set_active("Local").unwrap();
+        let store = unisic_history::Store::default_location().unwrap();
+        let mut s = Session::default();
+        let picture = RgbaImage::from_pixel(6, 3, Rgba([30, 60, 90, 255]));
+
+        let links = upload_blocking(&s.begin_upload(picture.clone(), None), "Screenshot.png", "jpg", 80).unwrap();
+        let body = got.recv().unwrap();
+        let has = |part: &[u8]| body.windows(part.len()).any(|w| w == part);
+        assert!(links.url == "https://h.test/e" && has(b"filename=\"Screenshot.jpg\"") && has(b"\xff\xd8\xff"));
+        let entries = store.load().unwrap();
+        assert_eq!((entries.len(), entries[0].file.as_os_str().is_empty(), entries[0].width), (1, true, 6));
+
+        // A picture History has gets the link on its own entry, and no second tile.
+        let file = dir.join("kept.png");
+        picture.save(&file).unwrap();
+        store.add(&file, &picture).unwrap();
+        upload_blocking(&s.begin_upload(picture, Some(file.clone())), "kept.png", "png", 80).unwrap();
+        let entries = store.load().unwrap();
+        assert_eq!((entries.len(), entries[0].file == file, entries[0].url.as_str()), (2, true, "https://h.test/e"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

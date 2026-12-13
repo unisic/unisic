@@ -694,7 +694,7 @@ fn run_action(action: Action, cx: &mut App) {
         Action::EditImage | Action::TrimVideo => page_edit::open::open_dialog(cx),
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
-        Action::QrClipboard => page_servers::sources::qr_clipboard(cx),
+        Action::QrClipboard => page_servers::sources::qr_clipboard(page_capture::preview::show_qr, cx),
         action if page_record::ACTIONS.contains(&action) => {
             // The window steps aside only when the user is in it (or in its tray menu).
             let owner = window.map(|w| w.into()).filter(|w| unisic_shell::from_tray(cx) || cx.active_window() == Some(*w));

@@ -407,8 +407,10 @@ impl CapturePage {
     }
 }
 
-/// The actions `CapturePage::run` and `headless` take.
+/// The actions this crate runs: `CapturePage::run` and `headless` take the shots, and
+/// `after::copy_last` copies the last one.
 pub const ACTIONS: &[Action] = &[
+    Action::CopyLast,
     Action::CaptureFullscreen,
     Action::CaptureRegion,
     Action::CaptureWindow,

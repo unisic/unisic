@@ -137,6 +137,27 @@ pub fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+/// The newest capture as a PNG, for "Copy last capture" (m_lastCaptureData): the bytes,
+/// not a 4K picture held whole in memory.
+struct LastCapture(Arc<[u8]>);
+
+impl gpui::Global for LastCapture {}
+
+/// AppContext::copyLastCapture.
+pub fn copy_last(cx: &mut gpui::App) {
+    let Some(png) = cx.try_global::<LastCapture>().map(|last| last.0.clone()) else {
+        return show_toast(cx, "No capture to copy yet", true);
+    };
+    cx.spawn(async move |cx| {
+        let left = cx.background_spawn(async move { clipboard::copy_image(png.to_vec()).err().map(|_| png.to_vec()) }).await;
+        cx.update(|cx| {
+            copy_fallback(left, cx);
+            show_toast(cx, "Copied to clipboard", false);
+        });
+    })
+    .detach();
+}
+
 /// The other half of `copy_step`, on the UI thread.
 pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     if let Some(png) = png {
@@ -156,6 +177,10 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         None => image,
     };
     let image = Arc::new(image);
+    let last = {
+        let image = image.clone();
+        cx.background_spawn(async move { save::encode(&image, "png", 100).ok().map(|png| png.bytes) })
+    };
     // One name per capture: the save and the upload must agree.
     let stem = template::expand(&options.template, options.counter, &Zoned::now());
     let name = format!("{stem}.{}", template::extension_for(&options.format));
@@ -217,6 +242,9 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
             open_in_editor(&capture, cx);
         }
     });
+    if let Some(png) = last.await {
+        history.update(cx, |_, cx| cx.set_global(LastCapture(png.into())));
+    }
 }
 
 /// AppContext::stampWatermark, the one place the capture watermark settings are read;
@@ -285,6 +313,14 @@ mod tests {
             settings::set(cx, "watermarkType", "image".to_string());
             settings::set(cx, "watermarkImagePath", dir.join("gone.png").to_string_lossy().into_owned());
             assert_eq!(watermark(cx).unwrap()(grey.clone()), stamped);
+        });
+    }
+
+    #[gpui::test]
+    fn copy_last_before_any_capture_says_so(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            copy_last(cx);
+            assert_eq!(unisic_kit::feedback::toast_text(cx).as_deref(), Some("No capture to copy yet"));
         });
     }
 }

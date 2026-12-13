@@ -482,6 +482,7 @@ fn run_action(action: Action, cx: &mut App) {
             }
             None => open_window(Page::Capture, cx),
         },
+        Action::CopyLast => page_capture::after::copy_last(cx),
         action if page_capture::ACTIONS.contains(&action) => {
             // The Capture page, when it is up, gets the window out of the shot and shows
             // a failure; closed to the tray or on another page the capture runs alone.

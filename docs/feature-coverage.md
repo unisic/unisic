@@ -69,7 +69,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
 | 14 | Measure mode and OCR region (Read text) end in "not ported yet". | M each | OCR region reuses `crates/unisic-ocr` (already used by the editor). | Overlay, Capture, Hotkeys, CLI |
-| 15 | Copy last capture. | S to M | Keep the last encoded capture in memory. | Capture, Hotkeys, CLI |
+| 15 | Done: the last capture is kept as PNG bytes and the action copies it, "No capture to copy yet" before the first (`crates/page-capture/src/after.rs:147`). | S to M | Keep the last encoded capture in memory. | Capture, Hotkeys, CLI |
 | 16 | History: Show QR code, Copy text (OCR), Print are disabled. Editor Print goes straight to `lp` with no dialog. | M each, OCR S | Print dialog needs the print portal, which gpui does not expose. | History, Editor |
 | 17 | External action runner (`externalActionCommand`, timeout, enabled are stored, nothing runs them). | M | None | Capture, Settings B |
 | 18 | Native desktop notifications (`org.freedesktop.Notifications`) and the tray red dot while recording. | M and S | zbus is already a dependency. | Notify, Shell, Recording |
@@ -1420,7 +1420,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | Repeat last region (stored as `screen|x,y,w,h`) | src/AppContext.cpp:1706-1783, src/Settings.h:490 | crates/page-capture/src/lib.rs:117-124, crates/page-capture/src/lib.rs:139-143, crates/page-capture/src/lib.rs:279-286 | done | `a_region_is_cropped_in_the_screens_logical_pixels` (crates/page-capture/src/lib.rs:1133) |
 | OCR region (pick, recognize QR then text, copy) | src/AppContext.cpp:630, src/AppContext.cpp:1785-1804, src/AppContext.cpp:982 | missing: `Action::OcrRegion` is not in crates/page-capture/src/lib.rs:365-373 and falls to "not ported yet" at src/main.rs:587 | missing | none |
 | Measure (region overlay with the Measure tool) | src/AppContext.cpp:655-658, src/AppContext.cpp:1497-1500 | missing: `Action::Measure` falls to "not ported yet" at src/main.rs:587 | missing | none |
-| Copy last capture (hotkey, tray), "No capture to copy yet" | src/AppContext.cpp:606, src/AppContext.cpp:4195-4198, src/AppContext.cpp:4216-4225 | missing: action defined at crates/unisic-shell/src/lib.rs:41, no handler (src/main.rs:587) | missing | none |
+| Copy last capture (hotkey, tray), "No capture to copy yet" | src/AppContext.cpp:606, src/AppContext.cpp:4195-4198, src/AppContext.cpp:4216-4225 | crates/page-capture/src/after.rs:142-159 (the capture as PNG bytes, kept by `finish` at crates/page-capture/src/after.rs:246), src/main.rs:485 | done | `copy_last_before_any_capture_says_so` (crates/page-capture/src/after.rs:320); manual: take a capture, then the Copy last capture hotkey or tray item pastes it and says "Copied to clipboard" |
 | One capture at a time ("Another capture is already active") | src/AppContext.cpp:612, src/AppContext.cpp:1459-1462 | crates/page-capture/src/lib.rs:275 | partial (guarded on the Capture page only; captures run with the window closed or on another page are not) | none |
 
 ### Delay and window hiding
@@ -1511,7 +1511,8 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 - **Unwired after-capture settings (partial, S each):** task presets with their server, capture sound, ask where to save, open after save, auto-convert large and do not disturb are persisted and shown but nothing in `crates/page-capture/src/after.rs:101` reads them. Capture sound needs a player (the help text names pw-play/paplay/aplay); do not disturb needs a notification inhibitor port (M).
 - **Watermark on captures (done):** `finish` and `save_cli` stamp through `crates/page-capture/src/after.rs:224`.
 - **External action (partial, M):** needs a runner with the original's timeout bounds, four at a time, temp PNG for unsaved shots, and the guard that keeps trash-after-upload off a file the action still reads.
-- **OCR region, Measure, Copy last capture (missing, S to M each):** OCR has `unisic-ocr` already (used by the editor); Measure needs the overlay to open with the Measure tool; Copy last needs the last encoded capture kept in memory.
+- **OCR region, Measure (missing, S to M each):** OCR has `unisic-ocr` already (used by the editor); Measure needs the overlay to open with the Measure tool.
+- **Copy last capture (done):** `finish` keeps the capture as PNG bytes, `crates/page-capture/src/after.rs:147` copies them.
 - **Scrolling capture beyond KWin Wayland (missing, L):** X11 shared-memory, ScreenCast portal and Windows DXGI grabbers. The original's grabbers live in `unisic-kit/src/record/` and are shared with recording, so this depends on the record part's grabber port.
 - **Force-blur warning (missing, S):** read kwinrc as `src/capture/KWinForceBlur.cpp:81` does and toast once after a scrolling capture.
 - **Portal PermissionStore pre-grant (missing, S):** without it GNOME may show the screenshot dialog where the original is silent.

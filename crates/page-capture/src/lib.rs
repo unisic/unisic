@@ -227,8 +227,6 @@ fn in_flight(cx: &mut App) -> bool {
 
 pub struct CapturePage {
     strip_top: [f32; 1],
-    // Why the last capture failed; a saved one shows up in Recent instead.
-    error: Option<SharedString>,
     // The capture history, newest first, shared with History.
     history: Entity<Vec<Entry>>,
     // A dev hook asks for a capture at startup, as if its tile was clicked: a region
@@ -292,7 +290,6 @@ impl CapturePage {
         let (servers, curl) = servers();
         Self {
             strip_top: [0.],
-            error: None,
             history,
             dev_shot,
             scroll_ok: false,
@@ -383,8 +380,7 @@ impl CapturePage {
         let options = options_for(task, cx);
         let last = match (&shot, &options.last_region) {
             (Shot::Last, None) => {
-                self.error = Some("No region to re-capture yet - take a region screenshot first".into());
-                return cx.notify();
+                return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
             }
             (Shot::Last, Some(last)) => Some(last.clone()),
             _ => None,
@@ -425,8 +421,8 @@ impl CapturePage {
             };
             let cursor = options.cursor;
             let shot = match (shot, last) {
-                (Shot::Now(target), _) => cx.background_spawn(async move { unisic_capture::capture_with(target, cursor).map_err(|e| e.to_string()) }),
-                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect) }),
+                (Shot::Now(target), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }),
+                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }),
                 _ => {
                     let frozen = cx.background_spawn(async { region::freeze() }).await;
                     if hide {
@@ -449,7 +445,7 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, history, task, shot.map(Some), cx).await;
+            keep(this, history, task, shot, cx).await;
         })
         .detach();
     }
@@ -523,13 +519,13 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     if in_flight(cx) {
         return;
     }
+    if shot == Some(Shot::Last) && options(cx).last_region.is_none() {
+        return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
+    }
     cx.set_global(InFlight(true));
     quiet_begin(cx);
     card::dismiss(cx);
-    alone(action, shot, delay, owner, cx, move |picked, cx| {
-        let picked = picked.inspect_err(|e| unisic_kit::feedback::show_toast(cx, e.clone(), true));
-        cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach()
-    });
+    alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach());
 }
 
 /// `--output`: the shot `run` names, after its `--delay` or captureDelayMs, with no
@@ -577,10 +573,8 @@ fn alone(
         }
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
-            (Some(Shot::Now(target)), _) => {
-                cx.background_spawn(async move { unisic_capture::capture_with(target, cursor).map_err(|e| e.to_string()) }).await
-            }
-            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect) }).await,
+            (Some(Shot::Now(target)), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }).await,
+            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }).await,
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
             _ => {
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
@@ -597,9 +591,38 @@ fn alone(
         if hide {
             hidden(false, cx);
         }
-        cx.update(|cx| done(shot.map(Some), cx));
+        cx.update(|cx| done(shot, cx));
     })
     .detach();
+}
+
+/// A shot from the backends; a closed portal dialog is a cancel, as Esc on the overlay.
+fn taken(shot: Result<Image, unisic_capture::CaptureError>) -> Result<Option<Image>, String> {
+    match shot {
+        Ok(image) => Ok(Some(image)),
+        Err(e) if e.cancelled() => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// AppContext::captureErrorGuidance: the failure, and where it looks like a missing
+/// backend or a refusal, what to do about it on `desktop` (XDG_CURRENT_DESKTOP).
+fn guidance(err: &str, desktop: &str) -> String {
+    let text = format!("Capture failed: {err}");
+    if !(err.to_lowercase().contains("portal") || err.contains("NoAuthorized") || err.to_lowercase().contains("denied")) {
+        return text;
+    }
+    let desktop = desktop.to_uppercase();
+    // The port writes its desktop entry itself, so KDE needs no install step, and it has
+    // wlr-screencopy built in where the original sends people to grim.
+    let advice = if desktop.contains("KDE") {
+        "Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running."
+    } else if desktop.contains("GNOME") {
+        "GNOME is blocking silent screenshots for Unisic - run \"flatpak permission-reset screenshot\" and retry, and check that xdg-desktop-portal-gnome is running."
+    } else {
+        "Install an xdg-desktop-portal backend for your desktop."
+    };
+    format!("{text}. {advice}")
 }
 
 /// Runs the after-capture steps on a shot, or shows why it failed. `None` was
@@ -613,20 +636,15 @@ async fn keep(
 ) {
     history.update(cx, |_, cx| quiet_end(cx));
     history.update(cx, |_, cx| cx.set_global(InFlight(false)));
-    let error = match shot {
-        Ok(Some(image)) => {
-            after::finish(image, &history, task, cx).await;
-            Some(None)
-        }
-        Ok(None) => None,
-        Err(e) => Some(Some(e)),
-    };
-    let _ = this.update(cx, |this, cx| {
-        if let Some(error) = error {
-            this.error = error.map(Into::into);
-        }
-        cx.notify();
-    });
+    match shot {
+        Ok(Some(image)) => after::finish(image, &history, task, cx).await,
+        Ok(None) => {}
+        Err(e) => history.update(cx, |_, cx| {
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            unisic_kit::feedback::show_toast(cx, guidance(&e, &desktop), true)
+        }),
+    }
+    let _ = this.update(cx, |_, cx| cx.notify());
 }
 
 // (etykieta, podpis, czy to czesc kroku powyzej)
@@ -677,12 +695,11 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(match &self.error {
-                        None => txt(13.).text_color(TEXT_SECONDARY).child(
-                            "Screenshots open in the editor, where you annotate, then save, copy or upload.",
-                        ),
-                        Some(note) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
-                    }),
+                    .child(
+                        txt(13.)
+                            .text_color(TEXT_SECONDARY)
+                            .child("Screenshots open in the editor, where you annotate, then save, copy or upload."),
+                    ),
             )
             .child(
                 div()
@@ -1306,12 +1323,25 @@ fn region_dashes() -> Vec<[f32; 4]> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_closed_portal_dialog_is_a_cancel_and_a_failure_says_what_to_do() {
+        let failed = |tried: Vec<(&'static str, String)>| taken(Err(unisic_capture::CaptureError { tried }));
+        assert_eq!(failed(vec![("KWin ScreenShot2", "denied".into()), ("xdg-desktop-portal Screenshot", "cancelled".into())]), Ok(None));
+        let err = failed(vec![("xdg-desktop-portal Screenshot", "no reply".into())]).unwrap_err();
+        assert_eq!(err, "screenshot failed; xdg-desktop-portal Screenshot: no reply");
+        assert!(guidance(&err, "KDE").ends_with("check that xdg-desktop-portal-kde is running."));
+        assert!(guidance(&err, "ubuntu:GNOME").contains("flatpak permission-reset screenshot"));
+        assert!(guidance(&err, "sway").ends_with(". Install an xdg-desktop-portal backend for your desktop."));
+        // Nothing about the desktop where nothing points at it.
+        assert_eq!(guidance("The screen that region was on is no longer connected", "KDE"), "Capture failed: The screen that region was on is no longer connected");
+    }
+
     #[gpui::test]
     fn a_capture_asked_for_while_one_is_in_flight_is_dropped(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-in-flight-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let history = cx.new(|_| Vec::new());
-        // Recapture with no region yet fails at once, so a started capture shows its toast.
+        // Recapture with no region yet is refused at once with a toast, unless another runs.
         let ask = |cx: &mut gpui::TestAppContext| {
             cx.update(|cx| headless(Action::Recapture, history.clone(), None, cx));
             cx.executor().advance_clock(Duration::from_millis(1));

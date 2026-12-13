@@ -66,6 +66,13 @@ impl fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
+impl CaptureError {
+    /// The user closed the portal's dialog, which ends the chain.
+    pub fn cancelled(&self) -> bool {
+        self.tried.last().is_some_and(|(_, why)| why == "cancelled")
+    }
+}
+
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
     capture_with(target, false)
 }

@@ -48,6 +48,8 @@ struct Unisic {
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
     press: Option<Point<Pixels>>,
     recording: bool,
+    // useSystemDecoration as last asked of the compositor.
+    system_decoration: bool,
 }
 
 impl Unisic {
@@ -301,6 +303,11 @@ impl Render for Unisic {
         // and the buttons, like Main.qml with useSystemDecoration on.
         if cx.try_global::<page_capture::HiddenForCapture>().is_some_and(|h| h.0) {
             return div().id("unisic").track_focus(&self.focus);
+        }
+        let system = unisic_kit::settings::get(cx).use_system_decoration();
+        if system != self.system_decoration {
+            self.system_decoration = system;
+            window.request_decorations(decorations(system));
         }
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
@@ -623,17 +630,22 @@ fn may_close(cx: &mut App) -> bool {
     act(verdict, "main window closed, hide-to-tray off or no tray", cx)
 }
 
+fn decorations(system: bool) -> WindowDecorations {
+    if system { WindowDecorations::Server } else { WindowDecorations::Client }
+}
+
 fn open_window(start: Page, cx: &mut App) {
     if cx.global::<Main>().opening {
         return;
     }
     let history = cx.global::<Main>().history.clone();
     let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    let system_decoration = unisic_kit::settings::get(cx).use_system_decoration();
     let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(880.), px(560.))),
-            window_decorations: Some(WindowDecorations::Client),
+            window_decorations: Some(decorations(system_decoration)),
             titlebar: Some(TitlebarOptions {
                 title: Some("Unisic".into()),
                 ..Default::default()
@@ -655,6 +667,7 @@ fn open_window(start: Page, cx: &mut App) {
                     search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
                     press: None,
                     recording: false,
+                    system_decoration,
                 }
             })
         },

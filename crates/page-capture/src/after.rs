@@ -38,7 +38,8 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
 
 /// AppContext::ocrImage: the text in `image`, a barcode's payload first, to the clipboard,
 /// with the toasts the editor's Copy text shows.
-pub fn read_text(image: Image, cx: &mut gpui::App) {
+pub fn read_text(image: impl Into<std::sync::Arc<Image>>, cx: &mut gpui::App) {
+    let image = image.into();
     use page_edit::editor::session::{copy_text_blocking, copy_text_done, copy_text_started};
     let toast = |after: page_edit::editor::session::After, important: bool, cx: &mut gpui::App| {
         if let Some(text) = after.copy {
@@ -49,7 +50,8 @@ pub fn read_text(image: Image, cx: &mut gpui::App) {
         }
     };
     toast(copy_text_started(), false, cx);
-    let read = cx.background_spawn(async move { copy_text_blocking(&image) });
+    let options = page_edit::editor::session::ocr_options(cx);
+    let read = cx.background_spawn(async move { copy_text_blocking(&image, &options) });
     cx.spawn(async move |cx| {
         let result = read.await;
         let failed = result.is_err();

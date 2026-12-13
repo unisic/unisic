@@ -5,8 +5,8 @@
 // Kept from the original: the five layouts, the corner and margin, the order and the
 // hiding of actions, the auto-hide that waits while the pointer is on the card, the
 // floating preview on a thumbnail click, the drag of the file out, and the upload with
-// its progress, its link and the choice of a server. Not here yet: what a recording
-// adds (badge, trim), the QR code and OCR.
+// its progress, its link and the choice of a server, the QR code and OCR. Not here
+// yet: what a recording adds (badge, trim).
 
 use crate::{
     after::{self, Capture},
@@ -220,7 +220,9 @@ impl Card {
             "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
             "link" => self.url(cx).is_some(),
             "folder" | "delete" => self.capture.file.is_some(),
-            // qr waits for the QR window, ocr for the OCR port, trim for recordings.
+            "qr" => self.url(cx).is_some(),
+            "ocr" => true,
+            // trim waits for recordings.
             _ => false,
         }
     }
@@ -262,6 +264,12 @@ impl Card {
             }
             "folder" => cx.reveal_path(self.capture.file.as_deref().unwrap_or("".as_ref())),
             "upload" => self.upload(None, cx),
+            "qr" => {
+                if let Some(url) = self.url(cx) {
+                    crate::preview::show_qr(&url, cx);
+                }
+            }
+            "ocr" => after::read_text(self.capture.image.clone(), cx),
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);

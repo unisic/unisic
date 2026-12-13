@@ -1833,7 +1833,7 @@ mod tests {
         assert_eq!(selected(&d).map(|s| s.0), Some(0..4));
         assert!(!d.edit_press([390., 390.], false, 1), "a press away from the words is not theirs");
         d.edit_type("x");
-        d.edit_key(&key("enter"), &mut marks, b);
+        d.edit_key(&Keystroke::parse("ctrl-enter").unwrap(), &mut marks, b);
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "xtwo".into() });
     }
 
@@ -1855,7 +1855,7 @@ mod tests {
         d.edit_mark("x");
         d.edit_mark("");
         assert_eq!(d.typing().map(|(_, caret, marked)| (caret, marked)), Some((9, None)));
-        d.edit_key(&key("enter"), &mut marks, b);
+        d.edit_key(&Keystroke::parse("ctrl-enter").unwrap(), &mut marks, b);
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "a\u{e9}\u{4f60}\u{597d}b".into() });
     }
 

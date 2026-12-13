@@ -533,6 +533,16 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach());
 }
 
+/// Takes the main window off the screen for a capture, clicks passing through it, or
+/// brings it back.
+fn hide_owner(owner: Option<AnyWindowHandle>, on: bool, cx: &mut App) {
+    cx.set_global(HiddenForCapture(on));
+    if let Some(owner) = owner {
+        let _ = owner.update(cx, |_, window, _| window.set_input_region(if on { Some(&[]) } else { None }));
+    }
+    cx.refresh_windows();
+}
+
 /// `--output`: the shot `run` names, after its `--delay` or captureDelayMs, with no
 /// window and none of the after-capture steps; `done` gets it.
 pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnce(region::Picked, &mut App) + 'static) {
@@ -563,15 +573,9 @@ fn alone(
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
         let hide = options.hide_window
-            && action != Action::CaptureScroll
             && shot != Some(Shot::Now(Target::ActiveWindow))
             && cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
-        let hidden = |on: bool, cx: &gpui::AsyncApp| {
-            cx.update(|cx| {
-                cx.set_global(HiddenForCapture(on));
-                cx.refresh_windows();
-            })
-        };
+        let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
         if hide {
             hidden(true, cx);
             cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -583,11 +587,19 @@ fn alone(
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
             _ => {
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
-                if hide {
+                // A scrolling capture keeps the window down until it ends, as the page's does.
+                let down = hide && action == Action::CaptureScroll;
+                if hide && !down {
                     hidden(false, cx);
                 }
+                let done = move |picked, cx: &mut App| {
+                    if down {
+                        hide_owner(owner, false, cx);
+                    }
+                    done(picked, cx)
+                };
                 return cx.update(|cx| match frozen {
-                    Ok(monitors) if action == Action::CaptureScroll => scroll::open(monitors, None, cx, done),
+                    Ok(monitors) if action == Action::CaptureScroll => scroll::open(monitors, owner.map(|w| w.window_id()), cx, done),
                     Ok(monitors) => region::open(monitors, None, cx, done),
                     Err(e) => done(Err(e.to_string()), cx),
                 });

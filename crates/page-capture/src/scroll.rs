@@ -46,7 +46,7 @@ pub(crate) struct Spot {
 /// Picks a region on the frozen `monitors`, captures it while the user scrolls, and calls
 /// `done` once: the stitched image, `None` when cancelled or nothing was captured.
 pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
-    region::open_for(true, monitors, owner, cx, done);
+    region::open_for(region::Purpose::Scroll, monitors, owner, cx, done);
 }
 
 /// Whether this desktop can take the stills, for the Scrolling tile.

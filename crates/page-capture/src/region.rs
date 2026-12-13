@@ -11,14 +11,16 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};
-use unisic_kit::theme::*;
+use unisic_kit::{settings, theme::*};
 use uuid::Uuid;
 
 mod dev;
 mod drawing;
+mod mode;
 mod toolbar;
 
 pub use dev::freeze;
+pub use mode::Purpose;
 
 /// The confirmed crop, None when cancelled.
 type Done = Box<dyn FnOnce(Picked, &mut App)>;
@@ -50,10 +52,7 @@ struct Session {
     drawing: unisic_tools::Drawing,
     /// Where the selection was when the session ended in a scrolling capture.
     spot: Rc<Cell<Option<crate::scroll::Spot>>>,
-    /// Picking for a scrolling capture: confirm starts it.
-    scroll: bool,
-    /// The confirm button's label.
-    confirm: &'static str,
+    purpose: Purpose,
     /// This desktop can take a scrolling capture, so the toolbar offers the switch.
     scroll_ok: bool,
 }
@@ -61,7 +60,7 @@ struct Session {
 /// Opens one overlay per frozen monitor and calls `done` once with what was picked.
 /// Closing `owner` (the window that asked) or any overlay cancels.
 pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
-    open_for(false, monitors, owner, cx, done)
+    open_for(Purpose::Shot, monitors, owner, cx, done)
 }
 
 /// A rectangle picked for something that is not a shot (a recording).
@@ -76,16 +75,16 @@ pub struct Place {
     pub scale: f64,
 }
 
-/// The overlays with the plain selection only, no drawing tools; `confirm` labels the
-/// button. Calls `done` once with the place, None when cancelled.
+/// The overlays with the plain selection only, no drawing tools, named for `purpose`
+/// (a recording). Calls `done` once with the place, None when cancelled.
 pub fn pick(
-    confirm: &'static str,
+    purpose: Purpose,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
     done: impl FnOnce(Result<Option<Place>, String>, &mut App) + 'static,
 ) {
-    open_with(true, confirm, monitors, owner, cx, move |picked, spot, cx| {
+    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| {
         let place = picked.map(|_| {
             spot.map(|s| {
                 let [gx, gy, gw, gh] = s.geometry;
@@ -105,18 +104,17 @@ pub fn pick(
 }
 
 pub(crate) fn open_for(
-    scroll: bool,
+    purpose: Purpose,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
 ) {
-    let confirm = if scroll { "Start scrolling" } else { "Capture" };
-    open_with(scroll, confirm, monitors, owner, cx, move |picked, spot, cx| match (picked, spot) {
+    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| match (picked, spot) {
         (Ok(_), Some(spot)) => {
             // A shot that switched to scrolling: the asking window is back on screen by
             // now and may lie over the region, so it stays down until the capture ends.
-            let owner = owner.filter(|_| !scroll);
+            let owner = owner.filter(|_| purpose != Purpose::Scroll);
             isolate(owner, true, cx);
             crate::scroll::start(spot, cx, move |picked, cx| {
                 isolate(owner, false, cx);
@@ -129,8 +127,7 @@ pub(crate) fn open_for(
 
 /// `done` also gets where the selection was when the session ended on a spot, not a crop.
 fn open_with(
-    scroll: bool,
-    confirm: &'static str,
+    purpose: Purpose,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,
     cx: &mut App,
@@ -143,7 +140,8 @@ fn open_with(
                 p.0.swap(0, 2);
             }
             let size = image.dimensions();
-            let selection = Selection::new(size.0, size.1);
+            let mut selection = Selection::new(size.0, size.1);
+            selection.click_selects_all = purpose.tools();
             Screen { image: Arc::new(RenderImage::new([Frame::new(image)])), size, name, geometry, selection, marks: Default::default() }
         })
         .collect();
@@ -161,9 +159,9 @@ fn open_with(
                 });
             }
         });
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, scroll, confirm, scroll_ok: false }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing: Default::default(), spot, purpose, scroll_ok: false }
     });
-    if !scroll {
+    if purpose.tools() {
         let supported = crate::scroll::supported(cx);
         let session = session.downgrade();
         cx.spawn(async move |cx| {
@@ -328,12 +326,14 @@ impl Session {
         self.edit_commit();
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let r = screen.selection.rect;
-        crate::remember_region(&screen.name, screen.geometry, screen.size.0, [r.left, r.top, r.width(), r.height()], cx);
+        if self.purpose.remembered() {
+            crate::remember_region(&screen.name, screen.geometry, screen.size.0, [r.left, r.top, r.width(), r.height()], cx);
+        }
         let mut crop = crop(&screen.image, screen.size.0, r);
         dev::save_plain(&crop);
         let (w, h) = crop.dimensions();
         unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], screen.marks.items());
-        if self.scroll {
+        if !self.purpose.tools() {
             self.spot.set(Some(screen.spot()));
         }
         self.finish(Ok(Some(crop)), cx);
@@ -545,7 +545,13 @@ impl Render for Overlay {
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let label = format!("{} × {}", r.width(), r.height());
         let hover = if selection.exists() && !session.drawing_tool() { self.hover } else { Hit::Outside };
-        let scroll = self.session.read(cx).scroll;
+        let purpose = session.purpose;
+        // The badge and the frame can be turned off; the button, the hint and the name cannot.
+        let show_mode = settings::flag(cx, "overlayModeBadge");
+        let as_glyph = show_mode && settings::text(cx, "overlayModeStyle") == "icon";
+        let tint = rgb(purpose.colour());
+        let accent = if show_mode { purpose.colour() } else { ACCENT };
+        let hint = mode::hint(purpose, session.drawing.tools.active == unisic_tools::Tool::Measure, false, false);
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
@@ -560,6 +566,8 @@ impl Render for Overlay {
         let this = cx.entity();
         div()
             .id("region-overlay")
+            .aria_label(format!("Capture region, {}", purpose.label()))
+            .aria_description("Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection.")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key_down(e, cx)))
             .size_full()
@@ -573,7 +581,7 @@ impl Render for Overlay {
                             let at = Bounds::from_corners(point(px(l), px(t)), point(px(r), px(b))) + bounds.origin;
                             let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
                         }
-                        paint_selection(bounds, shown, hover, &label, window, cx);
+                        paint_selection(bounds, shown, hover, accent, &label, window, cx);
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
                         if let Some(chrome) = &chrome {
                             unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);
@@ -602,30 +610,30 @@ impl Render for Overlay {
             )
             // Mode frame: the mode colour between two contrast hairlines, so it shows over
             // a light desktop and a dark one alike.
-            .child(div().absolute().inset_0().border_1().border_color(RECORD_FRAME_CONTRAST))
-            .child(div().absolute().inset(px(1.)).border_3().border_color(rgb(MODE_SHOT)))
-            .child(div().absolute().inset(px(4.)).border_1().border_color(RECORD_FRAME_CONTRAST))
-            .child(
-                div().absolute().top(px(8.)).left_0().right_0().flex().justify_center().child(
-                    div()
-                        .h(px(28.))
-                        .px(px(12.))
-                        .gap(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(14.))
-                        .bg(REC_BADGE_BG)
-                        .border_1()
-                        .border_color(rgb(MODE_SHOT))
-                        .child(unisic_kit::kit::icon(if scroll { "chevron-down" } else { "region" }, 13.).text_color(rgb(MODE_SHOT)))
-                        .child(
-                            unisic_kit::kit::txt(12.)
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(REC_BADGE_TEXT))
-                                .child(if scroll { "Scrolling screenshot" } else { "Screenshot" }),
-                        ),
-                ),
-            )
+            .when(show_mode, |d| {
+                d.child(div().absolute().inset_0().border_1().border_color(RECORD_FRAME_CONTRAST))
+                    .child(div().absolute().inset(px(1.)).border_3().border_color(tint))
+                    .child(div().absolute().inset(px(4.)).border_1().border_color(RECORD_FRAME_CONTRAST))
+            })
+            .when(show_mode && !as_glyph, |d| {
+                d.child(
+                    div().absolute().top(px(8.)).left_0().right_0().flex().justify_center().child(
+                        div()
+                            .h(px(28.))
+                            .px(px(12.))
+                            .gap(px(6.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(14.))
+                            .bg(REC_BADGE_BG)
+                            .border_1()
+                            .border_color(tint)
+                            .child(unisic_kit::kit::icon(purpose.icon(), 13.).text_color(tint))
+                            .child(unisic_kit::kit::txt(12.).font_weight(gpui::FontWeight::BOLD).text_color(rgb(REC_BADGE_TEXT)).child(purpose.label())),
+                    ),
+                )
+            })
+            .when(as_glyph, |d| d.children(glyph(purpose, (f32::from(view.width), f32::from(view.height)), shown)))
             // Hint bar, until this screen has a selection.
             .when(shown.is_none(), |d| {
                 d.child(
@@ -640,11 +648,7 @@ impl Render for Overlay {
                             .bg(alpha(PRIMARY, 0.92))
                             .border_1()
                             .border_color(DIVIDER)
-                            .child(unisic_kit::kit::txt(FONT_S + 1.).text_center().text_color(rgb(TEXT_PRIMARY)).child(if scroll {
-                                "Drag to select · Ctrl+drag to move · Space/Enter starts scrolling capture · Esc to cancel"
-                            } else {
-                                "Drag to select · Ctrl+drag to move · annotate with the toolbar · Space/Enter to capture · Esc to cancel"
-                            })),
+                            .child(unisic_kit::kit::txt(FONT_S + 1.).text_center().text_color(rgb(TEXT_PRIMARY)).child(hint)),
                     ),
                 )
             })
@@ -652,9 +656,34 @@ impl Render for Overlay {
     }
 }
 
+/// UModeGlyph: the mode's icon big in the middle of the screen at 35 %, cut out where
+/// the selection `hole` (left, top, right, bottom) is.
+fn glyph(purpose: Purpose, (w, h): (f32, f32), hole: Option<[f32; 4]>) -> Vec<gpui::Div> {
+    let bands = match hole {
+        None => vec![(0., 0., w, h)],
+        Some([l, t, r, b]) => vec![(0., 0., w, t), (0., b, w, h - b), (0., t, l, b - t), (r, t, w - r, b - t)],
+    };
+    let side = (w.min(h) * 0.26).round();
+    let (gx, gy) = (((w - side) / 2.).round(), ((h - side) / 2.).round());
+    bands
+        .into_iter()
+        .map(|(x, y, bw, bh)| {
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(bw.max(0.)))
+                .h(px(bh.max(0.)))
+                .overflow_hidden()
+                .opacity(0.35)
+                .child(unisic_kit::kit::icon(purpose.icon(), side).absolute().left(px(gx - x)).top(px(gy - y)).text_color(rgb(purpose.colour())))
+        })
+        .collect()
+}
+
 /// paintSelection: the scrim outside the selection, a 1.5 px accent frame, eight round
 /// handles, and above it the size badge of OverlayWindow.qml.
-fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover: Hit, label: &str, window: &mut Window, cx: &mut App) {
+fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover: Hit, accent: u32, label: &str, window: &mut Window, cx: &mut App) {
     let scrim = alpha(PRIMARY, 150. / 255.);
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w.max(0.)), px(h.max(0.))));
@@ -667,11 +696,11 @@ fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover:
     }
     // Qt strokes on the edge, half in and half out; a gpui border sits inside its box.
     let frame = rect(l - 0.75, t - 0.75, r - l + 1.5, b - t + 1.5);
-    window.paint_quad(quad(frame, px(0.), gpui::transparent_black(), px(1.5), rgb(MODE_SHOT), BorderStyle::Solid));
+    window.paint_quad(quad(frame, px(0.), gpui::transparent_black(), px(1.5), rgb(accent), BorderStyle::Solid));
     let (cx_, cy) = ((l + r) / 2., (t + b) / 2.);
     let handles = [(l, t), (cx_, t), (r, t), (l, cy), (r, cy), (l, b), (cx_, b), (r, b)];
     for (i, (x, y)) in handles.into_iter().enumerate() {
-        let colour = if hover == Hit::Handle(i) { rgb(ACCENT_LIGHTER) } else { rgb(MODE_SHOT) };
+        let colour = if hover == Hit::Handle(i) { rgb(ACCENT_LIGHTER) } else { rgb(accent) };
         let d = 2. * HANDLE + 1.;
         let dot = rect(x - d / 2., y - d / 2., d, d);
         window.paint_quad(quad(dot, px(d / 2.), colour, px(1.), rgb(PRIMARY), BorderStyle::Solid));

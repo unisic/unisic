@@ -213,7 +213,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                     let frozen = cx.background_spawn(async { region::freeze() }).await;
                     let (tx, rx) = futures_channel();
                     match frozen {
-                        Ok(monitors) => cx.update(|cx| region::pick("Record", monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
+                        Ok(monitors) => cx.update(|cx| region::pick(if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video }, monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
                         Err(e) => tx(Err(e.to_string())),
                     }
                     let picked = rx.await;

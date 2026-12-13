@@ -50,11 +50,14 @@ pub struct Selection {
     size: (i32, i32),
     pub rect: Rect,
     drag: Option<(Drag, (f64, f64))>,
+    /// clickSelectsAll: a bare click takes the whole screen. Off on the recording and
+    /// scrolling pickers, where a stray click must not start anything.
+    pub click_selects_all: bool,
 }
 
 impl Selection {
     pub fn new(width: u32, height: u32) -> Self {
-        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None }
+        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true }
     }
 
     /// hasSelection: anything 2 px or thinner is not one.
@@ -148,6 +151,7 @@ impl Selection {
     pub fn release(&mut self) {
         if let Some((Drag::New { had: false }, _)) = self.drag
             && !self.exists()
+            && self.click_selects_all
         {
             self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
         }
@@ -230,6 +234,12 @@ mod tests {
         // The next one, from nothing, selects everything again.
         dragged(&mut s, (150., 80.), (150., 80.));
         assert_eq!(s.rect, rect(0, 0, 200, 100));
+
+        // A picker for a recording ignores a bare click.
+        let mut s = Selection::new(200, 100);
+        s.click_selects_all = false;
+        dragged(&mut s, (40., 40.), (41., 41.));
+        assert!(!s.exists());
     }
 
     #[test]

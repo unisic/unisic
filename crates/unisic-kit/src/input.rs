@@ -161,6 +161,22 @@ impl Edit {
         self.reversed = false;
     }
 
+    /// UTextField.insertToken over the text alone: `token` over the selection or at the
+    /// caret, the caret `back` chars before its end. `parked` is where the last token left
+    /// the caret and where that token ends: a caret still there steps past it first, or
+    /// two chips nest one variable in another. Returns the new parking place.
+    fn insert_token(&mut self, token: &str, back: usize, parked: Option<(usize, usize)>) -> Option<(usize, usize)> {
+        let mut at = self.sel.clone();
+        if let Some((_, end)) = parked.filter(|&(caret, end)| at == (caret..caret) && end <= self.text.len()) {
+            at = end..end;
+        }
+        self.replace(at.clone(), token);
+        let end = at.start + token.len();
+        let caret = end - token.chars().rev().take(back).map(char::len_utf8).sum::<usize>();
+        self.move_to(caret);
+        (back > 0).then_some((caret, end))
+    }
+
     /// Puts `new` in place of `range`, with the caret after it.
     fn replace(&mut self, range: Range<usize>, new: &str) {
         let a = floor(&self.text, range.start);
@@ -258,6 +274,8 @@ pub struct TextInput {
     escape_clears: bool,
     on_change: Option<OnChange>,
     dev_focus: bool,
+    // Where the last insert_token left the caret inside its token, and the token's end.
+    parked: Option<(usize, usize)>,
     // Selects and copies, never changes: a result shown in a field.
     read_only: bool,
 }
@@ -282,6 +300,7 @@ impl TextInput {
             on_change: None,
             // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
             dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
+            parked: None,
             read_only: false,
         }
     }
@@ -310,10 +329,17 @@ impl TextInput {
         self.focus.is_focused(window) && window.is_window_active()
     }
 
-    /// UTextField.insertToken: `token` over the selection, or at the caret, as if typed.
-    pub fn insert_token(&mut self, token: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// UTextField.insertToken: `token` over the selection, or at the caret, as if typed,
+    /// with the caret `back` chars before its end (inside `$json:$`).
+    pub fn insert_token(&mut self, token: &str, back: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        self.replace_text_in_range(None, token, window, cx);
+        if self.read_only {
+            return;
+        }
+        let parked = self.edit.insert_token(token, back, self.parked);
+        self.marked = None;
+        self.edited(window, cx);
+        self.parked = parked;
     }
 
     fn moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -323,6 +349,8 @@ impl TextInput {
     }
 
     fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Typing takes the caret back: the next token goes where the user put it.
+        self.parked = None;
         self.moved(window, cx);
         window.notify_text_input_changed(&self.focus);
         if let Some(f) = self.on_change.clone() {
@@ -948,6 +976,24 @@ mod tests {
         assert_eq!(e.caret(), 5);
         e.left(false);
         assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn a_token_steps_past_the_one_it_left_the_caret_in() {
+        let mut e = Edit::new("https://x/");
+        let parked = e.insert_token("$json:$", 1, None);
+        assert_eq!((e.text.as_str(), e.caret()), ("https://x/$json:$", "https://x/$json:".len()));
+        let parked = e.insert_token("$regex:$", 1, parked);
+        assert_eq!(e.text, "https://x/$json:$$regex:$");
+        assert_eq!(parked, Some(("https://x/$json:$$regex:".len(), e.text.len())));
+        // A caret the user moved is theirs: the token goes there.
+        e.jump(0, false);
+        assert_eq!(e.insert_token("$text$", 0, parked), None);
+        assert!(e.text.starts_with("$text$https"));
+        // Over a selection.
+        e.select_all();
+        e.insert_token("%file%", 0, None);
+        assert_eq!(e.text, "%file%");
     }
 
     #[test]

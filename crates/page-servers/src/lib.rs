@@ -5,14 +5,14 @@ pub mod sources;
 
 use draft::Draft;
 use gpui::{
-    AnyElement, App, FocusHandle, Stateful, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
-    MouseMoveEvent, MouseUpEvent, PathPromptOptions, Role, SharedString, WeakEntity, Window, canvas, div, prelude::*, px,
-    relative,
+    AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, FocusHandle, FontWeight, GlobalElementId,
+    InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Role, ScrollHandle,
+    SharedString, Stateful, WeakEntity, Window, canvas, div, prelude::*, px, relative,
 };
 use std::{io, path::Path, sync::Arc, time::Duration};
 use unisic_kit::{
     anim::*,
-    input::{Leave, Pills},
+    input::{Leave, Pills, TextInput},
     kit::*,
     settings,
     theme::*,
@@ -55,6 +55,8 @@ pub struct ServersPage {
     // Counts the sheets opened. Its fields are keyed by it, so each sheet starts from
     // the server it was opened for and not from what the last one held.
     sheet: usize,
+    // The sheet's scrolled part, which the variable chips stay inside.
+    sheet_scroll: ScrollHandle,
     drag: Option<Drag>,
     test: Test,
     // What is wrong with the store itself (a damaged file, no curl): it stays over
@@ -97,11 +99,15 @@ fn name_top(uploads: &Uploads, cx: &mut App) {
 impl ServersPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // One small file, read where the page is built: the list is there on the first frame.
-        let mut uploads = Uploads::open_default().unwrap_or_else(|e| {
+        let uploads = Uploads::open_default().unwrap_or_else(|e| {
             let mut uploads = Uploads::open(std::env::temp_dir().join("unisic-gpui"));
             uploads.problem = Some(format!("No data folder ({e}). Servers are kept in the temporary folder for now."));
             uploads
         });
+        Self::over(uploads, cx)
+    }
+
+    fn over(mut uploads: Uploads, cx: &mut Context<Self>) -> Self {
         if let Err(e) = agree(&mut uploads, cx) {
             uploads.problem = Some(format!("Couldn't save the upload servers: {e}"));
         }
@@ -114,6 +120,7 @@ impl ServersPage {
             uploads,
             editing: None,
             sheet: 0,
+            sheet_scroll: ScrollHandle::new(),
             drag: None,
             test: Test::Idle,
             problem: problem.map(Into::into),
@@ -173,6 +180,7 @@ impl ServersPage {
         self.cancel_test();
         self.editing = Some(draft);
         self.sheet += 1;
+        self.sheet_scroll = ScrollHandle::new();
         self.refocus = Refocus::Remember;
         cx.notify();
     }
@@ -518,9 +526,22 @@ impl ServersPage {
         let field = |id: &'static str, text: &str, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
             text_field((id, sheet), text.to_string(), placeholder, "").w_full().on_change(typed(&page, set))
         };
-        // QML's VarField: the variables in the text are drawn as pills.
-        let var_field = |id: &'static str, text: &str, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
-            token_field((id, sheet), text.to_string(), pills, placeholder, "").w_full().on_change(typed(&page, set))
+        // The fields with variables keep their text here, where the chip bar types into it.
+        let ids = ["url", "data", "url-path"];
+        let texts = [&s.url, &s.data, &s.url_path];
+        let inputs: [Entity<TextInput>; 3] =
+            std::array::from_fn(|k| window.use_keyed_state((ids[k], sheet), cx, |_, cx| TextInput::new(&(ids[k], sheet).into(), texts[k], cx)));
+        let vars = [if s.curl { URL_VARS_CURL } else { URL_VARS_HTTP }, DATA_VARS, PATH_VARS];
+        let focused = inputs.iter().position(|i| i.read(cx).focused(window));
+        let viewport = &self.sheet_scroll;
+        // QML's VarField: the variables in the text are drawn as pills, and the focused
+        // one offers them as chips.
+        let var_field = |k: usize, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
+            mark(div(), ids[k])
+                .relative()
+                .w_full()
+                .child(token_field((ids[k], sheet), "", pills, placeholder, "").over(&inputs[k]).w_full().on_change(typed(&page, set)))
+                .when(focused == Some(k), |d| d.child(var_bar(&inputs[k], vars[k], viewport)))
         };
         let note = |text: &'static str| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text);
         let pick = |set: fn(&mut Draft, usize)| {
@@ -551,8 +572,7 @@ impl ServersPage {
                     "%file% is replaced by the file name. Without it the address is sent exactly as typed."
                 },
                 var_field(
-                    "url",
-                    &s.url,
+                    0,
                     file_runs,
                     if s.curl {
                         "sftp://host/path/  or  https://host/upload/%file%"
@@ -572,7 +592,7 @@ impl ServersPage {
                 d.child(labeled(
                     "JSON body",
                     "$base64$ is the file itself, $filename$ its name, $mime$ its type.",
-                    var_field("data", &s.data, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
+                    var_field(1, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
                 ))
             })
             .when(multipart && !vgy_me, |d| {
@@ -595,7 +615,7 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                var_field("url-path", &s.url_path, var_runs, "$text$, $json:files[0].url$ or $regex:…$", |d| &mut d.url_path),
+                var_field(2, var_runs, "$text$, $json:files[0].url$ or $regex:…$", |d| &mut d.url_path),
             ))
             .when(imgur, |d| {
                 d.child(labeled("Imgur Client-ID", "", field("client-id", &s.client_id, "e.g. 1a2b3c4d5e6f7g8", |d| &mut d.client_id)))
@@ -689,6 +709,7 @@ impl ServersPage {
                     .child(
                         div()
                             .id("sheet-body")
+                            .track_scroll(&self.sheet_scroll)
                             .my(px(SPACING_M))
                             .px(px(SPACING_XL - 1.))
                             .min_h_0()
@@ -1026,6 +1047,123 @@ impl Render for ServersPage {
     }
 }
 
+// UploadManager::templateHelp's chips: token, label, what it stands for, and how many
+// chars the caret goes back into the token (a path or pattern goes there).
+type Var = (&'static str, &'static str, &'static str, usize);
+
+// Only curl adds the name when the token is absent, so only its chip promises that.
+const URL_VARS_CURL: &[Var] = &[(
+    "%file%",
+    "File name",
+    "The name of the uploaded file. Without it the name is added at the end of the address, which is what FTP and SFTP folders want.",
+    0,
+)];
+const URL_VARS_HTTP: &[Var] = &[("%file%", "File name", "The name of the uploaded file, put right into the address.", 0)];
+const DATA_VARS: &[Var] = &[
+    ("$base64$", "File as base64", "The whole file, base64-encoded, inline in the body.", 0),
+    ("$filename$", "File name", "The name of the uploaded file.", 0),
+    ("$mime$", "File type", "The file's MIME type, for example image/png.", 0),
+];
+const PATH_VARS: &[Var] = &[
+    ("$text$", "Whole answer", "Everything the server answered, used as the link.", 0),
+    ("$json:$", "Value from JSON", "A field of a JSON answer, by path: $json:data.link$ or $json:files[0].url$.", 1),
+    ("$regex:$", "Match by pattern", "The first group a regular expression matches in the answer.", 1),
+];
+
+// UVarBar: the focused field's variables as chips, floating under it over the form so
+// nothing below moves, and pulled up into the scrolled part when the field is at its
+// bottom edge. The chips are no Tab stops: each field's hint names its variables.
+fn var_bar(input: &Entity<TextInput>, vars: &'static [Var], viewport: &ScrollHandle) -> impl IntoElement + use<> {
+    let chips = vars.iter().map(|&(token, label, description, back)| {
+        let input = input.clone();
+        mark(
+            div()
+                .id(token)
+                .role(Role::Button)
+                .aria_label(label)
+                .aria_description(description)
+                .h(px(28.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(DIVIDER)
+                .bg(rgb(SURFACE))
+                .hover_fade(|d| d.bg(rgb(SURFACE_HI)))
+                .text_size(px(FONT_S))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT_SECONDARY)
+                .cursor_pointer()
+                .child(label)
+                .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, back, window, cx))),
+            token,
+        )
+    });
+    let bar = div()
+        .absolute()
+        .top_full()
+        .mt(px(SPACING_XS))
+        .left_0()
+        .w_full()
+        .p(px(SPACING_S))
+        .flex()
+        .flex_wrap()
+        .gap(px(SPACING_XS))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .occlude()
+        .children(chips);
+    gpui::deferred(Within { viewport: viewport.clone(), child: mark(bar, "var-bar").into_any_element() })
+}
+
+// Lays `child` out where it stands and moves it up or down into `viewport` when it
+// would hang past either edge.
+struct Within {
+    viewport: ScrollHandle,
+    child: AnyElement,
+}
+
+impl Element for Within {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        // The viewport was laid out this frame already: deferred elements come last.
+        let room = self.viewport.bounds();
+        let top = bounds.top().min(room.bottom() - bounds.size.height).max(room.top());
+        window.with_element_offset(gpui::point(px(0.), top - bounds.top()), |window| self.child.prepaint(window, cx));
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        self.child.paint(window, cx);
+    }
+}
+
+// Tags an element for the tests, which find it by name.
+#[cfg(test)]
+fn mark<E: InteractiveElement>(e: E, name: &'static str) -> E {
+    e.debug_selector(move || name.into())
+}
+#[cfg(not(test))]
+fn mark<E>(e: E, _: &'static str) -> E {
+    e
+}
+
 // The three fields' variables, in step with UploadManager::templateHelp's patterns.
 // A URL extractor: \$(?:text|json:[^$]+|regex:[^$]+)\$.
 fn var_runs(s: &str) -> Vec<(&str, bool)> {
@@ -1067,7 +1205,7 @@ fn token_runs(s: &str, mark: char, var: fn(&str) -> bool) -> Vec<(&str, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext, px};
     use unisic_kit::settings;
     use unisic_upload::Uploads;
 
@@ -1096,6 +1234,65 @@ mod tests {
         cx.update(|cx| super::name_top(&uploads, cx));
         assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), uploads.names()[0]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The page in gpui's headless window, over a data folder of the test's own.
+    fn page<'a>(name: &str, height: f32, cx: &'a mut TestAppContext) -> (gpui::Entity<super::ServersPage>, &'a mut VisualTestContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-servers-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| {
+            unisic_kit::input::bind_text_keys(cx);
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+        });
+        let (view, cx) = cx.add_window_view(|_, cx| super::ServersPage::over(Uploads::open(&dir), cx));
+        cx.simulate_resize(gpui::size(px(1000.), px(height)));
+        view.update_in(cx, |p, window, cx| {
+            window.activate_window();
+            p.open_sheet(super::Draft::new_server(), cx);
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    fn click(name: &'static str, cx: &mut VisualTestContext) {
+        let b = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not on the page"));
+        cx.simulate_click(b.center(), Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_chip_types_its_variable_into_the_focused_field(cx: &mut TestAppContext) {
+        let (view, cx) = page("chips", 1400., cx);
+        assert!(cx.debug_bounds("var-bar").is_none(), "no chips until a field with variables has the keyboard");
+        click("url", cx);
+        assert!(cx.debug_bounds("%file%").is_some() && cx.debug_bounds("$text$").is_none(), "the URL's own chips");
+        click("url-path", cx);
+        // The second chip steps past the token the first left the caret in.
+        click("$json:$", cx);
+        click("$regex:$", cx);
+        let field = cx.debug_bounds("url-path").unwrap();
+        let bar = cx.debug_bounds("var-bar").unwrap();
+        assert!(bar.top() > field.bottom(), "under the field it serves");
+        let typed = format!("{}$json:$$regex:$", super::Draft::new_server().url_path);
+        assert_eq!(view.read_with(cx, |p, _| p.editing.as_ref().unwrap().url_path.clone()), typed);
+    }
+
+    #[gpui::test]
+    fn the_chips_of_a_field_at_the_bottom_edge_stay_in_the_sheet(cx: &mut TestAppContext) {
+        let (view, cx) = page("edge", 640., cx);
+        let room = view.read_with(cx, |p, _| p.sheet_scroll.bounds());
+        let field = cx.debug_bounds("url-path").unwrap();
+        // Scrolled so the field's bottom is the sheet's.
+        view.update(cx, |p, cx| {
+            let at = p.sheet_scroll.offset();
+            p.sheet_scroll.set_offset(gpui::point(at.x, at.y - (field.bottom() - room.bottom())));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("url-path").unwrap().bottom(), room.bottom());
+        click("url-path", cx);
+        let bar = cx.debug_bounds("var-bar").unwrap();
+        assert_eq!(bar.bottom(), room.bottom(), "pulled up over the field rather than hanging past the sheet");
     }
 
     #[test]

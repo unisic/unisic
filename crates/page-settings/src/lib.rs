@@ -1913,7 +1913,7 @@ impl SettingsPage {
                         .text_color(TEXT_SECONDARY)
                         .cursor_pointer()
                         .child(*label)
-                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, window, cx))),
+                        .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, 0, window, cx))),
                 ),
                 format!("var.{token}"),
             )

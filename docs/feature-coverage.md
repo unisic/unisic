@@ -332,9 +332,9 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Resize edges of the frameless window | qml/Main.qml:1187 | src/main.rs:232-240, src/main.rs:329-340 | done | manual: needs the compositor |
 | Minimize, maximize, close buttons | qml/Main.qml:622-646 | src/main.rs:140-148 | partial (shown when the compositor grants client decorations, not by useSystemDecoration; see Shell part) | manual: needs the compositor |
 | Window shortcuts Ctrl+1 to Ctrl+7, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+/ | qml/Main.qml:158-176 | src/main.rs:676-684 | partial (Ctrl+W, Ctrl+Q, Ctrl+/ missing; see Shell part) | none |
-| Header search field, 440x30, Ctrl K cap | qml/Main.qml:437-446, qml/components/HeaderSearch.qml:26 | crates/unisic-kit/src/input.rs:690-696, src/main.rs:132-133 | done | none |
+| Header search field, 440x30, Ctrl K cap | qml/Main.qml:437-446, qml/components/HeaderSearch.qml:26 | crates/unisic-kit/src/input.rs:718-724, src/main.rs:132-133 | done | none |
 | Ctrl+K focuses the search | qml/Main.qml:169 | src/main.rs:278-280, src/main.rs:684 | done | none |
-| Escape leaves and clears the search | qml/components/HeaderSearch.qml:30, qml/components/HeaderSearch.qml:245 | crates/unisic-kit/src/input.rs:779, crates/unisic-kit/src/input.rs:865-871 | done | none |
+| Escape leaves and clears the search | qml/components/HeaderSearch.qml:30, qml/components/HeaderSearch.qml:245 | crates/unisic-kit/src/input.rs:807, crates/unisic-kit/src/input.rs:893-899 | done | none |
 | Search results: six actions, pages, Settings tabs, "Search settings for", four captures; arrows and Enter run one | qml/components/HeaderSearch.qml:36-108, qml/components/HeaderSearch.qml:245-249, qml/components/HeaderSearch.qml:278-370 | missing (the field has no listener, src/main.rs:532) | missing | none |
 | Recording pill: elapsed time, pause, stop | qml/Main.qml:459-535 | never shown: `recording` stays false (src/main.rs:534); src/main.rs:203-229 draws a fixed "00:00" with dead buttons | missing | none |
 | Saving or Uploading pill with progress | qml/Main.qml:538-580 | missing | missing | none |
@@ -371,7 +371,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Include mouse cursor switch, off where the backend cannot draw it | qml/pages/CapturePage.qml:512-520 | crates/page-capture/src/lib.rs:734-741 | partial (always enabled) | none |
 | Repeat last region row with its size, dim while there is none | qml/pages/CapturePage.qml:526-584, src/AppContext.cpp:1706 | crates/page-capture/src/lib.rs:708-714, crates/page-capture/src/lib.rs:744-771 | done | `a_region_is_cropped_in_the_screens_logical_pixels` (crates/page-capture/src/lib.rs:1133) |
 | Upload to: Manage link to the Servers page | qml/pages/CapturePage.qml:616-619 | crates/page-capture/src/lib.rs:782 | partial (link drawn, no click) | none |
-| Upload to: server combo over the real servers, "No server yet" with a hint | qml/pages/CapturePage.qml:625-690, qml/pages/CapturePage.qml:370-372 | crates/page-capture/src/lib.rs:184-196, crates/page-capture/src/lib.rs:794-862, crates/page-servers/src/lib.rs:73-97 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1075) |
+| Upload to: server combo over the real servers, "No server yet" with a hint | qml/pages/CapturePage.qml:625-690, qml/pages/CapturePage.qml:370-372 | crates/page-capture/src/lib.rs:184-196, crates/page-capture/src/lib.rs:794-862, crates/page-servers/src/lib.rs:75-99 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1213) |
 | Status line: session and backends of the next capture | qml/pages/CapturePage.qml:706-773 | crates/page-capture/src/lib.rs:823-866 | partial (fixed "Ready on Wayland", "KWin ScreenShot2 · PipeWire") | none |
 | Compact layout below 760 px high or when four tiles do not fit | qml/pages/CapturePage.qml:28 | crates/page-capture/src/lib.rs:3 | partial (always compact) | none |
 
@@ -783,7 +783,7 @@ Covers `qml/pages/SettingsPage.qml` page chrome (lines 1-1296) and the Editor, A
 | "?" only on rows the original explains | qml/pages/SettingsPage.qml:494 | crates/page-settings/src/help.rs, crates/page-settings/src/lib.rs:1277 | done | `the_rows_with_a_question_mark_are_the_ones_the_original_explains` (crates/page-settings/src/lib.rs:3957) |
 | Unavailable rows greyed with a one-line reason | qml/pages/SettingsPage.qml:481-494 | crates/page-settings/src/lib.rs:1330, crates/page-settings/src/lib.rs:3556 | done | `the_probes_and_the_monitor_follow_the_original` (crates/page-settings/src/lib.rs:3981) |
 | Keyboard focus on rail items and "?" badges (Tab, Space, Enter) | qml/pages/SettingsPage.qml:985-988, qml/pages/SettingsPage.qml:624-631 | missing (no tab stop or key handler in crates/page-settings/src/lib.rs) | missing | none |
-| Enter or a press elsewhere leaves a text field | qml/pages/SettingsPage.qml:32-40 | crates/unisic-kit/src/input.rs:52, crates/unisic-kit/src/input.rs:866-873 | partial (only Escape leaves the field) | none |
+| Enter or a press elsewhere leaves a text field | qml/pages/SettingsPage.qml:32-40 | crates/unisic-kit/src/input.rs:52, crates/unisic-kit/src/input.rs:894-901 | partial (only Escape leaves the field) | none |
 | Pane keeps its scroll position across tab switches | qml/pages/SettingsPage.qml:164-172 | crates/page-settings/src/lib.rs:380 (one ScrollHandle per pane) | done | none |
 | Drops and Ctrl+V off while a Settings dialog is up | qml/pages/SettingsPage.qml:73 | src/main.rs:266-327 (shell dialogs only) | partial (the page's own help dialog does not block a drop) | none |
 
@@ -958,8 +958,8 @@ Properties of `src/Settings.h` that no row of `qml/pages/SettingsPage.qml` (or a
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| `activeDestination` (default `catbox.moe`), Capture page server pick | src/Settings.h:478, qml/pages/CapturePage.qml:48, qml/pages/CapturePage.qml:371 | crates/unisic-settings/src/defs.rs:30, crates/page-capture/src/lib.rs:794-862, crates/page-servers/src/lib.rs:73-97 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1075) |
-| `uploadFailureChain` (default `true`), Servers page switch | src/Settings.h:482, qml/pages/DestinationsPage.qml:317 | crates/unisic-settings/src/defs.rs:31, crates/page-servers/src/lib.rs:176, crates/unisic-upload/src/lib.rs:233 | done | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461) |
+| `activeDestination` (default `catbox.moe`), Capture page server pick | src/Settings.h:478, qml/pages/CapturePage.qml:48, qml/pages/CapturePage.qml:371 | crates/unisic-settings/src/defs.rs:30, crates/page-capture/src/lib.rs:794-862, crates/page-servers/src/lib.rs:75-99 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1213) |
+| `uploadFailureChain` (default `true`), Servers page switch | src/Settings.h:482, qml/pages/DestinationsPage.qml:317 | crates/unisic-settings/src/defs.rs:31, crates/page-servers/src/lib.rs:184, crates/unisic-upload/src/lib.rs:233 | done | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461) |
 | `lastCaptureRegion` (default empty), "repeat last region" | src/Settings.h:490, qml/pages/CapturePage.qml:528, src/overlay/OverlayController.cpp | crates/unisic-settings/src/defs.rs:39, crates/page-capture/src/lib.rs:68, crates/page-capture/src/lib.rs:121, crates/page-capture/src/lib.rs:710 | done | `options_from_text` (crates/unisic-after/src/options.rs:151) |
 | `showWelcome` (default `true`), first-run welcome | src/Settings.h:552, qml/Main.qml:790 | crates/unisic-settings/src/defs.rs:68, crates/unisic-shell/src/store.rs:49, crates/unisic-shell/src/dialogs.rs:124 | done | `the_settings_hold_what_the_shell_changes` (crates/unisic-shell/src/store.rs:130) |
 | `systemCheckSeen` (default `false`), first-run system check | src/Settings.h:547, qml/Main.qml:772 | crates/unisic-settings/src/defs.rs:65, crates/unisic-shell/src/store.rs:50, crates/unisic-shell/src/dialogs.rs:126 | done | `the_settings_hold_what_the_shell_changes` (crates/unisic-shell/src/store.rs:130) |
@@ -2070,7 +2070,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 |---|---|---|---|---|
 | destinations.json load, pretty save | src/upload/UploadManager.cpp:334, src/upload/UploadManager.cpp:367 | crates/unisic-upload/src/lib.rs:380, crates/unisic-upload/src/lib.rs:404 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
 | File locked to owner (secrets inside) | src/upload/UploadManager.cpp:324 | crates/unisic-upload/src/lib.rs:269, crates/unisic-upload/src/lib.rs:286 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
-| Damaged file reported, not overwritten | src/upload/UploadManager.cpp:362 | crates/unisic-upload/src/lib.rs:389-399, crates/page-servers/src/lib.rs:81 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
+| Damaged file reported, not overwritten | src/upload/UploadManager.cpp:362 | crates/unisic-upload/src/lib.rs:389-399, crates/page-servers/src/lib.rs:83 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
 | Unknown JSON keys survive an edit | src/upload/UploadManager.h:18-28 (schema comment) | crates/page-servers/src/draft.rs:8-10 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
 | Built-in catbox.moe | src/upload/UploadManager.cpp:397 | crates/unisic-upload/src/lib.rs:321 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
 | Built-in Imgur (anonymous), no shipped Client-ID | src/upload/UploadManager.cpp:84, src/upload/UploadManager.cpp:92 | crates/unisic-upload/src/lib.rs:325, crates/unisic-upload/src/lib.rs:30 | done | `old_config_is_cleaned` (crates/unisic-upload/src/tests.rs:207) |
@@ -2080,7 +2080,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Built-in buzzheavier.com (curl PUT, %file%) | src/upload/UploadManager.cpp:517-522 | crates/unisic-upload/src/lib.rs:345 | done | none |
 | Built-in vgy.me (user key) | src/upload/UploadManager.cpp:527 | crates/unisic-upload/src/lib.rs:348 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
 | Old 0x0.st builtin removed | src/upload/UploadManager.cpp:417 | crates/unisic-upload/src/lib.rs:420 | done | `old_config_is_cleaned` (crates/unisic-upload/src/tests.rs:207) |
-| activeDestination reset from 0x0.st to catbox | src/upload/UploadManager.cpp:426-427 | crates/page-servers/src/lib.rs:77-80 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1075) |
+| activeDestination reset from 0x0.st to catbox | src/upload/UploadManager.cpp:426-427 | crates/page-servers/src/lib.rs:79-82 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1213) |
 | Save, rename in place (`replacing`) | src/upload/UploadManager.cpp:574 | crates/unisic-upload/src/lib.rs:442 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
 | Reorder (moveDestination) | src/upload/UploadManager.cpp:591 | crates/unisic-upload/src/lib.rs:455 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
 | Remove | src/upload/UploadManager.cpp:600 | crates/unisic-upload/src/lib.rs:476 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:137) |
@@ -2105,7 +2105,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Regular files only, no symlink | tests/UploadUrlTest.cpp:23 | crates/unisic-upload/src/curl.rs:418, crates/unisic-upload/src/curl.rs:500 | done | `file_upload_and_test_image` (crates/unisic-upload/src/tests.rs:296) |
 | Imgur without Client-ID refused with how-to | src/upload/UploadManager.cpp:928 | crates/unisic-upload/src/curl.rs:393-398 | done | `errors_quote_the_server` (crates/unisic-upload/src/tests.rs:425) |
 | vgy.me without user key refused | src/upload/UploadManager.cpp:1048 | crates/unisic-upload/src/curl.rs:399-404 | done | `errors_quote_the_server` (crates/unisic-upload/src/tests.rs:425) |
-| Missing curl reported | src/upload/UploadManager.cpp:1509 | crates/unisic-upload/src/curl.rs:89, crates/page-servers/src/lib.rs:82-84 | done | `curl_lookup_and_config` (crates/unisic-upload/src/tests.rs:573) |
+| Missing curl reported | src/upload/UploadManager.cpp:1509 | crates/unisic-upload/src/curl.rs:89, crates/page-servers/src/lib.rs:84-86 | done | `curl_lookup_and_config` (crates/unisic-upload/src/tests.rs:573) |
 | Upload data from memory (uploadData) | src/upload/UploadManager.cpp:877 | crates/unisic-upload/src/curl.rs:426-430 | done | `multipart_upload` (crates/unisic-upload/src/tests.rs:266) |
 | Transport: Qt Network for http | src/upload/UploadManager.cpp:1264 | curl for everything (crates/unisic-upload/src/curl.rs:172) | done | `multipart_upload` (crates/unisic-upload/src/tests.rs:266) |
 
@@ -2155,7 +2155,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Upload after capture | qml/pages/CapturePage.qml:369 | crates/page-capture/src/after.rs:27-29, crates/page-capture/src/upload.rs:57 | done | `an_upload_ends_in_the_history_entry_and_a_failure_names_the_picked_server` (crates/page-capture/src/upload.rs:217) |
-| Capture page names the active server | qml/pages/CapturePage.qml:371 | crates/page-capture/src/lib.rs:642-645 (To the named server, else No server yet), crates/page-capture/src/lib.rs:184-196, crates/page-servers/src/lib.rs:73-97 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1075) |
+| Capture page names the active server | qml/pages/CapturePage.qml:371 | crates/page-capture/src/lib.rs:642-645 (To the named server, else No server yet), crates/page-capture/src/lib.rs:184-196, crates/page-servers/src/lib.rs:75-99 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1213) |
 | Upload from History (one, selection) | qml/pages/HistoryPage.qml:412 | crates/page-history/src/lib.rs:400-406, :465 | done | manual: needs real pointer |
 | Card Upload button | src/notify/CaptureNotification.h:84 | crates/page-capture/src/card.rs:264 | done | manual: needs the card window |
 | Card right-click server menu | src/notify/CaptureNotification.h:86, qml/NotificationPopup.qml:252 | crates/page-capture/src/card.rs:312-318, crates/page-capture/src/card.rs:534-536 | partial (list over the card, not a popup menu) | manual: needs real pointer |
@@ -2178,56 +2178,55 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Header, subtitle follows copy-link setting | qml/pages/DestinationsPage.qml:218-223 | crates/page-servers/src/lib.rs:844-849 | done | none |
-| Add custom server | qml/pages/DestinationsPage.qml:236 | crates/page-servers/src/lib.rs:855-857 | done | manual: needs real pointer |
-| Import .sxcu (file dialog) | qml/pages/DestinationsPage.qml:18-27, qml/pages/DestinationsPage.qml:245 | crates/page-servers/src/lib.rs:200-221 | partial (no title or .sxcu filter) | manual: needs the portal |
+| Header, subtitle follows copy-link setting | qml/pages/DestinationsPage.qml:218-223 | crates/page-servers/src/lib.rs:865-870 | done | none |
+| Add custom server | qml/pages/DestinationsPage.qml:236 | crates/page-servers/src/lib.rs:876-878 | done | manual: needs real pointer |
+| Import .sxcu (file dialog) | qml/pages/DestinationsPage.qml:18-27, qml/pages/DestinationsPage.qml:245 | crates/page-servers/src/lib.rs:208-229 | partial (no title or .sxcu filter) | manual: needs the portal |
 | .sxcu parse, tokens, Parameters, RegexList refused | src/upload/UploadManager.cpp:625, src/upload/UploadManager.cpp:649, src/upload/UploadManager.cpp:813-818 | crates/unisic-upload/src/sxcu.rs:9-62 | done | `sxcu_import` (crates/unisic-upload/src/tests.rs:226) |
 | Imported server becomes active | qml/pages/DestinationsPage.qml:24 | crates/unisic-upload/src/lib.rs:489 | done | `sxcu_import` (crates/unisic-upload/src/tests.rs:226) |
-| Failure Chain switch | qml/pages/DestinationsPage.qml:301-318 | crates/page-servers/src/lib.rs:175, crates/page-servers/src/lib.rs:925 | done | manual: needs real pointer |
-| Chain help text, tip when compact | qml/pages/DestinationsPage.qml:334-341 | crates/page-servers/src/lib.rs:25, crates/page-servers/src/lib.rs:938-955 | done | none |
-| Empty-list message | qml/pages/DestinationsPage.qml:358-361 | crates/page-servers/src/lib.rs:958-961 | done | none |
-| Server row: name, URL, type icon | qml/pages/DestinationsPage.qml:515, qml/pages/DestinationsPage.qml:570 | crates/page-servers/src/lib.rs:328, crates/page-servers/src/lib.rs:350, crates/page-servers/src/lib.rs:362 | done | none |
-| Default chip on top row | qml/pages/DestinationsPage.qml:525-536 | crates/page-servers/src/lib.rs:352 | done | none |
-| "Needs a Client-ID / user key" chip | qml/pages/DestinationsPage.qml:500-504, qml/pages/DestinationsPage.qml:546-559 | crates/page-servers/src/lib.rs:353, crates/unisic-upload/src/lib.rs:127 | done | none |
-| Drag to reorder, top is default | qml/pages/DestinationsPage.qml:436-465 | crates/page-servers/src/lib.rs:394-427, crates/page-servers/src/lib.rs:872-890 | done | manual: needs real pointer |
-| Reorder with Up/Down on the grip | qml/pages/DestinationsPage.qml:414-415 | crates/page-servers/src/lib.rs:294-297, crates/page-servers/src/lib.rs:430 | done | manual: needs real keyboard |
-| Row glide animation | qml/pages/DestinationsPage.qml:462 | crates/page-servers/src/lib.rs:391 | done | none |
-| Edit button | qml/pages/DestinationsPage.qml:590-597 | crates/page-servers/src/lib.rs:383-385 | done | manual: needs real pointer |
-| Delete button, hidden for builtins | qml/pages/DestinationsPage.qml:599-603 | crates/page-servers/src/lib.rs:375-380, crates/page-servers/src/lib.rs:180-187 | done | manual: needs real pointer |
-| Page out of the tab chain under the sheet | qml/pages/DestinationsPage.qml:181 | crates/page-servers/src/lib.rs:622-628, crates/page-servers/src/lib.rs:739 | done | manual: needs real keyboard |
+| Failure Chain switch | qml/pages/DestinationsPage.qml:301-318 | crates/page-servers/src/lib.rs:182, crates/page-servers/src/lib.rs:946 | done | manual: needs real pointer |
+| Chain help text, tip when compact | qml/pages/DestinationsPage.qml:334-341 | crates/page-servers/src/lib.rs:25, crates/page-servers/src/lib.rs:959-976 | done | none |
+| Empty-list message | qml/pages/DestinationsPage.qml:358-361 | crates/page-servers/src/lib.rs:979-982 | done | none |
+| Server row: name, URL, type icon | qml/pages/DestinationsPage.qml:515, qml/pages/DestinationsPage.qml:570 | crates/page-servers/src/lib.rs:336, crates/page-servers/src/lib.rs:358, crates/page-servers/src/lib.rs:370 | done | none |
+| Default chip on top row | qml/pages/DestinationsPage.qml:525-536 | crates/page-servers/src/lib.rs:360 | done | none |
+| "Needs a Client-ID / user key" chip | qml/pages/DestinationsPage.qml:500-504, qml/pages/DestinationsPage.qml:546-559 | crates/page-servers/src/lib.rs:361, crates/unisic-upload/src/lib.rs:127 | done | none |
+| Drag to reorder, top is default | qml/pages/DestinationsPage.qml:436-465 | crates/page-servers/src/lib.rs:402-435, crates/page-servers/src/lib.rs:893-911 | done | manual: needs real pointer |
+| Reorder with Up/Down on the grip | qml/pages/DestinationsPage.qml:414-415 | crates/page-servers/src/lib.rs:302-305, crates/page-servers/src/lib.rs:438 | done | manual: needs real keyboard |
+| Row glide animation | qml/pages/DestinationsPage.qml:462 | crates/page-servers/src/lib.rs:399 | done | none |
+| Edit button | qml/pages/DestinationsPage.qml:590-597 | crates/page-servers/src/lib.rs:391-393 | done | manual: needs real pointer |
+| Delete button, hidden for builtins | qml/pages/DestinationsPage.qml:599-603 | crates/page-servers/src/lib.rs:383-388, crates/page-servers/src/lib.rs:188-195 | done | manual: needs real pointer |
+| Page out of the tab chain under the sheet | qml/pages/DestinationsPage.qml:181 | crates/page-servers/src/lib.rs:642-648, crates/page-servers/src/lib.rs:760 | done | manual: needs real keyboard |
 
 ### Edit sheet
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| New / Edit title, Escape and scrim close | qml/pages/DestinationsPage.qml:832, qml/pages/DestinationsPage.qml:855, qml/pages/DestinationsPage.qml:901 | crates/page-servers/src/lib.rs:614, crates/page-servers/src/lib.rs:631-636, crates/page-servers/src/lib.rs:655 | done | manual: needs real keyboard |
-| Name | qml/pages/DestinationsPage.qml:1008-1013 | crates/page-servers/src/lib.rs:508 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
-| Type http / curl | qml/pages/DestinationsPage.qml:1017 | crates/page-servers/src/lib.rs:509-513 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| Request URL with %file% pill | qml/pages/DestinationsPage.qml:1106-1113 | crates/page-servers/src/lib.rs:514-532, crates/page-servers/src/lib.rs:1004 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1039) |
-| Request body: multipart / JSON | qml/pages/DestinationsPage.qml:1119-1120 | crates/page-servers/src/lib.rs:533-535 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| File form field name | qml/pages/DestinationsPage.qml:1128-1132 | crates/page-servers/src/lib.rs:536-538 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| JSON body with variable pills | qml/pages/DestinationsPage.qml:1136-1142 | crates/page-servers/src/lib.rs:539-545, crates/page-servers/src/lib.rs:1009 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1039) |
-| Extra form fields (JSON), validated | qml/pages/DestinationsPage.qml:1146-1150, qml/pages/DestinationsPage.qml:748 | crates/page-servers/src/lib.rs:546-552, crates/page-servers/src/draft.rs:144 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| vgy.me user key field | qml/pages/DestinationsPage.qml:1155-1166 | crates/page-servers/src/lib.rs:553-558, crates/page-servers/src/draft.rs:137-142 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
-| URL extractor with pills | qml/pages/DestinationsPage.qml:1172-1179 | crates/page-servers/src/lib.rs:559-567, crates/page-servers/src/lib.rs:999 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1039) |
-| Imgur Client-ID field and note | qml/pages/DestinationsPage.qml:1188-1199 | crates/page-servers/src/lib.rs:568-573, crates/page-servers/src/draft.rs:115-123 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
-| Headers (JSON), validated | qml/pages/DestinationsPage.qml:1207-1211, qml/pages/DestinationsPage.qml:720 | crates/page-servers/src/lib.rs:574-580, crates/page-servers/src/draft.rs:125 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| Credentials (curl -u) | qml/pages/DestinationsPage.qml:1215-1219 | crates/page-servers/src/lib.rs:582 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| S3 region | qml/pages/DestinationsPage.qml:1223-1228 | crates/page-servers/src/lib.rs:583-587 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
-| Public URL base | qml/pages/DestinationsPage.qml:1232-1237 | crates/page-servers/src/lib.rs:588-592 | done | none |
-| Variable chip bar (click inserts a token) | qml/pages/DestinationsPage.qml:129-152, qml/pages/DestinationsPage.qml:1253-1261, src/upload/UploadManager.cpp:740 | pills only; `insert_token` unused (crates/unisic-kit/src/input.rs:314) | missing | none |
+| New / Edit title, Escape and scrim close | qml/pages/DestinationsPage.qml:832, qml/pages/DestinationsPage.qml:855, qml/pages/DestinationsPage.qml:901 | crates/page-servers/src/lib.rs:634, crates/page-servers/src/lib.rs:651-656, crates/page-servers/src/lib.rs:675 | done | manual: needs real keyboard |
+| Name | qml/pages/DestinationsPage.qml:1008-1013 | crates/page-servers/src/lib.rs:516 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
+| Type http / curl | qml/pages/DestinationsPage.qml:1017 | crates/page-servers/src/lib.rs:517-521 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| Request URL with %file% pill | qml/pages/DestinationsPage.qml:1106-1113 | crates/page-servers/src/lib.rs:522-553, crates/page-servers/src/lib.rs:1025 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1177) |
+| Request body: multipart / JSON | qml/pages/DestinationsPage.qml:1119-1120 | crates/page-servers/src/lib.rs:554-556 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| File form field name | qml/pages/DestinationsPage.qml:1128-1132 | crates/page-servers/src/lib.rs:557-559 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| JSON body with variable pills | qml/pages/DestinationsPage.qml:1136-1142 | crates/page-servers/src/lib.rs:560-566, crates/page-servers/src/lib.rs:1030 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1177) |
+| Extra form fields (JSON), validated | qml/pages/DestinationsPage.qml:1146-1150, qml/pages/DestinationsPage.qml:748 | crates/page-servers/src/lib.rs:567-573, crates/page-servers/src/draft.rs:144 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| vgy.me user key field | qml/pages/DestinationsPage.qml:1155-1166 | crates/page-servers/src/lib.rs:574-578, crates/page-servers/src/draft.rs:137-142 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
+| URL extractor with pills | qml/pages/DestinationsPage.qml:1172-1179 | crates/page-servers/src/lib.rs:579-587, crates/page-servers/src/lib.rs:1020 | done | `var_runs_pills_only_variables` (crates/page-servers/src/lib.rs:1177) |
+| Imgur Client-ID field and note | qml/pages/DestinationsPage.qml:1188-1199 | crates/page-servers/src/lib.rs:588-593, crates/page-servers/src/draft.rs:115-123 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
+| Headers (JSON), validated | qml/pages/DestinationsPage.qml:1207-1211, qml/pages/DestinationsPage.qml:720 | crates/page-servers/src/lib.rs:594-600, crates/page-servers/src/draft.rs:125 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| Credentials (curl -u) | qml/pages/DestinationsPage.qml:1215-1219 | crates/page-servers/src/lib.rs:602 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| S3 region | qml/pages/DestinationsPage.qml:1223-1228 | crates/page-servers/src/lib.rs:603-607 | done | `what_stops_save_and_test` (crates/page-servers/src/draft.rs:202) |
+| Public URL base | qml/pages/DestinationsPage.qml:1232-1237 | crates/page-servers/src/lib.rs:608-612 | done | none |
+| Variable chip bar (click inserts a token) | qml/pages/DestinationsPage.qml:129-152, qml/pages/DestinationsPage.qml:1253-1261, src/upload/UploadManager.cpp:740 | crates/page-servers/src/lib.rs:530-546, crates/page-servers/src/lib.rs:1051-1155, crates/unisic-kit/src/input.rs:164-177, crates/unisic-kit/src/input.rs:332-343 | done | `a_chip_types_its_variable_into_the_focused_field` (crates/page-servers/src/lib.rs:1264), `the_chips_of_a_field_at_the_bottom_edge_stay_in_the_sheet` (crates/page-servers/src/lib.rs:1281), `a_token_steps_past_the_one_it_left_the_caret_in` (crates/unisic-kit/src/input.rs:982) |
 | GitHub fields (repo, branch, token) | qml/pages/DestinationsPage.qml:1033-1099 (`visible: gitHubMode`, parked) | none | not applicable (parked in the original) | none |
-| Test upload button, checkerboard PNG | qml/pages/DestinationsPage.qml:1293-1306, src/upload/UploadManager.cpp:1084 | crates/page-servers/src/lib.rs:223-246, crates/unisic-upload/src/curl.rs:528-536 | done | `file_upload_and_test_image` (crates/unisic-upload/src/tests.rs:296) |
-| Test result banner, selectable link | qml/pages/DestinationsPage.qml:943-999 | crates/page-servers/src/lib.rs:438-476 | done | none |
-| curl test warning (file stays on server) | qml/pages/DestinationsPage.qml:1277-1279 | crates/page-servers/src/lib.rs:673-676 | done | none |
-| Closing the sheet stops the test | qml/pages/DestinationsPage.qml:665 | crates/page-servers/src/lib.rs:153-165 | done | `cancel_kills_curl` (crates/unisic-upload/src/tests.rs:534) |
-| Save, duplicate name refused | qml/pages/DestinationsPage.qml:1344-1363 | crates/page-servers/src/lib.rs:248-259, crates/page-servers/src/draft.rs:152-161 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
-| Tab cycles inside the sheet | qml/pages/DestinationsPage.qml:1324, qml/pages/DestinationsPage.qml:1340 | crates/page-servers/src/lib.rs:739-752, crates/page-servers/src/lib.rs:756 | done | manual: needs real keyboard |
-| Focus returns to the opener on close | qml/pages/DestinationsPage.qml:624 | crates/page-servers/src/lib.rs:817-825 | done | manual: needs real keyboard |
+| Test upload button, checkerboard PNG | qml/pages/DestinationsPage.qml:1293-1306, src/upload/UploadManager.cpp:1084 | crates/page-servers/src/lib.rs:231-254, crates/unisic-upload/src/curl.rs:528-536 | done | `file_upload_and_test_image` (crates/unisic-upload/src/tests.rs:296) |
+| Test result banner, selectable link | qml/pages/DestinationsPage.qml:943-999 | crates/page-servers/src/lib.rs:446-484 | done | none |
+| curl test warning (file stays on server) | qml/pages/DestinationsPage.qml:1277-1279 | crates/page-servers/src/lib.rs:693-696 | done | none |
+| Closing the sheet stops the test | qml/pages/DestinationsPage.qml:665 | crates/page-servers/src/lib.rs:160-172 | done | `cancel_kills_curl` (crates/unisic-upload/src/tests.rs:534) |
+| Save, duplicate name refused | qml/pages/DestinationsPage.qml:1344-1363 | crates/page-servers/src/lib.rs:256-267, crates/page-servers/src/draft.rs:152-161 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
+| Tab cycles inside the sheet | qml/pages/DestinationsPage.qml:1324, qml/pages/DestinationsPage.qml:1340 | crates/page-servers/src/lib.rs:760-773, crates/page-servers/src/lib.rs:777 | done | manual: needs real keyboard |
+| Focus returns to the opener on close | qml/pages/DestinationsPage.qml:624 | crates/page-servers/src/lib.rs:838-846 | done | manual: needs real keyboard |
 
 ### Notes
 
-- **Variable chip bar (missing, S):** the kit already has `insert_token`; the sheet needs one floating bar fed by the focused field's variables with label and description.
 - **QR window (partial, M):** the QR code opens in a plain window; the preview window's tools wait for the preview window port.
 - **Main-window upload progress bar (missing, S):** only the capture card shows progress; file, clipboard and watched-folder uploads show a toast at start and end.
 - **File dialogs (partial, S, blocked on gpui):** `prompt_for_paths` takes no title, filter or start folder.
@@ -2631,7 +2630,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 |---|---|---|---|---|
 | Roles and names on controls for screen readers | unisic-kit/qml/components/UButton.qml:106-114 | crates/unisic-kit/src/kit.rs:266, crates/unisic-kit/src/kit.rs:394-396, crates/unisic-shell/src/welcome.rs:111 (AccessKit through the gpui fork) | partial (kit controls carry roles and labels; shell dialogs mostly unnamed) | manual: needs a screen reader |
 | Dialog identity and "Setup step x of y" for Welcome, System check, Activity log, What's new | qml/components/UWelcome.qml:40-49, qml/components/USystemCheck.qml:70-71, qml/components/ULogViewer.qml:79-80, qml/components/UPatchNotes.qml:143-144 | missing (crates/unisic-shell/src/dialogs.rs:253-264 sets no role or label) | missing | none |
-| Tab moves focus through buttons and switches | unisic-kit/qml/components/UButton.qml:101, unisic-kit/qml/components/UButton.qml:114 | crates/unisic-kit/src/input.rs:269, crates/unisic-kit/src/combo.rs:99 (text fields and combos only) | partial (buttons and switches are not tab stops) | none |
+| Tab moves focus through buttons and switches | unisic-kit/qml/components/UButton.qml:101, unisic-kit/qml/components/UButton.qml:114 | crates/unisic-kit/src/input.rs:287, crates/unisic-kit/src/combo.rs:99 (text fields and combos only) | partial (buttons and switches are not tab stops) | none |
 | Focus ring | unisic-kit/qml/Theme.qml:270-271 | missing | missing | none |
 
 ### Settings files

@@ -256,9 +256,10 @@ impl Editor {
         self.glyphs_of = Some(base.clone());
         self.drawing.glyphs = self.session.glyph_boxes(&base).map(<[_]>::to_vec);
         if let Some(job) = self.session.begin_glyph_boxes(&base) {
+            let options = session::ocr_options(cx);
             cx.spawn(async move |this, cx| {
                 let image = job.image.clone();
-                let result = cx.background_spawn(async move { session::recognise(&image) }).await;
+                let result = cx.background_spawn(async move { session::recognise(&image, &options) }).await;
                 let _ = this.update(cx, |this, _| {
                     this.session.finish_glyph_boxes(job, result);
                     if let Some(of) = &this.glyphs_of {
@@ -560,9 +561,9 @@ impl Editor {
             // The app answers with its own toasts, not the status line.
             SessionCommand::OcrCopyText => {
                 self.apply(session::copy_text_started(), cx);
-                let image = self.composited();
+                let (image, options) = (self.composited(), session::ocr_options(cx));
                 cx.spawn(async move |this, cx| {
-                    let result = cx.background_spawn(async move { session::copy_text_blocking(&image) }).await;
+                    let result = cx.background_spawn(async move { session::copy_text_blocking(&image, &options) }).await;
                     let _ = this.update(cx, |this, cx| this.apply(session::copy_text_done(result), cx));
                 })
                 .detach();
@@ -605,9 +606,10 @@ impl Editor {
     }
 
     fn recognise(&mut self, job: session::OcrJob, cx: &mut Context<Self>) {
+        let options = session::ocr_options(cx);
         cx.spawn(async move |this, cx| {
             let seq = job.seq;
-            let result = cx.background_spawn(async move { session::recognise(&job.image) }).await;
+            let result = cx.background_spawn(async move { session::recognise(&job.image, &options) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.session.finish_ocr_pick(seq, result);
                 cx.notify();

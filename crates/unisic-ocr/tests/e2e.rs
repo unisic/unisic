@@ -71,11 +71,11 @@ fn reads_rendered_text() {
     let lines = ["Hello World 2024", "Unisic reads text"];
     let ink = [draw(&mut img, &font, lines[0], 40.0, 80.0, 36.0), draw(&mut img, &font, lines[1], 40.0, 160.0, 36.0)];
 
-    let text = unisic_ocr::recognize(&img).expect("recognize");
+    let text = unisic_ocr::recognize(&img, &Default::default()).expect("recognize");
     println!("text: {text:?}");
     assert_eq!(text, lines.join("\n"));
 
-    let words = unisic_ocr::recognize_boxes(&img).expect("recognize_boxes");
+    let words = unisic_ocr::recognize_boxes(&img, &Default::default()).expect("recognize_boxes");
     for g in &words {
         println!("{:?} line {} space {} conf {:.1} {:?}", g.text, g.line, g.space_before, g.confidence, g.rect);
     }
@@ -104,7 +104,7 @@ fn reads_rendered_text() {
     // A strip wider than 8:1 is read between black bands; its boxes map back past them.
     let (top, height) = (ink[0][1] as u32 - 8, 40);
     let strip = image::imageops::crop_imm(&img, 0, top, 640, height).to_image();
-    let words = unisic_ocr::recognize_boxes(&strip).expect("strip");
+    let words = unisic_ocr::recognize_boxes(&strip, &Default::default()).expect("strip");
     assert_eq!(joined(&words), lines[0]);
     for g in &words {
         let [_, y, _, h] = g.rect;
@@ -114,7 +114,7 @@ fn reads_rendered_text() {
 
     // Turned a quarter clockwise the line reads top to bottom: one box per glyph, stacked.
     let tall = image::imageops::rotate90(&image::imageops::crop_imm(&img, 0, top - 20, 320, height + 40).to_image());
-    let words = unisic_ocr::recognize_boxes(&tall).expect("tall");
+    let words = unisic_ocr::recognize_boxes(&tall, &Default::default()).expect("tall");
     println!("tall: {:?}", words.iter().map(|g| (g.text.as_str(), g.rect)).collect::<Vec<_>>());
     assert_eq!(joined(&words), lines[0]);
     for pair in words.windows(2) {
@@ -124,9 +124,9 @@ fn reads_rendered_text() {
 }
 
 // Run as `ORT_DYLIB_PATH=/nonexistent/lib.so cargo test -p unisic-ocr`: a runtime that cannot be
-// loaded is an error, never a panic.
+// loaded is never a panic, and Tesseract reads instead (OcrEngines::effective).
 #[test]
-fn missing_runtime_is_an_error() {
+fn missing_runtime_means_tesseract() {
     let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|p| !std::path::Path::new(p).exists()) else {
         println!("skipped: ORT_DYLIB_PATH does not name a missing file");
         return;
@@ -135,10 +135,48 @@ fn missing_runtime_is_an_error() {
     println!("paddle_usable: {why}");
     assert!(why.starts_with("ONNX Runtime is not loaded"), "{why}");
     assert!(why.contains(&*path.to_string_lossy()), "{why}");
+    assert_eq!(unisic_ocr::effective_engine("paddle"), "tesseract");
     let img = RgbaImage::from_pixel(64, 64, Rgba([255; 4]));
-    let err = unisic_ocr::recognize_boxes(&img).expect_err("no engine");
-    println!("recognize_boxes: {err}");
-    assert!(err.starts_with("Text recognition failed (PaddleOCR: ONNX Runtime is not loaded"), "{err}");
-    assert!(err.ends_with("Please report this - Settings › General › Activity log has the details."), "{err}");
-    assert_eq!(unisic_ocr::recognize(&img), Err(err));
+    let read = unisic_ocr::recognize_boxes(&img, &Default::default());
+    println!("recognize_boxes: {read:?}");
+    if unisic_ocr::tesseract::installed() {
+        assert_eq!(read, Ok(Vec::new()));
+    } else {
+        assert_eq!(read, Err(unisic_ocr::tesseract::NOT_INSTALLED.into()));
+    }
+}
+
+// The Tesseract engine with the packs found on the computer: the text, and glyph boxes that sit in
+// the ink. Skipped without libtesseract or the English pack.
+#[test]
+fn tesseract_reads_rendered_text() {
+    if !unisic_ocr::tesseract::installed() || !unisic_ocr::tesseract::detected_languages().split('+').any(|c| c == "eng") {
+        println!("skipped: no Tesseract with the English pack");
+        return;
+    }
+    let Some(font) = font() else {
+        println!("skipped: no system font found");
+        return;
+    };
+    let mut img = RgbaImage::from_pixel(640, 220, Rgba([255; 4]));
+    let lines = ["Hello World 2024", "Unisic reads text"];
+    let ink = [draw(&mut img, &font, lines[0], 40.0, 80.0, 36.0), draw(&mut img, &font, lines[1], 40.0, 160.0, 36.0)];
+    for auto_language in [true, false] {
+        let options = unisic_ocr::Options { engine: "tesseract".into(), auto_language, languages: "eng".into() };
+        assert_eq!(unisic_ocr::recognize(&img, &options).as_deref(), Ok(lines.join("\n").as_str()));
+        let words = unisic_ocr::recognize_boxes(&img, &options).expect("recognize_boxes");
+        assert_eq!(joined(&words), lines.join("\n"));
+        for g in &words {
+            let [l, t, r, b] = ink[g.line as usize];
+            let [x, y, w, h] = g.rect;
+            assert!(x >= l - 2 && x + w <= r + 2 && y >= t - 2 && y + h <= b + 2, "{g:?} outside {:?}", ink[g.line as usize]);
+            assert!(g.confidence > 50.0, "{g:?}");
+        }
+    }
+    // A pack that is not there is said by name.
+    let options = unisic_ocr::Options { engine: "tesseract".into(), auto_language: false, languages: "xyz".into() };
+    assert_eq!(
+        unisic_ocr::recognize(&img, &options),
+        Err("OCR language data for \"xyz\" not found. Install the Tesseract language packs".into())
+    );
 }

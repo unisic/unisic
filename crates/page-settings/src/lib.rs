@@ -19,7 +19,7 @@ use gpui::{
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -246,14 +246,17 @@ fn holds(cond: &str, s: &Settings) -> bool {
 fn probe(what: &str, s: &Settings) -> bool {
     static INPUT: OnceLock<bool> = OnceLock::new();
     static PACKS: OnceLock<bool> = OnceLock::new();
+    static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
+        "ocr-tesseract" => ocr_engine(s) == "tesseract",
         // A test sees the page as on a computer that can do everything.
         _ if cfg!(test) => true,
         "input" => *INPUT.get_or_init(input_readable),
-        "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
+        "tesseract" => *TESSERACT.get_or_init(unisic_ocr::tesseract::installed),
+        "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
         _ => false,
@@ -273,19 +276,9 @@ fn input_readable() -> bool {
 
 // OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
 // folders, where osd and equ are not languages.
-fn has_tesseract_packs() -> bool {
-    let dirs: Vec<PathBuf> = match std::env::var_os("TESSDATA_PREFIX").filter(|p| !p.is_empty()) {
-        Some(prefix) => vec![PathBuf::from(&prefix), Path::new(&prefix).join("tessdata")],
-        None => ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata"]
-            .into_iter()
-            .map(PathBuf::from)
-            .chain(std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share/tessdata"))))
-            .collect(),
-    };
-    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).any(|e| {
-        let path = e.path();
-        path.extension().is_some_and(|x| x == "traineddata") && path.file_stem().is_some_and(|stem| stem != "osd" && stem != "equ")
-    })
+// App.ocrEffectiveEngine: what the OCR rows show and steer, not just what was picked.
+fn ocr_engine(s: &Settings) -> &'static str {
+    unisic_ocr::effective_engine(&s.ocr_engine())
 }
 
 // AudioCapture::monitorArgs: the microphone to the default output, with small buffers
@@ -298,6 +291,7 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
         .to_vec()
 }
 
+const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 // InputPermission::fixHint.
@@ -1302,6 +1296,7 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
@@ -1865,6 +1860,7 @@ impl SettingsPage {
             _ => options,
         };
         let at = match bind {
+            Bind::Ids("ocrEngine", ids) => word_at(ids, ocr_engine(s)),
             Bind::Ids(n, ids) => word_at(ids, &text(s, n)),
             Bind::Num(n) => nearest(options, int(s, n)),
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
@@ -2583,15 +2579,16 @@ const CAPTURE: &[Group] = &[
                 "Detects the script and recognizes with the matching language pack.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("ocrAutoLanguage")).needs("ocrEngine=tesseract"),
+            .more().set(Bind::Flag("ocrAutoLanguage")).needs("?ocr-tesseract"),
             row(
                 "line-text",
                 "OCR languages",
                 "Tesseract language spec used when recognizing text.",
                 Ctl::Field("eng", "eng", 150.),
             )
-            .more().set(Bind::Text("ocrLanguages")).needs("ocrEngine=tesseract,!ocrAutoLanguage"),
-            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "ocrEngine=tesseract,!?tesseract-packs"),
+            .more().set(Bind::Text("ocrLanguages")).needs("?ocr-tesseract,!ocrAutoLanguage"),
+            warning(unisic_ocr::tesseract::NOT_INSTALLED, "?ocr-tesseract,!?tesseract"),
+            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "?ocr-tesseract,?tesseract,!?tesseract-packs"),
         ],
     },
 ];
@@ -4071,6 +4068,21 @@ mod tests {
         // Cancel only closes: the files the user downloaded stay.
         click("help.cancel", cx);
         assert!(!view.read_with(cx, |v, _| v.bg_delete));
+    }
+
+    #[test]
+    fn the_ocr_rows_follow_the_engine_that_runs() {
+        let mut s = Settings::defaults();
+        let paddle = unisic_ocr::paddle_usable().is_ok();
+        assert_eq!(ocr_engine(&s), if paddle { "paddle" } else { "tesseract" });
+        assert_eq!(holds("?ocr-tesseract", &s), !paddle);
+        s.set_ocr_engine("tesseract");
+        assert!(holds("?ocr-tesseract", &s) && !holds("?ocr-tesseract,!ocrAutoLanguage", &s));
+        s.set_ocr_auto_language(false);
+        assert!(holds("?ocr-tesseract,!ocrAutoLanguage", &s));
+        // Settings from another computer: an engine this build has not reads as Tesseract.
+        s.set_ocr_engine("easyocr");
+        assert_eq!(ocr_engine(&s), "tesseract");
     }
 
     #[test]

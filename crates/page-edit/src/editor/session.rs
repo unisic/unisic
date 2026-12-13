@@ -358,14 +358,20 @@ pub fn ocr_highlight_color(stroke: Color, stroke_auto: bool, touched: bool) -> C
     if stroke_auto || !touched { [255, 234, 112, 255] } else { stroke }
 }
 
-/// The glyphs of `image` in reading order. Blocking: seconds on a large picture. A missing
-/// ONNX Runtime or model is the Err, in words for the user.
-pub fn recognise(image: &RgbaImage) -> Result<Vec<Glyph>, String> {
+/// The OCR settings a recognition runs with, read where the job starts.
+pub fn ocr_options(cx: &App) -> unisic_ocr::Options {
+    let s = unisic_kit::settings::get(cx);
+    unisic_ocr::Options { engine: s.ocr_engine(), auto_language: s.ocr_auto_language(), languages: s.ocr_languages() }
+}
+
+/// The glyphs of `image` in reading order. Blocking: seconds on a large picture. An engine that
+/// cannot run is the Err, in words for the user.
+pub fn recognise(image: &RgbaImage, options: &unisic_ocr::Options) -> Result<Vec<Glyph>, String> {
     let glyph = |w: unisic_ocr::OcrWord| {
         let [l, t, width, height] = w.rect.map(|v| v as f32);
         Glyph { rect: [l, t, l + width, t + height], text: w.text, line: w.line, space_before: w.space_before }
     };
-    Ok(unisic_ocr::recognize_boxes(image)?.into_iter().map(glyph).collect())
+    Ok(unisic_ocr::recognize_boxes(image, options)?.into_iter().map(glyph).collect())
 }
 
 /// What the detectors find in the recognised text, as byte ranges of `ocr.all_text()`.
@@ -400,8 +406,8 @@ pub fn copy_text_started() -> After {
 }
 
 /// The text of the whole picture, a barcode's payload first. Blocking.
-pub fn copy_text_blocking(image: &RgbaImage) -> Result<String, String> {
-    unisic_ocr::recognize(image)
+pub fn copy_text_blocking(image: &RgbaImage, options: &unisic_ocr::Options) -> Result<String, String> {
+    unisic_ocr::recognize(image, options)
 }
 
 pub fn copy_text_done(result: Result<String, String>) -> After {
@@ -416,8 +422,8 @@ pub fn copy_text_done(result: Result<String, String>) -> After {
 pub fn ocr_file(path: &Path, cx: &mut App) {
     let Ok(image) = image::open(path) else { return apply(After::toast("Nothing to recognize"), cx) };
     apply(copy_text_started(), cx);
-    let image = image.to_rgba8();
-    let done = cx.background_spawn(async move { copy_text_blocking(&image) });
+    let (image, options) = (image.to_rgba8(), ocr_options(cx));
+    let done = cx.background_spawn(async move { copy_text_blocking(&image, &options) });
     cx.spawn(async move |cx| {
         let result = done.await;
         cx.update(|cx| apply(copy_text_done(result), cx));
@@ -666,7 +672,7 @@ mod tests {
         assert_eq!(copy_text_done(Ok(String::new())), After::toast("No text found"));
         assert_eq!(copy_text_done(Ok("hello".into())), After { copy: Some("hello".into()), toast: Some("Text copied".into()), important: false });
         assert_eq!(copy_text_done(Err("Text recognition failed".into())), After { important: true, ..After::toast("Text recognition failed") });
-        assert_eq!(copy_text_blocking(&RgbaImage::new(0, 0)), Err("No image to recognize".into()));
+        assert_eq!(copy_text_blocking(&RgbaImage::new(0, 0), &Default::default()), Err("No image to recognize".into()));
 
         let mut marks = Marks::on(base());
         let dir = std::env::temp_dir().join(format!("unisic-session-test-{}", std::process::id()));
@@ -703,7 +709,7 @@ mod tests {
         let mut s = Session::default();
 
         let job = s.scan_sensitive(marks.base()).expect("recognition is needed");
-        let result = recognise(&job.image);
+        let result = recognise(&job.image, &Default::default());
         s.finish_ocr_pick(job.seq, result);
         let read = s.ocr.all_text().0;
         assert_eq!(s.status, "Found 1 item to cover", "recognised: {read:?}");

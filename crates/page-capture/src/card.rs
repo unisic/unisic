@@ -13,7 +13,7 @@ use crate::{
     upload::{self, Status},
 };
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, RenderImage, Window,
+    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, Pixels, Point, RenderImage, Size, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, linear_color_stop, linear_gradient, point,
     prelude::*, px, size,
 };
@@ -125,9 +125,9 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         titlebar: None,
         ..Default::default()
     };
-    let (top, left) = (options.popup_position.starts_with("top"), options.popup_position.ends_with("left"));
-    // The gutter is part of the surface, so it comes off the margin.
-    let edge = options.popup_margin as f32 - PAD;
+    let position = options.popup_position.as_str();
+    let (top, left, right) = (position.starts_with("top"), position.ends_with("left"), position.ends_with("right"));
+    let edge = options.popup_margin as f32;
     let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
     let layer = cfg!(target_os = "linux") && cx.compositor_name() == "Wayland" && !plain;
     // shortcut: without layer shell, a pop-up window in the corner of the first screen,
@@ -135,16 +135,18 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // likes; a host of its own for GNOME (the original runs an X11 helper there) when
     // someone needs the card on it.
     let screen = cx.primary_display().map(|d| d.bounds()).unwrap_or_default();
-    let x = if left { screen.left() + px(edge) } else { screen.right() - window_size.width - px(edge) };
-    let y = if top { screen.top() + px(edge) } else { screen.bottom() - window_size.height - px(edge) };
-    let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, point(x, y));
+    let at = origin(position, edge, screen, window_size);
+    let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]
     let layered = {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
         let kind = WindowKind::LayerShell(LayerShellOptions {
             namespace: "unisic-notification".into(),
             layer: Layer::Overlay,
-            anchor: if top { Anchor::TOP } else { Anchor::BOTTOM } | if left { Anchor::LEFT } else { Anchor::RIGHT },
+            // No side anchor centres the card across the screen.
+            anchor: if top { Anchor::TOP } else { Anchor::BOTTOM }
+                | if left { Anchor::LEFT } else { Anchor::empty() }
+                | if right { Anchor::RIGHT } else { Anchor::empty() },
             // Reserves no space and never takes the keyboard.
             exclusive_zone: Some(px(0.)),
             margin: Some((px(edge), px(edge), px(edge), px(edge))),
@@ -154,7 +156,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         options_for(kind, point(px(0.), px(0.)))
     };
     #[cfg(not(target_os = "linux"))]
-    let layered = options_for(WindowKind::PopUp, point(x, y));
+    let layered = options_for(WindowKind::PopUp, at);
     cx.spawn(async move |cx| {
         let mut opened = Err(None);
         if layer {
@@ -176,6 +178,20 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         }
     })
     .detach();
+}
+
+/// Where a window holding the card goes: the window sits `edge` from the screen's edge
+/// and the card `PAD` inside it, as the original's helper places it.
+fn origin(position: &str, edge: f32, screen: Bounds<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
+    let x = if position.ends_with("left") {
+        screen.left() + px(edge)
+    } else if position.ends_with("right") {
+        screen.right() - window.width - px(edge)
+    } else {
+        screen.left() + (screen.size.width - window.width) / 2.
+    };
+    let y = if position.starts_with("top") { screen.top() + px(edge) } else { screen.bottom() - window.height - px(edge) };
+    point(x, y)
 }
 
 impl Card {
@@ -614,5 +630,15 @@ mod tests {
     fn action_order_takes_known_ids_once_and_appends_the_rest() {
         assert_eq!(ordered(""), ACTIONS);
         assert_eq!(ordered("delete,nope,copy,delete"), ["delete", "copy", "edit", "link", "qr", "folder", "upload", "ocr", "trim"]);
+    }
+
+    #[test]
+    fn the_margin_is_kept_outside_the_gutter_and_centres_are_centred() {
+        let screen = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1080.)));
+        let window = size(px(400.), px(200.));
+        assert_eq!(origin("top-left", 8., screen, window), point(px(8.), px(8.)));
+        assert_eq!(origin("bottom-right", 8., screen, window), point(px(1512.), px(872.)));
+        assert_eq!(origin("top-center", 8., screen, window), point(px(760.), px(8.)));
+        assert_eq!(origin("bottom-center", 0., screen, window), point(px(760.), px(880.)));
     }
 }

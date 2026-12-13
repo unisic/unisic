@@ -530,7 +530,7 @@ impl Overlay {
 
     fn track(&mut self, p: Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
-        if was.is_none() || (!self.loupe_hidden && self.loupe_active(cx)) {
+        if was.is_none() || (!self.loupe_hidden && self.loupe_active(cx)) || settings::flag(cx, "selectionGuides") {
             cx.notify();
         }
     }
@@ -670,6 +670,8 @@ impl Render for Overlay {
             pixel: loupe::pixel(pointer, self.scale, screen.size),
             accent,
         });
+        // selectionGuides: lines through the pointer while no drawing tool is armed.
+        let guides = self.pointer.filter(|_| settings::flag(cx, "selectionGuides") && !session.drawing_tool());
         let width = screen.size.0;
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
@@ -701,6 +703,17 @@ impl Render for Overlay {
                             let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
                         }
                         paint_selection(bounds, shown, hover, accent, &label, window, cx);
+                        if let Some((x, y)) = guides {
+                            let (o, w, h) = (bounds.origin, bounds.size.width, bounds.size.height);
+                            let (x, y) = (px(x.round()), px(y.round()));
+                            for (band, core) in [
+                                (Bounds::new(point(x - px(1.), px(0.)), size(px(3.), h)), Bounds::new(point(x, px(0.)), size(px(1.), h))),
+                                (Bounds::new(point(px(0.), y - px(1.)), size(w, px(3.))), Bounds::new(point(px(0.), y), size(w, px(1.)))),
+                            ] {
+                                window.paint_quad(fill(band + o, alpha(MEDIA_BASE, 0.35)));
+                                window.paint_quad(fill(core + o, alpha(ACCENT, 0.95)));
+                            }
+                        }
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
                         if let Some(chrome) = &chrome {
                             unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);

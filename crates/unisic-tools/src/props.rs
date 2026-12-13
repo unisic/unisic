@@ -71,8 +71,11 @@ pub type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
 
 pub const CHIP: f32 = 40.;
 pub const GAP: f32 = 5.;
-/// overlayIconSize's default.
-pub const ICON: f32 = 24.;
+/// overlayIconSize as ToolCatalog.overlayIconSize reads it: 16 to 26 in even steps, anything
+/// else the default 24.
+pub fn icon_size(setting: i32) -> f32 {
+    if (16..=26).contains(&setting) { (setting as f32 / 2.).round() * 2. } else { 24. }
+}
 /// ToolChip's own icon size, which the bar's chips keep.
 const CHIP_ICON: f32 = 18.;
 const DOT: f32 = 26.;
@@ -105,15 +108,15 @@ pub fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
 }
 
-/// A tool's chip, its shortcut in the label.
-pub fn tool_chip_for(t: Tool, active: bool, act: &Act) -> AnyElement {
+/// A tool's chip with an `icon` px glyph, its shortcut in the label.
+pub fn tool_chip_for(t: Tool, icon: f32, active: bool, act: &Act) -> AnyElement {
     let s = t.spec();
     let label = match s.key {
         Some(k) => format!("{} ({})", s.label, k.to_ascii_uppercase()),
         None => s.label.to_string(),
     };
     let act = act.clone();
-    tool_chip(s.icon, ICON, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
+    tool_chip(s.icon, icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
 /// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.
@@ -953,6 +956,12 @@ mod tests {
         assert_eq!((line(&even, 0), line(&even, 1), line(&even, 2), even.width), (5, 5, 3, 5. * CHIP + 4. * PROPS_GAP));
         // One line stays as it is.
         assert_eq!(balanced(&[CHIP; 3], PROPS_GAP, 500.), flow(&[CHIP; 3], PROPS_GAP, 500.));
+    }
+
+    #[test]
+    fn icon_size_snaps_to_even_steps_within_16_to_26() {
+        assert_eq!([16, 17, 24, 25, 26].map(icon_size), [16., 18., 24., 26., 26.]);
+        assert_eq!([0, 15, 27].map(icon_size), [24.; 3]);
     }
 
     #[test]

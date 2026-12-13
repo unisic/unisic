@@ -258,4 +258,23 @@ mod tests {
         cx.run_until_parked();
         assert!(matches!(*picked.borrow(), Some(Ok(None))));
     }
+
+    #[gpui::test]
+    fn the_delete_chip_takes_the_marks_and_shapes_skip_a_hidden_one(cx: &mut TestAppContext) {
+        use super::super::toolbar::Action;
+        let (session, _) = session(Purpose::Shot, cx);
+        session.update(cx, |s, cx| {
+            s.whole_screen(0);
+            s.drawing.tools.pick(Tool::Rect);
+            s.draw_press(0, (10., 10.), Default::default());
+            s.draw_move((60., 60.), true, Default::default());
+            s.draw_release((60., 60.), Default::default());
+            s.act(Action::Delete, cx);
+            assert!(s.screens[0].marks.is_empty() && s.drawing.selection().is_empty());
+            settings::set(cx, "hiddenTools", "rect,ellipse");
+            s.drawing.tools.pick(Tool::Select);
+            s.act(Action::Draw(unisic_tools::Action::Shapes), cx);
+            assert_eq!(s.drawing.tools.active, Tool::Line, "the first shape left");
+        });
+    }
 }

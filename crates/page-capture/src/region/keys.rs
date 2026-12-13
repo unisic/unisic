@@ -132,7 +132,7 @@ mod tests {
     use super::super::{Picked, Purpose, Screen};
     use super::*;
     use crate::selection::{Rect, Selection};
-    use gpui::{AppContext, Entity, RenderImage, Subscription, TestAppContext};
+    use gpui::{AppContext, DisplayId, Entity, RenderImage, TestAppContext};
     use std::{cell::RefCell, rc::Rc, sync::Arc};
     use unisic_capture::image::Frame;
 
@@ -151,11 +151,11 @@ mod tests {
         };
         let picked = Rc::new(RefCell::new(None));
         let out = picked.clone();
-        let session = cx.new(|_| Session {
+        let session = cx.new(|cx| Session {
             screens: vec![screen("A", [0, 0, 200, 100], (200, 100)), screen("B", [200, 0, 100, 50], (200, 100))],
             windows: Vec::new(),
             done: Some(Box::new(move |p, _| *out.borrow_mut() = Some(p))),
-            _closed: Subscription::new(|| {}),
+            _watch: super::super::watch(None, cx),
             shown: None,
             drawing: Default::default(),
             spot: Default::default(),
@@ -244,5 +244,18 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(picked.borrow().as_ref().unwrap().as_ref().unwrap().as_ref().unwrap().dimensions(), (40, 30));
+    }
+
+    #[gpui::test]
+    fn a_monitor_unplugged_cancels(cx: &mut TestAppContext) {
+        cx.simulate_display_added(DisplayId::new(7), None);
+        let (session, picked) = session(Purpose::Shot, cx);
+        session.update(cx, |s, _| s.whole_screen(0));
+        cx.simulate_display_added(DisplayId::new(8), None);
+        cx.run_until_parked();
+        assert!(picked.borrow().is_none(), "a monitor plugged in leaves it be");
+        cx.simulate_display_removed(DisplayId::new(7));
+        cx.run_until_parked();
+        assert!(matches!(*picked.borrow(), Some(Ok(None))));
     }
 }

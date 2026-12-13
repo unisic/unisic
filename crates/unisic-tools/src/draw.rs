@@ -350,6 +350,11 @@ impl Drawing {
         self.current.as_ref().map(|(_, item)| item.clone()).into_iter().chain(editing)
     }
 
+    /// Whether a text box is open.
+    pub fn editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
     pub fn has_pending(&self) -> bool {
         self.current.is_some() || self.editing.is_some()
     }

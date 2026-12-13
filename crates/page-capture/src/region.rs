@@ -4,7 +4,7 @@
 
 use crate::selection::{Hit, Selection, scale};
 use gpui::{
-    AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Entity,
+    AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, DisplayEvent, Entity,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
     Point, RenderImage, ScrollEvent, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
     WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, size,
@@ -49,7 +49,7 @@ struct Session {
     screens: Vec<Screen>,
     windows: Vec<AnyWindowHandle>,
     done: Option<Done>,
-    _closed: Subscription,
+    _watch: [Subscription; 2],
     /// When the overlays were all up, kept in dev mode to report how long they stayed.
     shown: Option<Instant>,
     drawing: unisic_tools::Drawing,
@@ -169,21 +169,11 @@ fn open_with(
     let taken = spot.clone();
     let done = move |picked: Picked, cx: &mut App| done(picked, taken.take(), cx);
     let session = cx.new(|cx: &mut Context<Session>| {
-        let closed = cx.on_window_closed({
-            let session = cx.weak_entity();
-            move |cx, id| {
-                let _ = session.update(cx, |s, cx| {
-                    if Some(id) == owner || s.windows.iter().any(|w| w.window_id() == id) {
-                        s.finish(Ok(None), cx);
-                    }
-                });
-            }
-        });
         let mut drawing = unisic_tools::Drawing::default();
         if purpose == Purpose::Measure {
             drawing.tools.pick(unisic_tools::Tool::Measure);
         }
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _closed: closed, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None }
     });
     cx.set_global(CopyAsked(false));
     if let Some(asked) = ACTIVE_WINDOW.lock().ok().and_then(|mut slot| slot.take()) {
@@ -340,6 +330,26 @@ fn isolate(owner: Option<WindowId>, on: bool, cx: &mut App) {
         window.set_input_region(if on { Some(&[]) } else { None });
         window.refresh();
     });
+}
+
+/// What cancels a session from outside: its `owner` or one of its overlays closing, and a
+/// monitor going away (screenRemoved), which leaves the frozen screens wrong.
+fn watch(owner: Option<WindowId>, cx: &mut Context<Session>) -> [Subscription; 2] {
+    let session = cx.weak_entity();
+    let closed = cx.on_window_closed(move |cx, id| {
+        let _ = session.update(cx, |s, cx| {
+            if Some(id) == owner || s.windows.iter().any(|w| w.window_id() == id) {
+                s.finish(Ok(None), cx);
+            }
+        });
+    });
+    let session = cx.weak_entity();
+    let unplugged = cx.observe_displays(move |e, cx| {
+        if matches!(e, DisplayEvent::Removed(_)) {
+            let _ = session.update(cx, |s, cx| s.finish(Ok(None), cx));
+        }
+    });
+    [closed, unplugged]
 }
 
 impl Session {
@@ -565,7 +575,12 @@ impl Overlay {
         });
     }
 
-    fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Mutter and sway refuse the activation a hotkey asks for, so the pointer entering
+        // an overlay takes the keyboard, unless a text box would lose it.
+        if self.pointer.is_none() && !window.is_window_active() && !self.session.read(cx).drawing.editing() {
+            window.activate_window();
+        }
         self.track(e.position, cx);
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         let held = e.pressed_button == Some(MouseButton::Left);
@@ -701,9 +716,9 @@ impl Render for Overlay {
                             }
                         });
                         let t = this.clone();
-                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                             if phase == DispatchPhase::Bubble {
-                                t.update(cx, |this, cx| this.mouse_move(e, cx));
+                                t.update(cx, |this, cx| this.mouse_move(e, window, cx));
                             }
                         });
                         // The pointer went to another screen, whose overlay shows its own loupe.

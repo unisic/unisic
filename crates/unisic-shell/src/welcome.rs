@@ -1,8 +1,7 @@
 // The first-run tour, after UWelcome.qml: seven steps over the whole window.
-// shortcut: the capture card step has no live UNotifPreview (the kit has none yet), and a
-// new step fades in without the old one fading out.
+// shortcut: a new step fades in without the old one fading out.
 
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, img, prelude::*, px};
+use gpui::{AnyElement, AnyView, App, Div, FontWeight, Global, SharedString, div, img, prelude::*, px};
 use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
@@ -130,7 +129,7 @@ fn picker(id: &'static str, label: &'static str, options: &'static [&'static str
     div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label).child(combo.w_full())
 }
 
-fn step(shell: &Shell) -> Vec<AnyElement> {
+fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     let p = &shell.welcome;
     let o = &shell.options;
     let keys_on = shell.hotkeys.backend != hotkeys::Backend::None;
@@ -225,6 +224,17 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
         4 => {
             add(title(TITLES[4], FONT_XL));
             add(sub("What pops up after each capture. The preview below is empty - nothing is being captured."));
+            // App.capCustomNotification: a desktop with neither places the notification itself.
+            let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+            if let Some(preview) = preview {
+                let shown = if p.show_capture_popup { 1. } else { 0.35 };
+                add(div().child(div().child(preview).ease_to("welcome-preview", shown, Duration::from_millis(140), LINEAR, |d, o| d.opacity(o))));
+            }
+            add(note(if p.popup_style != 3 {
+                "Hover an action to see what it does. Click one to remove it, click the faded one to put it back, or hold and drag to reorder. A button still only shows up when the capture can back it."
+            } else {
+                "This style is just the filename, so it carries no action buttons."
+            }));
             add(pref(
                 "welcome-card",
                 "Show the card after each capture",
@@ -236,8 +246,14 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
                 .flex()
                 .gap(px(SPACING_M))
                 .child(picker("welcome-style", "Style", POPUP_STYLES, p.popup_style, |p| &mut p.popup_style))
-                .child(picker("welcome-corner", "Corner", POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner));
+                .child({
+                    let corner = picker("welcome-corner", "Corner", POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner);
+                    if own_card { corner } else { disabled(corner, 0.5) }
+                });
             add(if p.show_capture_popup { row } else { disabled(row, 0.45) });
+            if !own_card {
+                add(note("This desktop places notifications itself, so the corner is up to it."));
+            }
         }
         5 => {
             add(title(TITLES[5], FONT_XL));
@@ -298,7 +314,12 @@ fn step(shell: &Shell) -> Vec<AnyElement> {
     v
 }
 
-pub(crate) fn body(shell: &Shell) -> Div {
+/// UNotifPreview for the card step; the settings page draws it, the app hands it over.
+pub struct CardPreview(pub AnyView);
+
+impl Global for CardPreview {}
+
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
     let at = shell.step;
     let dots = (0..STEPS).map(move |i| {
         div()
@@ -328,7 +349,7 @@ pub(crate) fn body(shell: &Shell) -> Div {
                 .justify_center()
                 // One tween walks from the old step's number to the new one's, so the
                 // distance left is the fade: a fresh id would start at its target.
-                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell)).ease_to(
+                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
                     "welcome-step",
                     at as f32,
                     FADE,

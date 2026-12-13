@@ -430,7 +430,8 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                     unisic_settings::themes::list().into_iter().map(|(id, name)| (id, &*name.leak())).unzip();
                 cx.global_mut::<Shell>().themes = (read, ids, names.leak());
             }
-            crate::welcome::body(cx.global::<Shell>()).into_any_element()
+            let preview = cx.try_global::<crate::welcome::CardPreview>().map(|p| p.0.clone());
+            crate::welcome::body(cx.global::<Shell>(), preview).into_any_element()
         }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));

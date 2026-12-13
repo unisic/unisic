@@ -8,7 +8,7 @@ mod audio;
 mod color;
 pub mod dev;
 mod help;
-mod notif;
+pub mod notif;
 pub mod previews;
 pub mod watermark;
 
@@ -408,8 +408,7 @@ pub struct SettingsPage {
     notice: Option<(String, bool)>,
     // The file name template's text, kept here so the variable bar can type into it.
     template: Entity<TextInput>,
-    // A button of the notification preview that is held down.
-    notif_drag: Option<notif::Drag>,
+    notif_preview: Entity<notif::NotifPreview>,
     // UColorPopup, while it is open.
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
@@ -606,7 +605,7 @@ impl SettingsPage {
             help: None,
             picker: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
-            notif_drag: None,
+            notif_preview: cx.new(|_| notif::NotifPreview::new(previews::CARD)),
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
@@ -1208,7 +1207,7 @@ impl SettingsPage {
                 };
                 return previews::overlay(&look, window).into_any_element();
             }
-            Ctl::NotifPreview => return self.notif_preview(window, cx),
+            Ctl::NotifPreview => return self.notif_preview.clone().into_any_element(),
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -4192,6 +4191,17 @@ mod tests {
         let s = saved(&file, cx);
         assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
         assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
+    }
+
+    #[gpui::test]
+    fn the_welcome_tour_holds_the_same_card_preview_at_its_own_width(cx: &mut TestAppContext) {
+        let (_, cx, file) = page("notif-welcome", cx);
+        let (_, cx) = cx.add_window_view(|_, _| notif::NotifPreview::new(520.));
+        cx.run_until_parked();
+        // Bottom right: the last button ends inside the 520 px column.
+        assert!(at("notif.delete", cx).right() <= px(520.));
+        click("notif.qr", cx);
+        assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
     }
 
     #[gpui::test]

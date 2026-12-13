@@ -887,6 +887,8 @@ fn main() {
         page_capture::dev_options(cx);
         let history = cx.global::<Main>().history.clone();
         cx.set_global(unisic_shell::DevCard(Rc::new(move |what, cx| page_capture::card::dev(what, history.clone(), cx))));
+        let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
+        cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));
         match command {
             Command::Show => open_window(start, cx),
             // In the tray, or straight into the capture a flag asked for.

@@ -7,7 +7,7 @@ use crate::session;
 use edit::{ASPECTS, Edit, SIZES};
 use gpui::{
     App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, SharedString, TitlebarOptions, Window, WindowBounds, WindowDecorations,
+    ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, TitlebarOptions, Window, WindowBounds, WindowDecorations,
     WindowOptions, div, img, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
@@ -124,7 +124,6 @@ enum Drag {
 struct Saving {
     state: Edit,
     progress: Arc<AtomicU32>,
-    cancel: Arc<AtomicBool>,
 }
 
 pub struct Trim {
@@ -160,7 +159,6 @@ pub struct Trim {
     drag: Option<Drag>,
     name: String,
     saving: Option<Saving>,
-    error: Option<SharedString>,
     confirm: bool,
     close_confirmed: bool,
     /// A finished save closes the window at the next tick, which has the window to close.
@@ -207,7 +205,6 @@ impl Trim {
             drag: None,
             name: String::new(),
             saving: None,
-            error: None,
             confirm: false,
             close_confirmed: false,
             closing: false,
@@ -455,8 +452,7 @@ impl Trim {
         let kept = self.edit.kept();
         if kept.len() > 1 && matches!(self.tracks, Loaded::Failed) {
             // A cut in parts names every track in its graph: without the list it would drop the sound.
-            self.error = Some("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed".into());
-            return cx.notify();
+            return unisic_kit::feedback::show_toast(cx, "Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed", true);
         }
         let tracks = self.tracks();
         let first = kept[0].start;
@@ -483,18 +479,15 @@ impl Trim {
                     taken.push(output.clone());
                     output
                 }
-                Err(e) => {
-                    self.error = Some(e.into());
-                    return cx.notify();
-                }
+                Err(e) => return unisic_kit::feedback::show_toast(cx, e, true),
             }
         };
-        let (progress, cancel) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
-        self.saving = Some(Saving { state: self.edit.clone(), progress: progress.clone(), cancel: cancel.clone() });
-        self.error = None;
+        let progress = Arc::new(AtomicU32::new(0));
+        self.saving = Some(Saving { state: self.edit.clone(), progress: progress.clone() });
         let kind = if self.gif { "gif" } else { "video" };
         let origin = if self.gif { "" } else { session::with_history(cx, |entries| session::cut_origin(&self.path, entries)) };
         unisic_kit::feedback::show_toast(cx, "Trimming recording…", false);
+        // The export outlives the window, as AppContext::trimGif's does: closing it lets the save finish.
         cx.spawn(async move |this, cx| {
             let file = output.clone();
             let done = cx
@@ -503,20 +496,21 @@ impl Trim {
                     let done = export.run(&file, &|f| {
                         progress.store((f * 100.) as u32, Relaxed);
                         save.set(f as f32);
-                    }, &cancel);
+                    }, &AtomicBool::new(false));
                     EXPORTING.lock().unwrap().retain(|p| *p != file);
                     // The saved size, which a crop or a scale changed.
                     done.map(|()| trim::probe(&file).unwrap_or_default())
                 })
                 .await;
-            if done.is_ok() {
-                session::finished(output.clone(), kind, origin, cx).await;
+            match &done {
+                Ok(_) => session::finished(output.clone(), kind, origin, cx).await,
+                Err(e) => cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)),
             }
             let _ = this.update(cx, |this, cx| {
                 let Some(saving) = this.saving.take() else { return };
                 cx.notify();
                 match done {
-                    Err(e) => this.error = Some(e.into()),
+                    Err(_) => {}
                     // An edit made while it encoded is not in the file: the window then stays, and
                     // only what came after the export asks before closing.
                     Ok(_) if this.edit != saving.state => this.origin = saving.state,
@@ -535,15 +529,12 @@ impl Trim {
         let frame = self.frame();
         let t = (((self.playhead / frame + 0.001).floor() - 0.5) * frame).max(0.);
         let file = self.path.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn(async move |_, cx| {
             let png = cx.background_spawn(async move { trim::frame_png(&file, t) }).await;
             let picture = png.and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
-            let _ = this.update(cx, |this, cx| match picture {
+            cx.update(|cx| match picture {
                 Ok(picture) => page_edit::editor::open_in_editor(picture.to_rgba8(), None, cx),
-                Err(_) => {
-                    this.error = Some("Could not read this frame".into());
-                    cx.notify();
-                }
+                Err(_) => unisic_kit::feedback::show_toast(cx, "Could not read this frame", true),
             });
         })
         .detach();
@@ -862,7 +853,6 @@ impl Trim {
             .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child("Trim recording"))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(kit::txt(12.).font_family(FONT_MONO).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(file))
-            .children(self.error.clone().map(|e| kit::txt(FONT_S).max_w(px(360.)).text_color(rgb(DANGER)).child(e)))
             .child(
                 div()
                     .flex()
@@ -1382,14 +1372,5 @@ impl Render for Trim {
             .child(div().relative().flex_1().w_full().child(stage).child(self.inspector(cx)))
             .children(confirm)
             .children(help)
-    }
-}
-
-impl Drop for Trim {
-    fn drop(&mut self) {
-        // A closed window's export is abandoned: its half-written file is removed by the run.
-        if let Some(saving) = &self.saving {
-            saving.cancel.store(true, Relaxed);
-        }
     }
 }

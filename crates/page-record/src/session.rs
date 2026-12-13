@@ -289,9 +289,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             target
         }
     };
-    // Settings::videoSaveDirectory holds recordings; a GIF goes with the captures.
     let videos = cx.update(|cx| {
-        Some(unisic_kit::settings::text(cx, "videoSaveDirectory")).filter(|d| output != Output::Gif && !d.is_empty()).map(PathBuf::from)
+        use unisic_kit::settings::{flag, text};
+        let month = jiff::Zoned::now().strftime("%Y-%m").to_string();
+        folder(&text(cx, "videoSaveDirectory"), flag(cx, "dateSubfolders").then_some(&month))
     });
     let path = match path {
         Some(path) => path,
@@ -388,6 +389,16 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     }
 }
 
+/// GifRecorder::start: a GIF or a video into videoSaveDirectory (the captures' folder
+/// when that is empty), in a yyyy-MM folder of it when dateSubfolders is on.
+fn folder(videos: &str, month: Option<&String>) -> Option<PathBuf> {
+    let dir = Some(PathBuf::from(videos)).filter(|_| !videos.is_empty()).or_else(unisic_capture::default_folder)?;
+    Some(match month {
+        Some(m) => dir.join(m),
+        None => dir,
+    })
+}
+
 /// UNISIC_GPUI_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest
 /// window, not the active one, so a test can record a window of its own.
 fn dev_window_pids() -> Vec<u32> {
@@ -431,6 +442,14 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn a_gif_goes_where_a_video_goes_in_its_month() {
+        let month = "2026-12".to_string();
+        assert_eq!(folder("/v", None), Some("/v".into()));
+        assert_eq!(folder("/v", Some(&month)), Some("/v/2026-12".into()));
+        assert_eq!(folder("", Some(&month)), unisic_capture::default_folder().map(|d| d.join("2026-12")));
     }
 
     #[test]

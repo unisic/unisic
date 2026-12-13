@@ -13,7 +13,7 @@ pub mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, AnchoredPositionMode, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window,
+    AnyElement, AnchoredPositionMode, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window, Global,
     anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
@@ -251,7 +251,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "input" => *INPUT.get_or_init(input_readable),
         "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
         "mic-monitor" => audio::on_path("ffmpeg"),
-        "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        "window-source" | "recording" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
         _ => false,
     }
 }
@@ -375,6 +375,16 @@ impl Row {
         self.live = cond;
         self
     }
+}
+
+/// Instant replay is buffering (App.instantReplayActive). page-record depends on this
+/// crate, so it keeps this up to date instead of being asked.
+pub struct ReplayActive(pub bool);
+
+impl Global for ReplayActive {}
+
+fn replay_active(cx: &App) -> bool {
+    cx.try_global::<ReplayActive>().is_some_and(|r| r.0)
 }
 
 pub struct SettingsPage {
@@ -593,6 +603,7 @@ impl SettingsPage {
             monitor: None,
             monitor_error: String::new(),
         };
+        cx.observe_global::<ReplayActive>(|_, cx| cx.notify()).detach();
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
         page.watch_apps(cx);
@@ -1291,6 +1302,7 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
@@ -2017,6 +2029,21 @@ impl SettingsPage {
                 .into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
+            // App.instantReplayActive, kept by page-record; the clicks run its hotkey actions.
+            Ctl::Button("Start", ..) => {
+                let text = if replay_active(cx) { "Stop" } else { "Start" };
+                let b = button(("button", key), text, "", Variant::Tonal, true)
+                    .min_w(px(110.))
+                    .when(live, |b| b.on_click(|_, _, cx| unisic_shell::dispatch(Action::ReplayToggle, cx)));
+                mark(div().child(b), format!("replay-{text}")).into_any_element()
+            }
+            Ctl::Button("Save clip", ..) if live && replay_active(cx) => {
+                let b = button(("button", key), "Save clip", "", Variant::Filled, true)
+                    .min_w(px(110.))
+                    .on_click(|_, _, cx| unisic_shell::dispatch(Action::InstantReplay, cx));
+                mark(div().child(b), "replay-save".into()).into_any_element()
+            }
+            Ctl::Button("Save clip", ..) => disabled(button(("button", key), "Save clip", "", Variant::Filled, true).min_w(px(110.)), 0.4).into_any_element(),
             Ctl::Button("Listen", ..) => {
                 let running = self.monitor.is_some();
                 let (text, icon_name, variant) = if running { ("Stop", "stop", Variant::Filled) } else { ("Listen", "play", Variant::Tonal) };
@@ -2817,12 +2844,9 @@ const CLIPS: &[Group] = &[
                 "line-record",
                 "Instant replay status",
                 "Off: nothing is being kept.",
-                Ctl::Pair(
-                    // Instant replay is started from the Clips page; this row waits for its status.
-                    &Ctl::Off(&Ctl::Button("Start", "", Variant::Tonal, 110.)),
-                    &Ctl::Off(&Ctl::Button("Save clip", "", Variant::Filled, 110.)),
-                ),
-            ),
+                Ctl::Pair(&Ctl::Button("Start", "", Variant::Tonal, 110.), &Ctl::Button("Save clip", "", Variant::Filled, 110.)),
+            )
+            .needs("?recording"),
             row(
                 "line-bolt",
                 "Start automatically",
@@ -3859,6 +3883,16 @@ mod tests {
         let s = saved(&file, cx);
         assert!(s.watermark_enabled());
         assert_eq!(s.watermark_opacity(), 100);
+    }
+
+    #[gpui::test]
+    fn the_replay_buttons_follow_the_ring(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("replay", cx);
+        show(&view, "Clips", cx);
+        assert!(cx.debug_bounds("replay-Start").is_some() && cx.debug_bounds("replay-save").is_none());
+        cx.update(|_, cx| cx.set_global(ReplayActive(true)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("replay-Stop").is_some() && cx.debug_bounds("replay-save").is_some());
     }
 
     #[gpui::test]

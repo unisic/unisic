@@ -235,7 +235,8 @@ mod tests {
         let items = marks.items();
         // The copy went 16 px down and right, 5 more to the right, then under the original.
         assert_eq!(items.iter().map(|i| i.bounds()[0]).collect::<Vec<_>>(), [31., 10., 200.]);
-        assert_eq!(items[2].shape, unisic_annotate::Shape::Text { at: [200., 200.], text: "hi!".into() });
+        // Reopened, the words were selected and what was typed took their place.
+        assert_eq!(items[2].shape, unisic_annotate::Shape::Text { at: [200., 200.], text: "!".into() });
         assert!(items[2].size == 30. && items[2].style.bold);
     }
 }

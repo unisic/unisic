@@ -874,7 +874,23 @@ impl Editor {
         }
         // A text being typed takes every key first.
         if self.drawing.has_pending() && !self.drawing.dragging() {
-            if let Some(key) = keys::text_key(key) {
+            if let Some(clip) = keys::text_clip(key) {
+                let selected = self.drawing.edit_selection().map(|(_, s)| s.to_owned());
+                match (clip, selected) {
+                    (keys::Clip::Paste, _) => {
+                        if let Some(s) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                            self.drawing.edit_type(&s.replace("\r\n", "\n"));
+                        }
+                    }
+                    (_, Some(s)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(s));
+                        if clip == keys::Clip::Cut {
+                            self.drawing.edit_type("");
+                        }
+                    }
+                    _ => {}
+                }
+            } else if let Some(key) = keys::text_key(key) {
                 self.drawing.edit_key(&key, &mut self.marks, bounds);
             }
             // Typed here: the platform must not hand the same letter to the input handler.

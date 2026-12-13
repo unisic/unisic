@@ -6,7 +6,7 @@ mod raster;
 mod text;
 
 pub use raster::composite;
-pub use text::{TextStyle, callout_at, callout_tail_height, fit_callout, measure, text_bounds};
+pub use text::{Layout, TextStyle, callout_at, callout_tail_height, fit_callout, measure, text_bounds};
 
 /// How near a press takes a handle of the selected mark (hitAnnotHandle).
 pub const HANDLE_REACH: f32 = 12.;
@@ -971,6 +971,19 @@ fn dist(a: Point, b: Point) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_callouts_words_lay_out_line_by_line_in_the_middle_of_the_bubble() {
+        let text = "one two three four five six seven";
+        let mut bubble = Item::new(Shape::Callout { a: [0., 0.], b: [200., 200.], text: text.into() }, DEFAULT_COLOR, 4.);
+        bubble.size = 20.;
+        let layout = Layout::of(&bubble).expect("words");
+        let lines = layout.lines();
+        assert!(lines.len() > 1 && lines.iter().all(|r| !text[r.clone()].starts_with(' ')) && lines.last().unwrap().end == text.len(), "{lines:?}");
+        let (left, right) = (layout.caret(lines[0].start), layout.caret(lines[0].end));
+        assert!(((left[0] + right[0]) / 2. - 100.).abs() < 1. && layout.caret(lines[1].start)[1] > left[1]);
+        assert_eq!(layout.line_at(left[1] - 50.), 0);
+    }
 
     #[test]
     fn hits_ink_and_the_topmost_mark() {

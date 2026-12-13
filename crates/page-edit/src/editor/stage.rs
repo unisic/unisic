@@ -72,11 +72,11 @@ impl Editor {
             (self.crop, self.crop_drag) = (Some((p, p)), true);
             return;
         }
-        if e.click_count == 2 && self.drawing.double_click(&mut self.marks, bounds, p) {
+        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+        if self.drawing.edit_press(p, e.modifiers.shift, e.click_count) || (e.click_count == 2 && self.drawing.double_click(&mut self.marks, bounds, p)) {
             return;
         }
         let base = self.marks.base().clone();
-        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
         self.drawing.press(&mut self.marks, bounds, p, draw::mods(&e.modifiers), |p| {
             let (x, y) = (p[0].floor(), p[1].floor());
             (x >= 0. && y >= 0.).then(|| base.get_pixel_checked(x as u32, y as u32).map(|p| p.0)).flatten()
@@ -182,6 +182,9 @@ impl Editor {
         let this = cx.entity();
         // An input method's words and a dead key's preedit reach the text being typed.
         let typing = (self.drawing.typing().is_some() && !self.drawing.dragging()).then(|| self.focus.clone());
+        // What is selected in those words, and where the pointer turns to an I-beam over them.
+        let picked = self.drawing.edit_selection().map(|(r, _)| self.drawing.edit_boxes(r)).unwrap_or_default();
+        let words = self.drawing.typing().map(|(item, ..)| item.bounds());
         let (iw, ih) = ops::size(&self.marks);
         let f = self.frame.stage;
         div()
@@ -241,9 +244,16 @@ impl Editor {
             })
             .child(
                 canvas(
-                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                    move |bounds, hitbox, window, cx| {
+                    move |bounds, window, _| {
+                        let to = |x: f32, y: f32| bounds.origin + point(px(placed.origin.0 + x * placed.scale), px(placed.origin.1 + y * placed.scale));
+                        let words = words.map(|[l, t, r, b]| window.insert_hitbox(Bounds::from_corners(to(l, t), to(r, b)), HitboxBehavior::Normal));
+                        (window.insert_hitbox(bounds, HitboxBehavior::Normal), words)
+                    },
+                    move |bounds, (hitbox, words), window, cx| {
                         window.set_cursor_style(cursor, &hitbox);
+                        if let Some(words) = &words {
+                            window.set_cursor_style(CursorStyle::IBeam, words);
+                        }
                         if let Some(focus) = &typing {
                             window.handle_input(focus, ElementInputHandler::new(bounds, this.clone()), cx);
                         }
@@ -253,6 +263,9 @@ impl Editor {
                         let at = Bounds::from_corners(to([0., 0.]), to([iw, ih]));
                         window.paint_quad(outline(at.dilate(px(1.)), if floating { ACCENT_14 } else { ACCENT_12 }, gpui::BorderStyle::Solid));
                         let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                        for [l, t, r, b] in &picked {
+                            window.paint_quad(fill(Bounds::from_corners(to([*l, *t]), to([*r, *b])), alpha(ACCENT, 0.45)));
+                        }
                         if let Some((a, b)) = crop {
                             // What the crop drops is dimmed; a frame goes round what it keeps.
                             let (l, t, r, bt) = (a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1]));
@@ -347,8 +360,8 @@ impl EntityInputHandler for Editor {
 
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
         let (text, caret) = (self.typed_text()?, self.drawing.typing()?.1);
-        let at = to_utf16(text, caret);
-        Some(UTF16Selection { range: at..at, reversed: false })
+        let r = self.drawing.edit_selection().map_or(caret..caret, |(r, _)| r);
+        Some(UTF16Selection { range: to_utf16(text, r.start)..to_utf16(text, r.end), reversed: r.start == caret && r.end != caret })
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
@@ -371,16 +384,18 @@ impl EntityInputHandler for Editor {
         cx.notify();
     }
 
-    /// Under the words being typed, where the input method puts its candidates.
-    fn bounds_for_range(&mut self, _: Range<usize>, element: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
-        let [l, t, r, b] = self.drawing.typing()?.0.bounds();
+    /// Where those words are drawn, so the input method's candidates go under them.
+    fn bounds_for_range(&mut self, range: Range<usize>, element: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+        let text = self.typed_text()?;
+        let [l, t, r, b] = *self.drawing.edit_boxes(from_utf16(text, range.start)..from_utf16(text, range.end)).first()?;
         let placed = self.stage().place(&self.view);
         let to = |x: f32, y: f32| element.origin + point(px(placed.origin.0 + x * placed.scale), px(placed.origin.1 + y * placed.scale));
         Some(Bounds::from_corners(to(l, t), to(r, b)))
     }
 
-    fn character_index_for_point(&mut self, _: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
-        None
+    fn character_index_for_point(&mut self, p: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        let at = self.drawing.edit_index_at(self.at(p))?;
+        Some(to_utf16(self.typed_text()?, at))
     }
 }
 

@@ -4,9 +4,12 @@
 
 use crate::border;
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Global};
-use page_capture::{HiddenForCapture, region};
-use std::{path::PathBuf, time::Duration};
-use unisic_capture::Monitor;
+use page_capture::{HiddenForCapture, after::Capture, region};
+use page_settings::previews::Tone;
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use unisic_capture::{Image, Monitor};
+use unisic_history::Entry;
+use unisic_kit::settings;
 use unisic_record::{
     Finished, Options, Output, Phase, Recorder,
     source::{self, Backend, Target},
@@ -65,28 +68,88 @@ pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
 }
 
 /// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
-async fn remember(done: &Finished, cx: &mut AsyncApp) {
-    remember_file(done.path.clone(), done.kind(), "", cx).await;
-}
-
-/// The same for any finished file of ours: a trimmed copy is a recording too.
 /// `origin` as in the history's entry: "replay" for a saved clip, else empty.
-pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
-    let entry = cx
+pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) -> (Entry, Option<Image>) {
+    let (entry, poster) = cx
         .background_spawn(async move {
             let poster = unisic_record::poster(&file);
-            unisic_history::record_recording(&file, kind, origin, poster.as_ref())
+            (unisic_history::record_recording(&file, kind, origin, poster.as_ref()), poster)
         })
         .await;
     cx.update(|cx| {
         if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
             history.update(cx, |list, cx| {
-                list.insert(0, entry);
+                list.insert(0, entry.clone());
                 list.truncate(unisic_history::LIMIT);
                 cx.notify();
             });
         }
     });
+    (entry, poster)
+}
+
+/// The same plus finishRecordingEntry, for any finished file of ours in the app: a
+/// recording, a clip, a kept session or a trimmed copy.
+pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
+    let (entry, poster) = remember_file(file, kind, origin, cx).await;
+    cx.update(|cx| after(entry, poster, origin, cx));
+}
+
+/// A kept session is up to an hour of everything on screen: only ever sent by hand.
+fn uploads(origin: &str, upload_after_capture: bool, clip_upload: bool) -> bool {
+    (upload_after_capture && origin != "session") || (origin == "replay" && clip_upload)
+}
+
+/// HistoryStore::categoryOfFile as the trim window files its cut: a cut of a clip or a
+/// session stays a clip instead of turning into a plain video.
+pub(crate) fn cut_origin(source: &std::path::Path, entries: &[Entry]) -> &'static str {
+    match entries.iter().find(|e| e.file == source).map(Entry::category) {
+        Some("replay" | "session") => "clip",
+        _ => "",
+    }
+}
+
+/// The entries the app shows, for `cut_origin`.
+pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
+    f(cx.try_global::<History>().map(|h| h.0.read(cx).as_slice()).unwrap_or_default())
+}
+
+// shortcut: no external action (runExternalAction), it waits for the capture session's action
+// runner; the finish sound (playRecordingSound) is the shell session's, in remember_file.
+fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
+    let file = entry.file.clone();
+    unisic_kit::feedback::show_toast(cx, format!("Saved {}", file.display()), false);
+    let options = page_capture::options(cx);
+    if options.copy {
+        let path = file.clone();
+        let copy = cx.background_spawn(async move { unisic_after::clipboard::copy_file(&path).map_err(|_| path) });
+        cx.spawn(async move |cx| {
+            if let Err(path) = copy.await {
+                // No backend of ours here: the path, which is what a text field gets anyway.
+                cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.to_string_lossy().into_owned())));
+            }
+        })
+        .detach();
+    }
+    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    match origin {
+        "replay" => {
+            crate::osd::show("Clip saved", &name, Tone::Ok, 3500, cx);
+            if settings::flag(cx, "clipOpenReplay") {
+                crate::trim::open(file.clone(), cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, false));
+            }
+        }
+        "session" => crate::osd::show("Session saved", &name, Tone::Ok, 3500, cx),
+        _ => {}
+    }
+    if uploads(origin, options.upload, settings::flag(cx, "clipUpload")) {
+        page_capture::upload::start(&file, None, cx);
+    }
+    if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
+        // The poster stands for the recording; without one the card shows a blank thumbnail.
+        let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
+        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry) }, history, &options, cx);
+    }
 }
 
 struct Handle(Entity<Session>);
@@ -147,9 +210,6 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
-        if let Ok(Some(done)) = &ended {
-            remember(done, cx).await;
-        }
         cx.update(|cx| {
             session.update(cx, |s, cx| {
                 *s = Session::default();
@@ -306,6 +366,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         }
         // The elapsed time shows whole seconds, so that is how often anything redraws.
         let shown = now.map(|s| (s.phase, s.elapsed.as_secs()));
+        // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
+        if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
+            cx.update(|cx| unisic_kit::feedback::show_toast(cx, "Encoding…", false));
+        }
         if shown != seen {
             seen = shown;
             session.update(cx, |_, cx| cx.notify());
@@ -365,5 +429,17 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn what_follows_a_recording_matches_finish_recording_entry() {
+        // uploadAfterCapture sends everything but a kept session; clipUpload only clips.
+        assert!(uploads("", true, false) && uploads("clip", true, false) && uploads("replay", true, false));
+        assert!(!uploads("session", true, true) && !uploads("", false, true) && !uploads("clip", false, true));
+        assert!(uploads("replay", false, true) && !uploads("replay", false, false));
+        let entry = |file: &str, origin: &str| Entry { origin: origin.into(), kind: "video".into(), ..Entry::new(file.as_ref(), &Image::new(1, 1)) };
+        let entries = [entry("/v/a.mp4", ""), entry("/v/b.mp4", "replay"), entry("/v/c.mp4", "session"), entry("/v/Unisic_Replay_x.mp4", "")];
+        let origin = |file: &str| cut_origin(file.as_ref(), &entries);
+        assert_eq!([origin("/v/a.mp4"), origin("/v/b.mp4"), origin("/v/c.mp4"), origin("/v/Unisic_Replay_x.mp4"), origin("/v/gone.mp4")], ["", "clip", "clip", "clip", ""]);
     }
 }

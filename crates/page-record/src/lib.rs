@@ -203,10 +203,13 @@ fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owne
                 done.frames,
                 done.duration.as_secs_f64(),
                 done.bytes,
-                done.note.unwrap_or_default()
+                done.note.as_deref().unwrap_or_default()
             );
+            let kind = done.kind();
+            cx.spawn(async move |cx| session::finished(done.path, kind, "", cx).await).detach();
         }
         Ok(None) => {}
+        Err(e) if e == "cancelled" => {}
         Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
     });
 }

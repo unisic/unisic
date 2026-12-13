@@ -493,6 +493,8 @@ impl Trim {
         self.saving = Some(Saving { state: self.edit.clone(), progress: progress.clone(), cancel: cancel.clone() });
         self.error = None;
         let kind = if self.gif { "gif" } else { "video" };
+        let origin = if self.gif { "" } else { session::with_history(cx, |entries| session::cut_origin(&self.path, entries)) };
+        unisic_kit::feedback::show_toast(cx, "Trimming recording…", false);
         cx.spawn(async move |this, cx| {
             let file = output.clone();
             let done = cx
@@ -504,7 +506,7 @@ impl Trim {
                 })
                 .await;
             if done.is_ok() {
-                session::remember_file(output.clone(), kind, "", cx).await;
+                session::finished(output.clone(), kind, origin, cx).await;
             }
             let _ = this.update(cx, |this, cx| {
                 let Some(saving) = this.saving.take() else { return };

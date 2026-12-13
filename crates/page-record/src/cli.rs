@@ -127,6 +127,16 @@ pub fn run(request: Request, app: Application) -> i32 {
     let result = code.clone();
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         session::start(request, None, cx, move |ended, cx| {
+            if let Ok(Some(done)) = &ended {
+                // Into the history before the end, so the app lists it.
+                let (file, kind) = (done.path.clone(), done.kind());
+                cx.spawn(async move |cx| {
+                    session::remember_file(file, kind, "", cx).await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+            let saved = matches!(ended, Ok(Some(_)));
             code.set(match ended {
                 Ok(Some(done)) => {
                     let secs = done.duration.as_secs_f64();
@@ -153,7 +163,9 @@ pub fn run(request: Request, app: Application) -> i32 {
                     1
                 }
             });
-            cx.quit();
+            if !saved {
+                cx.quit();
+            }
         });
         // A signal while the region is still being picked: there is no recorder to stop yet.
         // (One in the countdown is the recorder's own business: it gives up without a file.)

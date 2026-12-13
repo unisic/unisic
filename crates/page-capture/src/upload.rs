@@ -47,14 +47,15 @@ pub fn servers() -> Vec<String> {
 /// History's Upload (App.uploadFromHistory): says so, then uploads to the active server.
 pub fn upload_file(file: &Path, cx: &mut App) {
     show_toast(cx, format!("Uploading {}…", files::file_name(file)), false);
-    start(file, None, cx);
+    start(file, None, false, cx);
 }
 
 /// Uploads `file` to `server`, or to the active one and down its failure chain.
-/// A file already on its way is left alone.
+/// A file already on its way is left alone. `trash`: the capture's own upload of the
+/// file it saved, after which "Move to the trash after upload" may take the file.
 // shortcut: the file goes up as it is; the original re-encodes a still to the "upload
 // format" setting first. Add that here when the setting gets its encoder.
-pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
+pub fn start(file: &Path, server: Option<String>, trash: bool, cx: &mut App) {
     let uploads = cx.default_global::<Uploaded>();
     if matches!(uploads.0.get(file), Some(Upload::Running(_))) {
         return;
@@ -85,6 +86,9 @@ pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
             let status = match result {
                 Ok(links) => {
                     after_upload(&links, cx);
+                    if trash && trashes(cx) {
+                        trash_after_upload(&file, cx);
+                    }
                     Status::Done(links.link().into())
                 }
                 Err(e) => {
@@ -101,6 +105,20 @@ pub fn start(file: &Path, server: Option<String>, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Whether an upload the capture made by itself sends its file to the trash: never
+/// while an after-capture program is set, which got the path and may still be reading it.
+fn trashes(cx: &App) -> bool {
+    settings::flag(cx, "afterUploadTrashFile")
+        && !(settings::flag(cx, "externalActionEnabled") && !settings::text(cx, "externalActionCommand").trim().is_empty())
+}
+
+/// AppContext::trashAfterUpload: the file to the trash, its History entry keeps the link.
+fn trash_after_upload(file: &Path, cx: &mut App) {
+    if unisic_history::Store::default_location().and_then(|store| store.trash_uploaded(file)).is_err() {
+        show_toast(cx, format!("Uploaded, but {} could not be moved to the trash", file.display()), true);
+    }
 }
 
 /// AppContext::afterUploadActions.
@@ -143,6 +161,23 @@ mod tests {
         assert_eq!(toast_text("https://h/a", "", false), "Uploaded: https://h/a");
         assert_eq!(toast_text("https://h/a", "A failed, uploaded to B. A: 500", true), "A failed, uploaded to B. A: 500 Link copied.");
         assert_eq!(toast_text("https://h/a", "A failed, uploaded to B. A: 500", false), "A failed, uploaded to B. A: 500 https://h/a");
+    }
+
+    #[gpui::test]
+    fn the_trash_waits_for_its_switch_and_never_takes_a_file_a_program_reads(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-trash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            assert!(!trashes(cx));
+            settings::set(cx, "afterUploadTrashFile", true);
+            assert!(trashes(cx));
+            settings::set(cx, "externalActionEnabled", true);
+            assert!(trashes(cx), "switched on with no command: nothing reads the file");
+            settings::set(cx, "externalActionCommand", "cat %f");
+            assert!(!trashes(cx));
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // Answers every request on a free loopback port with `body`.
@@ -202,10 +237,10 @@ mod tests {
             // The active server leads; the built-in ones are listed too.
             assert_eq!(servers()[0], "Good");
             assert!(servers().contains(&"Bad".to_string()));
-            start(&file, None, cx);
+            start(&file, None, false, cx);
             assert!(matches!(status(&file, cx), Some(Status::Uploading(_))));
             // A second press while it runs starts nothing.
-            start(&file, None, cx);
+            start(&file, None, false, cx);
         });
         let wait = |cx: &mut gpui::TestAppContext| {
             for _ in 0..600 {
@@ -220,7 +255,7 @@ mod tests {
         assert_eq!(cx.update(|cx| status(&file, cx)), Some(Status::Done("https://h.test/shot".into())));
         assert_eq!(store.load().unwrap()[0].url, "https://h.test/shot");
         // A server picked by hand has no chain behind it: Bad fails and Good is not tried.
-        cx.update(|cx| start(&file, Some("Bad".into()), cx));
+        cx.update(|cx| start(&file, Some("Bad".into()), false, cx));
         wait(cx);
         assert!(matches!(cx.update(|cx| status(&file, cx)), Some(Status::Failed(_))));
         let _ = std::fs::remove_dir_all(&dir);

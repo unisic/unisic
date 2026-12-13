@@ -335,6 +335,25 @@ impl Store {
         self.write(&entries).map(|()| true)
     }
 
+    /// AppContext::trashAfterUpload's move: `file` goes to the trash, never a hard delete
+    /// (the link may die, and then the trash holds the only copy), and its entry keeps
+    /// the link alone (setFilePathById with no path). Under the list's lock, so a load in
+    /// between never sees the file gone and drops the entry.
+    pub fn trash_uploaded(&self, file: &Path) -> io::Result<()> {
+        self.move_out(file, |f| trash::delete(f).map_err(io::Error::other))
+    }
+
+    fn move_out(&self, file: &Path, mover: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+        let file = std::path::absolute(file)?;
+        self.change(|entries| {
+            mover(&file)?;
+            if let Some(entry) = entries.iter_mut().find(|e| e.file == file) {
+                entry.file = PathBuf::new();
+            }
+            Ok(())
+        })?
+    }
+
     fn read(&self) -> io::Result<Vec<Entry>> {
         let raw = match fs::read(self.json()) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -528,6 +547,24 @@ mod tests {
         let aside = fs::read_dir(&dir).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("history.json.broken-"));
         fs::remove_dir_all(&dir).unwrap();
         assert!(back.is_empty() && aside);
+    }
+
+    #[test]
+    fn an_uploaded_file_moved_out_leaves_its_entry_with_the_link_alone() {
+        let dir = temp("moved-out");
+        let store = Store::new(dir.join("store"));
+        let file = dir.join("shot.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        store.set_links(&file, "https://h.test/x", "").unwrap();
+        // A mover that fails leaves the file and the entry as they were.
+        assert!(store.move_out(&file, |_| Err(io::Error::other("no trash"))).is_err());
+        assert_eq!(store.load().unwrap()[0].file, file);
+        store.move_out(&file, |f| fs::remove_file(f)).unwrap();
+        let entries = store.load().unwrap();
+        assert_eq!((entries.len(), entries[0].file.as_os_str().is_empty(), entries[0].url.as_str()), (1, true, "https://h.test/x"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

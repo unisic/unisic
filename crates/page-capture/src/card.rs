@@ -219,7 +219,8 @@ impl Card {
             "edit" | "copy" => true,
             "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
             "link" | "qr" => self.url(cx).is_some(),
-            "folder" | "delete" => self.capture.file.is_some(),
+            // forgetFile: a file the upload sent to the trash is gone from the card.
+            "folder" | "delete" => self.capture.file.as_ref().is_some_and(|f| f.exists()),
             // ocr waits for the OCR port, trim for recordings.
             _ => false,
         }
@@ -229,7 +230,7 @@ impl Card {
     fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
         self.sent = self.capture.handover_file().map(|(file, _)| file);
-        after::upload(&self.capture, server, cx);
+        after::upload(&self.capture, server, false, cx);
         cx.notify();
     }
 

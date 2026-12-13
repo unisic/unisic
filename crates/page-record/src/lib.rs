@@ -13,9 +13,10 @@ pub mod trim;
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui::{AnyWindowHandle, App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use std::time::Duration;
 use session::{Kind, Request};
+use unisic_shell::Action;
 use unisic_record::{
     Options, Output, Phase,
     audio::{self, AppEntry, Audio},
@@ -106,9 +107,104 @@ pub struct RecordPage {
     seen: Vec<AppEntry>,
     app_audio: bool,
     strip_top: [f32; 1],
-    /// What the last recording ended with: the saved file, or why there is none.
-    note: Option<Result<SharedString, SharedString>>,
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
+}
+
+/// The actions `run` takes: the recording branch of AppContext::dispatchHotkey.
+pub const ACTIONS: &[Action] = &[
+    Action::RecordVideo,
+    Action::RecordGif,
+    Action::RecordScreen,
+    Action::GifScreen,
+    Action::RecordWindow,
+    Action::PauseRecording,
+    Action::StopRecording,
+    Action::InstantReplay,
+    Action::ReplayToggle,
+];
+
+/// A hotkey, a tray row or a second launch for the recorder or the ring. A hotkey that
+/// starts a recording stops the running one instead; a tray row only starts, and the
+/// tray's Stop ends the recording before the ring. `owner` is the main window, when the
+/// user is in it: it steps aside while a region is picked.
+pub fn run(action: Action, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    let tray = unisic_shell::from_tray(cx);
+    let phase = session::status(cx).map(|s| s.phase);
+    let ring = replay::replay(cx).read(cx);
+    for step in plan(action, tray, phase, ring.running(), ring.active()) {
+        match step {
+            Step::Stop => session::stop(cx),
+            Step::Pause => session::toggle_pause(cx),
+            Step::StopRing => replay::stop(cx),
+            Step::StartRing => replay::start(cx),
+            Step::SaveClip => replay::save(cx),
+            Step::Record(kind, gif) => record(kind, gif, owner, cx),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Stop,
+    Pause,
+    StopRing,
+    StartRing,
+    SaveClip,
+    Record(Kind, bool),
+}
+
+/// What `run` does, from the recorder's phase (None: idle) and the ring's state.
+fn plan(action: Action, tray: bool, phase: Option<Phase>, running: bool, active: bool) -> Vec<Step> {
+    let recording = phase.is_some();
+    match action {
+        // The emergency stop: everything that records, a ring still starting included.
+        Action::StopRecording if tray && recording => vec![Step::Stop],
+        Action::StopRecording if recording => vec![Step::Stop, Step::StopRing],
+        Action::StopRecording => vec![Step::StopRing],
+        Action::PauseRecording if matches!(phase, Some(Phase::Recording | Phase::Paused)) => vec![Step::Pause],
+        Action::InstantReplay if running => vec![Step::SaveClip],
+        Action::InstantReplay => vec![Step::StartRing],
+        Action::ReplayToggle if active => vec![Step::StopRing],
+        Action::ReplayToggle => vec![Step::StartRing],
+        _ if recording && !tray && ACTIONS[..5].contains(&action) => vec![Step::Stop],
+        _ if recording => vec![],
+        Action::RecordVideo => vec![Step::Record(Kind::Region, false)],
+        Action::RecordGif => vec![Step::Record(Kind::Region, true)],
+        Action::RecordScreen => vec![Step::Record(Kind::Screen, false)],
+        Action::GifScreen => vec![Step::Record(Kind::Screen, true)],
+        Action::RecordWindow => vec![Step::Record(Kind::Window, false)],
+        _ => vec![],
+    }
+}
+
+/// Starts a recording with the recording settings: a GIF or the chosen video format.
+pub fn record(kind: Kind, gif: bool, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    record_with(kind, gif, None, Backend::Auto, owner, cx)
+}
+
+fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    let mut options = options(cx);
+    let output = if gif { Output::Gif } else { options.video_format };
+    if let Some(secs) = limit {
+        (options.gif_max_secs, options.video_max_secs) = (secs, secs);
+    }
+    let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
+    session::start(request, owner, cx, |ended, cx| match ended {
+        Ok(Some(done)) => {
+            eprintln!(
+                "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
+                done.path.display(),
+                done.width,
+                done.height,
+                done.frames,
+                done.duration.as_secs_f64(),
+                done.bytes,
+                done.note.unwrap_or_default()
+            );
+        }
+        Ok(None) => {}
+        Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
+    });
 }
 
 /// "#RRGGBB" as the recorder takes a colour.
@@ -182,48 +278,12 @@ impl RecordPage {
             })
             .detach();
         }
-        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], note: None, dev: dev_request() }
+        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], dev: dev_request() }
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
-        let mut options = options(cx);
-        let output = if settings::int(cx, "recordPageMode") == 1 { Output::Gif } else { options.video_format };
-        if let Some(secs) = limit {
-            (options.gif_max_secs, options.video_max_secs) = (secs, secs);
-        }
-        self.note = None;
-        let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
-        let page = cx.weak_entity();
-        session::start(request, Some(window.window_handle()), cx, move |ended, cx| {
-            let note = match ended {
-                Ok(Some(done)) => {
-                    eprintln!(
-                        "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes",
-                        done.path.display(),
-                        done.width,
-                        done.height,
-                        done.frames,
-                        done.duration.as_secs_f64(),
-                        done.bytes
-                    );
-                    let name = done.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    Some(Ok(match done.note {
-                        Some(why) => format!("Saved {name} ({why})."),
-                        None => format!("Saved {name}."),
-                    }
-                    .into()))
-                }
-                Ok(None) => None,
-                Err(e) => {
-                    eprintln!("unisic-gpui: recording: {e}");
-                    Some(Err(e.into()))
-                }
-            };
-            let _ = page.update(cx, |page, cx| {
-                page.note = note;
-                cx.notify();
-            });
-        });
+        let gif = settings::int(cx, "recordPageMode") == 1;
+        record_with(kind, gif, limit, backend, Some(window.window_handle()), cx);
     }
 
     // A switch over the bool setting `name`.
@@ -271,15 +331,11 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(match &self.note {
-                        Some(Err(why)) => txt(13.).text_color(rgb(DANGER)).child(why.clone()),
-                        Some(Ok(saved)) => txt(13.).text_color(TEXT_SECONDARY).child(saved.clone()),
-                        None => txt(13.).text_color(TEXT_SECONDARY).child(if gif {
-                            "Press Screen or Region to start recording an optimized .gif."
-                        } else {
-                            "Press Screen, Region or Window to start recording to a video file."
-                        }),
-                    }),
+                    .child(txt(13.).text_color(TEXT_SECONDARY).child(if gif {
+                        "Press Screen or Region to start recording an optimized .gif."
+                    } else {
+                        "Press Screen, Region or Window to start recording to a video file."
+                    })),
             )
             .child(
                 segmented(
@@ -580,6 +636,28 @@ fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::an
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_toggle_and_the_tray_only_starts() {
+        use Step::*;
+        let rec = Some(Phase::Recording);
+        assert_eq!(plan(Action::RecordVideo, false, None, false, false), [Record(Kind::Region, false)]);
+        assert_eq!(plan(Action::GifScreen, true, None, false, false), [Record(Kind::Screen, true)]);
+        // A second press stops; the tray's row does nothing while a recording runs.
+        assert_eq!(plan(Action::RecordGif, false, rec, false, false), [Stop]);
+        assert_eq!(plan(Action::RecordWindow, true, rec, false, false), []);
+        assert_eq!(plan(Action::PauseRecording, false, rec, false, false), [Pause]);
+        assert_eq!(plan(Action::PauseRecording, false, Some(Phase::Encoding), false, false), []);
+        // The hotkey stops both, the tray the recording first.
+        assert_eq!(plan(Action::StopRecording, false, rec, true, true), [Stop, StopRing]);
+        assert_eq!(plan(Action::StopRecording, true, rec, true, true), [Stop]);
+        assert_eq!(plan(Action::StopRecording, true, None, true, true), [StopRing]);
+        // Save clip starts the ring when it is off; a ring still looking for its window is not saved.
+        assert_eq!(plan(Action::InstantReplay, false, None, true, true), [SaveClip]);
+        assert_eq!(plan(Action::InstantReplay, false, rec, false, true), [StartRing]);
+        assert_eq!(plan(Action::ReplayToggle, false, None, false, true), [StopRing]);
+        assert_eq!(plan(Action::ReplayToggle, true, rec, false, false), [StartRing]);
+    }
 
     #[test]
     fn app_chips_keep_their_place() {

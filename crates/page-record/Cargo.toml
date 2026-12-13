@@ -16,5 +16,7 @@ unisic-record = { path = "../unisic-record" }
 # unisic-after expands %game% and %date%, resvg is the pixmap type between them.
 page-settings = { path = "../page-settings" }
 unisic-after = { path = "../unisic-after" }
+# The hotkey and tray actions it runs, and where they came from.
+unisic-shell = { path = "../unisic-shell" }
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 jiff = "0.2"

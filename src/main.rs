@@ -584,6 +584,11 @@ fn run_action(action: Action, cx: &mut App) {
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(cx),
+        action if page_record::ACTIONS.contains(&action) => {
+            // The window steps aside only when the user is in it (or in its tray menu).
+            let owner = window.map(|w| w.into()).filter(|w| unisic_shell::from_tray(cx) || cx.active_window() == Some(*w));
+            page_record::run(action, owner, cx)
+        }
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
     }
 }
@@ -724,7 +729,7 @@ fn main() {
             },
             cx,
         );
-        unisic_shell::run(cx, page_capture::ACTIONS, run_action);
+        unisic_shell::run(cx, [page_capture::ACTIONS, page_record::ACTIONS].concat().leak(), run_action);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);

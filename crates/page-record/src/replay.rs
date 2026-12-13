@@ -34,6 +34,11 @@ impl Replay {
         self.recorder.is_some() || self.starting
     }
 
+    /// The ring is buffering (instantReplayActive): not while it still looks for its window.
+    pub fn running(&self) -> bool {
+        self.recorder.is_some()
+    }
+
     /// What a clip saved now would hold: the running ring's length, capped by the setting.
     pub fn clip_seconds(&self, cx: &App) -> u32 {
         let seconds = seconds(cx);

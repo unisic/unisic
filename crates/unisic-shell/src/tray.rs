@@ -257,7 +257,7 @@ mod linux {
                     send(Event::Monitor(name));
                 }
             } else {
-                send(Event::Action(MENU[item.id as usize - 1].1));
+                send(Event::Menu(MENU[item.id as usize - 1].1));
             }
         }
     }

@@ -156,7 +156,7 @@ Every command-line flag, batch mode, exit code and second-launch forwarding rule
 | `--screen`: a wrong name lists the connected monitors | src/AppContext.cpp:1695-1700 | crates/unisic-capture/src/linux/mod.rs:104-111, crates/unisic-capture/src/linux/mod.rs:130-134, crates/unisic-capture/src/windows.rs:114-121 | done | `one_screen_is_cut_from_the_workspace` (crates/unisic-capture/src/linux/mod.rs:304) |
 | `--recapture` (last region again) | src/main.cpp:62, src/main.cpp:279, src/main.cpp:397, src/main.cpp:1089 | crates/unisic-shell/src/instance.rs:37, crates/page-capture/src/lib.rs:388 | partial (no --output form: `--recapture --output` exits 2, src/main.rs:420) | none |
 | `--measure` | src/main.cpp:63, src/main.cpp:277, src/main.cpp:394, src/main.cpp:1087 | parsed at crates/unisic-shell/src/instance.rs:38, then src/main.rs:587 prints "not ported yet" | missing | none |
-| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | crates/page-record/src/cli.rs:21-25 takes it first (src/main.rs:604) and exits 2 without --output (crates/page-record/src/cli.rs:104), so the `--gif` arm at crates/unisic-shell/src/instance.rs:39 is never reached; record-gif itself has no handler (src/main.rs:587) | missing | none |
+| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | crates/unisic-shell/src/instance.rs:27-68, crates/page-record/src/cli.rs:25-28, src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:243), `cli` (crates/page-record/src/cli.rs:186) |
 | `--tray-only`: start in the tray, no window | src/main.cpp:75, src/main.cpp:310, src/main.cpp:991-993 | crates/unisic-shell/src/instance.rs:40, src/main.rs:734-750 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
 | `--tray-only` with no tray host: window revealed after 30 s unless a tray appears | src/main.cpp:1104-1120 | src/main.rs:741-749 | done | manual: needs a tray host |
 | Fresh launch with a capture flag or --hotkey: the window opens too, the action runs, the app stays as the instance | src/main.cpp:991-993, src/main.cpp:1074-1095, qml/Main.qml:18 | src/main.rs:734-750 | partial (the port stays in the tray; the main window does not open) | none |
@@ -176,15 +176,15 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | `ocr-region` | src/AppContext.cpp:630 | src/main.rs:587 ("not ported yet") | missing | none |
 | `copy-last` | src/AppContext.cpp:606 | src/main.rs:587 ("not ported yet") | missing | none |
 | `measure` | src/AppContext.cpp:655-657 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-video` | src/AppContext.cpp:634-636 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-gif` | src/AppContext.cpp:631-633 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-screen` | src/AppContext.cpp:644-646 | src/main.rs:587 ("not ported yet") | missing | none |
-| `gif-screen` | src/AppContext.cpp:647-649 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-window` | src/AppContext.cpp:650-652 | src/main.rs:587 ("not ported yet") | missing | none |
-| `pause-recording` | src/AppContext.cpp:653-654 | src/main.rs:587 ("not ported yet") | missing | none |
-| `stop-recording` (emergency stop, recordings and replay ring) | src/AppContext.cpp:596-603 | accepted at crates/unisic-shell/src/instance.rs:43, then src/main.rs:587 ("not ported yet") | missing | none |
-| `instant-replay` | src/AppContext.cpp:637-639 | src/main.rs:587 ("not ported yet") | missing | none |
-| `replay-toggle` | src/AppContext.cpp:640-643 | src/main.rs:587 ("not ported yet") | missing | none |
+| `record-video` | src/AppContext.cpp:634-636 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `record-gif` | src/AppContext.cpp:631-633 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `record-screen` | src/AppContext.cpp:644-646 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `gif-screen` | src/AppContext.cpp:647-649 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `record-window` | src/AppContext.cpp:650-652 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `pause-recording` | src/AppContext.cpp:653-654 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `stop-recording` (emergency stop, recordings and replay ring) | src/AppContext.cpp:596-603 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168, crates/unisic-shell/src/lib.rs:389 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `instant-replay` | src/AppContext.cpp:637-639 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| `replay-toggle` | src/AppContext.cpp:640-643 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
 | `edit-image` | src/AppContext.cpp:659 | src/main.rs:583 (one Open dialog for images and videos) | done | none |
 | `trim-video` | src/AppContext.cpp:660 | src/main.rs:583 (one Open dialog for images and videos) | done | none |
 | `upload-file` | src/AppContext.cpp:661 | src/main.rs:584 | done | none |
@@ -1551,9 +1551,9 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | Countdown disc in the middle of the screen (screen, window) | src/AppContext.cpp:2410-2438 | crates/page-record/src/session.rs:268-288, crates/page-record/src/border.rs:180 | partial (the disc does not scale to the recorded window's size) | manual: needs the compositor |
 | Countdown as toasts when no overlay opens | src/AppContext.cpp:2440-2461 | missing | missing | none |
 | Duration limit ends the recording (gifMaxDurationSec, videoMaxDurationSec) | src/record/GifRecorder.cpp:1463-1464 | crates/page-record/src/lib.rs:128, crates/page-record/src/lib.rs:132, crates/unisic-record/src/lib.rs:168, crates/unisic-record/src/lib.rs:762 | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
-| Hotkeys: record GIF, record video, record screen, GIF screen, record window (a second press stops), pause | src/AppContext.cpp:631-654 | crates/unisic-shell/src/binder.rs:730-745, src/main.rs:587 | partial (keys can be set and are bound, but src/main.rs:587 answers "not ported yet") | manual: needs the compositor |
-| Tray entries: record video (region, full screen, window), record GIF (region, full screen), stop | src/AppContext.cpp:7204-7215 | crates/unisic-shell/src/tray.rs:18-25, src/main.rs:727 | partial (drawn disabled: not in page_capture::ACTIONS) | manual: needs a tray host |
-| `--gif`: record a picked region as a GIF | src/main.cpp:64, src/main.cpp:1092 | crates/page-record/src/cli.rs:20-117, src/main.rs:604-611 | partial (needs `--output`, without `--region` it records the first screen) | `cli` (crates/page-record/src/cli.rs:182) |
+| Hotkeys: record GIF, record video, record screen, GIF screen, record window (a second press stops), pause | src/AppContext.cpp:631-654 | crates/unisic-shell/src/binder.rs:730-745, src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641), manual: a bound key starts and a second press stops |
+| Tray entries: record video (region, full screen, window), record GIF (region, full screen), stop | src/AppContext.cpp:7204-7215 | crates/unisic-shell/src/tray.rs:18-25, crates/unisic-shell/src/tray.rs:260, crates/unisic-shell/src/lib.rs:391-398, src/main.rs:732, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641), manual: needs a tray host |
+| `--gif`: record a picked region as a GIF | src/main.cpp:64, src/main.cpp:1092 | crates/unisic-shell/src/instance.rs:27-68 (no file: the app picks the region), crates/page-record/src/cli.rs:20-117 (with --output) | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:243), `cli` (crates/page-record/src/cli.rs:186) |
 | Recording CLI: `--record`, `--area`, `--duration`, `--audio`, `--source`, `--countdown` | none (port-only) | crates/page-record/src/cli.rs:7-17, crates/page-record/src/cli.rs:120-170 | not applicable (port-only addition) | `cli` (crates/page-record/src/cli.rs:182) |
 
 ### Capture sources and platform paths
@@ -1689,8 +1689,8 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | Open the saved clip in the trim window (clipOpenReplay) | src/AppContext.cpp:3959-3960 | crates/page-record/src/replay.rs:316-317 | done | none |
 | Upload the saved clip (clipUpload) | src/AppContext.cpp:3973-3993 | crates/page-settings/src/lib.rs:2896 | partial (setting shown, nothing uploads) | none |
 | Indicator texts: on, off, saving, saved, not saved, session saved | src/AppContext.cpp:319-322, src/AppContext.cpp:340, src/AppContext.cpp:397, src/AppContext.cpp:2035, src/AppContext.cpp:3958, src/AppContext.cpp:3962 | crates/page-record/src/replay.rs:221-229, crates/page-record/src/replay.rs:238, crates/page-record/src/replay.rs:259, crates/page-record/src/replay.rs:295, crates/page-record/src/replay.rs:315, crates/page-record/src/replay.rs:321 | done | none |
-| Hotkeys: save clip (or start), replay on/off | src/AppContext.cpp:637-643 | crates/unisic-shell/src/binder.rs:734, crates/unisic-shell/src/binder.rs:745, src/main.rs:587 | partial (bound, but src/main.rs:587 answers "not ported yet") | manual: needs the compositor |
-| Tray entries: start instant replay, save instant replay | src/AppContext.cpp:7209-7210 | crates/unisic-shell/src/tray.rs:23-24, src/main.rs:727 | partial (drawn disabled: not in page_capture::ACTIONS) | manual: needs a tray host |
+| Hotkeys: save clip (or start), replay on/off | src/AppContext.cpp:637-643 | crates/unisic-shell/src/binder.rs:734, crates/unisic-shell/src/binder.rs:745, src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641), manual: a bound key saves a clip |
+| Tray entries: start instant replay, save instant replay | src/AppContext.cpp:7209-7210 | crates/unisic-shell/src/tray.rs:23-24, src/main.rs:732, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641), manual: needs a tray host |
 
 ### Game detection and game pictures
 
@@ -1717,7 +1717,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 
 ### Notes
 
-- **Recording hotkeys and tray entries (partial, S):** `src/main.rs:556-588` routes only `page_capture::ACTIONS`; adding the record, pause, stop, replay save and replay toggle actions there (calling `page_record::session` and `page_record::replay`) and passing them as supported to `unisic_shell::run` enables both. The region and window recordings need the page-less path that `page_record::cli::run` already shows.
+- **Recording hotkeys and tray entries (done):** `page_record::run` (`crates/page-record/src/lib.rs:130`) takes every recording action from `src/main.rs:587`; a hotkey toggles, a tray row only starts, as `dispatchHotkey` and `m_trayTrigger` do.
 - **`--gif` without `--output` (partial, S):** `page_record::cli::parse` takes every `--gif`; a plain `--gif` should fall through to the shell's `Command::Run(Action::RecordGif)` (`crates/unisic-shell/src/instance.rs:39`), which needs the hotkey wiring above.
 - **Monitor under the pointer (partial, S):** screen recordings and the screen ring take `monitors.first()`; the original takes the screen under the cursor.
 - **KWin click-to-pick window (partial, S):** `org.kde.KWin.queryWindowInfo` as in `src/record/GifRecorder.cpp:659-687`.
@@ -2310,14 +2310,14 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 | capture-scroll | src/AppContext.cpp:621-623 | src/main.rs:567-580, crates/page-capture/src/lib.rs:234-238, crates/page-capture/src/lib.rs:395-434 | partial (no in-flight guard when the Capture page is not up) | none |
 | capture-window | src/AppContext.cpp:624-629 | src/main.rs:567-580, crates/page-capture/src/lib.rs:376-381 | partial (the per-hotkey task preset `windowTask` is not applied) | none |
 | ocr-region | src/AppContext.cpp:630 | missing (src/main.rs:587) | missing | none |
-| record-gif (start or stop) | src/AppContext.cpp:631-633 | missing (src/main.rs:587) | missing | none |
-| record-video (start or stop) | src/AppContext.cpp:634-636 | missing (src/main.rs:587) | missing | none |
-| instant-replay (save, or start) | src/AppContext.cpp:637-639 | missing (src/main.rs:587) | missing | none |
-| replay-toggle | src/AppContext.cpp:640-643 | missing (src/main.rs:587) | missing | none |
-| record-screen | src/AppContext.cpp:644-646 | missing (src/main.rs:587) | missing | none |
-| gif-screen | src/AppContext.cpp:647-649 | missing (src/main.rs:587) | missing | none |
-| record-window | src/AppContext.cpp:650-652 | missing (src/main.rs:587) | missing | none |
-| pause-recording | src/AppContext.cpp:653-654 | missing (src/main.rs:587) | missing | none |
+| record-gif (start or stop) | src/AppContext.cpp:631-633 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| record-video (start or stop) | src/AppContext.cpp:634-636 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| instant-replay (save, or start) | src/AppContext.cpp:637-639 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| replay-toggle | src/AppContext.cpp:640-643 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| record-screen | src/AppContext.cpp:644-646 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| gif-screen | src/AppContext.cpp:647-649 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| record-window | src/AppContext.cpp:650-652 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
+| pause-recording | src/AppContext.cpp:653-654 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
 | measure | src/AppContext.cpp:655-658 | missing (src/main.rs:587) | missing | none |
 | copy-last | src/AppContext.cpp:606 | missing (src/main.rs:587) | missing | none |
 | edit-image | src/AppContext.cpp:659, src/AppContext.cpp:4411-4430 | src/main.rs:583, crates/page-edit/src/open.rs:186-196 | partial (the picker has no file filter or start folder) | none |
@@ -2325,7 +2325,7 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 | upload-file | src/AppContext.cpp:661 | src/main.rs:584, crates/page-servers/src/sources.rs:172 | done | none |
 | upload-clipboard | src/AppContext.cpp:662 | src/main.rs:585, crates/page-servers/src/sources.rs:243 | done | none |
 | qr-clipboard | src/AppContext.cpp:663 | src/main.rs:586, crates/page-servers/src/sources.rs:263 | done | none |
-| stop-recording (emergency stop: every recording and the replay ring) | src/AppContext.cpp:596-603 | missing (never bound, crates/unisic-shell/src/lib.rs:112-114; `--hotkey stop-recording` parses, crates/unisic-shell/src/instance.rs:43, then ends in src/main.rs:587) | missing | none |
+| stop-recording (emergency stop: every recording and the replay ring) | src/AppContext.cpp:596-603 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168, crates/unisic-shell/src/lib.rs:389 (passes the shortcut recorder; its Ctrl+Escape chord is the "Default chords" note) | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
 
 ### Recorder and conflicts
 
@@ -2364,7 +2364,7 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 
 ### Notes
 
-- **Hotkey actions with no handler (missing, M to L):** OCR, every recording verb, pause, instant replay, replay toggle, measure and copy-last reach `src/main.rs:587` and only print "not ported yet". Recording is M, because `crates/page-record/src/session.rs:123-139` and `crates/page-record/src/replay.rs:105`, `crates/page-record/src/replay.rs:272` already exist. Copy-last is S. OCR and measure are L if their overlays are not ported elsewhere. This is the same gap the CLI part lists.
+- **Hotkey actions with no handler (missing, M to L):** OCR, measure and copy-last reach `src/main.rs:592` and only print "not ported yet" (the recording verbs go to `page_record::run`). Copy-last is S. OCR and measure are L if their overlays are not ported elsewhere. This is the same gap the CLI part lists.
 - **Emergency stop (missing, S once recording works):** needs a user decision. `crates/unisic-shell/src/lib.rs:112-114` leaves Ctrl+Escape to the real Unisic, so binding it under `unisic-gpui` would clash on a shared desktop. The pane's conflict line and the recorder bypass come with it.
 - **Per-hotkey task presets and the in-flight guard (partial, S):** `dispatch` carries no origin, so a hotkey capture cannot tell itself apart from a tile click. Also, `crates/page-capture/src/lib.rs:395-434` has no guard against a second press.
 - **Default chords (partial, S, user decision):** the port ships none, on purpose. `Action::default_keys` (`crates/unisic-shell/src/lib.rs:66-82`) is unused and lacks Meta+Shift+I for instant-replay.

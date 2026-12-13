@@ -24,6 +24,9 @@ impl Command {
         if args.iter().any(|a| a == "--output") {
             return Ok(None);
         }
+        let has = |flag: &str| args.iter().any(|a| a == flag);
+        // The recording flags pick a source among the capture ones: --gif alone is a GIF of a region.
+        let (gif, video) = (has("--gif"), has("--record"));
         let mut command = None;
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -36,7 +39,7 @@ impl Command {
                 "--monitor" => Command::Run(Action::CaptureScreen),
                 "--recapture" => Command::Run(Action::Recapture),
                 "--measure" => Command::Run(Action::Measure),
-                "--gif" => Command::Run(Action::RecordGif),
+                "--gif" | "--record" => continue,
                 "--tray-only" => Command::Tray,
                 "--hotkey" => {
                     let id = args.next().ok_or("--hotkey needs an action id")?;
@@ -49,7 +52,20 @@ impl Command {
                 return Err("one action per launch".into());
             }
         }
-        Ok(Some(command.unwrap_or(Command::Show)))
+        let source = command.map(|c| match c {
+            Command::Run(action) => action,
+            _ => Action::Show,
+        });
+        Ok(Some(match (gif, video, source) {
+            (true, true, _) => return Err("pick one of --gif and --record".into()),
+            (false, false, _) => command.unwrap_or(Command::Show),
+            (true, _, None | Some(Action::CaptureRegion)) => Command::Run(Action::RecordGif),
+            (true, _, Some(Action::CaptureFullscreen)) => Command::Run(Action::GifScreen),
+            (_, true, None | Some(Action::CaptureRegion)) => Command::Run(Action::RecordVideo),
+            (_, true, Some(Action::CaptureFullscreen)) => Command::Run(Action::RecordScreen),
+            (_, true, Some(Action::CaptureWindow)) => Command::Run(Action::RecordWindow),
+            _ => return Err("--gif records a region or the full screen, --record also a window".into()),
+        }))
     }
 
     fn wire(self) -> String {
@@ -235,6 +251,17 @@ mod tests {
         assert!(parse(&["--hotkey"]).is_err());
         assert!(parse(&["--hotkey", "quit"]).is_err());
         assert!(parse(&["--region", "--window"]).is_err());
+        // Without --output a recording flag starts that recording in the app.
+        assert_eq!(parse(&["--gif"]), Ok(Some(Command::Run(Action::RecordGif))));
+        assert_eq!(parse(&["--region", "--gif"]), Ok(Some(Command::Run(Action::RecordGif))));
+        assert_eq!(parse(&["--gif", "--fullscreen"]), Ok(Some(Command::Run(Action::GifScreen))));
+        assert_eq!(parse(&["--record"]), Ok(Some(Command::Run(Action::RecordVideo))));
+        assert_eq!(parse(&["--record", "--fullscreen"]), Ok(Some(Command::Run(Action::RecordScreen))));
+        assert_eq!(parse(&["--record", "--window"]), Ok(Some(Command::Run(Action::RecordWindow))));
+        assert!(parse(&["--gif", "--window"]).is_err());
+        assert!(parse(&["--gif", "--record"]).is_err());
+        assert!(parse(&["--gif", "--tray-only"]).is_err());
+        assert_eq!(parse(&["--hotkey", "stop-recording"]), Ok(Some(Command::Run(Action::StopRecording))));
         for c in [Command::Show, Command::Tray, Command::Run(Action::CaptureScroll)] {
             assert_eq!(Command::from_wire(&c.wire()), Some(c));
         }

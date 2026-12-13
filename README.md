@@ -160,6 +160,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   an object with queued events) cannot be written in safe Rust.
 - **One language.** No C++/QML boundary, no context properties, no metaobject strings
   that only fail at run time.
+- **Faster and lighter where it was measured.** A cold window shows in a third of the
+  time, a capture reaches its file in half, an idle tray instance holds a third of the
+  memory and recording takes less CPU; see [Benchmark](#benchmark).
 
 ## Where it is worse
 
@@ -182,10 +185,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   missing: no four-way move cursor, a window cannot hide itself on Wayland, colour
   emoji draw blank, no native file dialogs, a hand-written tray, no input-method support checked,
   no accessibility tree comparable to Qt's AT-SPI bridge.
-- **Size and memory are not measured against the C++ app.** Only a debug build exists
-  (about 155 MB resident on the History page; a debug figure, not a fair one). Qt is
-  shared with the rest of a KDE desktop while GPUI is linked into the binary, so do not
-  assume this side wins until a release build has been compared.
+- **Memory stays taken after a burst of captures, PNGs are larger.** After 50 captures
+  the C++ app drops back to 105 MB, this one keeps 247 MB; PNGs are saved with an alpha
+  channel and come out 36% larger for the same pixels. See [Benchmark](#benchmark).
 - **Known defects:** Backspace deletes by `char`
   rather than by grapheme, the Window tile
   captures the app's own window outside KWin (on KWin it takes the window that was
@@ -193,6 +195,69 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   3000 px/s and can keep a bar that pins itself in the very last frame.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
   be copied here by hand until one of the two is retired.
+
+## Benchmark
+
+Measured on 2026-12-13: the C++ app 0.8.11 (Fedora RPM) against a release build of this
+port (`cargo build --release`, the default profile: `opt-level = 3`, no LTO). Both ran in
+an isolated virtual KWin 6.8.4 at 1920x1080 with their own D-Bus (no portal, a stand-in
+tray watcher) and their own home folder, never on the real desktop. Machine: Ryzen 5 5600,
+31 GB RAM, Radeon RX 6600, Fedora KDE Plasma. The two programs took turns in every test;
+the figures are medians, and the first run of each test was a discarded warm-up. Times to
+a first frame come from each program's Wayland log (`WAYLAND_DEBUG`). The screen showed a
+photo; the motion recording added a 1080p30 test pattern on top of it.
+
+| Measurement | C++ (Qt) | Port (GPUI) |
+|---|---|---|
+| Binary | 24 MB | 59 MB stripped (79 MB as built) |
+| Libraries in `ldd` | 109 (140 MB) | 9 (5 MB) |
+| Libraries mapped by the idle tray instance | 344 (527 MB) | 13 (6.5 MB) |
+| `--version` | 33 ms | 2 ms |
+| Cold start to the instance socket (1) | 71 ms | 5 ms |
+| Cold start to the window's first frame | 664 ms | 220 ms |
+| Window opened from the running tray instance | 130 ms | 191 ms |
+| `--region` overlay from the tray instance | 453 ms | 320 ms |
+| One-off `--fullscreen --output` | 1625 ms, peak 260 MB | 257 ms, peak 36 MB |
+| Capture through the instance, to a finished file | 504 ms | 236 ms |
+| Idle tray: RSS / PSS / USS | 191 / 78 / 53 MB | 31 / 27 / 27 MB |
+| Idle with the window open: PSS / USS | 110 / 81 MB | 86 / 76 MB |
+| Idle CPU (60 s) | 0.0% | 0.0-0.03% |
+| Threads in the tray instance | 16 | 37 |
+| 10 s 1080p recording, still picture: CPU while recording / total CPU time | 74% / 16.9 s | 50% / 15.1 s |
+| 10 s 1080p recording, motion: CPU while recording / total CPU time | 80% / 21.2 s | 62% / 20.5 s |
+| Stop to finished file (motion) | 1.89 s | 2.18 s |
+| Peak memory while recording (USS) | 181-190 MB | 149-160 MB |
+
+(1) The port opens its socket earlier in its start, so this is not full readiness; the
+first-frame and capture rows are the fair ones.
+
+The captures of both are pixel-identical, both recordings are valid (H.264, 1920x1080) and
+neither left an `ffmpeg` behind. The port starts recording sooner after the hotkey: 298
+frames in the same 10 s against 280.
+
+Where this side lost:
+
+- **Memory is not handed back.** Over 50 captures through one instance both climb to
+  about 235-253 MB USS and level off, so it is not a leak per capture. After 30 idle
+  seconds the C++ app is back at 105 MB; the port stays at 247 MB.
+- **PNGs are 36% larger** (3.16 MB against 2.33 MB for the same pixels): saved as RGBA,
+  where the original writes RGB.
+- **Stopping a recording takes about 0.3 s longer** the first time in a run: the hardware
+  encoders (NVENC, VAAPI) are probed then and cached. Opening the window from the tray is
+  about 60 ms slower.
+
+Binary size: `opt-level = 3` is already the release default and shrinks nothing. Of the
+79 MB as built, 20.5 MB are symbol names (`.symtab`, `.strtab`), which `strip = true`
+removes (59 MB). The code itself (`.text`) is 41.4 MB; `lto = "fat"` with
+`codegen-units = 1` should bring the stripped binary to roughly 45-52 MB (an estimate, not
+measured: LTO drops unused code across crates, but at `opt-level = 3` it also inlines
+more), at the cost of a several times slower build. `opt-level = "s"` or `"z"` would save
+more, around 30-40%, but slows the hot paths (frame copies, annotation drawing); those
+crates could keep level 3 per package, as the dev profile already does. `panic = "abort"`
+would drop part of the 7.4 MB of unwind tables but changes behaviour: `catch_unwind`
+stops catching. Even then the binary stays larger than the C++ app's 24 MB, because the UI
+stack is linked in; with the shared libraries counted the port is about 64 MB against
+about 164 MB.
 
 ## Gaps and plans
 

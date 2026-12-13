@@ -42,6 +42,15 @@ pub struct Recording {
     _blur: gpui::Subscription,
 }
 
+/// AppContext::hotkeyBackend, "(none)" while probing or with no way to bind.
+pub fn backend_name(cx: &App) -> &'static str {
+    match cx.try_global::<crate::Shell>().map(|shell| shell.hotkeys.backend) {
+        Some(Backend::KGlobalAccel) => "kglobalaccel",
+        Some(Backend::Portal) => "portal",
+        _ => "(none)",
+    }
+}
+
 pub struct Hotkeys {
     pub backend: Backend,
     /// Portable chord lists ("Meta+Shift+1, Print") by action; absent is unassigned.

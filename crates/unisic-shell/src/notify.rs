@@ -187,6 +187,20 @@ pub fn can_hold() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_lowercase().contains("kde"))
 }
 
+/// devTestDoNotDisturb: takes the server's inhibition for 800 ms and says whether it
+/// was granted. Blocks; false off KDE.
+pub fn hold_briefly() -> bool {
+    #[cfg(target_os = "linux")]
+    if can_hold()
+        && let Some(cookie) = linux::inhibit()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        linux::uninhibit(cookie);
+        return true;
+    }
+    false
+}
+
 /// AppContext::beginCaptureIsolation's part: returns whether the server inhibits
 /// notifications now, before our own overlay goes up, and holds them back for the
 /// capture with doNotDisturbWhileCapturing on.

@@ -59,7 +59,7 @@ fn find(name: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
 }
 
 /// (label, ok, detail) per tool group.
-fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
+pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
     let row = |(label, tools): (&'static str, &[&str])| {
         let missing: Vec<&str> = tools.iter().copied().filter(|t| find(t, path).is_none()).collect();
         let detail = if missing.is_empty() { "Found.".into() } else { format!("Missing from this install: {}.", missing.join(", ")) };
@@ -87,7 +87,7 @@ fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
 /// Installed Tesseract packs by name.
 // shortcut: looks in the usual tessdata folders instead of asking Tesseract, which is
 // not linked here; ask the OCR engine once it is ported.
-fn tessdata() -> Vec<String> {
+pub fn tessdata() -> Vec<String> {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("TESSDATA_PREFIX").into_iter().map(Into::into).collect();
     dirs.extend(["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/local/share/tessdata"].map(Into::into));
     if let Ok(versions) = std::fs::read_dir("/usr/share/tesseract-ocr") {
@@ -190,11 +190,7 @@ fn first_line(exe: &std::path::Path) -> Option<String> {
 /// What "Copy diagnostics" puts on the clipboard. Without the app (a smoke check) the
 /// hotkey backend reads "(none)".
 pub fn diagnostics_text(cx: Option<&App>) -> String {
-    let backend = match cx.and_then(|cx| cx.try_global::<Shell>()).map(|shell| shell.hotkeys.backend) {
-        Some(crate::hotkeys::Backend::KGlobalAccel) => "kglobalaccel",
-        Some(crate::hotkeys::Backend::Portal) => "portal",
-        _ => "(none)",
-    };
+    let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
     let config = cx.map_or_else(|| unisic_settings::config_dir().join("settings.json"), |cx| unisic_kit::settings::get(cx).path().to_owned());
     diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config)
 }

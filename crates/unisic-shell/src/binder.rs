@@ -770,6 +770,29 @@ pub fn auto(cx: &App) -> bool {
     cx.has_global::<Shell>() && !available(cx) && backend().auto_installable()
 }
 
+/// AppContext::desktopShortcutsCheck: installs our entries and removes them again, so
+/// the user's other shortcuts stay as they were; ours come back if they were added.
+pub fn check(cx: &App) -> String {
+    if available(cx) {
+        return "SKIP (native hotkey backend active)".into();
+    }
+    if !auto(cx) {
+        return "SKIP (no writable store here; copy-paste only)".into();
+    }
+    let b = backend();
+    let ins = install(b, &bindings(cx));
+    let rem = remove(b);
+    if cx.global::<Shell>().shortcuts_installed {
+        install(b, &bindings(cx));
+    }
+    let yn = |ok: bool| if ok { "y" } else { "n" };
+    if ins.ok && ins.written > 0 && rem.ok {
+        format!("PASS ({} install+remove round-trip, {} entries)", b.desktop_name(), ins.written)
+    } else {
+        format!("FAIL ({}: install ok={} n={}, remove ok={})", b.desktop_name(), yn(ins.ok), ins.written, yn(rem.ok))
+    }
+}
+
 /// The "Global hotkeys unavailable on this desktop" group is shown.
 pub fn unavailable(cx: &App) -> bool {
     cx.has_global::<Shell>() && !available(cx)

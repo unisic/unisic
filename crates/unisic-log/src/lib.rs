@@ -277,6 +277,25 @@ pub enum PreviousRun {
     Crashed { signal: String, report: String },
 }
 
+/// CrashHandler::devWriteSyntheticReport: the report the signal handler would write for
+/// a SIGSEGV here, through the same writer, into `path`, without raising anything.
+pub fn synthetic_crash_report(path: &Path) -> std::io::Result<String> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let file = owner_only(path)?;
+        let mut frames = [std::ptr::null_mut(); 16];
+        // SAFETY: a buffer of the length passed.
+        let count = unsafe { libc::backtrace(frames.as_mut_ptr(), 16) }.max(0) as usize;
+        crash::report(std::os::fd::AsRawFd::as_raw_fd(&file), libc::SIGSEGV, 0, &frames[..count]);
+        std::fs::read_to_string(path)
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        let _ = path;
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
 /// Read once, after `install` turned the last run's log into unisic.log.1.
 pub fn previous_run() -> &'static PreviousRun {
     static PREVIOUS: LazyLock<PreviousRun> = LazyLock::new(|| previous_in(&dir()));

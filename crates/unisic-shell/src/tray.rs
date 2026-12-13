@@ -103,6 +103,35 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
     items
 }
 
+/// AppContext::trayMenuCheck: with Capture region, Select text, Open and Quit hidden,
+/// the first two leave the menu and the locked pair stays, no separator leads, trails
+/// or doubles, every entry has its glyph, and "Capture monitor" lists the `screens`,
+/// shown only when there is more than one.
+pub fn menu_check(screens: usize) -> String {
+    let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
+    let now = Dynamic { screens: (0..screens).map(|n| (format!("screen {n}"), 1, 1)).collect(), ..Default::default() };
+    let rows = layout(&[Action::CaptureRegion, Action::OcrRegion, Action::Show, Action::Quit], &all, &now);
+    let labels: Vec<&str> = rows.iter().filter(|r| r.id != 0).map(|r| r.label.as_str()).collect();
+    let separator = |r: Option<&Item>| r.is_some_and(|r| r.id == 0);
+    let stray = separator(rows.first()) || separator(rows.last()) || rows.windows(2).any(|w| w[0].id == 0 && w[1].id == 0);
+    let monitor = rows.iter().find(|r| r.label == "Capture monitor");
+    let (entries, shown) = (monitor.map_or(0, |m| m.children.len()), monitor.is_some());
+    let monitors = shown == (screens > 1) && (!shown || entries == screens);
+    #[cfg(target_os = "linux")]
+    let no_glyph: Vec<&str> = MENU.iter().map(|e| e.0).filter(|name| linux::menu_svg(name).is_empty()).collect();
+    #[cfg(not(target_os = "linux"))]
+    let no_glyph: Vec<&str> = Vec::new();
+    let hidden = !labels.contains(&"Capture region") && !labels.contains(&"Select text…");
+    let kept = ["Capture full screen", "Open Unisic", "Quit"].iter().all(|l| labels.contains(l));
+    if !hidden || !kept || stray || !no_glyph.is_empty() || !monitors {
+        return format!(
+            "FAIL (hidden gone={hidden}, others + Open/Quit kept={kept}, stray separator={stray}, no glyph: {}, monitor submenu {entries} entries for {screens} screens, shown={shown})",
+            no_glyph.join(" ")
+        );
+    }
+    format!("PASS ({} entries listed with glyphs; hide list honoured, Open/Quit locked; monitor submenu lists {screens} screens)", MENU.len())
+}
+
 #[cfg(target_os = "linux")]
 pub use linux::Tray;
 
@@ -462,7 +491,7 @@ mod linux {
         pngs
     }
 
-    fn menu_svg(name: &str) -> &'static str {
+    pub(super) fn menu_svg(name: &str) -> &'static str {
         match name {
             "region" => include_str!("../../../assets/icons/region.svg"),
             "monitor" => include_str!("../../../assets/icons/monitor.svg"),
@@ -692,6 +721,12 @@ mod tests {
         let rows = layout(&hidden, &[], &now);
         let labels: Vec<&str> = rows.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Copy last capture", "Upload a file…", "Upload clipboard", "QR code of copied text", "", "Open Unisic", "Quit"]);
+    }
+
+    #[test]
+    fn the_menu_check_passes_for_one_screen_and_for_three() {
+        assert!(menu_check(1).starts_with("PASS"), "{}", menu_check(1));
+        assert!(menu_check(3).ends_with("monitor submenu lists 3 screens)"), "{}", menu_check(3));
     }
 
     #[test]

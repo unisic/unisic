@@ -22,25 +22,25 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 
 | Part | Section | Rows | Done | Partial | Missing | Not applicable | Named test | Manual |
 |---|---|---|---|---|---|---|---|---|
-| CLI | Command line and batch modes | 126 | 46 | 17 | 35 | 28 | 37 | 1 |
-| Pages A | Main window and the Capture and Edit pages | 71 | 35 | 27 | 7 | 2 | 8 | 5 |
+| CLI | Command line and batch modes | 126 | 48 | 15 | 35 | 28 | 36 | 4 |
+| Pages A | Main window and the Capture and Edit pages | 71 | 36 | 26 | 7 | 2 | 9 | 5 |
 | Pages B | Record and Clips pages | 87 | 59 | 20 | 7 | 1 | 12 | 13 |
-| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 61 | 40 | 2 | 0 | 80 | 2 |
-| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 81 | 69 | 6 | 0 | 67 | 0 |
+| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 62 | 39 | 2 | 0 | 80 | 3 |
+| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 109 | 46 | 1 | 0 | 86 | 11 |
 | Editor | Editor and annotation tools | 130 | 99 | 26 | 4 | 1 | 93 | 7 |
 | Overlay | Region overlay | 99 | 60 | 23 | 15 | 1 | 41 | 16 |
-| Capture | Capture backends, modes and after-capture pipeline | 81 | 52 | 19 | 10 | 0 | 39 | 7 |
-| Recording | Recording, GIF and instant replay | 142 | 89 | 30 | 21 | 2 | 54 | 31 |
+| Capture | Capture backends, modes and after-capture pipeline | 81 | 53 | 18 | 10 | 0 | 41 | 8 |
+| Recording | Recording, GIF and instant replay | 142 | 92 | 28 | 20 | 2 | 55 | 33 |
 | Trim | Trim window | 82 | 64 | 9 | 8 | 1 | 26 | 1 |
-| History | History page, store and floating preview | 112 | 84 | 19 | 7 | 2 | 41 | 10 |
+| History | History page, store and floating preview | 112 | 85 | 19 | 6 | 2 | 41 | 11 |
 | Uploads | Uploads and Servers | 121 | 103 | 12 | 2 | 4 | 70 | 20 |
-| Hotkeys | Global hotkeys | 82 | 40 | 17 | 22 | 3 | 19 | 16 |
-| Notify | Capture card, notifications, toasts and sounds | 80 | 37 | 29 | 12 | 2 | 14 | 11 |
-| Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 102 | 44 | 25 | 31 | 2 | 34 | 6 |
-| Developer | Developer pane and smoke tests | 194 | 23 | 109 | 59 | 3 | 101 | 20 |
-| **All parts** | | **1768** | **977** | **491** | **248** | **52** | **736** | **166** |
+| Hotkeys | Global hotkeys | 82 | 53 | 11 | 15 | 3 | 25 | 24 |
+| Notify | Capture card, notifications, toasts and sounds | 80 | 60 | 12 | 6 | 2 | 26 | 21 |
+| Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 102 | 73 | 11 | 16 | 2 | 54 | 22 |
+| Developer | Developer pane and smoke tests | 199 | 48 | 138 | 10 | 3 | 110 | 26 |
+| **All parts** | | **1773** | **1104** | **453** | **164** | **52** | **805** | **225** |
 
-Of 1768 rows, 55% are done, 28% partial, 14% missing and 3% not applicable. 42% name a test and 9% need a manual run on a real desktop. The Developer part weighs on the partial count: 82 of its rows are buttons drawn disabled.
+Of 1773 rows, 62% are done, 26% partial, 9% missing and 3% not applicable. 45% name a test and 13% need a manual run on a real desktop. The Developer part weighs on the partial count: 116 of its rows are buttons drawn disabled.
 
 ## Prioritized gaps
 
@@ -2711,12 +2711,12 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Capability row: ScreenCast portal | qml/pages/SettingsPage.qml:5080, src/AppContext.cpp:725 | crates/page-settings/src/lib.rs:3432, crates/page-settings/src/dev.rs:28, crates/unisic-shell/src/dialogs.rs:166 | done | manual: needs the portal |
 | Capability row: Direct screen capture | qml/pages/SettingsPage.qml:5087, src/AppContext.cpp:709 | crates/page-settings/src/lib.rs:3433-3438, crates/page-settings/src/dev.rs:37-39 | partial (always "-": no XShm or DXGI frame source) | none |
 | Capability row: Video preview | qml/pages/SettingsPage.qml:5094, src/AppContext.cpp:3607 | crates/page-settings/src/lib.rs:3439, crates/page-settings/src/dev.rs:37-39 | partial (always "-", though the trim window has an ffmpeg preview, crates/page-record/src/trim.rs:25) | none |
-| "Run full smoke test (F8)" button | qml/pages/SettingsPage.qml:5103-5107, src/diag/SmokeTests.cpp:6801 | crates/page-settings/src/lib.rs:3464, crates/page-settings/src/dev.rs:309 | partial (5 offline checks, crates/page-settings/src/dev.rs:225-231; the original runs about 140 steps with capture, portal, editor windows and network; no "Running…" state) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:326) |
+| "Run full smoke test (F8)" button | qml/pages/SettingsPage.qml:5103-5107, src/diag/SmokeTests.cpp:6801 | crates/page-settings/src/lib.rs:3573, crates/page-settings/src/dev.rs:265, crates/page-settings/src/dev.rs:547 | partial (the original's offline and desktop-reading steps, its tally line and its `[smoke]` log lines; the steps that capture, record, open editor windows or go to the network wait for those parts' own checks; no "Running…" state, the run is synchronous) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | F8 runs the smoke test (dev build, fixed key) | src/AppContext.cpp:6917-6919, src/AppContext.cpp:7052-7053 | src/main.rs:295 | partial (a key on the main window only; the original binds a global shortcut) | none |
 | "Copy log" button (shown once a log exists) | qml/pages/SettingsPage.qml:5109-5113 | crates/page-settings/src/lib.rs:3465-3470 | done | none |
 | Scrolling monospace log of the last run | qml/pages/SettingsPage.qml:5116-5143 | crates/page-settings/src/lib.rs:3472-3486, crates/page-settings/src/dev.rs:304 | done | none |
-| Clipboard saved before the run, put back after, Klipper warning in the log | src/diag/SmokeTests.cpp:6817-6822, src/diag/SmokeTests.cpp:8092 | none | not applicable (the port's five checks never touch the clipboard) | none |
-| "Run a single action" list and its note | qml/pages/SettingsPage.qml:5154-5165 | crates/page-settings/src/lib.rs:3444-3447, crates/page-settings/src/lib.rs:1161-1176, crates/page-settings/src/dev.rs:81 | partial (109 of the 152 live buttons; the 43 from "Per-app audio" to "Toggle autostart" are absent) | none |
+| Clipboard saved before the run, put back after, Klipper warning in the log | src/diag/SmokeTests.cpp:6817-6822, src/diag/SmokeTests.cpp:8092 | none | not applicable (no step of the port's run copies to the clipboard) | none |
+| "Run a single action" list and its note | qml/pages/SettingsPage.qml:5154-5165 | crates/page-settings/src/lib.rs:3555, crates/page-settings/src/dev.rs:36-189 | done (all 152 live buttons in the original's order; those without a port check are drawn disabled and have their own rows below) | manual: compared label by label with qml/pages/SettingsPage.qml:5166-5318 |
 
 ### Runtime tools and probes
 
@@ -2727,7 +2727,7 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | OCR language pack row | src/AppContext.cpp:2742 | crates/unisic-shell/src/dialogs.rs:46 | done | none |
 | OCR auto-language (osd) row, only with a pack | src/AppContext.cpp:2747 | crates/unisic-shell/src/dialogs.rs:53 | done | none |
 | Windows tool list (ffmpeg/ffprobe and curl only, no video row) | src/diag/RuntimeTools_win.cpp:8-19 | crates/unisic-shell/src/dialogs.rs:22 (one list for every OS) | partial (Windows would be told wl-clipboard, zip, grim and PipeWire tools are missing) | none |
-| Diagnostics text: [Desktop], [Capabilities], [External tools], [Log] | src/AppContext.cpp:2544-2640 | crates/unisic-shell/src/dialogs.rs:75-90, crates/unisic-shell/src/dialogs.rs:93 | partial ([Desktop] and tool paths only; no [Capabilities] or [Log]) | `report_names_what_is_missing` (crates/unisic-shell/src/dialogs.rs:350) |
+| Diagnostics text: [Desktop], [Capabilities], [External tools], [Log] | src/AppContext.cpp:2544-2640 | crates/unisic-shell/src/dialogs.rs:100-192 | done | `report_names_what_is_missing` (crates/unisic-shell/src/dialogs.rs:644) |
 | screenshotBackend: the backend in use, shown on the Capture page | src/AppContext.cpp:2754, qml/pages/CapturePage.qml:712 | crates/page-capture/src/lib.rs:865, crates/unisic-capture/src/linux/mod.rs:24 | partial (label hard-coded "KWin ScreenShot2 · PipeWire"; the backend name only reaches a failure, crates/unisic-capture/src/linux/mod.rs:223) | `chain_per_desktop` (crates/unisic-capture/src/linux/mod.rs:242), the chain only |
 | checkOcrEngines: probe the engines when the OCR row opens | src/AppContext.cpp:742, qml/pages/SettingsPage.qml:2103 | crates/unisic-ocr/src/lib.rs:102 | partial (PaddleOCR probe exists but only tests call it; no Tesseract or Windows OCR, so the stored `ocrEngine` is read by nothing) | `missing_runtime_is_an_error` (crates/unisic-ocr/tests/e2e.rs:129) |
 | audioApplicationNodes (pw-dump, synchronous) | src/AppContext.cpp:806 | crates/page-settings/src/audio.rs:40, crates/page-settings/src/audio.rs:76, crates/unisic-record/src/audio.rs:117 | done | `microphones_and_applications_come_out_of_a_dump` (crates/page-settings/src/audio.rs:143) |
@@ -2746,19 +2746,19 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Tool shortcuts (overlay): opens a region capture | qml/pages/SettingsPage.qml:5197, src/AppContext.cpp:1492 | crates/page-settings/src/dev.rs:114 | done | none |
 | OCR region | qml/pages/SettingsPage.qml:5235, src/AppContext.cpp:1785 | crates/page-settings/src/dev.rs:150 | partial (drawn, disabled: OcrRegion is not among the actions the shell runs, crates/page-capture/src/lib.rs:365-373) | `reads_rendered_text` (crates/unisic-ocr/tests/e2e.rs:61, skips without the runtime) |
 | Capture delay (1.1 s, passes at 1 s or more) | qml/pages/SettingsPage.qml:5244, src/diag/SmokeTests.cpp:760 | crates/page-settings/src/dev.rs:159 | partial (drawn, disabled) | none |
-| Do not disturb while capturing | qml/pages/SettingsPage.qml:5265, src/diag/SmokeTests.cpp:1259 | crates/page-settings/src/dev.rs:180 | partial (drawn, disabled) | none |
+| Do not disturb while capturing | qml/pages/SettingsPage.qml:5265, src/diag/SmokeTests.cpp:1259 | crates/page-settings/src/dev.rs:135, crates/page-settings/src/dev.rs:231, crates/unisic-shell/src/notify.rs:192 | done | manual: needs a KDE notification server |
 | Hide while capturing | qml/pages/SettingsPage.qml:5266, src/diag/SmokeTests.cpp:1276 | crates/page-settings/src/dev.rs:181 | partial (drawn, disabled) | none |
 | Capture page layout (tiles inside, Recent in whole rows) | qml/pages/SettingsPage.qml:5194, src/diag/SmokeTests.cpp:5005 | crates/page-settings/src/dev.rs:111 | partial (drawn, disabled) | `recent_grid_follows_gridview` (crates/unisic-kit/src/kit.rs:1651) |
 | Scrolling stitch (byte-exact, floating bar once) | qml/pages/SettingsPage.qml:5271, src/diag/SmokeTests.cpp:8277 | crates/page-settings/src/dev.rs:186 | partial (drawn, disabled) | `scroll_down_is_byte_exact` (crates/unisic-capture/src/stitch.rs:949) |
 | Scrolling hand-off (one callback, guard released) | qml/pages/SettingsPage.qml:5272, src/diag/SmokeTests.cpp:8270 | crates/page-settings/src/dev.rs:187 | partial (drawn, disabled) | none |
-| Screenshot cursor capability | qml/pages/SettingsPage.qml:5286, src/diag/SmokeTests.cpp:1930 | missing | missing | none |
-| Pixel loupe (hover, scroll 5-16, C copies hex) | qml/pages/SettingsPage.qml:5294, src/diag/SmokeTests.cpp:2652 | missing | missing | none |
-| Capture on release | qml/pages/SettingsPage.qml:5295, src/diag/SmokeTests.cpp:2090 | missing | missing | none |
-| Overlay mode badge | qml/pages/SettingsPage.qml:5296, src/diag/SmokeTests.cpp:2132 | missing | missing | none |
-| Overlay preview (modes, toolbar positions, icon sizes) | qml/pages/SettingsPage.qml:5297, src/diag/SmokeTests.cpp:2303 | missing | missing | `the_mock_toolbar_sits_where_the_setting_says` (crates/page-settings/src/previews.rs:388) |
-| Active window geometry (raw KWin answer) | qml/pages/SettingsPage.qml:5313, src/diag/SmokeTests.cpp:3304 | missing | missing | none |
-| Filename + save routing (next file name) | qml/pages/SettingsPage.qml:5311, src/diag/SmokeTests.cpp:3222 | missing | missing | `a_template_becomes_a_safe_file_name` (crates/unisic-settings/src/filename.rs:182), `auto_save_follows_the_options_and_never_overwrites` (crates/unisic-after/src/save.rs:217) |
-| Save-as dialog | qml/pages/SettingsPage.qml:5312, src/diag/SmokeTests.cpp:3201 | missing | missing | manual: needs a file dialog |
+| Screenshot cursor capability | qml/pages/SettingsPage.qml:5286, src/diag/SmokeTests.cpp:1930 | crates/page-settings/src/dev.rs:156 | partial (drawn, disabled) | none |
+| Pixel loupe (hover, scroll 5-16, C copies hex) | qml/pages/SettingsPage.qml:5294, src/diag/SmokeTests.cpp:2652 | crates/page-settings/src/dev.rs:164 | partial (drawn, disabled) | none |
+| Capture on release | qml/pages/SettingsPage.qml:5295, src/diag/SmokeTests.cpp:2090 | crates/page-settings/src/dev.rs:165 | partial (drawn, disabled) | none |
+| Overlay mode badge | qml/pages/SettingsPage.qml:5296, src/diag/SmokeTests.cpp:2132 | crates/page-settings/src/dev.rs:166 | partial (drawn, disabled) | none |
+| Overlay preview (modes, toolbar positions, icon sizes) | qml/pages/SettingsPage.qml:5297, src/diag/SmokeTests.cpp:2303 | crates/page-settings/src/dev.rs:167 | partial (drawn, disabled) | `the_mock_toolbar_sits_where_the_setting_says` (crates/page-settings/src/previews.rs:388) |
+| Active window geometry (raw KWin answer) | qml/pages/SettingsPage.qml:5313, src/diag/SmokeTests.cpp:3304 | crates/page-settings/src/dev.rs:183 | partial (drawn, disabled) | none |
+| Filename + save routing (next file name) | qml/pages/SettingsPage.qml:5311, src/diag/SmokeTests.cpp:3222 | crates/page-settings/src/dev.rs:181 | partial (drawn, disabled) | `a_template_becomes_a_safe_file_name` (crates/unisic-settings/src/filename.rs:182), `auto_save_follows_the_options_and_never_overwrites` (crates/unisic-after/src/save.rs:217) |
+| Save-as dialog | qml/pages/SettingsPage.qml:5312, src/diag/SmokeTests.cpp:3201 | crates/page-settings/src/dev.rs:182 | partial (drawn, disabled) | manual: needs a file dialog |
 
 ### Dev actions: recording
 
@@ -2778,21 +2778,21 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Keystroke badge (chord, repeat, paint, expiry, input access) | qml/pages/SettingsPage.qml:5241, src/diag/SmokeTests.cpp:730 | crates/page-settings/src/dev.rs:156 | partial (drawn, disabled) | `chords_repeat_fade_and_fall_back_to_held_modifiers` (crates/unisic-record/src/overlay.rs:580), `the_badge_is_a_pill_at_the_bottom_centre` (crates/unisic-record/src/overlay.rs:603) |
 | Hardware encoder (working probe, auto resolves) | qml/pages/SettingsPage.qml:5274, src/diag/SmokeTests.cpp:1335 | crates/page-settings/src/dev.rs:189 | partial (drawn, disabled) | `encoder_choice_and_fallback` (crates/unisic-record/src/ffmpeg.rs:327) |
 | Freeze recorder (SIGSTOP, stop watchdog salvages) | qml/pages/SettingsPage.qml:5275, src/diag/SmokeTests.cpp:1355 | crates/page-settings/src/dev.rs:190 | partial (drawn, disabled) | none |
-| Per-app audio (application count) | qml/pages/SettingsPage.qml:5276, src/diag/SmokeTests.cpp:1367 | missing | missing | `microphones_and_applications_come_out_of_a_dump` (crates/page-settings/src/audio.rs:143) |
-| Instant replay (start, or save if running) | qml/pages/SettingsPage.qml:5277, src/diag/SmokeTests.cpp:1376 | missing | missing | `ring_sizes_and_names` (crates/unisic-record/src/replay.rs:284) |
-| Trim recording (ffmpeg cut of a test clip) | qml/pages/SettingsPage.qml:5278, src/diag/SmokeTests.cpp:1408 | missing | missing | `a_recording_is_probed_cut_cropped_and_joined` (crates/unisic-record/src/trim.rs:589, skips without ffmpeg) |
-| Trim cut (exact + lossless) | qml/pages/SettingsPage.qml:5279, src/diag/SmokeTests.cpp:1445 | missing | missing | `keyframes_are_relative_to_the_start_and_snap_backwards` (crates/unisic-record/src/trim.rs:511) |
-| Recording pause excise | qml/pages/SettingsPage.qml:5280, src/diag/SmokeTests.cpp:1527 | missing | missing | `pauses_are_cut_from_both_streams` (crates/unisic-record/src/ffmpeg.rs:355) |
-| Video quality scale (percent to CRF) | qml/pages/SettingsPage.qml:5281, src/diag/SmokeTests.cpp:1607 | missing | missing | `crf_scale_matches_the_original` (crates/unisic-record/src/ffmpeg.rs:350) |
-| Separate audio tracks | qml/pages/SettingsPage.qml:5282, src/diag/SmokeTests.cpp:1613 | missing | missing | `plans_the_tracks` (crates/unisic-record/src/audio.rs:288) |
-| Audio input devices | qml/pages/SettingsPage.qml:5283, src/diag/SmokeTests.cpp:1711 | missing | missing | `microphones_and_applications_come_out_of_a_dump` (crates/page-settings/src/audio.rs:143) |
-| Live audio capture | qml/pages/SettingsPage.qml:5284, src/diag/SmokeTests.cpp:1728 | missing | missing | manual: needs real audio |
-| Trim audio edit | qml/pages/SettingsPage.qml:5285, src/diag/SmokeTests.cpp:1830 | missing | missing | `audio_edits_map_only_kept_tracks` (crates/unisic-record/src/trim.rs:554) |
-| Cursor overlay (pointer, halo, click ripple) | qml/pages/SettingsPage.qml:5302, src/diag/SmokeTests.cpp:2992 | missing | missing | `halo_ripple_and_pointer_land_in_either_byte_order` (crates/unisic-record/src/overlay.rs:536) |
+| Per-app audio (application count) | qml/pages/SettingsPage.qml:5276, src/diag/SmokeTests.cpp:1367 | crates/page-settings/src/dev.rs:146 | partial (drawn, disabled) | `microphones_and_applications_come_out_of_a_dump` (crates/page-settings/src/audio.rs:143) |
+| Instant replay (start, or save if running) | qml/pages/SettingsPage.qml:5277, src/diag/SmokeTests.cpp:1376 | crates/page-settings/src/dev.rs:147 | partial (drawn, disabled) | `ring_sizes_and_names` (crates/unisic-record/src/replay.rs:284) |
+| Trim recording (ffmpeg cut of a test clip) | qml/pages/SettingsPage.qml:5278, src/diag/SmokeTests.cpp:1408 | crates/page-settings/src/dev.rs:148 | partial (drawn, disabled) | `a_recording_is_probed_cut_cropped_and_joined` (crates/unisic-record/src/trim.rs:589, skips without ffmpeg) |
+| Trim cut (exact + lossless) | qml/pages/SettingsPage.qml:5279, src/diag/SmokeTests.cpp:1445 | crates/page-settings/src/dev.rs:149 | partial (drawn, disabled) | `keyframes_are_relative_to_the_start_and_snap_backwards` (crates/unisic-record/src/trim.rs:511) |
+| Recording pause excise | qml/pages/SettingsPage.qml:5280, src/diag/SmokeTests.cpp:1527 | crates/page-settings/src/dev.rs:150 | partial (drawn, disabled) | `pauses_are_cut_from_both_streams` (crates/unisic-record/src/ffmpeg.rs:355) |
+| Video quality scale (percent to CRF) | qml/pages/SettingsPage.qml:5281, src/diag/SmokeTests.cpp:1607 | crates/page-settings/src/dev.rs:151 | partial (drawn, disabled) | `crf_scale_matches_the_original` (crates/unisic-record/src/ffmpeg.rs:350) |
+| Separate audio tracks | qml/pages/SettingsPage.qml:5282, src/diag/SmokeTests.cpp:1613 | crates/page-settings/src/dev.rs:152 | partial (drawn, disabled) | `plans_the_tracks` (crates/unisic-record/src/audio.rs:288) |
+| Audio input devices | qml/pages/SettingsPage.qml:5283, src/diag/SmokeTests.cpp:1711 | crates/page-settings/src/dev.rs:153 | partial (drawn, disabled) | `microphones_and_applications_come_out_of_a_dump` (crates/page-settings/src/audio.rs:143) |
+| Live audio capture | qml/pages/SettingsPage.qml:5284, src/diag/SmokeTests.cpp:1728 | crates/page-settings/src/dev.rs:154 | partial (drawn, disabled) | manual: needs real audio |
+| Trim audio edit | qml/pages/SettingsPage.qml:5285, src/diag/SmokeTests.cpp:1830 | crates/page-settings/src/dev.rs:155 | partial (drawn, disabled) | `audio_edits_map_only_kept_tracks` (crates/unisic-record/src/trim.rs:554) |
+| Cursor overlay (pointer, halo, click ripple) | qml/pages/SettingsPage.qml:5302, src/diag/SmokeTests.cpp:2992 | crates/page-settings/src/dev.rs:172 | partial (drawn, disabled) | `halo_ripple_and_pointer_land_in_either_byte_order` (crates/unisic-record/src/overlay.rs:536) |
 | Game picture (SteamGridDB) | qml/pages/SettingsPage.qml:5314, src/diag/SmokeTests.cpp:3237 | missing (no lookup yet, crates/page-record/src/game.rs:7) | missing | none |
 | Game picture (Wikipedia) | qml/pages/SettingsPage.qml:5315, src/diag/SmokeTests.cpp:3273 | missing (no lookup yet, crates/page-record/src/game.rs:7) | missing | none |
-| Record countdown (in the region frame) | qml/pages/SettingsPage.qml:5316, src/diag/SmokeTests.cpp:3142 | missing | missing | none |
-| Full-screen countdown | qml/pages/SettingsPage.qml:5317, src/diag/SmokeTests.cpp:3174 | missing | missing | none |
+| Record countdown (in the region frame) | qml/pages/SettingsPage.qml:5316, src/diag/SmokeTests.cpp:3142 | crates/page-settings/src/dev.rs:186 | partial (drawn, disabled) | none |
+| Full-screen countdown | qml/pages/SettingsPage.qml:5317, src/diag/SmokeTests.cpp:3174 | crates/page-settings/src/dev.rs:187 | partial (drawn, disabled) | none |
 
 ### Dev actions: notifications, preview and sounds
 
@@ -2805,10 +2805,10 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Open preview window | qml/pages/SettingsPage.qml:5216, src/diag/SmokeTests.cpp:5196 | crates/page-settings/src/dev.rs:133 | partial (drawn, disabled) | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:258) |
 | Pin preview from history | qml/pages/SettingsPage.qml:5217, src/diag/SmokeTests.cpp:5271 | crates/page-settings/src/dev.rs:134 | partial (drawn, disabled) | none |
 | Move preview to the next screen | qml/pages/SettingsPage.qml:5218, src/diag/SmokeTests.cpp:5312 | crates/page-settings/src/dev.rs:135 | partial (drawn, disabled) | none |
-| Capture sound | qml/pages/SettingsPage.qml:5236, src/diag/SmokeTests.cpp:3110 | crates/page-settings/src/dev.rs:151 | partial (drawn, disabled) | manual: needs real audio |
-| Recording sound | qml/pages/SettingsPage.qml:5237, src/diag/SmokeTests.cpp:3118 | crates/page-settings/src/dev.rs:152 | partial (drawn, disabled) | manual: needs real audio |
-| Record start sound | qml/pages/SettingsPage.qml:5238, src/diag/SmokeTests.cpp:3126 | crates/page-settings/src/dev.rs:153 | partial (drawn, disabled) | manual: needs real audio |
-| Trash sound | qml/pages/SettingsPage.qml:5239, src/diag/SmokeTests.cpp:3134 | crates/page-settings/src/dev.rs:154 | partial (drawn, disabled) | manual: needs real audio |
+| Capture sound | qml/pages/SettingsPage.qml:5236, src/diag/SmokeTests.cpp:3110 | crates/page-settings/src/dev.rs:106, crates/page-settings/src/dev.rs:217 | done | manual: needs real audio |
+| Recording sound | qml/pages/SettingsPage.qml:5237, src/diag/SmokeTests.cpp:3118 | crates/page-settings/src/dev.rs:107, crates/page-settings/src/dev.rs:217 | done | manual: needs real audio |
+| Record start sound | qml/pages/SettingsPage.qml:5238, src/diag/SmokeTests.cpp:3126 | crates/page-settings/src/dev.rs:108, crates/page-settings/src/dev.rs:217 | done | manual: needs real audio |
+| Trash sound | qml/pages/SettingsPage.qml:5239, src/diag/SmokeTests.cpp:3134 | crates/page-settings/src/dev.rs:109, crates/page-settings/src/dev.rs:217 | done | manual: needs real audio |
 
 ### Dev actions: editor and annotation
 
@@ -2835,24 +2835,24 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Print layout (page size, shrink to fit) | qml/pages/SettingsPage.qml:5255, src/diag/SmokeTests.cpp:1016 | crates/page-settings/src/dev.rs:170 | partial (drawn, disabled) | none |
 | Measure (ruler, formats) | qml/pages/SettingsPage.qml:5273, src/diag/SmokeTests.cpp:1329 | crates/page-settings/src/dev.rs:188 | partial (drawn, disabled) | `measures_are_listed_in_three_formats` (crates/unisic-annotate/src/lib.rs:1345) |
 | Still GIF (one-frame GIF89a) | qml/pages/SettingsPage.qml:5232, src/diag/SmokeTests.cpp:6019 | crates/page-settings/src/dev.rs:147 | partial (drawn, disabled) | `files_round_trip_by_extension_and_open_by_content` (crates/page-edit/src/editor/ops.rs:249) |
-| Shape edit (restyle, move, rotate, resize, crop, undo) | qml/pages/SettingsPage.qml:5287, src/diag/SmokeTests.cpp:2047 | missing | missing | `resizing_honours_shift_alt_and_ctrl` (crates/unisic-annotate/src/lib.rs:1233) |
-| Magnifier (2x loupe) | qml/pages/SettingsPage.qml:5288, src/diag/SmokeTests.cpp:2352 | missing | missing | `magnifier_drag_becomes_a_loupe_twice_its_source` (crates/unisic-annotate/src/lib.rs:1174) |
-| Spotlight | qml/pages/SettingsPage.qml:5289, src/diag/SmokeTests.cpp:2394 | missing | missing | `spotlights_share_one_dim` (crates/unisic-annotate/src/raster.rs:470) |
-| Rotate and resize | qml/pages/SettingsPage.qml:5290, src/diag/SmokeTests.cpp:2433 | missing | missing | `turns_move_the_pixels_and_burn_the_marks_in` (crates/page-edit/src/editor/ops.rs:211) |
-| Cut out a strip | qml/pages/SettingsPage.qml:5291, src/diag/SmokeTests.cpp:2479 | missing | missing | `cut_out_closes_the_gap_and_burns_the_marks_in` (crates/page-edit/src/editor/ops.rs:197) |
-| Stickers (pointer, emoji, picture file) | qml/pages/SettingsPage.qml:5292, src/diag/SmokeTests.cpp:2549 | missing | missing | `stickers_are_cropped_to_their_ink_and_kept` (crates/page-edit/src/editor/stickers.rs:552) |
-| Eyedropper | qml/pages/SettingsPage.qml:5293, src/diag/SmokeTests.cpp:2584 | missing | missing | `the_popups_eyedropper_takes_a_pixel_and_reopens_the_popup` (crates/unisic-tools/src/draw.rs:1679) |
-| Style presets (JSON survives storage) | qml/pages/SettingsPage.qml:5301, src/diag/SmokeTests.cpp:2999 | missing | missing | `a_preset_has_the_sixteen_keys_and_round_trips_as_json` (crates/unisic-tools/src/presets.rs:189) |
+| Shape edit (restyle, move, rotate, resize, crop, undo) | qml/pages/SettingsPage.qml:5287, src/diag/SmokeTests.cpp:2047 | crates/page-settings/src/dev.rs:157 | partial (drawn, disabled) | `resizing_honours_shift_alt_and_ctrl` (crates/unisic-annotate/src/lib.rs:1233) |
+| Magnifier (2x loupe) | qml/pages/SettingsPage.qml:5288, src/diag/SmokeTests.cpp:2352 | crates/page-settings/src/dev.rs:158 | partial (drawn, disabled) | `magnifier_drag_becomes_a_loupe_twice_its_source` (crates/unisic-annotate/src/lib.rs:1174) |
+| Spotlight | qml/pages/SettingsPage.qml:5289, src/diag/SmokeTests.cpp:2394 | crates/page-settings/src/dev.rs:159 | partial (drawn, disabled) | `spotlights_share_one_dim` (crates/unisic-annotate/src/raster.rs:470) |
+| Rotate and resize | qml/pages/SettingsPage.qml:5290, src/diag/SmokeTests.cpp:2433 | crates/page-settings/src/dev.rs:160 | partial (drawn, disabled) | `turns_move_the_pixels_and_burn_the_marks_in` (crates/page-edit/src/editor/ops.rs:211) |
+| Cut out a strip | qml/pages/SettingsPage.qml:5291, src/diag/SmokeTests.cpp:2479 | crates/page-settings/src/dev.rs:161 | partial (drawn, disabled) | `cut_out_closes_the_gap_and_burns_the_marks_in` (crates/page-edit/src/editor/ops.rs:197) |
+| Stickers (pointer, emoji, picture file) | qml/pages/SettingsPage.qml:5292, src/diag/SmokeTests.cpp:2549 | crates/page-settings/src/dev.rs:162 | partial (drawn, disabled) | `stickers_are_cropped_to_their_ink_and_kept` (crates/page-edit/src/editor/stickers.rs:552) |
+| Eyedropper | qml/pages/SettingsPage.qml:5293, src/diag/SmokeTests.cpp:2584 | crates/page-settings/src/dev.rs:163 | partial (drawn, disabled) | `the_popups_eyedropper_takes_a_pixel_and_reopens_the_popup` (crates/unisic-tools/src/draw.rs:1679) |
+| Style presets (JSON survives storage) | qml/pages/SettingsPage.qml:5301, src/diag/SmokeTests.cpp:2999 | crates/page-settings/src/dev.rs:171 | partial (drawn, disabled) | `a_preset_has_the_sixteen_keys_and_round_trips_as_json` (crates/unisic-tools/src/presets.rs:189) |
 
 ### Dev actions: OCR
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| OCR boxes (glyph geometry) | qml/pages/SettingsPage.qml:5298, src/diag/SmokeTests.cpp:2967 | missing | missing | `glyph_boxes` (crates/unisic-ocr/src/paddle.rs:696) |
-| OCR highlight + redact | qml/pages/SettingsPage.qml:5299, src/diag/SmokeTests.cpp:2981 | missing | missing | `a_selection_becomes_bands_or_grown_black_bars` (crates/unisic-annotate/src/ocr.rs:464) |
-| Auto-redact (IP and e-mail found and covered) | qml/pages/SettingsPage.qml:5300, src/diag/SmokeTests.cpp:3006 | missing | missing | `auto_redact_covers_an_address_end_to_end` (crates/page-edit/src/editor/session.rs:705, skips without the runtime) |
-| OCR auto language (osd per script) | qml/pages/SettingsPage.qml:5303, src/diag/SmokeTests.cpp:3017 | missing | missing | none |
-| OCR engine (engines listed, the one in use) | qml/pages/SettingsPage.qml:5304, src/diag/SmokeTests.cpp:3074 | missing | missing | `missing_runtime_is_an_error` (crates/unisic-ocr/tests/e2e.rs:129) |
+| OCR boxes (glyph geometry) | qml/pages/SettingsPage.qml:5298, src/diag/SmokeTests.cpp:2967 | crates/page-settings/src/dev.rs:168 | partial (drawn, disabled) | `glyph_boxes` (crates/unisic-ocr/src/paddle.rs:696) |
+| OCR highlight + redact | qml/pages/SettingsPage.qml:5299, src/diag/SmokeTests.cpp:2981 | crates/page-settings/src/dev.rs:169 | partial (drawn, disabled) | `a_selection_becomes_bands_or_grown_black_bars` (crates/unisic-annotate/src/ocr.rs:464) |
+| Auto-redact (IP and e-mail found and covered) | qml/pages/SettingsPage.qml:5300, src/diag/SmokeTests.cpp:3006 | crates/page-settings/src/dev.rs:170 | partial (drawn, disabled) | `auto_redact_covers_an_address_end_to_end` (crates/page-edit/src/editor/session.rs:705, skips without the runtime) |
+| OCR auto language (osd per script) | qml/pages/SettingsPage.qml:5303, src/diag/SmokeTests.cpp:3017 | crates/page-settings/src/dev.rs:173 | partial (drawn, disabled) | none |
+| OCR engine (engines listed, the one in use) | qml/pages/SettingsPage.qml:5304, src/diag/SmokeTests.cpp:3074 | crates/page-settings/src/dev.rs:174 | partial (drawn, disabled) | `missing_runtime_is_an_error` (crates/unisic-ocr/tests/e2e.rs:129) |
 
 ### Dev actions: history and clipboard
 
@@ -2880,7 +2880,7 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Imgur Client-ID guard | qml/pages/SettingsPage.qml:5225, src/diag/SmokeTests.cpp:6123 | crates/page-settings/src/dev.rs:142 | partial (drawn, disabled) | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236), `old_config_is_cleaned` (crates/unisic-upload/src/tests.rs:207) |
 | vgy.me support | qml/pages/SettingsPage.qml:5226, src/diag/SmokeTests.cpp:6130 | crates/page-settings/src/dev.rs:143 | partial (drawn, disabled) | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
 | GitHub Pages support | qml/pages/SettingsPage.qml:5227-5228 (commented out), src/diag/SmokeTests.cpp:6138 | none | not applicable (parked in the original) | none |
-| Failure Chain (order, off, fall-through) | qml/pages/SettingsPage.qml:5229, src/diag/SmokeTests.cpp:6146 | crates/page-settings/src/dev.rs:144 | partial (drawn, disabled) | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461) |
+| Failure Chain (order, off, fall-through) | qml/pages/SettingsPage.qml:5229, src/diag/SmokeTests.cpp:6146 | crates/page-settings/src/dev.rs:99, crates/page-settings/src/dev.rs:382 | partial (order, fall-through, off and empty, as the original; not its live chain over two scratch servers, which would add them to the user's list) | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | curl destination | qml/pages/SettingsPage.qml:5230, src/diag/SmokeTests.cpp:5853 | crates/page-settings/src/dev.rs:145 | partial (drawn, disabled) | `curl_destinations` (crates/unisic-upload/src/tests.rs:355) |
 | Template variables | qml/pages/SettingsPage.qml:5231, src/diag/SmokeTests.cpp:5968 | crates/page-settings/src/dev.rs:146, crates/page-settings/src/dev.rs:263 | partial (the port expands one filename template; the original checks every offered upload variable resolves) | `offered_tokens_expand` (crates/unisic-after/src/template.rs:199) |
 | QR preview (of a link) | qml/pages/SettingsPage.qml:5251, src/diag/SmokeTests.cpp:865 | crates/page-settings/src/dev.rs:166 | partial (drawn, disabled) | `qr_code_or_the_reason` (crates/page-servers/src/sources.rs:337) |
@@ -2902,34 +2902,34 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Welcome screen | qml/pages/SettingsPage.qml:5165, src/diag/SmokeTests.cpp:1252 | crates/page-settings/src/dev.rs:82, crates/page-settings/src/dev.rs:204 | done | none |
-| Native hotkeys probe (XGrabKey scratch combo) | qml/pages/SettingsPage.qml:5181, src/diag/SmokeTests.cpp:6793 | crates/page-settings/src/dev.rs:98 | partial (drawn, disabled; no XGrabKey backend, crates/unisic-shell/src/hotkeys.rs:9) | none |
-| Verify hotkey binds (status and conflicts) | qml/pages/SettingsPage.qml:5202, src/diag/SmokeTests.cpp:6652 | crates/page-settings/src/dev.rs:119 | partial (drawn, disabled) | `the_desktops_answer_replaces_the_binding_and_the_conflict` (crates/unisic-shell/src/hotkeys.rs:541) |
+| Native hotkeys probe (XGrabKey scratch combo) | qml/pages/SettingsPage.qml:5181, src/diag/SmokeTests.cpp:6793 | crates/page-settings/src/dev.rs:53, crates/page-settings/src/dev.rs:370 | partial (SKIP off X11 as the original; on X11 it says FAIL, the port has no XGrabKey backend, crates/unisic-shell/src/hotkeys.rs:9) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Verify hotkey binds (status and conflicts) | qml/pages/SettingsPage.qml:5202, src/diag/SmokeTests.cpp:6652 | crates/page-settings/src/dev.rs:74, crates/page-settings/src/dev.rs:351 | partial (counts the conflicts the backend reported; does not query the desktop again per action, list each binding or heal one) | `the_desktops_answer_replaces_the_binding_and_the_conflict` (crates/unisic-shell/src/hotkeys.rs:541) |
 | Alternate hotkeys (both alternates live) | qml/pages/SettingsPage.qml:5203, src/diag/SmokeTests.cpp:6645 | crates/page-settings/src/dev.rs:120 | partial (drawn, disabled) | `chord_lists_edit` (crates/unisic-shell/src/hotkeys.rs:531) |
-| Desktop shortcuts (install and remove round-trip) | qml/pages/SettingsPage.qml:5204, src/diag/SmokeTests.cpp:8119 | crates/page-settings/src/dev.rs:121 | partial (drawn, disabled) | `desktops_are_detected_and_manual_text_lists_every_command` (crates/unisic-shell/src/binder.rs:1283), `labwc_remove_clears_ours_and_keeps_the_rest` (crates/unisic-shell/src/binder.rs:1118) |
-| Tray menu entries (glyphs, hide list, locked rows) | qml/pages/SettingsPage.qml:5211, src/diag/SmokeTests.cpp:6597 | crates/page-settings/src/dev.rs:128 | partial (drawn, disabled) | `menu_layout_hides_disables_and_separates` (crates/unisic-shell/src/tray.rs:520) |
+| Desktop shortcuts (install and remove round-trip) | qml/pages/SettingsPage.qml:5204, src/diag/SmokeTests.cpp:8119 | crates/page-settings/src/dev.rs:76, crates/unisic-shell/src/binder.rs:775 | done (the same round trip; ours are put back when the user had added them) | `desktops_are_detected_and_manual_text_lists_every_command` (crates/unisic-shell/src/binder.rs:1283), `labwc_remove_clears_ours_and_keeps_the_rest` (crates/unisic-shell/src/binder.rs:1118) |
+| Tray menu entries (glyphs, hide list, locked rows) | qml/pages/SettingsPage.qml:5211, src/diag/SmokeTests.cpp:6597 | crates/page-settings/src/dev.rs:83, crates/unisic-shell/src/tray.rs:110 | done | `the_menu_check_passes_for_one_screen_and_for_three` (crates/unisic-shell/src/tray.rs:727) |
 | Header search (Ctrl+K: action, category, Settings routes) | qml/pages/SettingsPage.qml:5195, src/diag/SmokeTests.cpp:4997 | crates/page-settings/src/dev.rs:112 (Ctrl+K itself: src/main.rs:684) | partial (drawn, disabled) | `search_lists_rows_and_a_result_opens_its_pane` (crates/page-settings/src/lib.rs:3895), the Settings route only |
 | Leave filename field (Escape, Enter, click beside) | qml/pages/SettingsPage.qml:5193, src/diag/SmokeTests.cpp:4776 | crates/page-settings/src/dev.rs:110 | partial (drawn, disabled) | none |
-| Settings round-trip | qml/pages/SettingsPage.qml:5208, src/diag/SmokeTests.cpp:6153 | crates/page-settings/src/dev.rs:125, crates/page-settings/src/dev.rs:241 | partial (settings only; the original also round-trips the destinations) | `export_carries_defaults_and_import_takes_them_back` (crates/unisic-settings/src/tests.rs:151), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:326) |
+| Settings round-trip | qml/pages/SettingsPage.qml:5208, src/diag/SmokeTests.cpp:6153 | crates/page-settings/src/dev.rs:80, crates/page-settings/src/dev.rs:439 | done (settings and the upload servers, through a scratch file and a scratch settings store; a test run leaves the servers out) | `export_carries_defaults_and_import_takes_them_back` (crates/unisic-settings/src/tests.rs:168), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571), manual: a scratch run said "186 settings + 7 destinations" |
 | Custom theme | qml/pages/SettingsPage.qml:5242, src/diag/SmokeTests.cpp:746 | crates/page-settings/src/dev.rs:157, crates/page-settings/src/dev.rs:272 | partial (rejects an empty theme and counts 9 or more; the original also writes, watches and deletes a theme file in the live folder) | `theme_files_are_validated` (crates/unisic-settings/src/themes.rs:395), `nine_themes_and_each_expands` (crates/unisic-settings/src/themes.rs:367) |
 | Install channel | qml/pages/SettingsPage.qml:5209, src/diag/SmokeTests.cpp:6187 | crates/page-settings/src/dev.rs:126 | partial (drawn, disabled) | none |
 | Copy diagnostics | qml/pages/SettingsPage.qml:5259, src/diag/SmokeTests.cpp:1229 | crates/page-settings/src/dev.rs:174, crates/page-settings/src/dev.rs:207-210 | done | none |
 | Diagnostic log (a secret is redacted) | qml/pages/SettingsPage.qml:5260, src/diag/SmokeTests.cpp:5147 | crates/page-settings/src/dev.rs:175, crates/page-settings/src/dev.rs:283 | done | `secrets_and_the_home_folder_are_taken_out` (crates/unisic-log/src/lib.rs:271), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:326) |
 | Log viewer | qml/pages/SettingsPage.qml:5261, qml/pages/SettingsPage.qml:99 | crates/page-settings/src/dev.rs:176, crates/page-settings/src/dev.rs:205 | done | `the_filter_keeps_matching_lines_and_problems` (crates/unisic-shell/src/logview.rs:247) |
-| Crash report (synthetic report via the real writer) | qml/pages/SettingsPage.qml:5262, src/diag/SmokeTests.cpp:5169 | crates/page-settings/src/dev.rs:177 | partial (drawn, disabled) | none |
-| Dependency report (checks and missing count) | qml/pages/SettingsPage.qml:5263, src/diag/SmokeTests.cpp:1238 | crates/page-settings/src/dev.rs:178, crates/page-settings/src/dev.rs:293 | partial (checks the diagnostics text has [Desktop]; does not count what the report says is missing) | `report_names_what_is_missing` (crates/unisic-shell/src/dialogs.rs:350) |
+| Crash report (synthetic report via the real writer) | qml/pages/SettingsPage.qml:5262, src/diag/SmokeTests.cpp:5169 | crates/page-settings/src/dev.rs:132, crates/page-settings/src/dev.rs:196, crates/unisic-log/src/lib.rs:282 | done (Linux; disabled where there is no signal handler) | `the_previous_run_is_told_by_its_crash_report_or_its_last_line` (crates/unisic-log/src/lib.rs:470), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Dependency report (checks and missing count) | qml/pages/SettingsPage.qml:5263, src/diag/SmokeTests.cpp:1238 | crates/page-settings/src/dev.rs:133, crates/page-settings/src/dev.rs:406 | done | `report_names_what_is_missing` (crates/unisic-shell/src/dialogs.rs:644), `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | System check dialog | qml/pages/SettingsPage.qml:5264, qml/pages/SettingsPage.qml:94 | crates/page-settings/src/dev.rs:179, crates/page-settings/src/dev.rs:206 | done | none |
-| Language (every bundled .qm translates "Quit") | qml/pages/SettingsPage.qml:5305, src/diag/SmokeTests.cpp:2893 | missing | missing | none |
-| Toggle autostart | qml/pages/SettingsPage.qml:5318, src/platform/DesktopShell.cpp:321 | missing | missing | `set_writes_and_removes_the_file` (crates/unisic-shell/src/autostart.rs:98) |
+| Language (every bundled .qm translates "Quit") | qml/pages/SettingsPage.qml:5305, src/diag/SmokeTests.cpp:2893 | crates/page-settings/src/dev.rs:175 | partial (drawn, disabled) | none |
+| Toggle autostart | qml/pages/SettingsPage.qml:5318, src/platform/DesktopShell.cpp:321 | crates/page-settings/src/dev.rs:188, crates/page-settings/src/dev.rs:197 | done | `set_writes_and_removes_the_file` (crates/unisic-shell/src/autostart.rs:98) |
 
 ### Dev actions: updates
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Update check (network, latest version) | qml/pages/SettingsPage.qml:5306, src/diag/SmokeTests.cpp:2900 | missing | missing | none |
-| Simulate update (99.0 available) | qml/pages/SettingsPage.qml:5307, src/diag/SmokeTests.cpp:2917 | missing | missing | none |
-| Auto-restart gate | qml/pages/SettingsPage.qml:5308, src/diag/SmokeTests.cpp:2928 | missing | missing | none |
-| Installer update (dry-run) | qml/pages/SettingsPage.qml:5309, src/diag/SmokeTests.cpp:2937 | missing | missing | none |
-| Staged update (dry-run) | qml/pages/SettingsPage.qml:5310, src/diag/SmokeTests.cpp:2953 | missing | missing | none |
+| Update check (network, latest version) | qml/pages/SettingsPage.qml:5306, src/diag/SmokeTests.cpp:2900 | crates/page-settings/src/dev.rs:176 | partial (drawn, disabled) | none |
+| Simulate update (99.0 available) | qml/pages/SettingsPage.qml:5307, src/diag/SmokeTests.cpp:2917 | crates/page-settings/src/dev.rs:177 | partial (drawn, disabled) | none |
+| Auto-restart gate | qml/pages/SettingsPage.qml:5308, src/diag/SmokeTests.cpp:2928 | crates/page-settings/src/dev.rs:178 | partial (drawn, disabled) | none |
+| Installer update (dry-run) | qml/pages/SettingsPage.qml:5309, src/diag/SmokeTests.cpp:2937 | crates/page-settings/src/dev.rs:179 | partial (drawn, disabled) | none |
+| Staged update (dry-run) | qml/pages/SettingsPage.qml:5310, src/diag/SmokeTests.cpp:2953 | crates/page-settings/src/dev.rs:180 | partial (drawn, disabled) | none |
 
 ### Smoke test steps with no button of their own
 
@@ -2937,31 +2937,35 @@ Steps that share a check function with a button (for example "callout", "waterma
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Build and identity lines (dev/release, app, desktop, hotkeys, config) | src/diag/SmokeTests.cpp:6828-6829 | missing | missing | none |
+| Build and identity lines (dev/release, app, desktop, hotkeys, config) | src/diag/SmokeTests.cpp:6828-6829 | crates/page-settings/src/dev.rs:320 | done (build is always "dev": the pane exists in dev builds only) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | Capture backend present | src/diag/SmokeTests.cpp:6834 | missing | missing | none |
-| Recording available (portal or direct grab) | src/diag/SmokeTests.cpp:6838 | missing | missing | none |
+| Recording available (portal or direct grab) | src/diag/SmokeTests.cpp:6838 | crates/page-settings/src/dev.rs:325 | done (the port has no direct grab, so only the portal can pass) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | Window record source | src/diag/SmokeTests.cpp:6844 | missing | missing | none |
 | Open own file | src/diag/SmokeTests.cpp:6884 | missing | missing | none |
-| Tray available | src/diag/SmokeTests.cpp:6896 | missing | missing | none |
-| Hotkey backend, binds and conflict marks | src/diag/SmokeTests.cpp:6897, src/diag/SmokeTests.cpp:6906, src/diag/SmokeTests.cpp:6933 | missing | missing | `the_desktops_answer_replaces_the_binding_and_the_conflict` (crates/unisic-shell/src/hotkeys.rs:541) |
-| OCR language data | src/diag/SmokeTests.cpp:6949 | missing | missing | none |
+| Tray available | src/diag/SmokeTests.cpp:6896 | crates/page-settings/src/dev.rs:339 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Hotkey backend, binds and conflict marks | src/diag/SmokeTests.cpp:6897, src/diag/SmokeTests.cpp:6906, src/diag/SmokeTests.cpp:6933 | crates/page-settings/src/dev.rs:344, crates/page-settings/src/dev.rs:351 | partial (backend and conflict count; no per-action "bind" lines and no separate check of the row marks, which in the port are the same map) | `the_desktops_answer_replaces_the_binding_and_the_conflict` (crates/unisic-shell/src/hotkeys.rs:541) |
+| OCR language data | src/diag/SmokeTests.cpp:6949 | crates/page-settings/src/dev.rs:375 | done (reads the tessdata folders, not the engine) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | Tool letter shortcuts | src/diag/SmokeTests.cpp:6953, src/diag/SmokeTests.cpp:5362 | missing | missing | `shortcuts_are_unique_letters` (crates/unisic-tools/src/tools.rs:325) |
-| Log viewer feed | src/diag/SmokeTests.cpp:7019 | missing | missing | `the_ring_keeps_the_newest_lines_and_counts_repeats` (crates/unisic-log/src/lib.rs:289) |
-| Log file | src/diag/SmokeTests.cpp:7039 | missing | missing | `the_file_takes_earlier_lines_rotates_and_stays_under_its_cap` (crates/unisic-log/src/lib.rs:312) |
-| Welcome screen step | src/diag/SmokeTests.cpp:7072 | missing | missing | none |
+| Log viewer feed | src/diag/SmokeTests.cpp:7019 | crates/page-settings/src/dev.rs:502 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Log file | src/diag/SmokeTests.cpp:7039 | crates/page-settings/src/dev.rs:416 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Welcome screen step | src/diag/SmokeTests.cpp:7072 | crates/page-settings/src/dev.rs:526 | done (round-trips the latch through a scratch settings file, so the user's value is never touched) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 | Live captures: fullscreen, save + history, screen under cursor, re-capture | src/diag/SmokeTests.cpp:7229, src/diag/SmokeTests.cpp:7240, src/diag/SmokeTests.cpp:7249, src/diag/SmokeTests.cpp:7282 | missing | missing | manual: needs the compositor |
 | Input access fix hint | src/diag/SmokeTests.cpp:7327 | missing | missing | none |
 | Editor opens a window | src/diag/SmokeTests.cpp:7369 | missing | missing | none |
 | Version compare | src/diag/SmokeTests.cpp:7986 | missing | missing | none |
+| Notifications and KWin native record lines | src/diag/SmokeTests.cpp:6846-6855 | crates/page-settings/src/dev.rs:333, crates/page-settings/src/dev.rs:329 | done | manual: a scratch run in a virtual KWin said "native=n custom=y -> PASS" |
+| Show in folder line | src/diag/SmokeTests.cpp:6895, src/platform/DesktopShell.cpp:56-66 | crates/page-settings/src/dev.rs:362 | done (asks for the OpenURI portal gpui's reveal uses, where the original asks for FileManager1) | manual: a scratch run said SKIP without a portal |
+| Sound lines (capture, recording, trash) | src/diag/SmokeTests.cpp:7678-7716 | crates/unisic-shell/src/sound.rs:75 | done | manual: a scratch run with no audio server said PASS for all three, as the original would |
+| Filename, record countdown and update channel lines | src/diag/SmokeTests.cpp:8057-8073 | crates/page-settings/src/dev.rs:313, crates/page-settings/src/dev.rs:294, crates/page-settings/src/dev.rs:298 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
+| Tally line ("=== smoke test done: N PASS, N FAIL, N SKIP ===") and `[smoke]` lines in the log | src/AppContext.cpp:3419-3429, src/diag/SmokeTests.cpp:242-247 | crates/page-settings/src/dev.rs:560 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
 
 ### Notes
 
-- Disabled buttons (82 `Run::Off` rows, crates/page-settings/src/dev.rs:95-190): each needs a `Run::Check` function in `CHECKS` (crates/page-settings/src/dev.rs:225) that calls the port code the matching unit test already exercises. Most are S each (a wrapper over an existing function plus a toast); the window-driving ones (editor zoom, layouts, chrome, shape menu, sticker library, leave field, capture page, header search) need a way to drive a live window from the app, M in total. `crates/page-edit/src/editor/dev.rs` already scripts the editor from the environment and could back them.
-- Recording, OCR region and Open a file buttons (crates/page-settings/src/dev.rs:89-94, :116, :150): disabled only because `unisic_shell::run` gets `page_capture::ACTIONS` as its supported list (src/main.rs:727). Opening EditImage is S (add it to the list, src/main.rs:583 handles it); recording and OCR region need their handlers in `run_action` first, M.
-- The 43 missing buttons (qml/pages/SettingsPage.qml:5276-5318): adding the rows is S; their checks are S each where a port test already covers the logic (audio, trim, encoder, annotations, OCR boxes), and need the feature first where the port lacks it.
-- Features the port lacks behind a dev action: pixel loupe, capture on release, overlay mode badge, screenshot cursor, countdowns, game art lookups, trash after upload, background removal, crash report, translations, updater (check, staged, installer, auto-restart), install channel, stop watchdog, direct X11/DXGI grabber, XGrabKey hotkeys. Each is its own part of the audit; the updater and the X11 paths are L, translations L and needs a decision on a translation system.
-- Smoke test breadth (crates/page-settings/src/dev.rs:309): the original runs about 140 steps including live captures and network; the port runs 5. Growing it means adding async steps (capture, portal, update check), M to L; the original also saves and restores the clipboard around the run, which the port will need once a step copies.
+- Disabled buttons (116 `Run::Off` rows, crates/page-settings/src/dev.rs:36-189): each needs a `Run::Check` function in `CHECKS` (crates/page-settings/src/dev.rs:265) that calls the port code the matching unit test already exercises. Most are S each (a wrapper over an existing function plus a toast); the window-driving ones (editor zoom, layouts, chrome, shape menu, sticker library, leave field, capture page, header search) need a way to drive a live window from the app, M in total. `crates/page-edit/src/editor/dev.rs` already scripts the editor from the environment and could back them. Most belong to the capture, recording, overlay and editor parts and are left to them.
+- Recording, OCR region and Open a file buttons: disabled only because `unisic_shell::run` gets `page_capture::ACTIONS` as its supported list (src/main.rs). Opening EditImage is S (add it to the list, `run_action` handles it); recording and OCR region need their handlers in `run_action` first, M.
+- Features the port lacks behind a dev action: pixel loupe, capture on release, overlay mode badge, screenshot cursor, countdowns, game art lookups, trash after upload, background removal, translations, updater (check, staged, installer, auto-restart), install channel, stop watchdog, direct X11/DXGI grabber, XGrabKey hotkeys, alternate hotkeys through the daemon. Each is its own part of the audit; the updater and the X11 paths are L, translations L and needs a decision on a translation system.
+- Smoke test breadth: the port runs 30 steps, the original's offline and desktop-reading ones. The rest (live captures, recordings, editor windows, uploads, portal and update checks) are asynchronous steps that need those parts' seams, M to L; the original also saves and restores the clipboard around the run, which the port will need once a step copies.
 - Capability rows: "Video preview" is stale (S: report true where ffmpeg is found, the trim window has a preview); "Direct screen capture" waits on an X11 grabber; "Custom card" should also count the notification helper if the port gets one.
-- Diagnostics and backend label: add [Capabilities] and [Log] to `diagnostics()` (S), show the real backend from the capture chain on the Capture page instead of the fixed string (S), and give Windows its own tool list (S).
+- Backend label: show the real backend from the capture chain on the Capture page instead of the fixed string (S), and give Windows its own tool list (S).
 - F8 is a key on the main window, not a global shortcut as in the original (S to M, through the hotkey backend).
 - Undetermined: whether "manual" capture rows count as tested (no port test drives a real compositor); whether the port's ffmpeg preview should make "Video preview" read true (the original checks QtMultimedia); I did not run any test, so tests that skip without ffmpeg or ONNX Runtime may never run in CI; tests named here were opened and read, but whether each covers every branch the original check covers was judged from their first lines.

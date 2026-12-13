@@ -71,6 +71,16 @@ fn player() -> Option<&'static Path> {
         .as_deref()
 }
 
+/// The smoke test's line for a cue: plays it and says whether it is bundled or the user's.
+pub fn check(id: &str, cx: &App) -> String {
+    if player().is_none() {
+        return "SKIP (no pw-play/paplay/aplay)".into();
+    }
+    play(id, cx);
+    let source = if id == "off" || BUNDLED.iter().any(|b| b.0 == id) { "bundled" } else { "custom" };
+    format!("PASS (played '{id}', {source})")
+}
+
 /// soundPlayerTakesOgg: aplay decodes WAV only.
 pub fn takes_ogg() -> bool {
     player().is_none_or(|p| p.file_name().is_some_and(|n| n != "aplay"))

@@ -85,6 +85,14 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
         let at = find(tool, path).map_or("MISSING".into(), |p| p.display().to_string());
         out += &format!("{tool}: {at}\n");
     }
+    let file = unisic_log::file_path().map_or("(memory only)".into(), |p| p.display().to_string());
+    let previous = match unisic_log::previous_run() {
+        unisic_log::PreviousRun::Crashed { signal, .. } => &format!("crashed ({signal})"),
+        unisic_log::PreviousRun::Clean => "clean exit",
+        unisic_log::PreviousRun::Killed => "ended without a clean exit (kill/OOM/power)",
+        unisic_log::PreviousRun::Unknown => "unknown (no earlier log)",
+    };
+    out += &format!("\n[Log]\nFile: {file}\nBuffered lines: {}\nPrevious run: {previous}\n", unisic_log::buffered());
     out
 }
 
@@ -109,8 +117,9 @@ fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
 }
 
 /// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
-/// check once if something is missing. Not on a start hidden in the tray, and not on
-/// a dev run (UNISIC_GPUI_DIALOG=first-run asks for it there).
+/// check once if something is missing, else the crash notice once per crash. Not on a
+/// start hidden in the tray, and not on a dev run (UNISIC_GPUI_DIALOG=first-run asks
+/// for it there).
 pub(crate) fn first_run(cx: &mut App) {
     let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
     if !asked && !crate::desktop_enabled("first-run") {
@@ -125,6 +134,14 @@ pub(crate) fn first_run(cx: &mut App) {
                 open(Dialog::Welcome, true, cx);
             } else if !shell.system_check_seen && has_warnings() {
                 open(Dialog::SystemCheck, true, cx);
+            } else {
+                let key = unisic_log::previous_run_key();
+                // A toast, not a dialog: the run is over and there is nothing to decide.
+                if !key.is_empty() && unisic_kit::settings::get(cx).crash_notice_seen() != key {
+                    let text = "Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.";
+                    unisic_kit::feedback::show_toast(cx, text, true);
+                    unisic_kit::settings::update(cx, |s| s.set_crash_notice_seen(&key));
+                }
             }
         });
     })
@@ -358,6 +375,7 @@ mod tests {
         assert_eq!(rows[2], ("curl", true, "Found.".into()));
         let text = diagnostics(dir.as_os_str());
         assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
+        assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

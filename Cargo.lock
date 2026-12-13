@@ -6013,6 +6013,7 @@ dependencies = [
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-log",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",

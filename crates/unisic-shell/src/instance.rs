@@ -205,6 +205,12 @@ pub fn quit_on_signals() {
             let mut signal = 0;
             loop {
                 if libc::sigwait(&set, &mut signal) == 0 {
+                    let name = match signal {
+                        libc::SIGTERM => "SIGTERM",
+                        libc::SIGINT => "SIGINT",
+                        _ => "SIGHUP",
+                    };
+                    unisic_log::set_quit_reason(&format!("signal {signal} ({name})"));
                     crate::send(Event::Action(Action::Quit));
                 }
             }

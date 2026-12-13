@@ -259,7 +259,11 @@ mod linux {
                     send(Event::Monitor(name));
                 }
             } else {
-                send(Event::Action(MENU[item.id as usize - 1].1));
+                let action = MENU[item.id as usize - 1].1;
+                if action == Action::Quit {
+                    unisic_log::set_quit_reason("tray menu Quit");
+                }
+                send(Event::Action(action));
             }
         }
     }

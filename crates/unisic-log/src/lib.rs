@@ -7,10 +7,11 @@
 //!   knowing about this crate. Such lines are level W.
 //! - `info`, `warn`, `record` for a line of a chosen level.
 //! - `recent`, `revision`, `buffered`, `file_path`, `dir` for the log viewer and diagnostics.
-//! - `mark_clean_exit` on quit.
+//! - `set_quit_reason` before a quit, `mark_clean_exit` on quit.
+//! - `previous_run` for how the run before ended: a crash report (a fatal signal, or a
+//!   panic that unwound out of `PanicGuard`), a clean exit, or neither.
 //!
 //! A line is "HH:MM:SS.mmm L text": the level is the char at index 13.
-//! Not ported: the crash handler and the report of how the previous run ended.
 
 use regex::Regex;
 use std::{
@@ -24,6 +25,10 @@ const RING_LINES: usize = 500;
 const MAX_LINE_CHARS: usize = 1000;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MARKER: &str = "<redacted>";
+const CRASH_FILE: &str = "last-crash.log";
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod crash;
 
 #[derive(Default)]
 struct Log {
@@ -35,6 +40,7 @@ struct Log {
     repeat: usize,
     file: Option<(File, PathBuf)>,
     written: u64,
+    quit_reason: String,
 }
 
 static LOG: LazyLock<Mutex<Log>> = LazyLock::new(Mutex::default);
@@ -106,13 +112,24 @@ impl Log {
         let _ = std::fs::remove_file(&prev2);
         let _ = std::fs::rename(&prev, &prev2);
         let _ = std::fs::rename(&path, &prev);
-        self.file = Some((File::create(&path)?, path.clone()));
+        let file = owner_only(&path)?;
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        crash::LOG_FD.store(std::os::fd::AsRawFd::as_raw_fd(&file), std::sync::atomic::Ordering::Relaxed);
+        self.file = Some((file, path.clone()));
         self.written = 0;
         // What was logged before the file existed goes in first.
         let early: String = self.ring.iter().map(|l| format!("{l}\n")).collect();
         self.write(format!("{header}\n{early}").as_bytes());
         Ok(path)
     }
+}
+
+fn owner_only(path: &Path) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
 /// DiagRedact::redact: what must not reach a bug report is replaced, the field's name
@@ -145,13 +162,17 @@ pub fn redact(line: &str, home: &str, user: &str) -> String {
 
 /// One line of the given level: D, I, W, C or F as Qt's, H for a child's output.
 pub fn record(level: char, tag: &str, text: &str) {
+    let text = redacted(text);
+    let stamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
+    log().record(&stamp, level, tag, &text);
+}
+
+fn redacted(text: &str) -> String {
     static HOME: LazyLock<(String, String)> = LazyLock::new(|| {
         let home = dirs::home_dir().map(|h| h.display().to_string()).unwrap_or_default();
         (home, std::env::var("USER").unwrap_or_default())
     });
-    let text = redact(text, &HOME.0, &HOME.1);
-    let stamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
-    log().record(&stamp, level, tag, &text);
+    redact(text, &HOME.0, &HOME.1)
 }
 
 pub fn info(text: &str) {
@@ -204,13 +225,103 @@ pub fn install() {
     }
     #[cfg(unix)]
     capture_stderr();
+    let header = format!("unisic-gpui {} pid={}", env!("CARGO_PKG_VERSION"), std::process::id());
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    crash::install(&dir().join(CRASH_FILE), header.clone());
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        // gpui runs the whole app on the main thread: a panic there ends it, unless caught.
+        if std::thread::current().name() == Some("main") {
+            let message = info.payload_as_str().unwrap_or("non-text payload").lines().next().unwrap_or_default();
+            let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+            let unix = jiff::Timestamp::now().as_second();
+            let frames = std::backtrace::Backtrace::force_capture();
+            *PANIC.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!(
+                "\n=== unisic crash report ===\n{header}\nwhen: unix {unix}\nsignal: panic ({message}{at})\nthread: main\nbacktrace:\n{frames}\n=== end crash report ===\n"
+            ));
+        }
+    }));
     info(&format!("unisic-gpui {} started", env!("CARGO_PKG_VERSION")));
 }
 
-/// The last line of a run that ended on its own: a log without it ended in a crash or a kill.
-pub fn mark_clean_exit(reason: &str) {
+static PANIC: Mutex<Option<String>> = Mutex::new(None);
+
+/// Held by `main` around the app: a panic that unwinds out of it leaves the crash
+/// report a fatal signal leaves. One something catches on the way leaves none.
+pub struct PanicGuard;
+
+impl Drop for PanicGuard {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let Some(report) = PANIC.lock().unwrap_or_else(PoisonError::into_inner).take() else { return };
+        // The panic may have struck with the log locked.
+        if let Ok(mut log) = LOG.try_lock() {
+            log.write(report.as_bytes());
+        }
+        let _ = owner_only(&dir().join(CRASH_FILE)).and_then(|mut f| f.write_all(report.as_bytes()));
+    }
+}
+
+/// How the run before this one ended (DiagLog::PreviousRun).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PreviousRun {
+    /// No earlier log.
+    Unknown,
+    Clean,
+    /// The log ends without the clean-exit line: a kill, the OOM killer, a power cut.
+    Killed,
+    /// A crash report is there; `signal` is its "signal:" line.
+    Crashed { signal: String, report: String },
+}
+
+/// Read once, after `install` turned the last run's log into unisic.log.1.
+pub fn previous_run() -> &'static PreviousRun {
+    static PREVIOUS: LazyLock<PreviousRun> = LazyLock::new(|| previous_in(&dir()));
+    &PREVIOUS
+}
+
+// The crash file is kept for the user to attach, so it is read again on every start;
+// `previous_run_key` is what keeps one crash from being announced twice.
+fn previous_in(dir: &Path) -> PreviousRun {
+    if let Ok(report) = std::fs::read(dir.join(CRASH_FILE)) {
+        let report = redacted(&String::from_utf8_lossy(&report));
+        let signal = report.lines().find_map(|l| l.strip_prefix("signal: ")).unwrap_or_default().trim().to_owned();
+        return PreviousRun::Crashed { signal, report };
+    }
+    let Ok(log) = std::fs::read(dir.join("unisic.log.1")) else { return PreviousRun::Unknown };
+    let tail = String::from_utf8_lossy(&log[log.len().saturating_sub(512)..]);
+    if tail.contains("=== clean exit") { PreviousRun::Clean } else { PreviousRun::Killed }
+}
+
+/// The crash notice latch (crashNoticeSeen): keyed on the report, so the same crash is
+/// announced once and a new one again. Empty when the last run did not crash.
+pub fn previous_run_key() -> String {
+    match previous_run() {
+        PreviousRun::Crashed { report, .. } => key(report),
+        _ => String::new(),
+    }
+}
+
+// FNV-1a: stable across builds, unlike std's hasher.
+fn key(report: &str) -> String {
+    let hash = report.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    format!("{hash:x}")
+}
+
+/// What asked the app to quit, for the clean-exit line. Call it right before quitting.
+pub fn set_quit_reason(reason: &str) {
+    log().quit_reason = reason.to_owned();
+}
+
+/// The last line of a run that ended on its own: a log without it ended in a crash or a
+/// kill. With no reason set, nothing inside the app asked: the session or a kill did.
+pub fn mark_clean_exit() {
     let mut log = log();
-    let reason = if reason.is_empty() { "external (nothing in the app asked to quit)" } else { reason };
+    let reason = std::mem::take(&mut log.quit_reason);
+    let reason = if reason.is_empty() { "external (nothing in the app asked to quit)" } else { &reason };
     log.write(format!("=== clean exit {} reason={reason} ===\n", now()).as_bytes());
     if let Some((file, _)) = &log.file {
         let _ = file.sync_all();
@@ -236,6 +347,8 @@ fn capture_stderr() {
             return;
         }
         libc::close(ends[1]);
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        crash::STDERR_FD.store(real, std::sync::atomic::Ordering::Relaxed);
         (File::from_raw_fd(ends[0]), File::from_raw_fd(real))
     };
     let _ = std::thread::Builder::new().name("log-stderr".into()).spawn(move || {
@@ -330,6 +443,33 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.len() as u64 <= MAX_FILE_BYTES && text.starts_with("\n=== log size cap reached"), "{}", text.len());
         assert!(text.ends_with(&format!("2999 {long}\n")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_previous_run_is_told_by_its_crash_report_or_its_last_line() {
+        let dir = std::env::temp_dir().join(format!("unisic-log-previous-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(previous_in(&dir), PreviousRun::Unknown);
+        std::fs::write(dir.join("unisic.log.1"), "=== unisic-gpui ===\nlines\n=== clean exit 2026-01-01T00:00:00 reason=quit ===\n").unwrap();
+        assert_eq!(previous_in(&dir), PreviousRun::Clean);
+        std::fs::write(dir.join("unisic.log.1"), "=== unisic-gpui ===\nlines\n").unwrap();
+        assert_eq!(previous_in(&dir), PreviousRun::Killed);
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            let file = owner_only(&dir.join(CRASH_FILE)).unwrap();
+            let mut frames = [std::ptr::null_mut(); 8];
+            // SAFETY: a buffer of the length passed.
+            let count = unsafe { libc::backtrace(frames.as_mut_ptr(), 8) } as usize;
+            crash::report(std::os::fd::AsRawFd::as_raw_fd(&file), libc::SIGSEGV, 0x10, &frames[..count]);
+            let PreviousRun::Crashed { signal, report } = previous_in(&dir) else { panic!("{:?}", previous_in(&dir)) };
+            assert_eq!(signal, "11 SIGSEGV (invalid memory access)");
+            assert!(report.contains("fault address: 0x10\n") && report.trim_end().ends_with("=== end crash report ==="), "{report}");
+            assert!(report.lines().count() > 8, "no frames: {report}");
+        }
+        assert_eq!(key("a crash"), key("a crash"));
+        assert_ne!(key("a crash"), key("another crash"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -673,6 +673,7 @@ fn main() {
         Start::Forwarded(code) => std::process::exit(code),
         Start::Primary(guard) => guard,
     };
+    let _panic = unisic_log::PanicGuard;
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
@@ -691,13 +692,19 @@ fn main() {
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {
             let main = cx.global_mut::<Main>();
-            if main.window.is_some_and(|w| w.window_id() == closed) {
+            let was_main = main.window.is_some_and(|w| w.window_id() == closed);
+            if was_main {
                 main.window = None;
             }
             // Close to tray only while a tray host shows our icon: with none, a closed
             // window would leave a program nobody can reach.
             let shell = cx.global::<unisic_shell::Shell>();
             if cx.windows().is_empty() && !(shell.options.close_to_tray && shell.tray_shown) {
+                unisic_log::set_quit_reason(if was_main {
+                    "main window closed, hide-to-tray off or no tray"
+                } else {
+                    "last editor closed with no window and no tray"
+                });
                 cx.quit();
             }
         })

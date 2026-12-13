@@ -28,6 +28,8 @@ pub enum Run {
     DoNotDisturb,
     CrashReport,
     Autostart,
+    /// One of page_capture::card::dev's card checks.
+    Card(&'static str),
     /// A path this build does not have: the button stays, disabled.
     Off,
 }
@@ -51,9 +53,9 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("KWin native record probe", Run::Off),
     ("X11 record grab", Run::Off),
     ("Native hotkeys probe", Run::Check("native hotkeys (x11)")),
-    ("Test notification", Run::Off),
-    ("Card preview (3 s)", Run::Off),
-    ("Notification action order", Run::Off),
+    ("Test notification", Run::Card("notification")),
+    ("Card preview (3 s)", Run::Card("preview")),
+    ("Notification action order", Run::Card("order")),
     ("Open editor", Run::Off),
     ("Editor zoom", Run::Off),
     ("Editor layouts", Run::Off),
@@ -101,7 +103,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Template variables", Run::Check("template variables")),
     ("Still GIF", Run::Off),
     ("Image conversion", Run::Off),
-    ("Notification drag payload", Run::Off),
+    ("Notification drag payload", Run::Card("drag")),
     ("OCR region", Run::Act(Action::OcrRegion)),
     ("Capture sound", Run::Sound("captureSound")),
     ("Recording sound", Run::Sound("recordingSound")),
@@ -195,6 +197,7 @@ pub fn enabled(run: Run, cx: &App) -> bool {
         Run::Off => false,
         Run::CrashReport => cfg!(all(target_os = "linux", target_env = "gnu")),
         Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
+        Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
         _ => true,
     }
 }
@@ -247,6 +250,10 @@ pub fn run(run: Run, cx: &mut App) {
             }
             let ok = text.is_ok_and(|text| renders(&text) && text.lines().count() > 6);
             unisic_shell::toast(if ok { "Dev: crash report renders - opened it in the file manager" } else { "Dev: crash report is malformed" }, cx);
+        }
+        Run::Card(what) => {
+            let check = cx.global::<unisic_shell::DevCard>().0.clone();
+            check(what, cx);
         }
         Run::Autostart => {
             let mut options = cx.global::<unisic_shell::Shell>().options.clone();

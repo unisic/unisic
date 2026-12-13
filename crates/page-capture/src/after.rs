@@ -214,7 +214,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, inhibited: bool,
 /// AppContext::showCaptureNotification's choice: Some(true) the card, Some(false) the
 /// desktop's notification, None nothing. The master switch silences both; only the
 /// card keeps off a fullscreen app (`muted`), the server judges its own.
-fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
+pub(crate) fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
     (notifications && !(card && muted)).then_some(card)
 }
 

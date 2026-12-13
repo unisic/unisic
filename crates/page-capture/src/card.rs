@@ -241,6 +241,92 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
     unisic_shell::notify::show_capture(note, act, closed, cx);
 }
 
+/// The Developer pane's card buttons, as AppContext::devTestNotification ("notification"),
+/// devTestCardPreview ("preview"), devTestNotificationOrder ("order") and
+/// devTestNotificationDrag ("drag"), on devTestImage's flat 320 by 200 frame.
+pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
+    let toast = |text: &str, error: bool, cx: &mut App| unisic_kit::feedback::show_toast(cx, text, error);
+    let image = dev_image();
+    let capture = Capture { image: image.clone(), file: None, entry: None };
+    let mut options = crate::options(cx);
+    let notifications = unisic_kit::settings::flag(cx, "showNotifications");
+    match what {
+        "notification" if !notifications => toast("Dev: ALL notifications are disabled in Settings (Preferences → Show notifications)", true, cx),
+        "notification" => {
+            if !options.popup {
+                toast("Dev: stylized cards are off - falling back to a native desktop notification", false, cx);
+            }
+            let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() });
+            cx.spawn(async move |cx| {
+                let inhibited = inhibited.await;
+                cx.update(|cx| {
+                    let muted = inhibited && unisic_kit::settings::flag(cx, "muteOnFullscreen");
+                    if muted {
+                        toast("Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)", true, cx);
+                    }
+                    match after::shown_as(true, options.popup, muted) {
+                        Some(true) => show(capture, history, &options, cx),
+                        Some(false) => notify(capture, history, &options, cx),
+                        None => {}
+                    }
+                })
+            })
+            .detach();
+        }
+        "preview" | "order" if !(options.popup && notifications) => {
+            toast("Dev: card preview needs the stylized card enabled (Preferences → Show notifications / capture card)", true, cx);
+        }
+        "preview" | "order" => {
+            let secs = if what == "order" {
+                options.popup_action_order = "folder,upload,copy,edit,link,qr,ocr,trim,delete".into();
+                options.popup_hidden_actions.clear();
+                options.popup_secs = 6;
+                6
+            } else {
+                toast("Dev: card preview - withdrawing in 3 s", false, cx);
+                3
+            };
+            show(capture, history, &options, cx);
+            // hideCapturePopupPreview: only this card, not a capture's that came since.
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(Duration::from_secs(secs)).await;
+                cx.update(|cx| {
+                    let shown = cx.default_global::<Shown>().0.and_then(|w| w.downcast::<Card>());
+                    if shown.is_some_and(|w| w.read(cx).is_ok_and(|card| Arc::ptr_eq(&card.capture.image, &image))) {
+                        dismiss(cx);
+                    }
+                })
+            })
+            .detach();
+        }
+        "drag" => {
+            let ok = drag_payload_check();
+            toast(&format!("Dev: notification drag payload: {ok}"), !ok.starts_with("PASS"), cx);
+        }
+        _ => {}
+    }
+}
+
+fn dev_image() -> Arc<unisic_capture::Image> {
+    Arc::new(unisic_capture::Image::from_pixel(320, 200, unisic_capture::image::Rgba([0x2E, 0x23, 0x6C, 255])))
+}
+
+/// What the thumbnail hands a drop target: a saved capture its own file, one that was
+/// not saved a private scratch PNG.
+fn drag_payload_check() -> String {
+    let image = dev_image();
+    let path = std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id()));
+    let saved = image.save(&path).is_ok()
+        && Capture { image: image.clone(), file: Some(path.clone()), entry: None }.handover_file() == Some((path.clone(), true));
+    let _ = std::fs::remove_file(&path);
+    let unsaved = Capture { image, file: None, entry: None }.handover_file();
+    let unsaved_ok = unsaved.as_ref().is_some_and(|(f, own)| !own && f.exists());
+    if let Some((f, _)) = unsaved {
+        let _ = std::fs::remove_file(f);
+    }
+    if saved && unsaved_ok { "PASS".into() } else { format!("FAIL (saved={saved} unsaved={unsaved_ok})") }
+}
+
 /// CaptureNotification's thumbnail: 320 by 200 at most, as a file the server can read.
 /// Leftovers of a run that did not end well go when the first one is made.
 fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
@@ -749,6 +835,12 @@ fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drag_payload_check_passes_and_leaves_nothing_behind() {
+        assert_eq!(drag_payload_check(), "PASS");
+        assert!(!std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id())).exists());
+    }
 
     #[test]
     fn action_order_takes_known_ids_once_and_appends_the_rest() {

@@ -885,6 +885,8 @@ fn main() {
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);
+        let history = cx.global::<Main>().history.clone();
+        cx.set_global(unisic_shell::DevCard(Rc::new(move |what, cx| page_capture::card::dev(what, history.clone(), cx))));
         match command {
             Command::Show => open_window(start, cx),
             // In the tray, or straight into the capture a flag asked for.

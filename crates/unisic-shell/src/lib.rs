@@ -461,6 +461,12 @@ pub fn set_toast(show: impl Fn(String, &mut App) + 'static, cx: &mut App) {
     cx.global_mut::<Shell>().toast = Some(Rc::new(show));
 }
 
+/// The Developer pane's capture card buttons, which only the capture crate can run
+/// (page_capture::card::dev); the app sets it.
+pub struct DevCard(pub Rc<dyn Fn(&str, &mut App)>);
+
+impl Global for DevCard {}
+
 pub fn toast(text: impl Into<String>, cx: &mut App) {
     let text = text.into();
     match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {

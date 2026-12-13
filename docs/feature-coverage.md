@@ -2462,7 +2462,7 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 | Notification position combo (greyed with a hint without a card) | src/Settings.h:775, qml/pages/SettingsPage.qml:3916 | crates/page-settings/src/lib.rs:3380-3386, crates/page-capture/src/lib.rs:59 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
 | Distance from the screen edge combo | src/Settings.h:784, qml/pages/SettingsPage.qml:3930 | crates/page-settings/src/lib.rs:3305-3311, crates/page-capture/src/lib.rs:61 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
 | Hide after combo | src/Settings.h:778, qml/pages/SettingsPage.qml:3946 | crates/page-settings/src/lib.rs:3312-3318, crates/page-capture/src/lib.rs:60 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
-| Real card preview on screen with unsaved values (previewCapturePopup, hideCapturePopupPreview) | src/AppContext.cpp:2913-2932, src/AppContext.h:823-836 (callers: src/diag/SmokeTests.cpp:3347, src/diag/SmokeTests.cpp:3389, src/diag/SmokeTests.cpp:6871) | missing | missing | none |
+| Real card preview on screen with unsaved values (previewCapturePopup, hideCapturePopupPreview) | src/AppContext.cpp:2913-2932, src/AppContext.h:823-836 (callers: src/diag/SmokeTests.cpp:3347, src/diag/SmokeTests.cpp:3389, src/diag/SmokeTests.cpp:6871) | crates/page-capture/src/card.rs:247-312 (the options with the overrides, withdrawn only while it is still the card shown), reached from the Developer pane | done | manual: a virtual KWin run (scratch config) showed the card and withdrew it after 3 s; with "order" the actions came folder, upload, copy, edit and the card left after 6 s |
 
 ### Quiet times
 
@@ -2500,12 +2500,12 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Test notification | qml/pages/SettingsPage.qml:5182 | crates/page-settings/src/dev.rs:99 | partial (drawn disabled) | none |
-| Card preview (3 s) | qml/pages/SettingsPage.qml:5183, src/diag/SmokeTests.cpp:3347-3353 | crates/page-settings/src/dev.rs:100 | partial (drawn disabled) | none |
-| Notification action order | qml/pages/SettingsPage.qml:5184, src/diag/SmokeTests.cpp:6859-6876 | crates/page-settings/src/dev.rs:101 | partial (drawn disabled) | none |
-| Notification drag payload | qml/pages/SettingsPage.qml:5234 | crates/page-settings/src/dev.rs:149 | partial (drawn disabled) | none |
-| Capture, Recording, Record start and Trash sound buttons | qml/pages/SettingsPage.qml:5236-5239, src/diag/SmokeTests.cpp:3114-3138 | crates/page-settings/src/dev.rs:151-154 | partial (drawn disabled) | none |
-| Do not disturb | qml/pages/SettingsPage.qml:5265 | crates/page-settings/src/dev.rs:180 | partial (drawn disabled) | none |
+| Test notification | qml/pages/SettingsPage.qml:5182, src/diag/SmokeTests.cpp:3356-3376 | crates/page-settings/src/dev.rs:56, crates/page-capture/src/card.rs:257-279 (the same gates and toasts, then the card or the desktop's notification) | done | manual: needs a notification server |
+| Card preview (3 s) | qml/pages/SettingsPage.qml:5183, src/diag/SmokeTests.cpp:3338-3354 | crates/page-settings/src/dev.rs:57, crates/page-capture/src/card.rs:280-305 | done | manual: a virtual KWin run (scratch config) showed the card and withdrew it after 3 s; with "order" the actions came folder, upload, copy, edit and the card left after 6 s |
+| Notification action order | qml/pages/SettingsPage.qml:5184, src/diag/SmokeTests.cpp:3378-3394 | crates/page-settings/src/dev.rs:58, crates/page-capture/src/card.rs:283-289 | done | manual: a virtual KWin run (scratch config) showed the card and withdrew it after 3 s; with "order" the actions came folder, upload, copy, edit and the card left after 6 s |
+| Notification drag payload | qml/pages/SettingsPage.qml:5234, src/diag/SmokeTests.cpp:5067-5090 | crates/page-settings/src/dev.rs:106, crates/page-capture/src/card.rs:314-332 (gpui writes the URI list, so the check is on the file handed over) | done | `the_drag_payload_check_passes_and_leaves_nothing_behind` (crates/page-capture/src/card.rs:840) |
+| Capture, Recording, Record start and Trash sound buttons | qml/pages/SettingsPage.qml:5236-5239, src/diag/SmokeTests.cpp:3114-3138 | crates/page-settings/src/dev.rs:108-111 | done | manual: needs real audio |
+| Do not disturb | qml/pages/SettingsPage.qml:5265 | crates/page-settings/src/dev.rs:137 | done | manual: needs a KDE notification server |
 | Notification server and layer-shell capability rows | src/AppContext.cpp:2521, src/AppContext.cpp:3464-3485 | crates/page-settings/src/dev.rs:16-33 | done | none |
 
 ### Notes
@@ -2518,7 +2518,7 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 - **Recording card (missing, M):** card for video and GIF with the badge, Trim and Copy file; depends on the recording finish path handing over a poster frame.
 - **Card actions (partial, S each):** QR and OCR wait on their hooks (`crates/page-capture/src/after.rs:63`, `crates/page-capture/src/after.rs:71`).
 - **GNOME, X11 and Windows hosts (partial, M to L):** no override-redirect helper; the pop-up fallback uses the primary display's full bounds, not the work area of the pointer's screen.
-- **Real card preview (missing, S):** `previewCapturePopup` is reached only from the Developer pane and smoke tests in the original; the port's settings preview is a drawn mock (`crates/page-settings/src/notif.rs`), like UNotifPreview.
+- **Real card preview (partial, S):** `previewCapturePopup` is reached only from the Developer pane and smoke tests in the original; the port's Developer pane buttons run it through `page_capture::card::dev` (set as `unisic_shell::DevCard` by the app); the smoke test's two card lines wait for a check that can open a window. The settings preview is a drawn mock (`crates/page-settings/src/notif.rs`), like UNotifPreview.
 - **Undetermined:** whether gpui's layer surface on COSMIC hits the cosmic-comp disconnect the original avoids by skipping layer-shell there (`src/AppContext.cpp:510-521`); whether gpui keeps hover true during an external drag (decides how often the countdown closes a card mid-drag); whether a gpui PopUp window on X11 and Windows stays above other windows. None of these were run.
 
 ## Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics
@@ -2798,10 +2798,10 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Test notification (notifications, cards, DND state) | qml/pages/SettingsPage.qml:5182, src/diag/SmokeTests.cpp:3356 | crates/page-settings/src/dev.rs:99 | partial (drawn, disabled) | manual: needs a notification server |
-| Card preview (3 s) | qml/pages/SettingsPage.qml:5183, src/diag/SmokeTests.cpp:3338 | crates/page-settings/src/dev.rs:100 | partial (drawn, disabled) | `the_card_preview_hides_a_button_on_a_click_and_moves_it_on_a_drag` (crates/page-settings/src/lib.rs:4023) |
-| Notification action order | qml/pages/SettingsPage.qml:5184, src/diag/SmokeTests.cpp:3378 | crates/page-settings/src/dev.rs:101 | partial (drawn, disabled) | `action_order_takes_known_ids_once_and_appends_the_rest` (crates/page-capture/src/card.rs:614), `order_slots_and_sizes_follow_the_original` (crates/page-settings/src/notif.rs:342) |
-| Notification drag payload | qml/pages/SettingsPage.qml:5234, src/diag/SmokeTests.cpp:5067 | crates/page-settings/src/dev.rs:149 | partial (drawn, disabled) | none |
+| Test notification (notifications, cards, DND state) | qml/pages/SettingsPage.qml:5182, src/diag/SmokeTests.cpp:3356 | crates/page-settings/src/dev.rs:56, crates/page-capture/src/card.rs:257-279 | done | manual: needs a notification server |
+| Card preview (3 s) | qml/pages/SettingsPage.qml:5183, src/diag/SmokeTests.cpp:3338 | crates/page-settings/src/dev.rs:57, crates/page-capture/src/card.rs:280-305 | done | manual: a virtual KWin run (scratch config) showed the card and withdrew it after 3 s; with "order" the actions came folder, upload, copy, edit and the card left after 6 s |
+| Notification action order | qml/pages/SettingsPage.qml:5184, src/diag/SmokeTests.cpp:3378 | crates/page-settings/src/dev.rs:58, crates/page-capture/src/card.rs:283-289 | done | manual: a virtual KWin run (scratch config) showed the card and withdrew it after 3 s; with "order" the actions came folder, upload, copy, edit and the card left after 6 s, `action_order_takes_known_ids_once_and_appends_the_rest` (crates/page-capture/src/card.rs:614), `order_slots_and_sizes_follow_the_original` (crates/page-settings/src/notif.rs:342) |
+| Notification drag payload | qml/pages/SettingsPage.qml:5234, src/diag/SmokeTests.cpp:5067 | crates/page-settings/src/dev.rs:106, crates/page-capture/src/card.rs:314-332 | done | `the_drag_payload_check_passes_and_leaves_nothing_behind` (crates/page-capture/src/card.rs:840) |
 | Open preview window | qml/pages/SettingsPage.qml:5216, src/diag/SmokeTests.cpp:5196 | crates/page-settings/src/dev.rs:133 | partial (drawn, disabled) | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:258) |
 | Pin preview from history | qml/pages/SettingsPage.qml:5217, src/diag/SmokeTests.cpp:5271 | crates/page-settings/src/dev.rs:134 | partial (drawn, disabled) | none |
 | Move preview to the next screen | qml/pages/SettingsPage.qml:5218, src/diag/SmokeTests.cpp:5312 | crates/page-settings/src/dev.rs:135 | partial (drawn, disabled) | none |
@@ -2954,6 +2954,7 @@ Steps that share a check function with a button (for example "callout", "waterma
 | Editor opens a window | src/diag/SmokeTests.cpp:7369 | missing | missing | none |
 | Version compare | src/diag/SmokeTests.cpp:7986 | missing | missing | none |
 | Notifications and KWin native record lines | src/diag/SmokeTests.cpp:6846-6855 | crates/page-settings/src/dev.rs:333, crates/page-settings/src/dev.rs:329 | done | manual: a scratch run in a virtual KWin said "native=n custom=y -> PASS" |
+| Card preview and notification action order lines | src/diag/SmokeTests.cpp:6856-6876, src/diag/SmokeTests.cpp:6888-6892 | crates/page-capture/src/card.rs:247 (the Developer pane's buttons run the same preview) | missing (the smoke test's checks take `&App` and cannot open the card) | none |
 | Show in folder line | src/diag/SmokeTests.cpp:6895, src/platform/DesktopShell.cpp:56-66 | crates/page-settings/src/dev.rs:362 | done (asks for the OpenURI portal gpui's reveal uses, where the original asks for FileManager1) | manual: a scratch run said SKIP without a portal |
 | Sound lines (capture, recording, trash) | src/diag/SmokeTests.cpp:7678-7716 | crates/unisic-shell/src/sound.rs:75 | done | manual: a scratch run with no audio server said PASS for all three, as the original would |
 | Filename, record countdown and update channel lines | src/diag/SmokeTests.cpp:8057-8073 | crates/page-settings/src/dev.rs:313, crates/page-settings/src/dev.rs:294, crates/page-settings/src/dev.rs:298 | done | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |

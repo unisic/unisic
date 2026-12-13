@@ -4100,6 +4100,7 @@ dependencies = [
  "serde_json",
  "unisic-history",
  "unisic-kit",
+ "unisic-settings",
  "unisic-upload",
 ]
 

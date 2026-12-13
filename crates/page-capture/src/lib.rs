@@ -176,11 +176,22 @@ pub struct CapturePage {
     dev_shot: Option<Shot>,
     // This desktop can take a scrolling capture; the tile is disabled until that is known.
     scroll_ok: bool,
+    // The upload servers in the store's order, the active one first, and which of them
+    // are curl commands.
+    servers: (&'static [&'static str], Vec<bool>),
 }
 
-// The servers ServersPage lists, and what the face says under each name.
-const DESTINATIONS: &[&str] = &["catbox.moe", "Imgur (anonymous)", "my-sftp"];
-const DESTINATION_KINDS: [&str; 3] = ["HTTP upload", "HTTP upload", "curl command"];
+/// The servers for the "Upload to" combo, with the store and `activeDestination` made
+/// to agree first. shortcut: the names are leaked once per page, since the kit's combo
+/// wants static labels; a page is built when it is shown.
+fn servers(cx: &mut App) -> (&'static [&'static str], Vec<bool>) {
+    let Ok(mut uploads) = unisic_upload::Uploads::open_default() else { return (&[], Vec::new()) };
+    if let Err(e) = page_servers::agree(&mut uploads, cx) {
+        unisic_kit::feedback::show_toast(cx, format!("Couldn't save the upload servers: {e}"), true);
+    }
+    let names: Vec<&'static str> = uploads.destinations.iter().map(|d| &*d.name.clone().leak()).collect();
+    (names.leak(), uploads.destinations.iter().map(|d| d.kind == "curl").collect())
+}
 
 impl CapturePage {
     pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
@@ -216,6 +227,7 @@ impl CapturePage {
             history,
             dev_shot,
             scroll_ok: false,
+            servers: servers(cx),
         }
     }
 
@@ -627,8 +639,10 @@ impl Render for CapturePage {
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
         let save_dir = settings::text(cx, "saveDirectory");
-        // shortcut: the server list is the Servers page's sample, so an unset name shows the first one.
-        let server = format!("To {}", DESTINATIONS[settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"))]);
+        let server = match settings::text(cx, "activeDestination") {
+            name if name.is_empty() => "No server yet".to_string(),
+            name => format!("To {name}"),
+        };
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
             let sub: SharedString = match i {
                 0 => save_dir.clone().into(),
@@ -777,8 +791,15 @@ impl Render for CapturePage {
                     .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
-        let destination = settings::word_at(DESTINATIONS, &settings::text(cx, "activeDestination"));
-        let (name, kind) = (DESTINATIONS[destination], DESTINATION_KINDS[destination]);
+        // The named server, else the top one (activeDest).
+        let (names, curl) = (self.servers.0, &self.servers.1);
+        let active = settings::text(cx, "activeDestination");
+        let destination = names.iter().position(|n| *n == active).unwrap_or(0);
+        let (name, kind) = match curl.get(destination) {
+            Some(&curl) => (names[destination], if curl { "curl command" } else { "HTTP upload" }),
+            None => ("No server yet", "Add one on the Servers page"),
+        };
+        let this = cx.entity().downgrade();
         let upload = inspector_section(COMPACT, false)
             .child(
                 div()
@@ -788,9 +809,11 @@ impl Render for CapturePage {
                     .child(section_label("Upload to"))
                     .child(link("manage", "Manage")),
             )
-            .child(
+            .child(div().w_full().child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                combo_box("destination", DESTINATIONS, destination)
+                combo_box("destination", names, destination)
+                    // enabled: model.length > 0; the QML combo only stops reacting.
+                    .inert(names.is_empty())
                     .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
@@ -823,14 +846,16 @@ impl Render for CapturePage {
                             )
                             .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
                     })
-                    .on_select(|&ix: &usize, _, cx| {
-                        settings::set(cx, "activeDestination", DESTINATIONS[ix]);
+                    .on_select(move |&ix: &usize, _, cx| {
+                        // The named one moves up, and so first in the list.
+                        settings::set(cx, "activeDestination", names[ix]);
+                        let _ = this.update(cx, |page, cx| page.servers = servers(cx));
                     })
                     .w_full()
                     .h(px(48.))
                     .p_0()
                     .rounded(px(8.)),
-            );
+            ).when(names.is_empty(), |d| disabled(d, 1.)));
 
         let status = div()
             .flex_none()

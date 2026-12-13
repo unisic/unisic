@@ -70,14 +70,41 @@ pub struct ServersPage {
     dev_keys: Option<String>,
 }
 
+/// The top of the list is the active server and `activeDestination` names it. On a
+/// load the named one moves up (UploadManager::moveActiveToTop), then the setting
+/// names the top, for a config that names a server deleted since, or none.
+pub fn agree(uploads: &mut Uploads, cx: &mut App) -> io::Result<()> {
+    let named = match settings::text(cx, "activeDestination") {
+        // The pruned 0x0.st points at the default instead.
+        n if n == "0x0.st" => "catbox.moe".to_string(),
+        n => n,
+    };
+    let moved = uploads.set_active(&named);
+    name_top(uploads, cx);
+    moved
+}
+
+/// After a write to the store: a reorder, a delete, a rename or an import can change
+/// the top, and the setting follows (UploadManager::persistDestinations).
+fn name_top(uploads: &Uploads, cx: &mut App) {
+    if let Some(top) = uploads.active()
+        && settings::text(cx, "activeDestination") != top.name
+    {
+        settings::set(cx, "activeDestination", top.name.clone());
+    }
+}
+
 impl ServersPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // One small file, read where the page is built: the list is there on the first frame.
-        let uploads = Uploads::open_default().unwrap_or_else(|e| {
+        let mut uploads = Uploads::open_default().unwrap_or_else(|e| {
             let mut uploads = Uploads::open(std::env::temp_dir().join("unisic-gpui"));
             uploads.problem = Some(format!("No data folder ({e}). Servers are kept in the temporary folder for now."));
             uploads
         });
+        if let Err(e) = agree(&mut uploads, cx) {
+            uploads.problem = Some(format!("Couldn't save the upload servers: {e}"));
+        }
         let problem = uploads.problem.clone().or_else(|| {
             unisic_upload::find_curl()
                 .is_none()
@@ -169,6 +196,7 @@ impl ServersPage {
         if let Err(e) = result {
             show_toast(format!("Couldn't save the upload servers: {e}"), cx);
         }
+        name_top(&self.uploads, cx);
         cx.notify();
     }
 
@@ -191,6 +219,7 @@ impl ServersPage {
             Ok(name) => show_toast(format!("Imported “{name}”"), cx),
             Err(e) => show_toast(e, cx),
         }
+        name_top(&self.uploads, cx);
         cx.notify();
     }
 
@@ -254,7 +283,10 @@ impl ServersPage {
         let original = draft.original().to_string();
         // In place: a renamed server keeps its rank.
         match self.uploads.save_destination(dest, &original) {
-            Ok(()) => self.close_sheet(cx),
+            Ok(()) => {
+                name_top(&self.uploads, cx);
+                self.close_sheet(cx);
+            }
             Err(e) => show_toast(format!("Couldn't save the upload servers: {e}"), cx),
         }
     }
@@ -1035,6 +1067,37 @@ fn token_runs(s: &str, mark: char, var: fn(&str) -> bool) -> Vec<(&str, bool)> {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+    use unisic_kit::settings;
+    use unisic_upload::Uploads;
+
+    #[gpui::test]
+    fn the_setting_names_the_top_server(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-servers-agree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        let mut uploads = Uploads::open(&dir);
+        let names = uploads.names();
+        // A named server moves up on a load.
+        cx.update(|cx| settings::set(cx, "activeDestination", names[2].clone()));
+        cx.update(|cx| super::agree(&mut uploads, cx)).unwrap();
+        assert_eq!(Uploads::open(&dir).names()[0], names[2]);
+        // One deleted since leaves the top, and the setting names it.
+        cx.update(|cx| settings::set(cx, "activeDestination", "gone"));
+        cx.update(|cx| super::agree(&mut uploads, cx)).unwrap();
+        assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), names[2]);
+        // The pruned 0x0.st gives way to catbox.moe.
+        cx.update(|cx| settings::set(cx, "activeDestination", "0x0.st"));
+        cx.update(|cx| super::agree(&mut uploads, cx)).unwrap();
+        assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), "catbox.moe");
+        assert_eq!(uploads.names()[0], "catbox.moe");
+        // A reorder: the setting follows the new top.
+        uploads.move_destination(3, 0).unwrap();
+        cx.update(|cx| super::name_top(&uploads, cx));
+        assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), uploads.names()[0]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn var_runs_pills_only_variables() {
         assert_eq!(

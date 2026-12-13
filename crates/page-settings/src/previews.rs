@@ -357,7 +357,7 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
         )
         .children(loupe)
         .child(toolbar)
-        .when(o.badge, |d| d.child(ring(0., 1., RECORD_FRAME_CONTRAST)).child(ring(1., 3., rgb(tint))).child(ring(4., 1., RECORD_FRAME_CONTRAST)))
+        .when(o.badge, |d| d.child(ring(0., 1., RECORD_FRAME_CONTRAST.rgba())).child(ring(1., 3., rgb(tint))).child(ring(4., 1., RECORD_FRAME_CONTRAST.rgba())))
         .when(as_glyph, |d| d.children(glyphs))
         .when(o.badge && !as_glyph, |d| {
             d.child(

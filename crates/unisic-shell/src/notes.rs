@@ -122,15 +122,15 @@ fn tint(name: &str) -> gpui::Rgba {
     let n = name.to_lowercase();
     let starts = |prefixes: &[&str]| prefixes.iter().any(|p| n.starts_with(p));
     if n == "new" || starts(&["now"]) {
-        release(RELEASE_NEW)
+        rgb(RELEASE_NEW)
     } else if n == "fixed" || starts(&["napraw", "popraw"]) {
-        release(RELEASE_FIXED)
+        rgb(RELEASE_FIXED)
     } else if n == "improved" || starts(&["ulepsz"]) {
-        release(RELEASE_IMPROVED)
+        rgb(RELEASE_IMPROVED)
     } else if n == "changed" || starts(&["zmien", "zmian"]) {
-        release(RELEASE_CHANGED)
+        rgb(RELEASE_CHANGED)
     } else if n == "removed" || starts(&["usun"]) {
-        release(RELEASE_REMOVED)
+        rgb(RELEASE_REMOVED)
     } else {
         TEXT_SECONDARY.rgba()
     }
@@ -430,8 +430,8 @@ mod tests {
         // Items before any heading get a nameless section; a line after a blank one is lead text.
         let (pre, sections) = parse("- one\n\nafter");
         assert_eq!((pre.as_str(), sections), ("after", vec![Section { name: String::new(), items: vec![item("", "one")] }]));
-        assert_eq!(tint("Nowości"), release(RELEASE_NEW));
-        assert_eq!(tint("Poprawione"), release(RELEASE_FIXED));
+        assert_eq!(tint("Nowości"), rgb(RELEASE_NEW));
+        assert_eq!(tint("Poprawione"), rgb(RELEASE_FIXED));
         assert_eq!(tint("Added"), TEXT_SECONDARY.rgba());
     }
 

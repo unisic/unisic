@@ -4,9 +4,8 @@
 //! has put them there.
 //!
 //! [`palette`] gives the colours of a theme; `unisic_kit::theme` puts them behind
-//! its tokens. shortcut: only the tokens below can be set by a theme file; the
-//! original's thumb, media, release-note, recording and capture-mode overrides keep
-//! their defaults. Add them to [`Token`] when a theme needs them.
+//! its tokens. shortcut: a theme file cannot set `swatches`, which the editor stores
+//! as stroke colours from a fixed list; that needs the list read at run time.
 use serde_json::Value;
 use std::{
     fs,
@@ -37,16 +36,43 @@ pub enum Token {
     DangerText,
     TooltipBg,
     TooltipText,
+    ThumbTop,
+    ThumbBottom,
+    MediaBase,
+    MediaText,
+    ModalScrim,
+    ReleaseNew,
+    ReleaseFixed,
+    ReleaseImproved,
+    ReleaseChanged,
+    ReleaseRemoved,
+    RecBadgeBg,
+    RecBadgeText,
+    RecDot,
+    RecordFrameContrast,
+    CountdownBg,
+    CountdownNumber,
+    KeystrokeBg,
+    KeystrokeText,
+    ModeShot,
+    ModeMeasure,
+    ModeOcr,
+    ModeGif,
+    ModeVideo,
 }
 use Token::*;
 
-pub const TOKENS: usize = TooltipText as usize + 1;
+pub const TOKENS: usize = ModeVideo as usize + 1;
 
 // A theme file's key for each token, in Token order.
 const KEYS: [&str; TOKENS] = [
     "primary", "secondary", "tertiary", "accent", "bg", "backgroundDeep", "surface", "surfaceTop",
     "surfaceBottom", "surfaceHi", "surfaceHiTop", "divider", "edgeLight", "shadow", "text", "textOnAccent",
-    "success", "danger", "dangerText", "tooltipBg", "tooltipText",
+    "success", "danger", "dangerText", "tooltipBg", "tooltipText", "thumbTop", "thumbBottom", "mediaBase",
+    "mediaText", "modalScrim", "releaseNew", "releaseFixed", "releaseImproved", "releaseChanged",
+    "releaseRemoved", "recBadgeBg", "recBadgeText", "recDot", "recordFrameContrast", "countdownBg",
+    "countdownNumber", "keystrokeBg", "keystrokeText", "modeShot", "modeMeasure", "modeOcr", "modeGif",
+    "modeVideo",
 ];
 const REQUIRED: [Token; 8] = [Primary, Secondary, Tertiary, Accent, Background, Surface, TextPrimary, TextOnAccent];
 
@@ -64,11 +90,17 @@ impl Palette {
 }
 
 /// A theme as its file gives it: the required colours and any overrides.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Def {
     pub name: String,
     pub is_dark: bool,
     colors: [Option<u32>; TOKENS],
+}
+
+impl Default for Def {
+    fn default() -> Self {
+        Def { name: String::new(), is_dark: false, colors: [None; TOKENS] }
+    }
 }
 
 const OPAQUE: u32 = 0xFF00_0000;
@@ -139,6 +171,23 @@ impl Def {
             DangerText | TooltipText => 0xFFFF_FFFF,
             TooltipBg if dark => with_alpha(0, 0.85),
             TooltipBg => with_alpha(0x1E1B2D, 0.92),
+            ThumbTop | MediaText | RecBadgeText | KeystrokeText => 0xFFFF_FFFF,
+            ThumbBottom => 0xFFDD_D6EC,
+            MediaBase => OPAQUE,
+            ModalScrim => with_alpha(0, 0.45),
+            ReleaseNew => if dark { 0xFF3F_B950 } else { 0xFF1A_7F37 },
+            ReleaseFixed => if dark { 0xFF58_A6FF } else { 0xFF09_69DA },
+            ReleaseImproved => if dark { 0xFFA3_71F7 } else { 0xFF82_50DF },
+            ReleaseChanged => if dark { 0xFFD2_9922 } else { 0xFF9A_6700 },
+            ReleaseRemoved => if dark { 0xFFF8_5149 } else { 0xFFCF_222E },
+            RecBadgeBg => with_alpha(0, 0.78),
+            RecDot | ModeVideo => 0xFFFF_4D4D,
+            RecordFrameContrast | CountdownBg => with_alpha(0, 0.55),
+            CountdownNumber | ModeShot => base(Accent),
+            KeystrokeBg => with_alpha(0, 0.69),
+            ModeMeasure => 0xFF4F_C3F7,
+            ModeOcr => 0xFF5A_D17A,
+            ModeGif => 0xFFFF_B020,
             _ => OPAQUE,
         };
         let mut colors = [0; TOKENS];
@@ -152,7 +201,9 @@ impl Def {
 const ALL: [Token; TOKENS] = [
     Primary, Secondary, Tertiary, Accent, Background, BackgroundDeep, Surface, SurfaceTop, SurfaceBottom, SurfaceHi,
     SurfaceHiTop, Divider, EdgeLight, Shadow, TextPrimary, TextOnAccent, Success, Danger, DangerText, TooltipBg,
-    TooltipText,
+    TooltipText, ThumbTop, ThumbBottom, MediaBase, MediaText, ModalScrim, ReleaseNew, ReleaseFixed, ReleaseImproved,
+    ReleaseChanged, ReleaseRemoved, RecBadgeBg, RecBadgeText, RecDot, RecordFrameContrast, CountdownBg,
+    CountdownNumber, KeystrokeBg, KeystrokeText, ModeShot, ModeMeasure, ModeOcr, ModeGif, ModeVideo,
 ];
 
 /// The themes Theme.qml defines in code, by id; None for any other id.
@@ -646,6 +697,10 @@ mod tests {
         assert_eq!((light.get(Shadow), light.get(DangerText)), (0x29000000, 0xFFFFFFFF));
         assert_eq!(light.get(SurfaceHiTop), 0xFFFFFFFF);
         assert_eq!(parse(BUNDLED[4].1, "nord").unwrap().expand().get(Danger), 0xFFBF616A);
+        // The colours over captures keep fixed hues unless a theme sets them.
+        assert_eq!((dark.get(ReleaseNew), light.get(ReleaseNew)), (0xFF3FB950, 0xFF1A7F37));
+        assert_eq!((light.get(ModeShot), light.get(CountdownNumber)), (0xFF4C6EF5, 0xFF4C6EF5));
+        assert_eq!((light.get(RecBadgeBg), light.get(MediaBase), light.get(ModeGif)), (0xC7000000, 0xFF000000, 0xFFFFB020));
     }
 
     #[test]
@@ -660,6 +715,9 @@ mod tests {
         assert_eq!(parse(&ok.replace("#123", "red-ish"), "x").unwrap_err(), "\"primary\" is not a color: \"red-ish\"");
         assert_eq!(parse(&ok.replace("true", "1"), "x").unwrap_err(), "missing required boolean \"isDark\"");
         assert_eq!(parse(&ok.replace("_comment", "danger"), "x").unwrap_err(), "\"danger\" is not a color");
+        let modes = ok.replace("\"_comment\":\"x\"", "\"modeGif\":\"#010203\",\"recBadgeBg\":\"#20FFFFFF\",\"releaseRemoved\":\"#ABC\"");
+        let p = parse(&modes, "x").unwrap().expand();
+        assert_eq!((p.get(ModeGif), p.get(RecBadgeBg), p.get(ReleaseRemoved)), (0xFF010203, 0x20FFFFFF, 0xFFAABBCC));
     }
 
     const BREEZE_DARK: &str = "[Colors:Button]\nBackgroundNormal=49,54,59\nDecorationHover=61,174,233\n\n\

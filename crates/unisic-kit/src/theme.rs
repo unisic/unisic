@@ -39,6 +39,29 @@ static COLORS: [AtomicU32; SLOTS] = [
     AtomicU32::new(0xFF2B0E14),
     AtomicU32::new(0xD9000000),
     AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0xFFDDD6EC),
+    AtomicU32::new(0xFF000000),
+    AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0x73000000),
+    AtomicU32::new(0xFF3FB950),
+    AtomicU32::new(0xFF58A6FF),
+    AtomicU32::new(0xFFA371F7),
+    AtomicU32::new(0xFFD29922),
+    AtomicU32::new(0xFFF85149),
+    AtomicU32::new(0xC7000000),
+    AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0xFFFF4D4D),
+    AtomicU32::new(0x8C000000),
+    AtomicU32::new(0x8C000000),
+    AtomicU32::new(0xFFC8ACD6),
+    AtomicU32::new(0xB0000000),
+    AtomicU32::new(0xFFFFFFFF),
+    AtomicU32::new(0xFFC8ACD6),
+    AtomicU32::new(0xFF4FC3F7),
+    AtomicU32::new(0xFF5AD17A),
+    AtomicU32::new(0xFFFFB020),
+    AtomicU32::new(0xFFFF4D4D),
     AtomicU32::new(0xFFE0C1F0),
     AtomicU32::new(0xFF4B449C),
     AtomicU32::new(0xFFFF8A9B),
@@ -134,17 +157,17 @@ pub const TEXT_ON_ACCENT: u32 = token(Token::TextOnAccent, 0x1B1834);
 pub const SUCCESS: u32 = token(Token::Success, 0x7BD88F);
 pub const DANGER: u32 = token(Token::Danger, 0xFF6B81);
 pub const DANGER_TEXT: u32 = token(Token::DangerText, 0x2B0E14);
-pub const THUMB_TOP: u32 = 0xFFFFFF;
-pub const THUMB_BOTTOM: u32 = 0xDDD6EC;
-pub const MEDIA_BASE: u32 = 0x000000;
-pub const MEDIA_TEXT: u32 = 0xFFFFFF;
-pub const REC_BADGE_TEXT: u32 = 0xFFFFFF;
-pub const REC_DOT: u32 = 0xFF4D4D;
-pub const MODE_SHOT: u32 = ACCENT;
-pub const MODE_MEASURE: u32 = 0x4FC3F7;
-pub const MODE_OCR: u32 = 0x5AD17A;
-pub const MODE_GIF: u32 = 0xFFB020;
-pub const MODE_VIDEO: u32 = 0xFF4D4D;
+pub const THUMB_TOP: u32 = token(Token::ThumbTop, 0xFFFFFF);
+pub const THUMB_BOTTOM: u32 = token(Token::ThumbBottom, 0xDDD6EC);
+pub const MEDIA_BASE: u32 = token(Token::MediaBase, 0x000000);
+pub const MEDIA_TEXT: u32 = token(Token::MediaText, 0xFFFFFF);
+pub const REC_BADGE_TEXT: u32 = token(Token::RecBadgeText, 0xFFFFFF);
+pub const REC_DOT: u32 = token(Token::RecDot, 0xFF4D4D);
+pub const MODE_SHOT: u32 = token(Token::ModeShot, 0xC8ACD6);
+pub const MODE_MEASURE: u32 = token(Token::ModeMeasure, 0x4FC3F7);
+pub const MODE_OCR: u32 = token(Token::ModeOcr, 0x5AD17A);
+pub const MODE_GIF: u32 = token(Token::ModeGif, 0xFFB020);
+pub const MODE_VIDEO: u32 = token(Token::ModeVideo, 0xFF4D4D);
 pub const SWATCHES: [u32; 7] = [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
 // Not Theme.qml: AppContext::trayContrastColor, the bundled tray icons' tint on a dark or light desktop.
 pub const TRAY_ON_DARK: u32 = 0xECECEC;
@@ -233,31 +256,25 @@ pub const TOOLTIP_BG: Tint = Tint(token(Token::TooltipBg, 0x000000), 1.);
 pub const TOOLTIP_TEXT: u32 = token(Token::TooltipText, 0xFFFFFF);
 pub const TEXT_SECONDARY: Tint = Tint(TEXT_PRIMARY, 0.62);
 pub const TEXT_TERTIARY: Tint = Tint(TEXT_PRIMARY, 0.40);
-pub const MODAL_SCRIM: Rgba = fixed(0x000000, 0.45);
-pub const REC_BADGE_BG: Rgba = fixed(0x000000, 0.78);
-pub const RECORD_FRAME_CONTRAST: Rgba = fixed(0x000000, 0.55);
-pub const COUNTDOWN_BG: Rgba = fixed(0x000000, 0.55);
-pub const COUNTDOWN_NUMBER: u32 = ACCENT;
-pub const KEYSTROKE_BG: Rgba = fixed(0x000000, 0.69);
-pub const KEYSTROKE_TEXT: u32 = 0xFFFFFF;
+pub const MODAL_SCRIM: Tint = Tint(token(Token::ModalScrim, 0x000000), 1.);
+pub const REC_BADGE_BG: Tint = Tint(token(Token::RecBadgeBg, 0x000000), 1.);
+pub const RECORD_FRAME_CONTRAST: Tint = Tint(token(Token::RecordFrameContrast, 0x000000), 1.);
+pub const COUNTDOWN_BG: Tint = Tint(token(Token::CountdownBg, 0x000000), 1.);
+pub const COUNTDOWN_NUMBER: u32 = token(Token::CountdownNumber, 0xC8ACD6);
+pub const KEYSTROKE_BG: Tint = Tint(token(Token::KeystrokeBg, 0x000000), 1.);
+pub const KEYSTROKE_TEXT: u32 = token(Token::KeystrokeText, 0xFFFFFF);
 
 // Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
 pub const ACCENT_LIGHTER: u32 = slot(TOKENS, 0xE0C1F0);
 pub const TERTIARY_LIGHTER: u32 = slot(TOKENS + 1, 0x4B449C);
 pub const DANGER_LIGHTER: u32 = slot(TOKENS + 2, 0xFF8A9B);
 
-// Theme.releaseNew and the rest, the release note categories: [on a dark theme, on a light one].
-pub const RELEASE_NEW: [u32; 2] = [0x3FB950, 0x1A7F37];
-pub const RELEASE_FIXED: [u32; 2] = [0x58A6FF, 0x0969DA];
-pub const RELEASE_IMPROVED: [u32; 2] = [0xA371F7, 0x8250DF];
-pub const RELEASE_CHANGED: [u32; 2] = [0xD29922, 0x9A6700];
-pub const RELEASE_REMOVED: [u32; 2] = [0xF85149, 0xCF222E];
-
-/// A release note category's colour in the theme in use.
-// shortcut: a community theme cannot set these five, add them to the palette if one asks.
-pub fn release(colors: [u32; 2]) -> Rgba {
-    rgb(colors[if is_dark() { 0 } else { 1 }])
-}
+// Theme.releaseNew and the rest, the release note categories.
+pub const RELEASE_NEW: u32 = token(Token::ReleaseNew, 0x3FB950);
+pub const RELEASE_FIXED: u32 = token(Token::ReleaseFixed, 0x58A6FF);
+pub const RELEASE_IMPROVED: u32 = token(Token::ReleaseImproved, 0xA371F7);
+pub const RELEASE_CHANGED: u32 = token(Token::ReleaseChanged, 0xD29922);
+pub const RELEASE_REMOVED: u32 = token(Token::ReleaseRemoved, 0xF85149);
 
 // Tints the Settings page names by their alpha.
 pub const ACCENT_10: Tint = Tint(ACCENT, 0.10);
@@ -378,6 +395,7 @@ mod tests {
         assert_eq!(hex(TEXT_SECONDARY.rgba()), 0x9E1B1B1F);
         assert_eq!(hex(SHADOW.rgba()), 0x29000000);
         assert_eq!(hex(rgb(ACCENT_LIGHTER)), hex(lighter(ACCENT, 1.12)));
+        assert_eq!((hex(rgb(RELEASE_NEW)), hex(rgb(MODE_SHOT)), hex(REC_BADGE_BG.rgba())), (0xFF1A7F37, 0xFF4C6EF5, 0xC7000000));
         apply(&unisic);
         assert!(is_dark());
         assert_eq!(hex(rgb(ACCENT_LIGHTER)), 0xFFE0C1F0);

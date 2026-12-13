@@ -1073,7 +1073,7 @@ impl Pen {
     fn rec_badge(&self, window: &mut Window, cx: &mut App, x: f32, y: f32) {
         let line = self.shape(window, "00:12", rgb(REC_BADGE_TEXT));
         let w = f32::from(line.width) / self.k;
-        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., REC_BADGE_BG);
+        self.rect(window, [x, y, 6. + 4. + w + 12., 16.], 8., REC_BADGE_BG.rgba());
         self.rect(window, [x + 6., y + 5., 6., 6.], 3., rgb(REC_DOT));
         self.text(window, cx, &line, x + 16., y + 1.5);
     }

@@ -397,7 +397,7 @@ fn game_card(
                         .bg(linear_gradient(
                             180.,
                             linear_color_stop(transparent_black(), 0.),
-                            linear_color_stop(Rgba { a: 0.88, ..REC_BADGE_BG }, 1.),
+                            linear_color_stop(Rgba { a: 0.88, ..REC_BADGE_BG.rgba() }, 1.),
                         )),
                 )
                 .child(

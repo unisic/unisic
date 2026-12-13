@@ -4014,6 +4014,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "page-edit",
+ "page-settings",
  "serde_json",
  "unisic-after",
  "unisic-annotate",

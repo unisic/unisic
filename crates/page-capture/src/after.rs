@@ -149,7 +149,12 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 /// toast. `task` is the capture action a hotkey started, whose task preset applies. The
 /// capture joins `history` whether it was saved or not.
 pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Action>, cx: &mut impl AppContext) {
-    let options = history.read_with(cx, |_, cx| crate::options_for(task, cx));
+    let (options, stamp) = history.read_with(cx, |_, cx| (crate::options_for(task, cx), watermark(cx)));
+    // Once, before the steps fan out: each of them gets the stamped picture.
+    let image = match stamp {
+        Some(stamp) => cx.background_spawn(async move { stamp(image) }).await,
+        None => image,
+    };
     let image = Arc::new(image);
     // One name per capture: the save and the upload must agree.
     let stem = template::expand(&options.template, options.counter, &Zoned::now());
@@ -214,10 +219,32 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
     });
 }
 
+/// AppContext::stampWatermark, the one place the capture watermark settings are read;
+/// None while it is off. A logo that does not load falls back to the text.
+pub fn watermark(cx: &gpui::App) -> Option<impl FnOnce(Image) -> Image + Send + use<>> {
+    use unisic_kit::settings::{flag, int, text};
+    if !flag(cx, "watermarkEnabled") {
+        return None;
+    }
+    let logo = (text(cx, "watermarkType") == "image").then(|| text(cx, "watermarkImagePath"));
+    let (words, opacity, position, pattern, scale) =
+        (text(cx, "watermarkText"), int(cx, "watermarkOpacity"), text(cx, "watermarkPosition"), text(cx, "watermarkPattern"), int(cx, "watermarkScale"));
+    Some(move |mut image: Image| {
+        use page_settings::watermark::{Mark, load_logo, stamp_image};
+        let logo = logo.and_then(|path| load_logo(Path::new(&path)));
+        stamp_image(&mut image, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale });
+        image
+    })
+}
+
 /// `--output` on the command line: exactly that file (see save_exact), or the bytes on
 /// stdout for `-`. Nothing else: setNextCaptureOutput keeps a CLI shot out of the history.
-pub fn save_cli(image: &Image, output: &Path, format: &str, cx: &mut gpui::App) -> Result<(), String> {
+pub fn save_cli(image: Image, output: &Path, format: &str, cx: &mut gpui::App) -> Result<(), String> {
     let quality = crate::options(cx).quality;
+    let image = &match watermark(cx) {
+        Some(stamp) => stamp(image),
+        None => image,
+    };
     if output != Path::new("-") {
         let path = save::save_exact(image, output, format, quality).map_err(|e| e.to_string())?;
         // Not cx.open_with_system: its thread would not outlive the quit that follows.
@@ -233,4 +260,31 @@ pub fn save_cli(image: &Image, output: &Path, format: &str, cx: &mut gpui::App) 
     }
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(&encoded.bytes).and_then(|()| stdout.flush()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use unisic_kit::settings;
+
+    #[gpui::test]
+    fn a_capture_is_stamped_only_with_the_watermark_on(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-watermark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let grey = Image::from_pixel(300, 200, unisic_capture::image::Rgba([90, 90, 90, 255]));
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            assert!(watermark(cx).is_none());
+            settings::set(cx, "watermarkEnabled", true);
+            settings::set(cx, "watermarkPattern", "band".to_string());
+            let stamped = watermark(cx).unwrap()(grey.clone());
+            assert_eq!(stamped.dimensions(), (300, 200));
+            assert!(stamped.pixels().filter(|p| p.0[0] > 200).count() > 100);
+            // A logo that is not there falls back to the text, never to no mark.
+            settings::set(cx, "watermarkType", "image".to_string());
+            settings::set(cx, "watermarkImagePath", dir.join("gone.png").to_string_lossy().into_owned());
+            assert_eq!(watermark(cx).unwrap()(grey.clone()), stamped);
+        });
+    }
 }

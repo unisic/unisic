@@ -32,6 +32,8 @@ use unisic_record::{
 /// recording when the page opens; the seconds replace the page's duration limit.
 /// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
 /// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
+static ISOLATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn init(cx: &mut gpui::App) {
     // AppContext's ScreenCast probe: optimistic until the portal answers.
     cx.spawn(async |cx| {
@@ -63,6 +65,15 @@ pub fn init(cx: &mut gpui::App) {
         // applyTrayIcon: the dot while recording now, gone as soon as the file is written.
         let written = status.as_ref().is_some_and(|s| matches!(s.phase, Phase::Encoding | Phase::Done));
         page_capture::set_recording_state(status.is_some(), written, replay, cx);
+        // beginCaptureIsolation from the trigger (share dialog and countdown included) to
+        // the encoding or the failure; never for the ring, which rolls open-ended.
+        let isolated = status.is_some() && !written;
+        if ISOLATED.swap(isolated, std::sync::atomic::Ordering::Relaxed) != isolated {
+            match isolated {
+                true => _ = unisic_shell::notify::capture_begins(cx),
+                false => unisic_shell::notify::capture_ends(),
+            }
+        }
     };
     let (session, ring) = (session::session(cx), replay::replay(cx));
     cx.observe(&session, move |_, cx| tray(cx)).detach();

@@ -2,7 +2,7 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use gpui::{AppContext, ClipboardItem, Entity};
+use gpui::{App, AppContext, ClipboardItem, Entity};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -327,12 +327,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
             copy_fallback(png, cx);
         }
         crate::action::run(capture.file.as_deref(), Some(capture.image.clone()), cx);
-        let flag = |name| unisic_kit::settings::flag(cx, name);
-        match shown_as(flag("showNotifications"), options.popup, inhibited && flag("muteOnFullscreen")) {
-            Some(true) => crate::card::show(capture.clone(), cx.entity(), &options, cx),
-            Some(false) => crate::card::notify(capture.clone(), cx.entity(), &options, cx),
-            None => {}
-        }
+        present(capture.clone(), cx.entity(), &options, inhibited, cx);
         if options.upload {
             let trash = capture.file.is_some();
             crate::upload::start(crate::upload::Send { server: options.server.clone(), trash, ..capture.send() }, cx);
@@ -353,6 +348,16 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
 /// card keeps off a fullscreen app (`muted`), the server judges its own.
 pub(crate) fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
     (notifications && !(card && muted)).then_some(card)
+}
+
+/// Shows `capture` as `shown_as` decides, for a capture and a finished recording alike.
+pub fn present(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, inhibited: bool, cx: &mut App) {
+    let flag = |name| unisic_kit::settings::flag(cx, name);
+    match shown_as(flag("showNotifications"), options.popup, inhibited && flag("muteOnFullscreen")) {
+        Some(true) => crate::card::show(capture, history, options, cx),
+        Some(false) => crate::card::notify(capture, history, options, cx),
+        None => {}
+    }
 }
 
 #[test]

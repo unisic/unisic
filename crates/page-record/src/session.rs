@@ -94,7 +94,8 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
 /// recording, a clip, a kept session or a trimmed copy.
 pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
     let (entry, poster) = remember_file(file, kind, origin, cx).await;
-    cx.update(|cx| after(entry, poster, origin, cx));
+    let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() }).await;
+    cx.update(|cx| after(entry, poster, origin, inhibited, cx));
 }
 
 /// A kept session is up to an hour of everything on screen: only ever sent by hand.
@@ -116,9 +117,8 @@ pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
     f(cx.try_global::<History>().map(|h| h.0.read(cx).as_slice()).unwrap_or_default())
 }
 
-// shortcut: no external action (runExternalAction), it waits for the capture session's action
-// runner; the finish sound (playRecordingSound) is the shell session's, in remember_file.
-fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
+// The finish sound (playRecordingSound) is in remember_file.
+fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx: &mut App) {
     let file = entry.file.clone();
     unisic_kit::feedback::show_toast(cx, format!("Saved {}", file.display()), false);
     let options = page_capture::options(cx);
@@ -133,6 +133,7 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
         })
         .detach();
     }
+    page_capture::action::run(Some(&file), None, cx);
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match origin {
         "replay" => {
@@ -148,10 +149,11 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
         // finishRecordingEntry: a recording's own upload may send its file to the trash too.
         page_capture::upload::start(page_capture::upload::Send { trash: true, ..page_capture::upload::Send::file(&file) }, cx);
     }
-    if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
+    if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
         // The poster stands for the recording; without one the card shows a blank thumbnail.
         let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
-        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry), name: String::new() }, history, &options, cx);
+        let capture = Capture { image, file: Some(file), entry: Some(entry), name: String::new() };
+        page_capture::after::present(capture, history, &options, inhibited, cx);
     }
 }
 

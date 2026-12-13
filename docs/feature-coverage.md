@@ -30,15 +30,15 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Editor | Editor and annotation tools | 131 | 109 | 19 | 2 | 1 | 99 | 11 |
 | Overlay | Region overlay | 102 | 96 | 4 | 0 | 2 | 70 | 25 |
 | Capture | Capture backends, modes and after-capture pipeline | 81 | 73 | 3 | 5 | 0 | 53 | 15 |
-| Recording | Recording, GIF and instant replay | 142 | 119 | 12 | 9 | 2 | 74 | 41 |
-| Trim | Trim window | 82 | 75 | 6 | 0 | 1 | 34 | 6 |
+| Recording | Recording, GIF and instant replay | 142 | 121 | 11 | 8 | 2 | 74 | 43 |
+| Trim | Trim window | 82 | 76 | 5 | 0 | 1 | 34 | 6 |
 | History | History page, store and floating preview | 112 | 94 | 10 | 6 | 2 | 48 | 11 |
 | Uploads | Uploads and Servers | 121 | 114 | 3 | 1 | 3 | 79 | 21 |
 | Hotkeys | Global hotkeys | 82 | 67 | 7 | 5 | 3 | 38 | 24 |
 | Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 32 | 25 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 7 | 16 | 2 | 56 | 25 |
 | Developer | Developer pane and smoke tests | 200 | 54 | 132 | 11 | 3 | 111 | 28 |
-| **All parts** | | **1779** | **1416** | **246** | **65** | **52** | **1009** | **300** |
+| **All parts** | | **1779** | **1419** | **244** | **64** | **52** | **1009** | **302** |
 
 Of 1779 rows, 80% are done, 14% partial, 4% missing and 3% not applicable. 57% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 118 of its rows are buttons drawn disabled.
 
@@ -61,7 +61,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 9 | Region overlay keys: Ctrl+C capture and copy, Ctrl+A whole screen, Tab for the ruler, Esc deselects a mark first, double-click to capture (S each); W for the active window (M); recording pickers named as "Scrolling screenshot" (S). | S each, M for W | W needs the active window geometry from KWin or Win32. | Overlay |
 | 10 | Editor memory: recent colours, quick stickers, style presets, skin tone and the tool options live in statics for one run; the two reset switches have nothing to reset. | S to M | None: the keys exist in `crates/unisic-settings/src/defs.rs`. | Editor, Settings B |
 | 11 | Done (`crates/unisic-shell/src/sound.rs`): sound playback for capture, recording start and finish, trash, volume, preview and custom sounds. | M | One player module (pw-play, paplay, PlaySound) and the bundled cue files. | Notify, Settings B, Recording, History |
-| 12 | After a recording: no clipboard copy, capture card, upload, external action or "Saved" toast outside the Record page; a trimmed copy only reaches History. | M | Gap 11 for the sound; a capture card that takes a video. | Recording, Trim, Notify |
+| 12 | Done: after a recording, a clip, a session or a trimmed copy, `session::finished` runs finishRecordingEntry (toast, sound, clipboard, external action, card, upload). | M | None | Recording, Trim, Notify |
 | 13 | Done: `--help` and `--version` exit 0 with the original's help text (`src/cli.rs:12`), bash and zsh completions read it (`resources/completions/`), and the man page is `resources/unisic-gpui.1`. | S | Completions parse `--help`, so help text first. | CLI |
 
 ### Priority 2: features used less often
@@ -1414,7 +1414,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | Capture delay (`captureDelayMs`, default 200 ms), countdown for a second or more | src/AppContext.cpp:1193-1222, src/Settings.h:458 | crates/page-capture/src/lib.rs:51, crates/page-capture/src/lib.rs:286, crates/page-capture/src/lib.rs:376-387, crates/page-capture/src/lib.rs:398 | done | `the_delay_is_milliseconds_and_a_countdown_rounds_up` (crates/page-capture/src/lib.rs:1103) |
 | Hide the own window while capturing, with a 180 ms settle | src/AppContext.cpp:1384-1420, src/AppContext.cpp:1422-1430, src/Settings.h:465 | crates/page-capture/src/lib.rs:332-380 (the Capture page), crates/page-capture/src/lib.rs:538-545 and 564-615 (the window open on another page, src/main.rs:634; a scrolling capture keeps it down, clicks passing through, until the capture ends) | partial (the window counts as on screen when it has focus: gpui has no exposed or minimized state, which the original checks before hiding) | manual: needs the compositor |
 | Include the pointer in the shot | src/Settings.h:438, src/capture/KWinScreenShot2_win.cpp:30-48, src/capture/GrimScreenshot.cpp:20 | crates/page-capture/src/lib.rs:55, crates/unisic-capture/src/lib.rs:75 | partial (KWin, GNOME Shell and wlr-screencopy draw it; Windows ignores it, crates/unisic-capture/src/windows.rs:60) | none |
-| Do not disturb while capturing | src/AppContext.cpp:1350-1351, src/AppContext.cpp:1261-1263, src/Settings.h:562 | crates/page-capture/src/lib.rs:91-126, crates/unisic-capture/src/linux/quiet.rs | done (KDE only, as the original) | manual: needs Plasma's notification server |
+| Do not disturb while capturing | src/AppContext.cpp:1350-1351, src/AppContext.cpp:1261-1263, src/Settings.h:562 | crates/page-capture/src/lib.rs:309, crates/page-capture/src/lib.rs:365, crates/page-capture/src/lib.rs:512, crates/page-capture/src/lib.rs:655, crates/unisic-shell/src/notify.rs:207-236 | done (KDE only, as the original) | manual: fake notification server on a private bus took Inhibit at the capture's start and UnInhibit at its end |
 
 ### Scrolling capture
 
@@ -1629,14 +1629,14 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | Start cue before the first frame (recordStartSound) | src/AppContext.cpp:2376-2377, src/AppContext.cpp:2486-2509, src/AppContext.cpp:5137 | crates/page-record/src/session.rs:242-244, crates/page-record/src/session.rs:296-302, crates/unisic-shell/src/sound.rs:95-106 | done | manual: needs real audio and a recording |
 | Sound when the file is done (recordingSound) | src/AppContext.cpp:3950, src/AppContext.cpp:5132 | crates/page-record/src/session.rs:81-83, crates/unisic-shell/src/sound.rs:85-87 | done | manual: needs real audio |
 | Hide the main window while recording (hideWindowOnCapture) | src/AppContext.cpp:302-312, src/AppContext.cpp:1384-1390 | crates/page-record/src/session.rs:164-170, crates/page-record/src/session.rs:208-222 | partial (hidden only while the region is picked; gpui cannot unmap a window on Wayland, and one that draws nothing, as for a screenshot, would still catch clicks for the whole recording) | none |
-| Do not disturb while recording (doNotDisturbWhileCapturing) | src/AppContext.cpp:1364-1365 | crates/page-settings/src/lib.rs:2415 | partial (setting shown, recording does not use it) | none |
+| Do not disturb while recording (doNotDisturbWhileCapturing) | src/AppContext.cpp:1364-1365, src/AppContext.cpp:2381-2390, src/AppContext.cpp:332, src/AppContext.cpp:411 | crates/page-record/src/lib.rs:68-76 (held from the start, share dialog and countdown included, until the file starts encoding or the recording fails; never for the replay ring), crates/unisic-shell/src/notify.rs:207-236 | done | manual: needs a recording and Plasma's notification server |
 | "Encoding…" while the file is written | src/AppContext.cpp:335 | crates/page-record/src/session.rs:369-372, crates/page-record/src/lib.rs:368 | done | manual: stop a GIF recording, "Encoding…" shows until "Saved" |
 | Failure message | src/AppContext.cpp:414-424 | crates/page-record/src/lib.rs:212-213, crates/page-record/src/replay.rs:210-211, crates/page-record/src/replay.rs:266 | done | manual: a refused share dialog says nothing, a source that fails shows "Recording failed: …" |
 | History entry for the new file | src/AppContext.cpp:3952 | crates/page-record/src/session.rs:67-90 | done | none |
 | "Saved <path>" toast | src/AppContext.cpp:3953 | crates/page-record/src/session.rs:121 | done | manual: a hotkey recording with the window closed shows "Saved <path>" |
 | Copy the file to the clipboard (copyToClipboard) | src/AppContext.cpp:3954-3955 | crates/page-record/src/session.rs:123-133 | done | manual: paste in a file manager after a recording |
-| External action after a recording | src/AppContext.cpp:3956 | missing (crates/page-record/src/session.rs:117-118 names the seam: the capture session's action runner) | missing | none |
-| Capture notification card | src/AppContext.cpp:3968-3969 | crates/page-record/src/session.rs:147-152, crates/page-capture/src/card.rs:347-359 | done | `a_recording_offers_its_file_and_trim_and_never_the_editor` (crates/page-capture/src/card.rs:680) |
+| External action after a recording | src/AppContext.cpp:3956 | crates/page-record/src/session.rs:136, crates/page-capture/src/action.rs:25 | done | manual: needs a recording |
+| Capture notification card | src/AppContext.cpp:3968-3969 | crates/page-record/src/session.rs:152-157, crates/page-capture/src/after.rs:353-361 (as a capture's: the master switch, Hide during fullscreen sampled when the file is done, the desktop's notification when the card is off), crates/page-capture/src/card.rs:347-359 | done | `a_recording_offers_its_file_and_trim_and_never_the_editor` (crates/page-capture/src/card.rs:680) |
 | Upload after capture for recordings (uploadAfterCapture) | src/AppContext.cpp:3971-3993 | crates/page-record/src/session.rs:99-101, crates/page-record/src/session.rs:145-147 | done | `what_follows_a_recording_matches_finish_recording_entry` (crates/page-record/src/session.rs:435) |
 | Red dot on the tray icon while recording or buffering | src/AppContext.cpp:7562-7587 | crates/unisic-shell/src/tray.rs:52, crates/unisic-shell/src/tray.rs:635, crates/page-record/src/lib.rs:44 | done (gone, with do not disturb, when the file starts encoding; Stop stays) | `the_recording_dot_sits_in_the_bottom_right_corner` (crates/unisic-shell/src/tray.rs:543), `the_red_dot_goes_when_the_file_starts_encoding_and_stop_stays` (crates/unisic-shell/src/tray.rs:755) |
 
@@ -1706,9 +1706,9 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 - **KWin click-to-pick window (partial, S):** `org.kde.KWin.queryWindowInfo` as in `src/record/GifRecorder.cpp:659-687`.
 - **Windows recording (missing, L):** DXGI duplication source, WASAPI audio, low-level click and key hooks, the Steam registry probe, the window-area recording, and topmost click-through frame and pill. Needs a decision on when Windows recording is in scope.
 - **GNOME and X11 helpers for the frame, pill and dot (missing, M):** the original runs an override-redirect XWayland helper process; gpui would need an X11 override-redirect window or a helper binary.
-- **After a recording (done but the external action):** `session::finished` (`crates/page-record/src/session.rs:93`) runs finishRecordingEntry for a recording, a clip, a session and a trimmed copy. The external action waits for the capture session's action runner; call it from `after` in `crates/page-record/src/session.rs:119` once it is merged.
+- **After a recording (done):** `session::finished` (`crates/page-record/src/session.rs:95`) runs finishRecordingEntry for a recording, a clip, a session and a trimmed copy, the external action and the card choice included.
 - **Sounds (done):** the start cue plays before the first frame, which waits for it (the replay ring too, with no countdown), and the finish sound plays when a file reaches History.
-- **Isolation (partial, S):** hide the main window for the whole recording (needs a gpui hide on Wayland); do not disturb through `unisic_shell::notify::capture_begins` and `capture_ends`; the tray red dot is done (it goes when the file starts encoding, as endCaptureIsolation).
+- **Isolation (partial, M):** hiding the main window for the whole recording needs a gpui hide on Wayland; do not disturb (`crates/page-record/src/lib.rs:68-76`) and the tray red dot are done, both ending when the file starts encoding, as endCaptureIsolation.
 - **Ring gap (missing, S):** the region frame painted into the clip on KWin.
 - **Window resized mid recording (partial, S):** hold the last frame (or scale to the first size) instead of ending.
 - **Keystroke badge colours (partial, S):** once the theme loader reads keystrokeBg and keystrokeText, pass them into `Options::keystroke_colors`.
@@ -1826,7 +1826,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 | Closing the window while it saves | src/AppContext.cpp:4709-4766 (the export runs on) | crates/page-record/src/trim.rs:490-519 | done | manual: close the trim window during a save; the trimmed copy is still written and gets the Saved toast |
 | The saved copy gets a history entry with a poster | src/AppContext.cpp:4934, src/AppContext.cpp:3877-3950 | crates/page-record/src/trim.rs:508-510, crates/page-record/src/session.rs:72-90 | done | none |
 | A cut of a replay or session is filed as a clip | src/AppContext.cpp:4923-4925 | crates/page-record/src/trim.rs:496, crates/page-record/src/session.rs:105-110 | done | `what_follows_a_recording_matches_finish_recording_entry` (crates/page-record/src/session.rs:435) |
-| After a save: "Saved" toast, sound, copy to clipboard, external action, capture card, upload after capture | src/AppContext.cpp:3950-3976 | crates/page-record/src/trim.rs:509, crates/page-record/src/session.rs:119-153 | partial (as after a recording: no sound, which waits for the shell session's player, and no external action, which waits for the capture session's runner) | `what_follows_a_recording_matches_finish_recording_entry` (crates/page-record/src/session.rs:435) |
+| After a save: "Saved" toast, sound, copy to clipboard, external action, capture card, upload after capture | src/AppContext.cpp:3950-3976 | crates/page-record/src/trim.rs:521, crates/page-record/src/session.rs:95-158 (`session::finished`, as after a recording) | done | `what_follows_a_recording_matches_finish_recording_entry` (crates/page-record/src/session.rs:495) |
 
 ### Export
 
@@ -1845,7 +1845,7 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 ### Notes
 
 - **Preview sound (done):** ffmpeg decodes the voiced tracks from the playhead at the speed, the player mixes them at the live gains into pw-play (paplay as the fallback), dropping what is already due so it starts in step with the frames.
-- **After-save actions (partial, S):** the trimmed copy goes through `session::finished` with origin "clip" for a replay or session source; the sound and the external action are missing there as after a recording.
+- **After-save actions (done):** the trimmed copy goes through `session::finished` (origin "clip" for a replay or session source), so the sound, the external action and the card follow as after a recording.
 - **Focus loss (done):** pause on deactivation; a paused preview holds no decoder.
 - **Save progress on the main window (partial, S):** depends on the main window activity pill.
 - **Capture card Trim (done):** `offered` and `act` in `crates/page-capture/src/card.rs`.

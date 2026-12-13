@@ -2115,7 +2115,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 |---|---|---|---|---|
 | $text$ extractor | src/upload/UploadManager.cpp:1177 | crates/unisic-upload/src/extract.rs:22 | done | `urls_and_tokens` (crates/unisic-upload/src/tests.rs:104) |
 | $json:path$ extractor | src/upload/UploadManager.cpp:1177 | crates/unisic-upload/src/extract.rs:22 | done | `urls_and_tokens` (crates/unisic-upload/src/tests.rs:104) |
-| $regex:…$ extractor | src/upload/UploadManager.cpp:1177 | crates/unisic-upload/src/extract.rs:44 | partial (regex crate: no look-around or back-references) | `urls_and_tokens` (crates/unisic-upload/src/tests.rs:104) |
+| $regex:…$ extractor | src/upload/UploadManager.cpp:1177 | crates/unisic-upload/src/extract.rs:42-51 | done | `urls_and_tokens` (crates/unisic-upload/src/tests.rs:104) |
 | Template with text around tokens | src/upload/UploadManager.cpp:1212 | crates/unisic-upload/src/extract.rs:56 | done | `urls_and_tokens` (crates/unisic-upload/src/tests.rs:104) |
 | urlReplace / urlReplaceWith | src/upload/UploadManager.cpp:505-506 | crates/unisic-upload/src/curl.rs:452 | done | none |
 | Deletion URL extracted | src/upload/UploadManager.cpp:206 (schema), src/upload/UploadManager.cpp:812 | crates/unisic-upload/src/curl.rs:456 | done | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:461) |
@@ -2235,7 +2235,6 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 - **Capture page server name (partial, S):** `crates/page-capture/src/lib.rs:184` is a fixed list writing `activeDestination`, which the uploader does not read (top of the list is active).
 - **Link-only History tiles (partial, M):** a copied image or an unsaved editor picture gets no History entry; needs the store to take an entry without a file.
 - **File dialogs (partial, S, blocked on gpui):** `prompt_for_paths` takes no title, filter or start folder.
-- **$regex:$ (partial, S):** look-around and back-references are unsupported by the regex crate; `fancy-regex` would close it.
 - **Card server menu (partial, M):** drawn over the card because a layer surface has no child popup in gpui.
 - **Transport difference:** the port sends http servers through curl too; behaviour is covered by loopback tests, live hosts were not contacted in this audit.
 - **Undetermined:** whether the original offers a user-facing cancel for a running capture upload (only the watched-folder cancel at `src/upload/UploadSources.cpp:86` was confirmed); the deletion link is stored by both apps but no UI that opens it was found in either; `tests/UploadUrlTest.cpp` live tests (`liveBuzzheavierUpload`, `liveVgyMeUpload`) have no port twin by design.

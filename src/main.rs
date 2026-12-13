@@ -674,6 +674,10 @@ fn main() {
     unisic_shell::instance::quit_on_signals();
     let command = match cli {
         cli::Cli::Output { run, path, format } => {
+            if unisic_shell::instance::busy() {
+                eprintln!("Another capture is already active");
+                std::process::exit(1);
+            }
             install_desktop_file();
             std::process::exit(cli_output(run, path, format));
         }

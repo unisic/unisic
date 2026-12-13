@@ -4,7 +4,15 @@
 // the first and exits.
 
 use crate::{APP_ID, Action, Event};
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// A capture or region pick in flight in this instance. A `--output` launch captures in
+/// its own process, so it asks first and is refused meanwhile, as the original's instance
+/// refuses a handed-over `--output` with "Another capture is already active".
+pub static CAPTURING: AtomicBool = AtomicBool::new(false);
 
 /// What a launch asks for, and the one line it crosses the socket as. main.rs reads it
 /// off the command line.
@@ -100,6 +108,40 @@ impl Command {
     }
 }
 
+/// What the instance answers a line from a launch with: "busy" or "idle" to "busy?",
+/// else "ok" for a command it took, "unknown" for one it did not.
+fn reply(line: &str) -> &'static str {
+    if line.trim_end() == "busy?" {
+        return if CAPTURING.load(Ordering::Relaxed) { "busy" } else { "idle" };
+    }
+    let command = Command::from_wire(line);
+    let known = command.is_some();
+    if let Some(event) = command.and_then(Command::event) {
+        crate::send(event);
+    }
+    if known { "ok" } else { "unknown" }
+}
+
+/// Whether the running instance, if any, has a capture in flight.
+#[cfg(unix)]
+pub fn busy() -> bool {
+    use std::io::{BufRead, BufReader, Write};
+    let ask = || {
+        let mut peer = std::os::unix::net::UnixStream::connect(socket_path()).ok()?;
+        peer.set_read_timeout(Some(std::time::Duration::from_secs(2))).ok()?;
+        writeln!(peer, "busy?").ok()?;
+        let mut answer = String::new();
+        BufReader::new(&peer).read_line(&mut answer).ok()?;
+        Some(answer.trim() == "busy")
+    };
+    crate::desktop_enabled("instance") && ask().unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+pub fn busy() -> bool {
+    false
+}
+
 pub enum Start {
     /// We are the instance. Keep the guard until exit: dropping it removes the socket.
     Primary(Guard),
@@ -191,12 +233,7 @@ pub fn start(command: &Command) -> Start {
             let _ = peer.set_read_timeout(Some(Duration::from_secs(2)));
             let mut line = String::new();
             let _ = BufReader::new(&peer).read_line(&mut line);
-            let command = Command::from_wire(&line);
-            let known = command.is_some();
-            if let Some(event) = command.and_then(Command::event) {
-                crate::send(event);
-            }
-            let _ = writeln!(&peer, "{}", if known { "ok" } else { "unknown" });
+            let _ = writeln!(&peer, "{}", reply(&line));
         }
     });
     Start::Primary(Guard(Some(path)))
@@ -255,5 +292,14 @@ mod tests {
         }
         assert_eq!(Command::from_wire("run bogus"), None);
         assert_eq!(Command::from_wire(""), None);
+    }
+
+    #[test]
+    fn a_launch_asking_is_told_whether_a_capture_is_in_flight() {
+        assert_eq!(reply("busy?\n"), "idle");
+        CAPTURING.store(true, Ordering::Relaxed);
+        assert_eq!(reply("busy?\n"), "busy");
+        CAPTURING.store(false, Ordering::Relaxed);
+        assert_eq!((reply("tray\n"), reply("busy\n")), ("ok", "unknown"));
     }
 }

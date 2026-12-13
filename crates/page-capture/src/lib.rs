@@ -225,6 +225,11 @@ fn in_flight(cx: &mut App) -> bool {
     cx.default_global::<InFlight>().0
 }
 
+fn set_in_flight(on: bool, cx: &mut App) {
+    cx.set_global(InFlight(on));
+    unisic_shell::instance::CAPTURING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub struct CapturePage {
     strip_top: [f32; 1],
     // The capture history, newest first, shared with History.
@@ -329,7 +334,7 @@ impl CapturePage {
         if in_flight(cx) {
             return;
         }
-        cx.set_global(InFlight(true));
+        set_in_flight(true, cx);
         quiet_begin(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
@@ -385,7 +390,7 @@ impl CapturePage {
             (Shot::Last, Some(last)) => Some(last.clone()),
             _ => None,
         };
-        cx.set_global(InFlight(true));
+        set_in_flight(true, cx);
         quiet_begin(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
@@ -522,7 +527,7 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     if shot == Some(Shot::Last) && options(cx).last_region.is_none() {
         return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
     }
-    cx.set_global(InFlight(true));
+    set_in_flight(true, cx);
     quiet_begin(cx);
     card::dismiss(cx);
     alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach());
@@ -635,7 +640,7 @@ async fn keep(
     cx: &mut impl AppContext,
 ) {
     history.update(cx, |_, cx| quiet_end(cx));
-    history.update(cx, |_, cx| cx.set_global(InFlight(false)));
+    history.update(cx, |_, cx| set_in_flight(false, cx));
     match shot {
         Ok(Some(image)) => after::finish(image, &history, task, cx).await,
         Ok(None) => {}

@@ -5,8 +5,8 @@
 use crate::selection::{Hit, Selection, scale};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Entity,
-    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
-    Point, RenderImage, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
+    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
+    Point, RenderImage, ScrollEvent, Subscription, TextAlign, TextRun, Window, WindowBackgroundAppearance, WindowBounds,
     WindowId, WindowKind, WindowOptions, canvas, div, fill, point, prelude::*, px, quad, size,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 mod dev;
 mod drawing;
 mod keys;
+mod loupe;
 mod mode;
 mod toolbar;
 
@@ -301,7 +302,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: Default::default() }
+                Overlay { session, index, focus, hover: Hit::Outside, scale: (1., 1.), layer: Default::default(), pointer: None, loupe_hidden: false }
             })
         }
     };
@@ -493,6 +494,10 @@ struct Overlay {
     /// Image pixels per logical pixel, from the last layout.
     scale: (f64, f64),
     layer: drawing::Layer,
+    /// Where the pointer is on this overlay, in logical pixels; None once it left.
+    pointer: Option<(f32, f32)>,
+    /// Scrolled out past the loupe's smallest zoom; a scroll up brings it back.
+    loupe_hidden: bool,
 }
 
 impl Overlay {
@@ -504,10 +509,43 @@ impl Overlay {
         REACH * self.scale.0
     }
 
+    /// loupeActive: switched on, no drawing tool armed and the pointer on this screen.
+    /// Hidden by the wheel it is still active, so the wheel can bring it back.
+    fn loupe_active(&self, cx: &App) -> bool {
+        self.pointer.is_some() && settings::flag(cx, "pixelLoupe") && !self.session.read(cx).drawing_tool()
+    }
+
+    /// The colour C copies: the pixel in the middle of the loupe, while it shows.
+    fn loupe_colour(&self, cx: &App) -> Option<String> {
+        let p = self.pointer.filter(|_| !self.loupe_hidden && self.loupe_active(cx))?;
+        let screen = &self.session.read(cx).screens[self.index];
+        Some(loupe::hex(&screen.image, screen.size.0, loupe::pixel(p, self.scale, screen.size)))
+    }
+
+    fn track(&mut self, p: Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
+        if was.is_none() || (!self.loupe_hidden && self.loupe_active(cx)) {
+            cx.notify();
+        }
+    }
+
+    /// The wheel zooms the loupe one step a notch, kept in pixelLoupeZoom.
+    fn wheel(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
+        let dy = e.delta.pixel_delta(px(1.)).y;
+        if dy == px(0.) || !self.loupe_active(cx) {
+            return;
+        }
+        let (zoom, hidden) = loupe::wheel(loupe::zoom(settings::int(cx, "pixelLoupeZoom")), self.loupe_hidden, dy > px(0.));
+        self.loupe_hidden = hidden;
+        settings::set(cx, "pixelLoupeZoom", zoom);
+        cx.notify();
+    }
+
     fn mouse_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
         if e.button != MouseButton::Left {
             return;
         }
+        self.track(e.position, cx);
         let (p, reach, index, scale) = (self.at(e.position), self.reach(), self.index, self.scale.0 as f32);
         self.session.update(cx, |s, cx| {
             cx.notify();
@@ -532,6 +570,7 @@ impl Overlay {
     }
 
     fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.track(e.position, cx);
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         let held = e.pressed_button == Some(MouseButton::Left);
         let hover = self.session.update(cx, |s, cx| {
@@ -579,8 +618,8 @@ impl Overlay {
     }
 
     fn key_down(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
-        let index = self.index;
-        self.session.update(cx, |s, cx| s.key(&e.keystroke, index, None, cx));
+        let (index, colour) = (self.index, self.loupe_colour(cx));
+        self.session.update(cx, |s, cx| s.key(&e.keystroke, index, colour, cx));
     }
 }
 
@@ -606,7 +645,21 @@ impl Render for Overlay {
         let as_glyph = show_mode && settings::text(cx, "overlayModeStyle") == "icon";
         let tint = rgb(purpose.colour());
         let accent = if show_mode { purpose.colour() } else { ACCENT };
-        let hint = mode::hint(purpose, session.drawing.tools.active == unisic_tools::Tool::Measure, session.active_window.is_some(), false);
+        let hint = mode::hint(
+            purpose,
+            session.drawing.tools.active == unisic_tools::Tool::Measure,
+            session.active_window.is_some(),
+            settings::flag(cx, "pixelLoupe") && !self.loupe_hidden,
+        );
+        let view = (f32::from(view.width), f32::from(view.height));
+        let loupe = self.pointer.filter(|_| !self.loupe_hidden && self.loupe_active(cx)).map(|pointer| loupe::Loupe {
+            pointer,
+            view,
+            zoom: loupe::zoom(settings::int(cx, "pixelLoupeZoom")),
+            pixel: loupe::pixel(pointer, self.scale, screen.size),
+            accent,
+        });
+        let width = screen.size.0;
         let cursor = match hover {
             Hit::Handle(0 | 7) => CursorStyle::ResizeUpLeftDownRight,
             Hit::Handle(2 | 5) => CursorStyle::ResizeUpRightDownLeft,
@@ -631,7 +684,7 @@ impl Render for Overlay {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
-                        let _ = window.paint_image(bounds, bounds, Default::default(), image, 0, false);
+                        let _ = window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false);
                         if let (Some(layer), Some([l, t, r, b])) = (layer, shown) {
                             let at = Bounds::from_corners(point(px(l), px(t)), point(px(r), px(b))) + bounds.origin;
                             let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
@@ -640,6 +693,9 @@ impl Render for Overlay {
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
                         if let Some(chrome) = &chrome {
                             unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);
+                        }
+                        if let Some(loupe) = loupe {
+                            loupe.paint(bounds.origin, &image, width, window, cx);
                         }
                         // On the window, not a hitbox: a drag goes on past the overlay's edge.
                         let t = this.clone();
@@ -652,6 +708,22 @@ impl Render for Overlay {
                         window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Bubble {
                                 t.update(cx, |this, cx| this.mouse_move(e, cx));
+                            }
+                        });
+                        // The pointer went to another screen, whose overlay shows its own loupe.
+                        let t = this.clone();
+                        window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                t.update(cx, |this, cx| {
+                                    this.pointer = None;
+                                    cx.notify();
+                                });
+                            }
+                        });
+                        let t = this.clone();
+                        window.on_mouse_event(move |e: &ScrollEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                t.update(cx, |this, cx| this.wheel(e, cx));
                             }
                         });
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
@@ -688,7 +760,7 @@ impl Render for Overlay {
                     ),
                 )
             })
-            .when(as_glyph, |d| d.children(glyph(purpose, (f32::from(view.width), f32::from(view.height)), shown)))
+            .when(as_glyph, |d| d.children(glyph(purpose, view, shown)))
             // Hint bar, until this screen has a selection.
             .when(shown.is_none(), |d| {
                 d.child(

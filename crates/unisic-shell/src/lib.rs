@@ -477,17 +477,59 @@ pub fn toast(text: impl Into<String>, cx: &mut App) {
 
 /// Applies changed options: writes or removes the autostart file, rebuilds the tray menu.
 pub fn set_options(options: Options, cx: &mut App) {
-    let shell = cx.global_mut::<Shell>();
-    if options.autostart != shell.options.autostart
-        && let Err(e) = autostart::set(options.autostart)
-    {
-        eprintln!("unisic-gpui: autostart: {e}");
+    if options.autostart != cx.global::<Shell>().options.autostart {
+        set_autostart(options.autostart, cx);
     }
+    let shell = cx.global_mut::<Shell>();
     if let Some(tray) = &shell.tray {
         tray.set_hidden(&options.tray_hidden);
     }
     shell.options = options;
     save(cx);
+    cx.refresh_windows();
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn set_autostart(on: bool, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if autostart::sandboxed() {
+        let ask = cx.background_executor().spawn(async move { autostart::request_portal(on) });
+        cx.spawn(async move |cx| {
+            let answer = ask.await;
+            cx.update(|cx| portal_answered(on, answer, cx))
+        })
+        .detach();
+        return;
+    }
+    if let Err(e) = autostart::set(on) {
+        eprintln!("unisic-gpui: autostart: {e}");
+    }
+}
+
+// The answer is the state, never the request: a refusal or a cancel snaps the switch back.
+#[cfg(target_os = "linux")]
+fn portal_answered(on: bool, answer: Result<(u32, bool), String>, cx: &mut App) {
+    let granted = match answer {
+        Ok((0, granted)) => {
+            if on && !granted {
+                toast("Autostart was not granted", cx);
+            }
+            granted
+        }
+        Ok((1, _)) => settings::get(cx).portal_autostart_granted(),
+        other => {
+            eprintln!("unisic-gpui: autostart: portal answered {other:?}");
+            toast("The desktop refused the autostart request", cx);
+            settings::get(cx).portal_autostart_granted()
+        }
+    };
+    // Before the settings change, so following them asks the portal nothing more.
+    cx.global_mut::<Shell>().options.autostart = granted;
+    settings::update(cx, |s| {
+        let changed = s.portal_autostart_granted() != granted;
+        s.set_portal_autostart_granted(granted);
+        changed
+    });
     cx.refresh_windows();
 }
 

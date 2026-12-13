@@ -254,6 +254,9 @@ pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) use linux::{PORTAL, PORTAL_PATH, request};
+
+#[cfg(target_os = "linux")]
 mod linux {
     use super::{Backend, Cmd, Update};
     use crate::{Action, Event, keys, send};
@@ -477,13 +480,13 @@ mod linux {
     }
 
     const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
-    const PORTAL: Option<&str> = Some(PORTAL_NAME);
-    const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+    pub(crate) const PORTAL: Option<&str> = Some(PORTAL_NAME);
+    pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
     const SHORTCUTS: Option<&str> = Some("org.freedesktop.portal.GlobalShortcuts");
 
     /// One portal request: listens for the Response before `call` sends it. The code is
     /// the Response's: 0 success, 1 cancelled by the user, 2 anything else.
-    fn request(
+    pub(crate) fn request(
         bus: &Connection,
         token: &str,
         call: impl FnOnce() -> zbus::Result<zbus::Message>,

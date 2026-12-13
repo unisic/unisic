@@ -1,8 +1,9 @@
 // Start at login, after AppContext::setAutostart: an XDG autostart entry under our own
-// name that starts us in the tray. The Background portal is left alone: it asks the
-// user, and the file is what desktops read anyway.
+// name that starts us in the tray. In a Flatpak the config folder is the sandbox's, which
+// the host never reads, so there the Background portal writes the entry instead.
 
 use std::{io, path::PathBuf};
+use unisic_settings::Settings;
 
 fn path() -> io::Result<PathBuf> {
     // Never app.unisic.Unisic.desktop: that one is the original's.
@@ -35,8 +36,43 @@ fn exe() -> io::Result<String> {
     }
 }
 
-pub fn enabled() -> bool {
+pub fn sandboxed() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("FLATPAK_ID").is_some()
+}
+
+/// The portal has no getter: in a sandbox its last answer is the state.
+pub fn enabled(s: &Settings) -> bool {
+    if sandboxed() {
+        return s.portal_autostart_granted();
+    }
     cfg!(target_os = "linux") && path().is_ok_and(|p| p.exists())
+}
+
+/// requestPortalAutostart: the Response code (0 answered, 1 cancelled by the user) and
+/// whether autostart was granted.
+#[cfg(target_os = "linux")]
+pub fn request_portal(on: bool) -> Result<(u32, bool), String> {
+    use crate::hotkeys::{PORTAL, PORTAL_PATH, request};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use zbus::zvariant::Value;
+    static SERIAL: AtomicU32 = AtomicU32::new(0);
+    let bus = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+    let token = format!("unisic_gpui_background_{}_{}", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
+    let options = std::collections::HashMap::from([
+        ("handle_token", Value::from(token.as_str())),
+        ("autostart", Value::from(on)),
+        // Without it the portal grants background running but writes no entry.
+        ("commandline", Value::from(vec!["unisic-gpui", "--tray-only"])),
+        ("reason", Value::from("Unisic starts hidden in the tray so its capture shortcuts work right after you log in.")),
+    ]);
+    let background = Some("org.freedesktop.portal.Background");
+    let (code, results) = request(&bus, &token, || bus.call_method(PORTAL, PORTAL_PATH, background, "RequestBackground", &("", options)))?;
+    Ok((code, granted(&results)))
+}
+
+#[cfg(target_os = "linux")]
+fn granted(results: &std::collections::HashMap<String, zbus::zvariant::OwnedValue>) -> bool {
+    results.get("autostart").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -63,6 +99,10 @@ fn set_at(path: PathBuf, on: bool) -> io::Result<()> {
 /// the switch reads on.
 #[cfg(target_os = "linux")]
 pub fn refresh_if_stale() -> io::Result<()> {
+    // The sandbox's entry is the portal's, and the path inside /app never moves.
+    if sandboxed() {
+        return Ok(());
+    }
     refresh_at(&path()?, &exe()?)
 }
 
@@ -91,6 +131,17 @@ mod tests {
         let text = super::entry("/home/a b/unisic \"x\" 100%");
         assert!(text.contains("Exec=\"/home/a b/unisic \\\"x\\\" 100%%\" --tray-only\n"), "{text}");
         assert!(text.starts_with("[Desktop Entry]\nType=Application\n"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_granted_autostart_in_the_portals_answer_counts() {
+        use zbus::zvariant::{OwnedValue, Value};
+        let answer = |v: Value| std::collections::HashMap::from([("autostart".to_string(), OwnedValue::try_from(v).unwrap())]);
+        assert!(super::granted(&answer(Value::from(true))));
+        assert!(!super::granted(&answer(Value::from(false))));
+        assert!(!super::granted(&answer(Value::from("yes"))));
+        assert!(!super::granted(&Default::default()));
     }
 
     #[cfg(target_os = "linux")]

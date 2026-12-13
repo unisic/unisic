@@ -29,8 +29,8 @@ pub(crate) fn read(s: &Settings) -> Stored {
     Stored {
         options: Options {
             close_to_tray: s.minimize_to_tray_on_close(),
-            // The autostart file is the truth, not the settings.
-            autostart: crate::autostart::enabled(),
+            // The autostart file is the truth, or in a sandbox the portal's last answer.
+            autostart: crate::autostart::enabled(s),
             tray_hidden: s.hidden_tray_items().split(',').filter_map(Action::from_id).collect(),
         },
         prefs: Prefs {

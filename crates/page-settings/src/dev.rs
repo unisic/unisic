@@ -302,7 +302,7 @@ const CHECKS: &[(&str, Check)] = &[
         let (sound, volume, ask) = (s.record_start_sound(), s.sound_volume(), on(s.ask_where_to_save()));
         format!("{}s; start sound: {sound}; sound volume: {volume} %; ask-where-to-save: {ask}", s.record_countdown_sec())
     }),
-    ("update channel", |_, s| format!("{}; autostart: {}", s.update_channel(), if unisic_shell::autostart::enabled() { "enabled" } else { "disabled" })),
+    ("update channel", |_, s| format!("{}; autostart: {}", s.update_channel(), if unisic_shell::autostart::enabled(s) { "enabled" } else { "disabled" })),
 ];
 
 fn line(name: &str, result: &str) -> String {

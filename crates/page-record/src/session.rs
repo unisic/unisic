@@ -144,12 +144,12 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
     }
     if uploads(origin, options.upload, settings::flag(cx, "clipUpload")) {
         // finishRecordingEntry: a recording's own upload may send its file to the trash too.
-        page_capture::upload::start(&file, None, true, cx);
+        page_capture::upload::start(page_capture::upload::Send { trash: true, ..page_capture::upload::Send::file(&file) }, cx);
     }
     if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
         // The poster stands for the recording; without one the card shows a blank thumbnail.
         let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
-        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry) }, history, &options, cx);
+        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry), name: String::new() }, history, &options, cx);
     }
 }
 

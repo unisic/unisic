@@ -19,7 +19,7 @@ use std::{
 };
 
 pub use image;
-pub use platform::ensure_desktop_file;
+pub use platform::{Quiet, ensure_desktop_file, quiet_notifications};
 
 /// Straight-alpha RGBA, rows tightly packed.
 pub type Image = image::RgbaImage;
@@ -66,6 +66,13 @@ impl fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
+impl CaptureError {
+    /// The user closed the portal's dialog, which ends the chain.
+    pub fn cancelled(&self) -> bool {
+        self.tried.last().is_some_and(|(_, why)| why == "cancelled")
+    }
+}
+
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
     capture_with(target, false)
 }
@@ -74,6 +81,20 @@ pub fn capture(target: Target) -> Result<Image, CaptureError> {
 /// and wlr-screencopy. The portal and Windows' GDI leave it out either way.
 pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError> {
     platform::capture(&target, cursor)
+}
+
+/// The backend a full-screen capture tries first, by name, and whether it draws the
+/// pointer in when asked (App.screenshotBackend, App.capScreenshotCursor). Blocks for
+/// a few D-Bus calls.
+pub fn next_backend() -> (String, bool) {
+    platform::next_backend()
+}
+
+/// Writes the portal's silent screenshot permission for this app. Blocks for a few
+/// D-Bus calls; nothing to do off Linux.
+pub fn grant_silent_screenshot() {
+    #[cfg(target_os = "linux")]
+    linux::grant_silent();
 }
 
 /// Keeps our windows titled `caption` over the others, or lets them go again. Blocks

@@ -224,6 +224,8 @@ impl Action {
 #[derive(Debug)]
 pub enum Event {
     Action(Action),
+    /// A second launch's action, with its `--screen`, `--delay` and `--hotkey`.
+    Run(instance::Run),
     /// A row of the tray menu: a start there never stops what runs, see `from_tray`.
     Menu(Action),
     Hotkeys(hotkeys::Update),
@@ -288,6 +290,10 @@ pub struct Shell {
     dialog_focus: gpui::FocusHandle,
     /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
     pub picked_monitor: Option<String>,
+    /// A `--delay` for the next capture only (setNextCaptureDelayMs); the capture takes it.
+    pub next_delay_ms: Option<u32>,
+    /// The capture a hotkey started, whose task preset the next capture takes.
+    pub next_task: Option<Action>,
     /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
     /// not removed them since.
     shortcuts_installed: bool,
@@ -347,7 +353,7 @@ fn show_tray_icon(cx: &App) {
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
     // Only here, in the window process: a batch mode's stderr is its output.
     unisic_log::install();
-    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit("quit") }).detach();
+    cx.on_app_quit(|_| async { unisic_log::mark_clean_exit(&instance::quit_reason()) }).detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
@@ -368,6 +374,8 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         step,
         dialog_focus: cx.focus_handle(),
         picked_monitor: None,
+        next_delay_ms: None,
+        next_task: None,
         shortcuts_installed,
         manual_open: false,
         toast: None,
@@ -388,6 +396,9 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 // the emergency stop fires anyway.
                 Event::Action(action) if ![Action::Quit, Action::StopRecording].contains(&action) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
+                // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
+                Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                Event::Run(run) => launch(run, cx),
                 Event::Menu(action) => {
                     let handler = cx.global::<Shell>().handler.clone();
                     cx.defer(move |cx| {
@@ -418,6 +429,17 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// A launch's action, this process's own or a second launch's.
+pub fn launch(run: instance::Run, cx: &mut App) {
+    let shell = cx.global_mut::<Shell>();
+    shell.next_delay_ms = run.delay_ms;
+    shell.next_task = run.hotkey.then_some(run.action);
+    if run.screen.is_some() {
+        shell.picked_monitor = run.screen;
+    }
+    dispatch(run.action, cx);
 }
 
 /// The action being handled came from the tray menu (AppContext's m_trayTrigger).

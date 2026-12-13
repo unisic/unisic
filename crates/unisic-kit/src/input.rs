@@ -329,6 +329,10 @@ impl TextInput {
         self.moved(window, cx);
     }
 
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
     /// Whether the field has the keyboard, as UTextField's inputActiveFocus.
     pub fn focused(&self, window: &Window) -> bool {
         self.focus.is_focused(window) && window.is_window_active()
@@ -1150,5 +1154,44 @@ mod tests {
             vec![(&s[..3], false), (&s[3..9], true), (&s[9..], false)]
         }
         assert_eq!(pill_ranges("ż $text$ z", dollars), [3..9]);
+    }
+
+    // The main window's Ctrl+V (src/main.rs) is a key-down listener on its root, as here.
+    struct Pasting {
+        focus: FocusHandle,
+        field: Entity<TextInput>,
+        window_pastes: u32,
+    }
+
+    impl Render for Pasting {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, _| {
+                    if e.keystroke.key == "v" && e.keystroke.modifiers.control {
+                        this.window_pastes += 1;
+                    }
+                }))
+                .child(text_field("field", "", "", "").over(&self.field))
+        }
+    }
+
+    #[gpui::test]
+    fn a_focused_field_takes_ctrl_v_and_the_window_never_hears_it(cx: &mut gpui::TestAppContext) {
+        cx.update(bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, cx| Pasting {
+            focus: cx.focus_handle(),
+            field: cx.new(|cx| TextInput::new(&"field".into(), "", cx)),
+            window_pastes: 0,
+        });
+        cx.write_to_clipboard(ClipboardItem::new_string("pasted".into()));
+        let state = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, cx| (v.window_pastes, v.field.read(cx).text().to_owned()));
+        view.update_in(cx, |v, window, cx| window.focus(&v.focus, cx));
+        cx.simulate_keystrokes("ctrl-v");
+        assert_eq!(state(cx), (1, "".into()));
+        view.update_in(cx, |v, window, cx| v.field.update(cx, |f, cx| f.focus_all(window, cx)));
+        cx.simulate_keystrokes("ctrl-v");
+        assert_eq!(state(cx), (1, "pasted".into()));
     }
 }

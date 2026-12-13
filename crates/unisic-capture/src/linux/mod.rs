@@ -4,9 +4,11 @@
 mod gnome;
 mod kwin;
 mod portal;
+mod quiet;
 mod screencopy;
 
 pub use kwin::{ensure_desktop_file, keep_above};
+pub use quiet::{Quiet, quiet_notifications};
 
 use crate::{CaptureError, Image, Monitor, Target};
 use std::time::Duration;
@@ -92,6 +94,32 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
     add(Backend::Gnome, s.gnome_shell);
     add(Backend::Screencopy, screencopy);
     chain
+}
+
+pub fn grant_silent() {
+    if let Ok(bus) = Connection::session() {
+        portal::grant_silent(&bus);
+    }
+}
+
+pub fn next_backend() -> (String, bool) {
+    first_backend(Session::detect(Connection::session().ok().as_ref()))
+}
+
+// CaptureManager::backendName's words, with wlr-screencopy where the original names grim.
+fn first_backend(s: Session) -> (String, bool) {
+    let word = |backend| match backend {
+        Backend::KWin => "KWin ScreenShot2",
+        Backend::Gnome => "GNOME Shell",
+        Backend::Portal => "xdg-desktop-portal",
+        Backend::Screencopy => "wlr-screencopy",
+    };
+    let first = chain(s, &Target::FullScreen)[0];
+    let name = match first {
+        Backend::Screencopy => format!("wlr-screencopy + {} (window)", word(chain(s, &Target::ActiveWindow)[0])),
+        backend => word(backend).to_string(),
+    };
+    (name, first != Backend::Portal)
 }
 
 pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
@@ -260,6 +288,16 @@ mod tests {
         assert_eq!(both(gnome_x11), [vec![Portal, Gnome], vec![Portal, Gnome]]);
         let bare_x11 = Session { x11: true, ..Default::default() };
         assert_eq!(both(bare_x11), [vec![Portal], vec![Portal]]);
+    }
+
+    #[test]
+    fn the_status_line_names_the_first_backend_and_whether_it_draws_the_pointer() {
+        assert_eq!(first_backend(Session { kwin: true, kde_or_gnome: true, ..Default::default() }), ("KWin ScreenShot2".into(), true));
+        assert_eq!(first_backend(Session { kde_or_gnome: true, gnome_shell: true, ..Default::default() }), ("xdg-desktop-portal".into(), false));
+        let niri = Session { niri: true, gnome_shell: true, ..Default::default() };
+        assert_eq!(first_backend(niri), ("wlr-screencopy + GNOME Shell (window)".into(), true));
+        assert_eq!(first_backend(Session::default()), ("wlr-screencopy + xdg-desktop-portal (window)".into(), true));
+        assert_eq!(first_backend(Session { x11: true, ..Default::default() }), ("xdg-desktop-portal".into(), false));
     }
 
     /// A workspace image of `layout` at `scale`, each monitor filled with its index.

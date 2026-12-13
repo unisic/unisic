@@ -93,6 +93,13 @@ pub fn extension_for(format: &str) -> &'static str {
     }
 }
 
+/// AppContext::uploadImageFormat: the upload format setting as an extension; None for
+/// "" and "same", which send the save format.
+pub fn upload_format(setting: &str) -> Option<&'static str> {
+    let format = setting.trim().to_lowercase();
+    (!format.is_empty() && format != "same").then(|| extension_for(&format))
+}
+
 /// A file name (never a path) pointed at another extension, added when it has none.
 pub fn with_extension(name: &str, ext: &str) -> String {
     let base = match name.rfind('.') {
@@ -107,13 +114,6 @@ pub fn with_extension(name: &str, ext: &str) -> String {
 pub fn same_format(have: &str, want: &str) -> bool {
     let (have, want) = (have.to_lowercase(), extension_for(want));
     have == want || (want == "jpg" && have == "jpeg")
-}
-
-/// AppContext::uploadImageFormat: the `uploadFormat` setting as an extension, None for
-/// "" or "same", which upload whatever the save format is.
-pub fn upload_format(setting: &str) -> Option<&'static str> {
-    let setting = setting.trim().to_lowercase();
-    (!setting.is_empty() && setting != "same").then(|| extension_for(&setting))
 }
 
 /// The mime type of an extension `extension_for` gives.
@@ -241,5 +241,6 @@ mod tests {
         assert!(same_format("JPEG", "jpg") && same_format("png", "PNG") && !same_format("bmp", "png"));
         assert_eq!(extension_for_mime("image/jpeg"), "jpg");
         assert_eq!(extension_for_mime(""), "png");
+        assert_eq!([upload_format(""), upload_format(" Same "), upload_format("JPEG"), upload_format("gif")], [None, None, Some("jpg"), Some("gif")]);
     }
 }

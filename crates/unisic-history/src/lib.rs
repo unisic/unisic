@@ -355,6 +355,12 @@ impl Store {
         self.write(&entries).map(|()| true)
     }
 
+    /// HistoryStore::setUrlById: the links of an upload on the entry `id`, which may have
+    /// no file. False when it is gone.
+    pub fn set_links_by_id(&self, id: Id, url: &str, delete_url: &str) -> io::Result<bool> {
+        self.change(|entries| entries.iter_mut().find(|e| e.id() == id).map(|e| (e.url, e.delete_url) = (url.into(), delete_url.into())).is_some())
+    }
+
     /// AppContext::trashAfterUpload's move: `file` goes to the trash, never a hard delete
     /// (the link may die, and then the trash holds the only copy), and its entry keeps
     /// the link alone (setFilePathById with no path). Under the list's lock, so a load in
@@ -417,6 +423,12 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
         }
     }
     Ok(removed.iter().map(Entry::id).collect())
+}
+
+/// trashAfterUpload: `file` goes to the trash, never deleted (the link may die, and the
+/// trash then holds the only copy), and its entry keeps the link without it.
+pub fn trash_uploaded(file: &Path) -> io::Result<()> {
+    Store::default_location()?.trash_uploaded(file)
 }
 
 /// Adds a capture just saved at `file` to the default store. A failure is printed on
@@ -722,6 +734,27 @@ mod tests {
         assert_eq!((b.width, b.height, b.kind.as_str()), (640, 400, "image"));
         assert!(b.size > 0);
         assert_eq!((thumb.width(), thumb.height()), (480, 300));
+    }
+
+    #[test]
+    fn an_unsaved_capture_and_a_trashed_upload_keep_their_entry_for_the_link() {
+        let dir = temp("unsaved");
+        let store = Store::new(dir.join("data"));
+        let image = RgbaImage::from_pixel(8, 6, image::Rgba([1, 2, 3, 255]));
+        let unsaved = store.add(Path::new(""), &image).unwrap();
+        let file = dir.join("up.png");
+        image.save(&file).unwrap();
+        let uploaded = store.add(&file, &image).unwrap();
+        assert!(store.set_links_by_id(unsaved.id(), "https://h.test/u", "").unwrap());
+        assert!(store.set_links(&file, "https://h.test/f", "").unwrap());
+        // As trash_uploaded leaves it, without touching the user's trash.
+        store.move_out(&file, |f| fs::remove_file(f)).unwrap();
+        let loaded = store.load().unwrap();
+        let gone = store.set_links_by_id(12345, "x", "").unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let links: Vec<_> = loaded.iter().map(|e| (e.file.clone(), e.url.as_str(), e.thumb.is_some())).collect();
+        assert_eq!(links, [(PathBuf::new(), "https://h.test/f", true), (PathBuf::new(), "https://h.test/u", true)]);
+        assert_eq!((unsaved.width, uploaded.id() != unsaved.id(), gone), (8, true, false));
     }
 
     #[test]

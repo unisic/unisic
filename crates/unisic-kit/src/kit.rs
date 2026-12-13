@@ -956,8 +956,13 @@ pub fn page(main: impl IntoElement, aside: impl IntoElement) -> Div {
 
 /// The page's own Flickable: margins 40 and 20, children 18 apart.
 pub fn main_column(id: impl Into<ElementId>, children: impl IntoIterator<Item = Div>) -> Stateful<Div> {
+    main_column_at(id, children, 20.)
+}
+
+/// main_column with `y` above and below the column, which spaces its children itself.
+pub fn main_column_at(id: impl Into<ElementId>, children: impl IntoIterator<Item = Div>, y: f32) -> Stateful<Div> {
     div().id(id).flex_1().min_w_0().h_full().overflow_y_scroll().child(
-        div().px(px(40.)).py(px(20.)).flex().flex_col().gap(px(18.)).children(children),
+        div().px(px(40.)).py(px(y)).flex().flex_col().gap(px(18.)).children(children),
     )
 }
 
@@ -1126,6 +1131,25 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated
         .child(text.into())
 }
 
+/// Main.qml's page switch. Its actions live in the binary, so they go by name: `page`
+/// is Capture, Record, Clips, Edit, History, Servers or Settings.
+pub fn show_page(page: &str, window: &mut Window, cx: &mut App) {
+    if let Ok(action) = cx.build_action(&format!("unisic::Show{page}"), None) {
+        window.dispatch_action(action, cx);
+    }
+}
+
+/// Main.qml openSettingsAt, waiting for the Settings page to take it: the pane named
+/// `tab`, or `query` in its search when `tab` is "".
+pub struct SettingsAt(pub Option<(&'static str, SharedString)>);
+
+impl gpui::Global for SettingsAt {}
+
+pub fn open_settings(tab: &'static str, query: &str, window: &mut Window, cx: &mut App) {
+    cx.set_global(SettingsAt(Some((tab, query.to_owned().into()))));
+    show_page("Settings", window, cx);
+}
+
 /// Kbd: a key cap.
 pub fn kbd(text: impl Into<SharedString>) -> Div {
     div()
@@ -1251,6 +1275,8 @@ pub struct SourceTile {
     pub sub: SharedString,
     pub hotkey: Vec<String>,
     pub bindable: bool,
+    /// What "set one" searches Settings for (the hotkey row's label), "" for the Hotkeys pane.
+    pub hotkey_search: &'static str,
     pub sub_lines: usize,
     pub enabled: bool,
 }
@@ -1273,7 +1299,14 @@ pub fn source_tile(
     } else if t.bindable {
         hotkey_row
             .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
-            .child(link("setHotkey", "set one").aria_description("Open Settings at Hotkeys"))
+            .child(link("setHotkey", "set one").aria_description("Open Settings at Hotkeys").debug_selector(|| "setHotkey".into()).on_click(move |_, window, cx| {
+                // Its own click, never also the tile's, which would start a capture.
+                cx.stop_propagation();
+                match t.hotkey_search {
+                    "" => open_settings("Hotkeys", "", window, cx),
+                    query => open_settings("", query, window, cx),
+                }
+            }))
     } else {
         hotkey_row
     };
@@ -1333,7 +1366,7 @@ pub fn source_tile(
 
 /// One RecentStrip entry. `badge` is "" for none and is drawn upper-case.
 pub struct Recent {
-    /// The file a click opens, through `set_recent_open`; None for a tile that opens nothing.
+    /// The file a click opens; None for an entry that kept no file (an upload's link only).
     pub file: Option<Arc<Path>>,
     pub name: SharedString,
     pub meta: SharedString,
@@ -1393,7 +1426,13 @@ pub fn recent_strip(
     available: f32,
     lh: f32,
 ) -> Stateful<Div> {
-    recent_strip_on(id, title, list_name, empty, items, width, available, lh, |_, _, _| {})
+    // The app's opener, named with `set_recent_open`, takes a click on a tile.
+    let files: Vec<_> = items.iter().map(|it| it.file.clone()).collect();
+    recent_strip_on(id, title, list_name, empty, items, width, available, lh, move |item, _, cx| {
+        if let (Some(Some(file)), Some(open)) = (item.map(|i| &files[i]), cx.try_global::<RecentOpen>().map(|o| o.0)) {
+            open(file, cx)
+        }
+    })
 }
 
 /// `recent_strip` whose tiles and link do something: `open(Some(i))` for a click on item
@@ -1432,12 +1471,8 @@ pub fn recent_strip_on(
                 .role(Role::Button)
                 .aria_label(name.join(", "))
                 .on_click({
-                    // The app's opener when it has named one, else the page's own.
-                    let (open, file) = (open_item.clone(), it.file.clone());
-                    move |_, window, cx| match (cx.try_global::<RecentOpen>().map(|o| o.0), &file) {
-                        (Some(global), Some(file)) => global(file, cx),
-                        _ => open(Some(i), window, cx),
-                    }
+                    let open = open_item.clone();
+                    move |_, window, cx| open(Some(i), window, cx)
                 })
                 .child(
                     div()
@@ -1582,6 +1617,38 @@ pub fn header_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Tile {
+        started: bool,
+        search: &'static str,
+    }
+
+    impl Render for Tile {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = SourceTile { title: "Region", sub: "".into(), hotkey: vec![], bindable: true, hotkey_search: self.search, sub_lines: 2, enabled: true };
+            div().size_full().child(source_tile("region", t, |_| div(), 220., true).on_click(cx.listener(|this, _, _, _| this.started = true)))
+        }
+    }
+
+    #[gpui::test]
+    fn set_one_opens_settings_and_never_starts_the_tile(cx: &mut gpui::TestAppContext) {
+        use gpui::Modifiers;
+        let (view, cx) = cx.add_window_view(|_, _| Tile { started: false, search: "" });
+        let link = cx.debug_bounds("setHotkey").expect("the link is drawn");
+        let wanted = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| cx.try_global::<SettingsAt>().and_then(|at| at.0.clone()));
+        cx.simulate_click(link.center(), Modifiers::default());
+        assert!(!view.read_with(cx, |v, _| v.started));
+        assert_eq!(wanted(cx), Some(("Hotkeys", "".into())));
+        view.update(cx, |v, cx| {
+            v.search = "Edit an image";
+            cx.notify();
+        });
+        cx.simulate_click(link.center(), Modifiers::default());
+        assert_eq!(wanted(cx), Some(("", "Edit an image".into())));
+        // Anywhere else on the tile is the tile's.
+        cx.simulate_click(gpui::point(link.center().x, link.origin.y - px(40.)), Modifiers::default());
+        assert!(view.read_with(cx, |v, _| v.started));
+    }
 
     #[test]
     fn slider_share_follows_the_pointer_along_the_track() {

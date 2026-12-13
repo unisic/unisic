@@ -4077,6 +4077,7 @@ dependencies = [
  "gpui",
  "page-edit",
  "page-servers",
+ "page-settings",
  "serde_json",
  "unisic-after",
  "unisic-annotate",
@@ -4179,6 +4180,7 @@ dependencies = [
  "jiff 0.2.46",
  "resvg",
  "serde_json",
+ "unisic-capture",
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
@@ -6080,6 +6082,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "image",
  "page-capture",
  "page-clips",
  "page-edit",

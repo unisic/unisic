@@ -33,8 +33,8 @@ use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
-// The last one, Developer, only exists in a dev build: see `tabs`.
-const TABS: [(&str, &str); 10] = [
+/// The panes' names and glyphs. The last one, Developer, only exists in a dev build: see `tabs`.
+pub const TABS: [(&str, &str); 10] = [
     ("General", "line-sliders"),
     ("Capture", "line-camera"),
     ("Recording", "line-record"),
@@ -49,8 +49,8 @@ const TABS: [(&str, &str); 10] = [
 
 const PANES: [&[Group]; 10] = [GENERAL, CAPTURE, RECORDING, CLIPS, EDITOR, AFTER_CAPTURE, NOTIFICATIONS, APPEARANCE, HOTKEYS, DEVELOPER];
 
-// How many of TABS and PANES this build shows.
-const fn tabs() -> usize {
+/// How many of TABS and PANES this build shows.
+pub const fn tabs() -> usize {
     if dev::BUILD { TABS.len() } else { TABS.len() - 1 }
 }
 
@@ -248,6 +248,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static PACKS: OnceLock<bool> = OnceLock::new();
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
+    static CURSOR: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
@@ -260,6 +261,11 @@ fn probe(what: &str, s: &Settings) -> bool {
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::screencast_portal),
         "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
+        // App.capScreenshotCursor; a dev build keeps the switch on anyway.
+        "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
+        "dev" => dev::BUILD,
+        // NotificationInhibitor::supportedDesktop.
+        "dnd" => std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE")),
         _ => false,
     }
 }
@@ -536,13 +542,15 @@ fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     (ids, names.leak())
 }
 
-// Every row a search can find: tab, group, row key and label.
-fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
+// Every row a search can find: tab, group, row key and label. A row or group not drawn
+// is not listed either, so no result jumps to nothing (SettingsPage.qml's collectRows).
+fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str)> {
     let q = query.to_lowercase();
+    let s = settings::get(cx);
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
-        for (g, grp) in pane.iter().enumerate() {
-            for (i, r) in grp.rows.iter().enumerate() {
+        for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
+            for (i, r) in grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -567,6 +575,11 @@ fn mark(d: Div, _: String) -> Div {
 }
 
 impl SettingsPage {
+    /// A row's help is up, so the window's drop and Ctrl+V stand down (SettingsPage.qml's modalOpen).
+    pub fn modal_open(&self) -> bool {
+        self.help.is_some()
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
         // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,
@@ -612,7 +625,23 @@ impl SettingsPage {
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
         page.watch_apps(cx);
+        page.open_at(cx);
+        cx.observe_global::<SettingsAt>(Self::open_at).detach();
         page
+    }
+
+    // Main.qml openSettingsAt, from a "set one" or a Manage link: a pane, or a search.
+    fn open_at(&mut self, cx: &mut Context<Self>) {
+        let Some((tab, query)) = cx.try_global::<SettingsAt>().and_then(|at| at.0.clone()) else { return };
+        cx.set_global(SettingsAt(None));
+        self.query = query.to_string();
+        if let Some(tab) = TABS[..tabs()].iter().position(|(label, _)| *label == tab) {
+            self.tab = tab;
+            self.query.clear();
+        }
+        self.pick = None;
+        self.searches += 1;
+        cx.notify();
     }
 
     // App.requestAudioInputDevices: pw-dump can stall, so it runs off the main thread.
@@ -796,7 +825,8 @@ impl SettingsPage {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
             this.update(cx, |this, cx| {
-                this.notice = Some(match settings::get(cx).export(&path) {
+                let servers = unisic_upload::Uploads::open_default().map(|u| unisic_settings::Servers::list(&u)).unwrap_or_default();
+                this.notice = Some(match settings::get(cx).export(&path, servers) {
                     Ok(_) => ("Settings exported".into(), false),
                     Err(why) => (why, true),
                 });
@@ -899,7 +929,16 @@ impl SettingsPage {
             done = Some(s.import(path));
             matches!(done, Some(Ok(_)))
         });
+        // Then the servers, so the active one the file named goes on top.
+        let servers = match &mut done {
+            Some(Ok(i)) => i.servers.take().map(|list| {
+                let active = settings::get(cx).active_destination();
+                unisic_upload::Uploads::open_default().map_err(|e| e.to_string()).and_then(|mut u| unisic_settings::Servers::replace(&mut u, list, &active))
+            }),
+            _ => None,
+        };
         self.notice = Some(match done {
+            Some(Ok(_)) if let Some(Err(why)) = servers => (why, true),
             Some(Ok(i)) if i.action_disarmed => {
                 ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
             }
@@ -958,7 +997,7 @@ impl SettingsPage {
                     .text_color(TEXT_SECONDARY)
                     .child("Browse by category, or search every option at once."),
             );
-        let search = text_field(("settings-search", self.searches), "", "Search settings…", "magnify")
+        let search = text_field(("settings-search", self.searches), self.query.clone(), "Search settings…", "magnify")
             .w(px(240.))
             .h(px(36.))
             .flex_none()
@@ -1313,6 +1352,10 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
+                "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
+            }
+            _ if r.label == "Include mouse cursor" && !probe("cursor", s) => "The plain Screenshot portal cannot include the cursor on this desktop.".into(),
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
@@ -2216,7 +2259,7 @@ impl SettingsPage {
 
     // The rows a search found, in place of the panes.
     fn results(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let found = search(&self.query);
+        let found = search(&self.query, cx);
         div()
             .id("results")
             .flex_1()
@@ -2461,14 +2504,14 @@ const CAPTURE: &[Group] = &[
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("hideWindowOnCapture")),
-            row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more().set(Bind::Flag("includeCursor")),
+            row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more().set(Bind::Flag("includeCursor")).live("?cursor|?dev"),
             row(
                 "line-moon",
                 "Do not disturb while capturing",
                 "Temporarily pauses desktop notifications during captures and recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("doNotDisturbWhileCapturing")),
+            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).live("?dnd"),
             row(
                 "line-click",
                 "Capture on release",
@@ -3865,8 +3908,6 @@ mod tests {
         s.set_ocr_auto_language(false);
         s.set_external_action_command(" oxipng $input ");
         assert!(holds("ocrEngine=tesseract,!ocrAutoLanguage", &s) && holds("externalActionCommand", &s));
-        assert_eq!(search("PIXEL LOUPE").len(), 1);
-        assert!(search("no such row").is_empty());
     }
 
     // The theme tokens are one table for the process: init_with in a parallel test
@@ -4211,6 +4252,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_link_from_another_page_opens_a_pane_or_a_search(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("open-at", cx);
+        let state = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (TABS[v.tab].0, v.query.clone()));
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("Hotkeys", "".into())))));
+        cx.run_until_parked();
+        assert_eq!(state(cx), ("Hotkeys", String::new()));
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("", "Open in the clip editor".into())))));
+        cx.run_until_parked();
+        assert_eq!(state(cx).1, "Open in the clip editor");
+        at("result-Open in the clip editor", cx);
+        // Taken once, and a page made while one waits opens at it.
+        assert!(cx.update(|_, cx| cx.global::<SettingsAt>().0.is_none()));
+        let fresh = cx.update(|_, cx| {
+            cx.set_global(SettingsAt(Some(("Editor", "".into()))));
+            cx.new(SettingsPage::new)
+        });
+        assert_eq!(fresh.read_with(cx, |v, _| (TABS[v.tab].0, v.query.is_empty())), ("Editor", true));
+    }
+
+    #[gpui::test]
     fn typing_in_the_search_field_filters(cx: &mut TestAppContext) {
         let (view, cx, _) = page("typing", cx);
         click("settings-search", cx);
@@ -4218,6 +4279,14 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "loupe");
         at("result-Show a pixel loupe while selecting", cx);
+        cx.update(|_, cx| {
+            assert_eq!(search("PIXEL LOUPE", cx).len(), 1);
+            assert!(search("no such row", cx).is_empty());
+            // The logo rows are drawn only with an image watermark, the screenshot's or the replay's.
+            assert!(search("logo image", cx).is_empty());
+            settings::update(cx, |s| s.set_watermark_type("image"));
+            assert_eq!(search("logo image", cx).len(), 1);
+        });
     }
 
     #[gpui::test]
@@ -4226,7 +4295,7 @@ mod tests {
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_capture_delay_ms(500));
-            settings::get(cx).export(&out).unwrap();
+            settings::get(cx).export(&out, Default::default()).unwrap();
             settings::update(cx, |s| s.set_capture_delay_ms(0));
         });
         view.update(cx, |v, cx| v.import_from(&out, cx));

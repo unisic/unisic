@@ -1,6 +1,5 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
-// Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
-const COMPACT: bool = true;
+pub mod action;
 pub mod after;
 pub mod upload;
 pub mod card;
@@ -15,11 +14,11 @@ use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
 use unisic_shell::Action;
 use gpui::{
-    App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
+    AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
     TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, size,
 };
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 /// Set while a full screen shot is taken: the main window then draws nothing, see `shoot`.
 pub struct HiddenForCapture(pub bool);
@@ -47,8 +46,7 @@ pub fn options(cx: &App) -> unisic_after::Options {
         counter: settings::int(cx, "filenameCounter"),
         format: text("imageFormat"),
         quality: int("imageQuality").clamp(1, 100) as u8,
-        // Under a second (the 200 ms default) is "Off" on the page: no countdown.
-        delay_secs: int("captureDelayMs") / 1000,
+        delay_ms: int("captureDelayMs"),
         cursor: flag("includeCursor"),
         hide_window: flag("hideWindowOnCapture"),
         fullscreen_scope: text("fullscreenScope"),
@@ -60,6 +58,10 @@ pub fn options(cx: &App) -> unisic_after::Options {
         popup_hidden_actions: text("hiddenNotifActions"),
         popup_action_order: text("notificationActionOrder"),
         last_region: None,
+        server: None,
+        ask_where: flag("askWhereToSave"),
+        open_after_save: flag("openAfterSave"),
+        convert_large: flag("autoConvertLarge").then(|| (int("autoConvertOverMb"), text("autoConvertFormat"))),
     };
     // "<screen>|x,y,w,h"; one that does not parse is no region.
     let _ = o.set("last_region", &text("lastCaptureRegion"));
@@ -69,6 +71,57 @@ pub fn options(cx: &App) -> unisic_after::Options {
         eprintln!("UNISIC_GPUI_OPTIONS: {e}");
     }
     o
+}
+
+/// `options` for a capture a hotkey started (`task`), which follows that hotkey's task
+/// preset and upload server, as dispatchHotkey sets them.
+pub fn options_for(task: Option<Action>, cx: &App) -> unisic_after::Options {
+    let mut options = options(cx);
+    let key = match task {
+        Some(Action::CaptureFullscreen) => "fullScreenTask",
+        Some(Action::CaptureRegion) => "regionTask",
+        Some(Action::CaptureWindow) => "windowTask",
+        _ => return options,
+    };
+    options.apply_task(&settings::text(cx, key), &settings::text(cx, &format!("{key}Destination")));
+    options
+}
+
+/// NotificationInhibitor's depth and guard: the desktop's popups are held from a
+/// capture's trigger until it ends, with doNotDisturbWhileCapturing on.
+#[derive(Default)]
+struct Quiet(usize, Option<gpui::Task<Option<unisic_capture::Quiet>>>);
+
+impl Global for Quiet {}
+
+/// AppContext::beginCaptureIsolation's do-not-disturb half; the recorder calls it too.
+/// Each call wants one `quiet_end`.
+pub fn quiet_begin(cx: &mut App) {
+    if !settings::flag(cx, "doNotDisturbWhileCapturing") {
+        return;
+    }
+    let first = cx.try_global::<Quiet>().is_none_or(|q| q.1.is_none());
+    let held = first.then(|| cx.background_spawn(async { unisic_capture::quiet_notifications() }));
+    let quiet = cx.default_global::<Quiet>();
+    quiet.0 += 1;
+    if held.is_some() {
+        quiet.1 = held;
+    }
+}
+
+/// endCaptureIsolation's half: the last one lets the popups through again.
+pub fn quiet_end(cx: &mut App) {
+    if !cx.has_global::<Quiet>() || cx.global::<Quiet>().0 == 0 {
+        return;
+    }
+    let quiet = cx.global_mut::<Quiet>();
+    quiet.0 -= 1;
+    if quiet.0 == 0
+        && let Some(held) = quiet.1.take()
+    {
+        // UnInhibit waits for its answer: off this thread.
+        cx.background_spawn(async move { drop(held.await) }).detach();
+    }
 }
 
 /// Whether a recording and the instant replay run, as the recorder last said.
@@ -164,13 +217,24 @@ enum Shot {
     Last,
 }
 
+/// m_captureInFlight with the overlay's active(): from the press until the shot or the
+/// picked region arrives, wherever the capture started. One more meanwhile is dropped.
+#[derive(Default)]
+struct InFlight(bool);
+
+impl Global for InFlight {}
+
+fn in_flight(cx: &mut App) -> bool {
+    cx.default_global::<InFlight>().0
+}
+
+fn set_in_flight(on: bool, cx: &mut App) {
+    cx.set_global(InFlight(on));
+    unisic_shell::instance::CAPTURING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub struct CapturePage {
-    // Seconds left of the delay before a capture, for the line under the title.
-    countdown: Option<u32>,
     strip_top: [f32; 1],
-    busy: bool,
-    // Why the last capture failed; a saved one shows up in Recent instead.
-    error: Option<SharedString>,
     // The capture history, newest first, shared with History.
     history: Entity<Vec<Entry>>,
     // A dev hook asks for a capture at startup, as if its tile was clicked: a region
@@ -178,21 +242,20 @@ pub struct CapturePage {
     dev_shot: Option<Shot>,
     // This desktop can take a scrolling capture; the tile is disabled until that is known.
     scroll_ok: bool,
-    // The upload servers in the store's order, the active one first, and which of them
-    // are curl commands.
-    servers: (&'static [&'static str], Vec<bool>),
+    // The upload servers by name, the active one first, and which of them are curl commands.
+    servers: &'static [&'static str],
+    curl: Vec<bool>,
+    // The status line's backend and whether it draws the pointer, and whether recording works;
+    // read once per visit to the page, off the UI thread.
+    backend: Option<(String, bool, bool)>,
 }
 
-/// The servers for the "Upload to" combo, with the store and `activeDestination` made
-/// to agree first. shortcut: the names are leaked once per page, since the kit's combo
-/// wants static labels; a page is built when it is shown.
-fn servers(cx: &mut App) -> (&'static [&'static str], Vec<bool>) {
-    let Ok(mut uploads) = unisic_upload::Uploads::open_default() else { return (&[], Vec::new()) };
-    if let Err(e) = page_servers::agree(&mut uploads, cx) {
-        unisic_kit::feedback::show_toast(cx, format!("Couldn't save the upload servers: {e}"), true);
-    }
-    let names: Vec<&'static str> = uploads.destinations.iter().map(|d| &*d.name.clone().leak()).collect();
-    (names.leak(), uploads.destinations.iter().map(|d| d.kind == "curl").collect())
+/// The Servers page's list, read when the page is built as that page reads it.
+// shortcut: the names are leaked, once per visit to the page, since the kit's combo wants static labels.
+fn servers() -> (&'static [&'static str], Vec<bool>) {
+    let destinations = unisic_upload::Uploads::open_default().map(|u| u.destinations).unwrap_or_default();
+    let (names, curl): (Vec<&'static str>, _) = destinations.into_iter().map(|d| (&*d.name.leak(), d.kind.eq_ignore_ascii_case("curl"))).unzip();
+    (names.leak(), curl)
 }
 
 impl CapturePage {
@@ -221,16 +284,41 @@ impl CapturePage {
             });
         })
         .detach();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async {
+                    let (name, cursor) = unisic_capture::next_backend();
+                    (name, cursor, unisic_shell::dialogs::recording_available())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.backend = Some(found);
+                cx.notify();
+            });
+        })
+        .detach();
+        let (servers, curl) = servers();
         Self {
-            countdown: None,
             strip_top: [0.],
-            busy: false,
-            error: None,
             history,
             dev_shot,
             scroll_ok: false,
-            servers: servers(cx),
+            servers,
+            curl,
+            backend: None,
         }
+    }
+
+    /// The combo's pick becomes the active server: the top of the list, as the Servers
+    /// page orders it, and the setting that names it.
+    fn pick_server(&mut self, name: &str, cx: &mut Context<Self>) {
+        let moved = unisic_upload::Uploads::open_default().and_then(|mut u| u.set_active(name));
+        if let Err(e) = moved {
+            unisic_kit::feedback::show_toast(cx, format!("Could not save the servers: {e}"), true);
+        }
+        settings::set(cx, "activeDestination", name.to_string());
+        (self.servers, self.curl) = servers();
+        cx.notify();
     }
 
     /// What `unisic_shell::dispatch` ends in while this page is up: the tiles, the tray
@@ -247,24 +335,33 @@ impl CapturePage {
     /// stays down and lets clicks through until the capture ends, as the original's
     /// scroll isolation keeps it.
     fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        let (delay, _) = delay_now(cx);
+        if in_flight(cx) {
             return;
         }
-        self.busy = true;
-        let hide = window.is_window_active();
+        set_in_flight(true, cx);
+        quiet_begin(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
-        if hide {
-            cx.set_global(HiddenForCapture(true));
-            window.set_input_region(Some(&[]));
-            window.refresh();
-        }
         cx.spawn_in(window, async move |this, cx| {
+            wait(delay, cx).await;
+            let hide = cx
+                .update(|window, cx| {
+                    let hide = window.is_window_active();
+                    if hide {
+                        cx.set_global(HiddenForCapture(true));
+                        window.set_input_region(Some(&[]));
+                        window.refresh();
+                    }
+                    hide
+                })
+                .unwrap_or(false);
             if hide {
                 cx.background_executor().timer(Duration::from_millis(180)).await;
             }
             let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
-            let _ = cx.update(|_, cx| {
+            // Through the app, not the window: a window closed meanwhile must not leave the capture in flight.
+            AsyncApp::update(cx, |cx| {
                 let done = move |picked, cx: &mut App| {
                     if hide {
                         let _ = owner.update(cx, |_, window, cx| {
@@ -273,7 +370,7 @@ impl CapturePage {
                             window.refresh();
                         });
                     }
-                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                    cx.spawn(async move |cx| keep(this, history, None, picked, cx).await).detach()
                 };
                 match frozen {
                     Ok(monitors) => scroll::open(monitors, Some(owner.window_id()), cx, done),
@@ -286,33 +383,26 @@ impl CapturePage {
 
     /// A region is every monitor frozen, then picked from on the overlays.
     fn shoot(&mut self, shot: Shot, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        let (delay, task) = delay_now(cx);
+        if in_flight(cx) {
             return;
         }
-        let options = options(cx);
+        let options = options_for(task, cx);
         let last = match (&shot, &options.last_region) {
             (Shot::Last, None) => {
-                self.error = Some("No region to re-capture yet - take a region screenshot first".into());
-                return cx.notify();
+                return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
             }
             (Shot::Last, Some(last)) => Some(last.clone()),
             _ => None,
         };
-        self.busy = true;
+        set_in_flight(true, cx);
+        quiet_begin(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
         let owner = window.window_handle().window_id();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {
-            // AppContext::withDelay: a line of text once a second, not a surface of its
-            // own, which would be in the shot.
-            for left in (1..=options.delay_secs).rev() {
-                let _ = this.update(cx, |this, cx| {
-                    this.countdown = Some(left);
-                    cx.notify();
-                });
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-            }
+            wait(delay, cx).await;
             // AppContext::hideOwnWindowForCapture: hide for a full screen shot, and only while
             // this window has focus, which says it is on screen and not minimized.
             // gpui has no hide on Wayland, so the transparent client-decorated window draws
@@ -328,10 +418,6 @@ impl CapturePage {
                     hide
                 })
                 .unwrap_or(false);
-            let _ = this.update(cx, |this, cx| {
-                this.countdown = None;
-                cx.notify();
-            });
             if hide {
                 // kSelfHideSettleMs: let the compositor show a frame without us.
                 cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -345,8 +431,8 @@ impl CapturePage {
             };
             let cursor = options.cursor;
             let shot = match (shot, last) {
-                (Shot::Now(target), _) => cx.background_spawn(async move { unisic_capture::capture_with(target, cursor).map_err(|e| e.to_string()) }),
-                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect) }),
+                (Shot::Now(target), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }),
+                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }),
                 (shot, _) => {
                     let purpose = match shot {
                         Shot::Region(purpose) => purpose,
@@ -357,12 +443,12 @@ impl CapturePage {
                         unhide(cx);
                     }
                     match frozen {
-                        Err(e) => keep(this, history, Err(e.to_string()), cx).await,
+                        Err(e) => keep(this, history, task, Err(e.to_string()), cx).await,
                         Ok(monitors) => {
-                            let _ = cx.update(|_, cx| {
+                            AsyncApp::update(cx, |cx| {
                                 region::open(purpose, monitors, Some(owner), cx, move |picked, cx| {
                                     let picked = read_text_of(purpose, picked, cx);
-                                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                                    cx.spawn(async move |cx| keep(this, history, task, picked, cx).await).detach()
                                 })
                             });
                         }
@@ -374,14 +460,16 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, history, shot.map(Some), cx).await;
+            keep(this, history, task, shot, cx).await;
         })
         .detach();
     }
 }
 
-/// The actions `CapturePage::run` and `headless` take.
+/// The actions this crate runs: `CapturePage::run` and `headless` take the shots, and
+/// `after::copy_last` copies the last one.
 pub const ACTIONS: &[Action] = &[
+    Action::CopyLast,
     Action::CaptureFullscreen,
     Action::CaptureRegion,
     Action::CaptureWindow,
@@ -414,25 +502,103 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
     })
 }
 
+/// The wait before the capture starting now (a `--delay` given for it, else
+/// captureDelayMs) and the hotkey that started it, if one did. A refused capture takes
+/// them too, so they never carry over.
+fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
+    let (once, task) = match cx.has_global::<unisic_shell::Shell>() {
+        true => {
+            let shell = cx.global_mut::<unisic_shell::Shell>();
+            (shell.next_delay_ms.take(), shell.next_task.take())
+        }
+        false => (None, None),
+    };
+    (once.unwrap_or_else(|| options(cx).delay_ms), task)
+}
+
+/// AppContext::withDelay: under a second waits quietly; from a second up the toast counts
+/// down once a second, so the wait is rounded up to whole seconds.
+async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
+    if delay_ms < 1000 {
+        cx.background_executor().timer(Duration::from_millis(delay_ms.into())).await;
+        return;
+    }
+    for left in (1..=delay_ms.div_ceil(1000)).rev() {
+        cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Capture in {left}…"), false));
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+    }
+}
+
 /// A capture with no Capture page to run it: the window is closed to the tray, or shows
-/// another page. Nothing is hidden first; a failure goes to the toast and stderr.
-pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
+/// another page (`owner`, hidden for the shot as the page hides it). A failure goes to
+/// the toast and stderr.
+pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWindowHandle>, cx: &mut App) {
     let page = WeakEntity::new_invalid();
     let shot = shot_of(action, cx);
-    let options = options(cx);
+    let (delay, task) = delay_now(cx);
+    if in_flight(cx) {
+        return;
+    }
+    if shot == Some(Shot::Last) && options(cx).last_region.is_none() {
+        return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
+    }
+    set_in_flight(true, cx);
+    quiet_begin(cx);
     card::dismiss(cx);
+    alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach());
+}
+
+/// Takes the main window off the screen for a capture, clicks passing through it, or
+/// brings it back.
+fn hide_owner(owner: Option<AnyWindowHandle>, on: bool, cx: &mut App) {
+    cx.set_global(HiddenForCapture(on));
+    if let Some(owner) = owner {
+        let _ = owner.update(cx, |_, window, _| window.set_input_region(if on { Some(&[]) } else { None }));
+    }
+    cx.refresh_windows();
+}
+
+/// `--output`: the shot `run` names, after its `--delay` or captureDelayMs, with no
+/// window and none of the after-capture steps; `done` gets it.
+pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnce(region::Picked, &mut App) + 'static) {
+    let shot = match run.screen {
+        Some(name) => Some(Shot::Now(Target::Screen(name))),
+        None => shot_of(run.action, cx),
+    };
+    let delay = run.delay_ms.unwrap_or_else(|| options(cx).delay_ms);
+    quiet_begin(cx);
+    alone(run.action, shot, delay, None, cx, |picked, cx| {
+        quiet_end(cx);
+        done(picked, cx)
+    })
+}
+
+/// The wait, then the shot, or the overlay it is picked on (a region, or a scrolling
+/// capture for `Action::CaptureScroll`).
+/// `owner`, the main window open on another page, is hidden as the Capture page hides it.
+fn alone(
+    action: Action,
+    shot: Option<Shot>,
+    delay: u32,
+    owner: Option<AnyWindowHandle>,
+    cx: &mut App,
+    done: impl FnOnce(region::Picked, &mut App) + 'static,
+) {
+    let options = options(cx);
     cx.spawn(async move |cx| {
-        let log = |shot: Result<Option<Image>, String>, cx: &mut gpui::AsyncApp| {
-            shot.inspect_err(|e| cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)))
-        };
-        // AppContext::withDelay, without the countdown line there is no page to draw.
-        cx.background_executor().timer(Duration::from_secs(options.delay_secs as u64)).await;
+        wait(delay, cx).await;
+        let hide = options.hide_window
+            && shot != Some(Shot::Now(Target::ActiveWindow))
+            && cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
+        let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
+        if hide {
+            hidden(true, cx);
+            cx.background_executor().timer(Duration::from_millis(180)).await;
+        }
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
-            (Some(Shot::Now(target)), _) => {
-                cx.background_spawn(async move { unisic_capture::capture_with(target, cursor).map_err(|e| e.to_string()) }).await
-            }
-            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect) }).await,
+            (Some(Shot::Now(target)), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }).await,
+            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }).await,
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
             (shot, _) => {
                 let purpose = match shot {
@@ -440,22 +606,62 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
                     _ => region::Purpose::Scroll,
                 };
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
-                let monitors = match frozen {
-                    Ok(monitors) => monitors,
-                    Err(e) => return keep(page, history, log(Err(e.to_string()), cx), cx).await,
+                // A scrolling capture keeps the window down until it ends, as the page's does.
+                let down = hide && action == Action::CaptureScroll;
+                if hide && !down {
+                    hidden(false, cx);
+                }
+                let done = move |picked, cx: &mut App| {
+                    if down {
+                        hide_owner(owner, false, cx);
+                    }
+                    let picked = read_text_of(purpose, picked, cx);
+                    done(picked, cx)
                 };
-                return cx.update(|cx| {
-                    let done = move |picked, cx: &mut App| {
-                        let picked = read_text_of(purpose, picked, cx);
-                        cx.spawn(async move |cx| keep(page, history, log(picked, cx), cx).await).detach()
-                    };
-                    region::open(purpose, monitors, None, cx, done)
+                return cx.update(|cx| match frozen {
+                    Ok(monitors) => {
+                        let owner = owner.filter(|_| purpose == region::Purpose::Scroll).map(|w| w.window_id());
+                        region::open(purpose, monitors, owner, cx, done)
+                    }
+                    Err(e) => done(Err(e.to_string()), cx),
                 });
             }
         };
-        keep(page, history, log(shot.map(Some), cx), cx).await;
+        if hide {
+            hidden(false, cx);
+        }
+        cx.update(|cx| done(shot, cx));
     })
     .detach();
+}
+
+/// A shot from the backends; a closed portal dialog is a cancel, as Esc on the overlay.
+fn taken(shot: Result<Image, unisic_capture::CaptureError>) -> Result<Option<Image>, String> {
+    match shot {
+        Ok(image) => Ok(Some(image)),
+        Err(e) if e.cancelled() => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// AppContext::captureErrorGuidance: the failure, and where it looks like a missing
+/// backend or a refusal, what to do about it on `desktop` (XDG_CURRENT_DESKTOP).
+fn guidance(err: &str, desktop: &str) -> String {
+    let text = format!("Capture failed: {err}");
+    if !(err.to_lowercase().contains("portal") || err.contains("NoAuthorized") || err.to_lowercase().contains("denied")) {
+        return text;
+    }
+    let desktop = desktop.to_uppercase();
+    // The port writes its desktop entry itself, so KDE needs no install step, and it has
+    // wlr-screencopy built in where the original sends people to grim.
+    let advice = if desktop.contains("KDE") {
+        "Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running."
+    } else if desktop.contains("GNOME") {
+        "GNOME is blocking silent screenshots for Unisic - run \"flatpak permission-reset screenshot\" and retry, and check that xdg-desktop-portal-gnome is running."
+    } else {
+        "Install an xdg-desktop-portal backend for your desktop."
+    };
+    format!("{text}. {advice}")
 }
 
 /// Read text ends in the clipboard (AppContext::ocrImage), not in the after-capture steps:
@@ -475,21 +681,21 @@ fn read_text_of(purpose: region::Purpose, picked: region::Picked, cx: &mut App) 
 async fn keep(
     this: WeakEntity<CapturePage>,
     history: Entity<Vec<Entry>>,
+    task: Option<Action>,
     shot: Result<Option<Image>, String>,
     cx: &mut impl AppContext,
 ) {
-    let problem = match shot {
-        Ok(Some(image)) => Some(after::finish(image, &history, cx).await),
-        Ok(None) => None,
-        Err(e) => Some(Some(e)),
-    };
-    let _ = this.update(cx, |this, cx| {
-        this.busy = false;
-        if let Some(problem) = problem {
-            this.error = problem.map(Into::into);
-        }
-        cx.notify();
-    });
+    history.update(cx, |_, cx| quiet_end(cx));
+    history.update(cx, |_, cx| set_in_flight(false, cx));
+    match shot {
+        Ok(Some(image)) => after::finish(image, &history, task, cx).await,
+        Ok(None) => {}
+        Err(e) => history.update(cx, |_, cx| {
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+            unisic_kit::feedback::show_toast(cx, guidance(&e, &desktop), true)
+        }),
+    }
+    let _ = this.update(cx, |_, cx| cx.notify());
 }
 
 // (etykieta, podpis, czy to czesc kroku powyzej)
@@ -506,24 +712,12 @@ const STEPS: [(&str, &str, bool); 5] = [
     ("Open the editor", "Annotate and share from there", false),
 ];
 
-/// RecentStrip's delegate texts for one history entry.
-pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
-    let ext = e.file.extension().unwrap_or_default().to_string_lossy();
-    let (badge, video) = match e.kind.as_str() {
-        "image" => ("".into(), false),
-        "gif" => ("GIF".into(), true),
-        _ => (ext.to_uppercase().into(), true),
-    };
-    // Dimensions only for a still: a recording's would need a demux.
-    let size = if video { label::size_text(e.size) } else { format!("{}×{}", e.width, e.height) };
-    Recent {
-        file: Some(e.file.as_path().into()),
-        name: e.file.file_name().unwrap_or_default().to_string_lossy().into_owned().into(),
-        meta: [label::ago(e.time, now), size].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ").into(),
-        badge,
-        video,
-        thumb: e.thumb.as_deref().map(Into::into),
-    }
+pub use page_edit::recent_item;
+
+/// RecentStrip's activate outside openToEdit: a still to the preview window, a recording
+/// to the system player.
+pub fn open_recent(file: &Path, image: bool, cx: &mut App) {
+    if image { preview::open(file, cx) } else { cx.open_with_system(file) }
 }
 
 impl Render for CapturePage {
@@ -533,10 +727,13 @@ impl Render for CapturePage {
         }
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
-        // Kafle po 130 px i 12 px odstepu; w rzedzie tylko liczba, ktora dzieli cztery, jak w QML.
-        let fits = ((w + 12.) / (130. + 12.)).floor();
+        // The default 1060x700 window is compact; a roomy page spaces everything out.
+        let compact = page_h < 760. || w < 4. * 200. + 3. * 14.;
+        let (min_card, spacing) = if compact { (130., 12.) } else { (200., 14.) };
+        // Only a count of tiles per row that divides the four, as in QML.
+        let fits = ((w + spacing) / (min_card + spacing)).floor();
         let per_row: f32 = if fits >= 4. { 4. } else if fits >= 2. { 2. } else { 1. };
-        let card_w = ((w - (per_row - 1.) * 12.) / per_row).floor();
+        let card_w = ((w - (per_row - 1.) * spacing) / per_row).floor();
         let header = div()
             .flex()
             .items_end()
@@ -549,20 +746,22 @@ impl Render for CapturePage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Capture"))
-                    .child(match (&self.error, self.countdown) {
-                        (_, Some(left)) => txt(13.).text_color(rgb(TEXT_PRIMARY)).child(format!("Capture in {left}…")),
-                        (None, _) => txt(13.).text_color(TEXT_SECONDARY).child(
-                            "Screenshots open in the editor, where you annotate, then save, copy or upload.",
-                        ),
-                        (Some(note), _) => txt(13.).text_color(rgb(DANGER)).child(note.clone()),
-                    }),
+                    .child(
+                        txt(13.)
+                            .text_color(TEXT_SECONDARY)
+                            .child("Screenshots open in the editor, where you annotate, then save, copy or upload."),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("openImage", "Open image", "line-image", ""))
-                    .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
+                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(cx)))
+                    .child(
+                        header_button("paste", "Paste", "line-clipboard", "Ctrl V")
+                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
+                            .on_click(|_, _, cx| page_edit::open::paste(cx)),
+                    ),
             );
 
         let full_sub = if settings::text(cx, "fullscreenScope") == "screen" {
@@ -579,9 +778,9 @@ impl Render for CapturePage {
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let enabled = id != "scroll" || scroll_ok;
-            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 2, enabled };
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: "", sub_lines: if compact { 2 } else { 1 }, enabled };
             let tile =
-                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
+                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, compact);
             let action = match id {
                 "fullScreen" => Action::CaptureFullscreen,
                 "window" => Action::CaptureWindow,
@@ -606,45 +805,49 @@ impl Render for CapturePage {
         ];
         let more = more.map(|(id, icon, title, sub, hotkey)| {
             let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
-            let tile = action_tile(id, t, card_w, COMPACT, window);
             let action = match id {
                 "copyText" => Action::OcrRegion,
                 "measure" => Action::Measure,
-                _ => return tile,
+                "recordGif" => Action::RecordGif,
+                _ => Action::RecordVideo,
             };
-            tile.on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
+            action_tile(id, t, card_w, compact, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
 
         let history = self.history.read(cx);
         let now = label::Zoned::now();
         let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
+        let opens: Vec<_> = history.iter().map(|e| (e.file.clone(), e.kind == "image")).collect();
+        let col_y = if compact { 20. } else { 28. };
         let col = div()
             .flex()
             .flex_col()
-            .gap(px(18.))
+            .gap(px(if compact { 18. } else { 30. }))
             .child(header)
-            .child(section("Screenshot", div().flex().flex_wrap().gap(px(12.)).children(shots)))
-            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(12.)).children(more)))
-            .child(recent_strip(
+            .child(section("Screenshot", div().flex().flex_wrap().gap(px(spacing)).children(shots)))
+            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(spacing)).children(more)))
+            .child(recent_strip_on(
                 "captureRecentGrid",
                 "Recent",
                 "Recent captures",
                 "Your captures will show up here.",
                 &recent,
                 w,
-                page_h - 2. * 20. - self.strip_top[0],
+                page_h - 2. * col_y - self.strip_top[0],
                 qt_line(window),
+                move |item, window, cx| match item.map(|i| &opens[i]) {
+                    Some((file, image)) if !file.as_os_str().is_empty() => open_recent(file, *image, cx),
+                    Some(_) => {}
+                    None => show_page("History", window, cx),
+                },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
-        let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
+        let main = main_column_at("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)], col_y);
 
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
         let save_dir = settings::text(cx, "saveDirectory");
-        let server = match settings::text(cx, "activeDestination") {
-            name if name.is_empty() => "No server yet".to_string(),
-            name => format!("To {name}"),
-        };
+        let server = self.servers.first().map_or("No server yet".into(), |name| format!("To {name}"));
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
             let sub: SharedString = match i {
                 0 => save_dir.clone().into(),
@@ -677,7 +880,7 @@ impl Render for CapturePage {
                 .flex()
                 .items_center()
                 .gap(px(12.))
-                .py(px(6.))
+                .py(px(if compact { 6. } else { 9. }))
                 .when(!enabled, |d| disabled(d, 0.5))
                 .child(marker)
                 .child(
@@ -692,7 +895,7 @@ impl Render for CapturePage {
                 .child(switch)
         });
 
-        let after = inspector_section(COMPACT, true)
+        let after = inspector_section(compact, true)
             .gap(px(12.))
             .child(
                 div()
@@ -735,7 +938,7 @@ impl Render for CapturePage {
             let g: Vec<&str> = last_region.split('|').nth(1).unwrap_or("").split(',').collect();
             if g.len() == 4 { format!("{}×{}", g[2], g[3]) } else { String::new() }
         });
-        let capture = inspector_section(COMPACT, false)
+        let capture = inspector_section(compact, false)
             .child(section_label("Capture"))
             .child(labeled(
                 "Delay",
@@ -762,7 +965,8 @@ impl Render for CapturePage {
                         settings::toggle(cx, "includeCursor");
                     }),
                 ),
-            ))
+            )
+            .when(self.backend.as_ref().is_some_and(|b| !b.1) && !page_settings::dev::BUILD, |row| disabled(row, 0.5)))
             // Wylaczone, dopoki nie ma zapamietanego regionu (domyslnie pusty).
             .child(
                 div()
@@ -793,29 +997,22 @@ impl Render for CapturePage {
                     .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
-        // The named server, else the top one (activeDest).
-        let (names, curl) = (self.servers.0, &self.servers.1);
-        let active = settings::text(cx, "activeDestination");
-        let destination = names.iter().position(|n| *n == active).unwrap_or(0);
-        let (name, kind) = match curl.get(destination) {
-            Some(&curl) => (names[destination], if curl { "curl command" } else { "HTTP upload" }),
+        let (name, kind) = match self.curl.first() {
             None => ("No server yet", "Add one on the Servers page"),
+            Some(&curl) => (self.servers[0], if curl { "curl command" } else { "HTTP upload" }),
         };
-        let this = cx.entity().downgrade();
-        let upload = inspector_section(COMPACT, false)
+        let upload = inspector_section(compact, false)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(section_label("Upload to"))
-                    .child(link("manage", "Manage")),
+                    .child(link("manage", "Manage").aria_description("Open the Servers page").on_click(|_, window, cx| show_page("Servers", window, cx))),
             )
-            .child(div().w_full().child(
+            .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
-                combo_box("destination", names, destination)
-                    // enabled: model.length > 0; the QML combo only stops reacting.
-                    .inert(names.is_empty())
+                combo_box("destination", self.servers, 0)
                     .face(alpha(ACCENT, 0.12), alpha(ACCENT, 0.5), move |hover| {
                         div()
                             .size_full()
@@ -848,25 +1045,39 @@ impl Render for CapturePage {
                             )
                             .child(icon("line-chevron-down", 16.).text_color(TEXT_SECONDARY))
                     })
-                    .on_select(move |&ix: &usize, _, cx| {
-                        // The named one moves up, and so first in the list.
-                        settings::set(cx, "activeDestination", names[ix]);
-                        let _ = this.update(cx, |page, cx| page.servers = servers(cx));
-                    })
+                    .on_select(cx.listener({
+                        let servers = self.servers;
+                        move |this, &ix: &usize, _, cx| this.pick_server(servers[ix], cx)
+                    }))
+                    .aria_label("Upload server")
                     .w_full()
                     .h(px(48.))
                     .p_0()
-                    .rounded(px(8.)),
-            ).when(names.is_empty(), |d| disabled(d, 1.)));
+                    .rounded(px(8.))
+                    .map(|combo| match self.servers.is_empty() {
+                        // enabled: model.length > 0, and a disabled UComboBox looks the same.
+                        true => disabled(div().w_full().child(combo.inert(true)), 1.).into_any_element(),
+                        false => combo.into_any_element(),
+                    }),
+            );
 
+        let session = match cx.compositor_name() {
+            _ if cfg!(windows) => "Windows",
+            "X11" => "X11",
+            _ => "Wayland",
+        };
+        let (title, backends, dot) = match &self.backend {
+            None => (String::new(), String::new(), TEXT_SECONDARY.rgba()),
+            Some((name, _, true)) => (format!("Ready on {session}"), format!("{name} · {}", if cfg!(windows) { "DXGI" } else { "PipeWire" }), rgb(SUCCESS)),
+            Some((name, _, false)) => (format!("Screenshots only on {session}"), name.clone(), TEXT_SECONDARY.rgba()),
+        };
         let status = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(10.))
             .px(px(20.))
-            .pt(px(10.))
-            .pb(px(10.))
+            .py(px(if compact { 10. } else { 16. }))
             .border_t_1()
             .border_color(alpha(ACCENT, 0.10))
             .child(
@@ -877,8 +1088,8 @@ impl Render for CapturePage {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(alpha(SUCCESS, 0.14))
-                    .child(div().size(px(8.)).rounded_full().bg(rgb(SUCCESS))),
+                    .bg(gpui::Rgba { a: dot.a * 0.14, ..dot })
+                    .child(div().size(px(8.)).rounded_full().bg(dot)),
             )
             .child(
                 div()
@@ -889,14 +1100,14 @@ impl Render for CapturePage {
                         txt(12.)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child("Ready on Wayland"),
+                            .child(title),
                     )
                     .child(
                         txt(11.)
                             .font_family(FONT_MONO)
                             .text_color(TEXT_SECONDARY)
                             .truncate()
-                            .child("KWin ScreenShot2 · PipeWire"),
+                            .child(backends),
                     ),
             );
 
@@ -1162,6 +1373,65 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_portal_dialog_is_a_cancel_and_a_failure_says_what_to_do() {
+        let failed = |tried: Vec<(&'static str, String)>| taken(Err(unisic_capture::CaptureError { tried }));
+        assert_eq!(failed(vec![("KWin ScreenShot2", "denied".into()), ("xdg-desktop-portal Screenshot", "cancelled".into())]), Ok(None));
+        let err = failed(vec![("xdg-desktop-portal Screenshot", "no reply".into())]).unwrap_err();
+        assert_eq!(err, "screenshot failed; xdg-desktop-portal Screenshot: no reply");
+        assert!(guidance(&err, "KDE").ends_with("check that xdg-desktop-portal-kde is running."));
+        assert!(guidance(&err, "ubuntu:GNOME").contains("flatpak permission-reset screenshot"));
+        assert!(guidance(&err, "sway").ends_with(". Install an xdg-desktop-portal backend for your desktop."));
+        // Nothing about the desktop where nothing points at it.
+        assert_eq!(guidance("The screen that region was on is no longer connected", "KDE"), "Capture failed: The screen that region was on is no longer connected");
+    }
+
+    #[gpui::test]
+    fn a_capture_asked_for_while_one_is_in_flight_is_dropped(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-in-flight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let history = cx.new(|_| Vec::new());
+        // Recapture with no region yet is refused at once with a toast, unless another runs.
+        let ask = |cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| headless(Action::Recapture, history.clone(), None, cx));
+            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.run_until_parked();
+            cx.update(|cx| (unisic_kit::feedback::toast_text(cx), in_flight(cx)))
+        };
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::set(cx, "doNotDisturbWhileCapturing", false);
+            settings::set(cx, "captureDelayMs", 0);
+            cx.set_global(InFlight(true));
+        });
+        assert_eq!(ask(cx), (None, true));
+        cx.update(|cx| cx.set_global(InFlight(false)));
+        let refused = "No region to re-capture yet - take a region screenshot first";
+        assert_eq!(ask(cx), (Some(refused.into()), false));
+    }
+
+    #[gpui::test]
+    fn the_delay_is_milliseconds_and_a_countdown_rounds_up(cx: &mut gpui::TestAppContext) {
+        // (captureDelayMs, when the shot is taken): the 200 ms default waits 200 ms.
+        for (ms, at) in [(0, 0), (200, 200), (999, 999), (1000, 1000), (1500, 2000)] {
+            let done = std::rc::Rc::new(std::cell::Cell::new(false));
+            let flag = done.clone();
+            cx.spawn(async move |cx| {
+                wait(ms, &cx).await;
+                flag.set(true);
+            })
+            .detach();
+            if at > 0 {
+                cx.executor().advance_clock(Duration::from_millis(at - 1));
+                cx.run_until_parked();
+                assert!(!done.get(), "{ms} ms done early");
+            }
+            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.run_until_parked();
+            assert!(done.get(), "{ms} ms not done at {at} ms");
+        }
+    }
 
     #[test]
     fn a_region_is_cropped_in_the_screens_logical_pixels() {

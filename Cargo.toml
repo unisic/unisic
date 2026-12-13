@@ -52,6 +52,10 @@ page-history = { path = "crates/page-history" }
 page-servers = { path = "crates/page-servers" }
 page-settings = { path = "crates/page-settings" }
 
+[dev-dependencies]
+# Already in the tree through unisic-history: its Entry::new takes an RgbaImage.
+image = { version = "0.25.10", default-features = false }
+
 # Per-pixel loops over whole screens: unoptimized they take seconds, which a dev build
 # would show as a slow capture.
 [profile.dev.package.unisic-capture]

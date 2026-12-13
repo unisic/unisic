@@ -197,6 +197,16 @@ fn chain_and_store() {
     up.remove_destination("odd").unwrap();
     assert!(Uploads::open(&dir).find("odd").is_none());
 
+    // A settings import: its list replaces ours, the server it names goes on top, the
+    // built-ins come back, and the list it exports is the one it took.
+    use unisic_settings::Servers;
+    let list = serde_json::json!([{ "name": "a", "requestUrl": "https://a.test" }, { "name": "b", "requestUrl": "https://b.test" }]);
+    up.replace(list, "b").unwrap();
+    assert_eq!(up.names()[..3], ["b", "a", "catbox.moe"]);
+    assert!(up.find("second").is_none());
+    assert_eq!(Uploads::open(&dir).list(), up.list());
+    assert!(up.replace(serde_json::json!([{ "name": 1 }]), "").is_err());
+
     // A damaged file is set aside, not overwritten with the built-ins.
     std::fs::write(up.file(), r#"[{"name": "mine", "user": "bob:hunter2""#).unwrap();
     let broken = Uploads::open(&dir);

@@ -90,8 +90,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let thumb = Arc::new(RenderImage::new([Frame::new(small)]));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
-    // "Upload to the server" has sent the saved file already: the card follows that one.
-    let sent = capture.file.clone().filter(|f| upload::status(f, cx).is_some());
+    // "Upload to the server" has sent the capture already: the card follows that one.
+    let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
     let can_pick = upload::servers().len() > 1;
     let build = move |window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
@@ -228,8 +228,8 @@ impl Card {
     /// The Upload button, or a server of its menu: `server` None is the active one.
     fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
-        self.sent = self.capture.handover_file().map(|(file, _)| file);
-        after::upload(&self.capture, server, false, cx);
+        self.sent = Some(self.capture.key());
+        after::upload(&self.capture, server, cx);
         cx.notify();
     }
 

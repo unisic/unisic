@@ -36,6 +36,13 @@ use windows_sys::{
     core::BOOL,
 };
 
+/// Do not disturb while capturing is KDE's only.
+pub struct Quiet;
+
+pub fn quiet_notifications() -> Option<Quiet> {
+    None
+}
+
 /// Only KWin needs a desktop file.
 pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     Ok(None)
@@ -55,6 +62,10 @@ impl Area {
     pub fn grab_with_cursor(&self, rect: [i32; 4]) -> Result<Image, String> {
         self.grab(rect)
     }
+}
+
+pub fn next_backend() -> (String, bool) {
+    ("GDI".into(), false)
 }
 
 pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {

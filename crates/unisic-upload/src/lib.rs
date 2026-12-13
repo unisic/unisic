@@ -350,6 +350,24 @@ fn builtins() -> Vec<Destination> {
     ]
 }
 
+impl unisic_settings::Servers for Uploads {
+    fn list(&self) -> Value {
+        serde_json::to_value(&self.destinations).unwrap_or_default()
+    }
+
+    /// replaceAllDestinations: the list of an imported settings file, the server it named
+    /// active on top, the built-ins added back.
+    fn replace(&mut self, list: Value, active: &str) -> Result<(), String> {
+        self.destinations = serde_json::from_value(list).map_err(|_| "The upload servers in the file are damaged".to_string())?;
+        if let Some(at) = self.destinations.iter().position(|d| d.name == active) {
+            let dest = self.destinations.remove(at);
+            self.destinations.insert(0, dest);
+        }
+        self.ensure_builtins();
+        self.persist().map_err(|e| format!("Couldn't save the upload servers: {e}"))
+    }
+}
+
 impl Uploads {
     /// Loads `dir/destinations.json` with the default options, adds the built-in servers
     /// that are missing and writes the file when that changed it. Never fails: what
@@ -572,7 +590,13 @@ pub fn upload_file_with(uploads: &Uploads, path: &Path, job: &Job) -> Result<Lin
 /// `upload_file_with` for anything that can be sent: bytes in memory too (a copied
 /// image, a copied text).
 pub fn upload_payload_with(uploads: &Uploads, payload: &Payload, job: &Job) -> Result<Links, String> {
-    let done = upload_to(&uploads.destinations, &uploads.chain_for(""), payload, job)?;
+    upload_payload_to(uploads, "", payload, job)
+}
+
+/// `upload_payload_with` that tries `primary` first (a hotkey task's server; "" is the
+/// active one), then the failure chain.
+pub fn upload_payload_to(uploads: &Uploads, primary: &str, payload: &Payload, job: &Job) -> Result<Links, String> {
+    let done = upload_to(&uploads.destinations, &uploads.chain_for(primary), payload, job)?;
     let mut links = Links {
         url: done.url,
         delete_url: done.delete_url,
@@ -582,10 +606,10 @@ pub fn upload_payload_with(uploads: &Uploads, payload: &Payload, job: &Job) -> R
     };
     if let Some(first) = done.failed.first() {
         // Why the server the user picked failed: the link lives on another host.
-        let names = uploads.chain_for("");
+        let names = uploads.chain_for(primary);
         let names = names[..done.failed.len().min(names.len())].join(", ");
         links.note = format!("{names} failed, uploaded to {}. {first}", links.server);
-        links.fell_back_from = uploads.chain_for("").first().cloned().unwrap_or_default();
+        links.fell_back_from = uploads.chain_for(primary).first().cloned().unwrap_or_default();
         // Each failure reads "server: what it said".
         links.fell_back_why = first.strip_prefix(&format!("{}: ", links.fell_back_from)).unwrap_or(first).into();
     }

@@ -14,6 +14,8 @@ unisic-shell = { path = "../unisic-shell" }
 unisic-upload = { path = "../unisic-upload" }
 page-servers = { path = "../page-servers" }
 page-edit = { path = "../page-edit" }
+# The watermark the Settings preview draws, stamped on captures by the same code.
+page-settings = { path = "../page-settings" }
 unisic-tools = { path = "../unisic-tools" }
 # Already built for gpui's displays; matching one by name needs its UUIDv5.
 uuid = { version = "1", features = ["v5"] }

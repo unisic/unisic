@@ -36,6 +36,16 @@ struct Preview {
     /// Where the bar was pressed; a move starts 6 px from there.
     press: Option<Point<Pixels>>,
     sliding: bool,
+    /// The file is a scratch copy made for this window (openPreview's), gone with it.
+    temp: bool,
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if self.temp {
+            let _ = std::fs::remove_file(&self.file);
+        }
+    }
 }
 
 /// cardW and cardH: the picture at its own size, or shrunk to 70% of the screen, under the bar.
@@ -53,6 +63,24 @@ pub fn open(file: &Path, cx: &mut App) {
 /// `actions` false leaves the bar with the pin, the slider and Close: for a picture
 /// shown from a scratch file, which Edit or Show in folder must not be offered for.
 pub fn open_with(file: &Path, actions: bool, cx: &mut App) {
+    open_preview(file, actions, false, cx)
+}
+
+/// App.showQr: the code of `text` in a preview of its own, or an error toast that says why not.
+pub fn show_qr(text: &str, cx: &mut App) {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let file = std::env::temp_dir().join(format!("unisic-gpui-preview-{}-{}.png", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    match page_servers::sources::qr_image(text) {
+        Err(why) => show_toast(cx, why, true),
+        Ok(qr) if qr.save(&file).is_err() => show_toast(cx, "Could not create QR code", true),
+        Ok(_) => {
+            open_preview(&file, false, true, cx);
+            show_toast(cx, "QR code preview", false);
+        }
+    }
+}
+
+fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
     let min_w = if actions { MIN_W } else { MIN_W_BARE };
     let file = file.to_path_buf();
     let probe = file.clone();
@@ -60,6 +88,9 @@ pub fn open_with(file: &Path, actions: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let Ok(dimensions) = dimensions.await else {
             cx.update(|cx| show_toast(cx, format!("Can't open {} for preview", files::file_name(&file)), true));
+            if temp {
+                let _ = std::fs::remove_file(&file);
+            }
             return;
         };
         let opened = cx.update(|cx| {
@@ -77,7 +108,7 @@ pub fn open_with(file: &Path, actions: bool, cx: &mut App) {
             };
             cx.open_window(options, move |window, cx| {
                 window.set_window_title(TITLE);
-                cx.new(|_| Preview { file, actions, opacity: 1., pinned: true, press: None, sliding: false })
+                cx.new(|_| Preview { file, actions, opacity: 1., pinned: true, press: None, sliding: false, temp })
             })
         });
         match opened.await {
@@ -252,7 +283,23 @@ impl Render for Preview {
 
 #[cfg(test)]
 mod tests {
-    use super::card_size;
+    use super::{Preview, card_size, show_qr};
+
+    #[gpui::test]
+    fn a_qr_code_opens_in_a_preview_and_its_file_goes_with_it(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| show_qr("   ", cx));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.windows().is_empty()), "nothing to encode, no window");
+        cx.update(|cx| show_qr("https://unisic.app/x", cx));
+        cx.run_until_parked();
+        let window = cx.update(|cx| cx.windows()[0]).downcast::<Preview>().unwrap();
+        let (file, actions) = window.read_with(cx, |p, _| (p.file.clone(), p.actions)).unwrap();
+        assert!(file.exists() && !actions, "a bare preview of a scratch PNG");
+        assert_eq!(unisic_capture::image::image_dimensions(&file).unwrap(), (360, 360));
+        window.update(cx, |_, window, _| window.remove_window()).unwrap();
+        cx.run_until_parked();
+        assert!(!file.exists());
+    }
 
     #[test]
     fn the_card_fits_the_picture_or_seven_tenths_of_the_screen() {

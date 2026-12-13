@@ -59,18 +59,18 @@ pub type FileHook = Option<fn(&Path, &mut gpui::App)>;
 
 /// History's Upload (App.uploadFromHistory).
 pub const UPLOAD_FILE: FileHook = Some(crate::upload::upload_file);
-/// HOOK, uploads session: show the QR code of an upload's link (App.showQr).
-pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
+/// Shows the QR code of an upload's link (App.showQr).
+pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = Some(crate::preview::show_qr);
 /// Opens this image in the editor, saving over it (App.editFromHistory).
 pub const EDIT_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// Opens the trim window on this recording (App.openTrimRecording), through the router.
 pub const TRIM_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// HOOK: pin this image as a floating preview (App.previewFromHistory).
 pub const PREVIEW_FILE: FileHook = None;
-/// HOOK: copy the text found in this image (App.ocrFile).
-pub const OCR_FILE: FileHook = None;
-/// HOOK: print this image (App.printFromHistory).
-pub const PRINT_FILE: FileHook = None;
+/// Copies the text found in this image (App.ocrFile).
+pub const OCR_FILE: FileHook = Some(page_edit::editor::session::ocr_file);
+/// Prints this image (App.printFromHistory).
+pub const PRINT_FILE: FileHook = Some(page_edit::print::print_file);
 
 fn save_step(image: &Image, options: &Options) -> Result<(Entry, Option<String>), String> {
     let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &Zoned::now())

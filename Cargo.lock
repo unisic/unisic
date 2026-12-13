@@ -4014,6 +4014,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "page-edit",
+ "page-servers",
  "serde_json",
  "unisic-after",
  "unisic-annotate",
@@ -4056,6 +4057,7 @@ dependencies = [
  "unisic-record",
  "unisic-tools",
  "unisic-upload",
+ "zbus 5.19.0",
 ]
 
 [[package]]

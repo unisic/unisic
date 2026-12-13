@@ -1,6 +1,7 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 pub mod editor;
 pub mod open;
+pub mod print;
 
 use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};

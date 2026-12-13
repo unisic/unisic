@@ -520,15 +520,7 @@ impl Editor {
             }
             SessionCommand::Print => {
                 let name = self.path.as_ref().filter(|_| self.saved.is_none()).map(|_| self.file_name());
-                let (image, title) = (self.composited(), session::print_title(name.as_deref()));
-                cx.spawn(async move |this, cx| {
-                    let result = cx.background_spawn(async move { session::print_blocking(&image, &title) }).await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.session.finish_print(result);
-                        cx.notify();
-                    });
-                })
-                .detach();
+                crate::print::print(self.composited(), session::print_title(name.as_deref()), cx);
             }
             // The app answers with its own toasts, not the status line.
             SessionCommand::OcrCopyText => {

@@ -784,7 +784,7 @@ Covers `qml/pages/SettingsPage.qml` page chrome (lines 1-1296) and the Editor, A
 | Keyboard focus on rail items and "?" badges (Tab, Space, Enter) | qml/pages/SettingsPage.qml:985-988, qml/pages/SettingsPage.qml:624-631 | missing (no tab stop or key handler in crates/page-settings/src/lib.rs) | missing | none |
 | Enter or a press elsewhere leaves a text field | qml/pages/SettingsPage.qml:32-40 | crates/unisic-kit/src/input.rs:52, crates/unisic-kit/src/input.rs:866-873 | partial (only Escape leaves the field) | none |
 | Pane keeps its scroll position across tab switches | qml/pages/SettingsPage.qml:164-172 | crates/page-settings/src/lib.rs:380 (one ScrollHandle per pane) | done | none |
-| Drops and Ctrl+V off while a Settings dialog is up | qml/pages/SettingsPage.qml:73 | src/main.rs:266-327 (shell dialogs only) | partial (the page's own help dialog does not block a drop) | none |
+| Drops and Ctrl+V off while a Settings dialog is up | qml/pages/SettingsPage.qml:73 | crates/page-settings/src/lib.rs:564 (`modal_open`: a row's help), src/main.rs:79-90, src/main.rs:409 | done (the background-model delete confirmation does not exist in the port) | manual: a row's help up, a dropped file opens nothing |
 
 ### Editor pane: settings
 
@@ -1451,7 +1451,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 |---|---|---|---|---|
 | Per-hotkey task presets and their upload server (`fullScreenTask`, `regionTask`, `windowTask`) | src/AppContext.cpp:613-627, src/AppContext.cpp:669-692 | crates/unisic-shell/src/lib.rs:425, crates/page-capture/src/lib.rs:79-89, crates/unisic-after/src/options.rs:117 | done | `a_hotkey_task_replaces_the_four_switches` (crates/unisic-after/src/options.rs:194) |
 | Watermark stamped on the capture | src/AppContext.cpp:4057, src/AppContext.cpp:4310 | crates/page-capture/src/after.rs:151-157, crates/page-capture/src/after.rs:222-238, crates/page-settings/src/watermark.rs:258-275 | done | `a_capture_is_stamped_only_with_the_watermark_on` (crates/page-capture/src/after.rs:271), `a_capture_is_stamped_and_what_the_stamp_misses_is_left_exact` (crates/page-settings/src/watermark.rs:429) |
-| Capture sound | src/AppContext.cpp:4061-4062, src/AppContext.cpp:5127-5129 | crates/page-settings/src/lib.rs:3337 (setting only) | partial (setting shown, nothing plays) | none |
+| Capture sound | src/AppContext.cpp:4061-4062, src/AppContext.cpp:5127-5129 | crates/page-settings/src/lib.rs:3337 (setting only) | partial (setting shown, nothing plays in this branch; the Shell part's branch plays it from `finish` with `unisic_shell::sound::capture`) | none |
 | Save and clipboard run side by side | src/AppContext.cpp:4069-4115 | crates/page-capture/src/after.rs:101-132 | done | none |
 | Copy to the clipboard on Wayland (wl-copy, data-control, KDE force-image mime) | src/AppContext.cpp:6169-6200 | crates/page-capture/src/after.rs:83-89, crates/unisic-after/src/clipboard.rs:12-15, crates/unisic-after/src/clipboard.rs:58-66 | done | manual: needs the compositor (`live_image_reaches_the_compositor`, crates/unisic-after/src/clipboard.rs:228, is `#[ignore]`) |
 | Copy to the clipboard on X11 and Windows | src/AppContext.cpp:6171 | crates/page-capture/src/after.rs:92-97 | done | manual: needs a desktop clipboard |

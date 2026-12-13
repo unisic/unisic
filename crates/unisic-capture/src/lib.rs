@@ -94,6 +94,15 @@ pub fn screens() -> Vec<(String, u32, u32)> {
     Vec::new()
 }
 
+/// Every monitor as `pointer_screen` gives one, in the compositor's order. Empty where no
+/// Wayland compositor lists its outputs. Blocks for a Wayland round trip.
+pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
+    #[cfg(target_os = "linux")]
+    return linux::screen_layout();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
 /// The monitor under the pointer: its connector name, logical [x, y, width, height] and
 /// device pixels per logical pixel. KWin says which; elsewhere the first, as
 /// `Target::ActiveScreen` takes it. None where no Wayland compositor lists its outputs.

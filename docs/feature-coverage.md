@@ -32,7 +32,7 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Capture | Capture backends, modes and after-capture pipeline | 81 | 52 | 19 | 10 | 0 | 39 | 7 |
 | Recording | Recording, GIF and instant replay | 142 | 89 | 30 | 21 | 2 | 54 | 31 |
 | Trim | Trim window | 82 | 64 | 9 | 8 | 1 | 26 | 1 |
-| History | History page, store and floating preview | 112 | 84 | 19 | 7 | 2 | 41 | 10 |
+| History | History page, store and floating preview | 112 | 88 | 15 | 7 | 2 | 43 | 8 |
 | Uploads | Uploads and Servers | 121 | 103 | 12 | 2 | 4 | 70 | 20 |
 | Hotkeys | Global hotkeys | 82 | 40 | 17 | 22 | 3 | 19 | 16 |
 | Notify | Capture card, notifications, toasts and sounds | 80 | 37 | 29 | 12 | 2 | 14 | 11 |
@@ -110,7 +110,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 6. **OCR engine.** Decided: implement Tesseract (done, row 31); PaddleOCR stays the default.
 7. **Background removal.** Which model and runner, and is a model download acceptable?
 8. **Behaviour the port changed on purpose or by accident:** a cancelled `--output` exits 3 (original 1); a fresh launch with a capture flag stays in the tray (original shows the window); GIFs are saved with captures, not in the video folder; overlay text boxes commit on Enter (original Ctrl+Enter); closing the trim window during a save cancels it (original finishes); the card margin is measured to the visible card; hotkey groups are greyed instead of hidden. Keep or match the original, one by one.
-9. **Floating History preview.** Use a layer-shell surface (needs gpui support) for keep-above outside KWin?
+9. **Floating History preview.** Decided: a layer-shell surface where the compositor has one (done, the gpui fork already makes them); keep-above for a plain window outside KWin needs a gpui change (History notes).
 10. **Sounds.** Bundle the original's cue files?
 
 ## Not determined
@@ -410,7 +410,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | openPath (router: still to editor, recording to trim) | src/AppContext.cpp:4446 | crates/page-edit/src/open.rs:95 | done | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
 | openDroppedUrls | src/AppContext.cpp:4473 | crates/page-edit/src/open.rs:142 | done | `a_drop_opens_its_first_file_and_says_where_the_rest_went` (crates/page-edit/src/open.rs:361) |
 | openImageData: a drop that carries image bytes, not a file | src/AppContext.cpp:4541, qml/Main.qml:1026-1036 | missing (gpui drops hand over paths only) | missing | none |
-| previewFromHistory, openFile from a Capture Recent tile | src/AppContext.cpp:5117, src/AppContext.cpp:6360 | crates/page-capture/src/preview.rs:49 exists but Recent goes through crates/page-record/src/lib.rs:33 | partial (opens to edit instead) | none |
+| previewFromHistory, openFile from a Capture Recent tile | src/AppContext.cpp:5117, src/AppContext.cpp:6360 | crates/page-capture/src/preview.rs:131 exists but Recent goes through crates/page-record/src/lib.rs:33 | partial (opens to edit instead) | none |
 
 ### Notes
 
@@ -1984,7 +1984,7 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 | Markdown image (link, else a file URI) | qml/pages/HistoryPage.qml:982-983 | crates/page-history/src/lib.rs:1032, crates/page-history/src/actions.rs:22-24 | done | `copy_as_prefers_the_link_and_escapes_the_rest` (crates/page-history/src/actions.rs:152) |
 | HTML image (escaped) | qml/pages/HistoryPage.qml:984-985 | crates/page-history/src/lib.rs:1033, crates/page-history/src/actions.rs:25-28 | done | `copy_as_prefers_the_link_and_escapes_the_rest` (crates/page-history/src/actions.rs:152) |
 | Upload (uploadFromHistory; details in the uploads part) | qml/pages/HistoryPage.qml:987-989, src/AppContext.cpp:5407 | crates/page-history/src/lib.rs:1036-1038, crates/page-history/src/lib.rs:465, crates/page-capture/src/after.rs:61 | done | none |
-| Show QR code | qml/pages/HistoryPage.qml:990-992, src/AppContext.cpp:6258-6277 | crates/page-history/src/lib.rs:1040-1042, crates/page-capture/src/after.rs:63, crates/page-capture/src/preview.rs:69-81 | done | `a_qr_code_opens_in_a_preview_and_its_file_goes_with_it` (crates/page-capture/src/preview.rs:289) |
+| Show QR code | qml/pages/HistoryPage.qml:990-992, src/AppContext.cpp:6258-6277 | crates/page-history/src/lib.rs:1040-1042, crates/page-capture/src/after.rs:63, crates/page-capture/src/preview.rs:141-153 | done | `a_qr_code_opens_in_a_preview_and_its_file_goes_with_it` (crates/page-capture/src/preview.rs:578) |
 | Pin as floating preview | qml/pages/HistoryPage.qml:993-995, src/AppContext.cpp:5117-5125 | crates/page-history/src/lib.rs:1044, crates/page-history/src/lib.rs:471 | done | none |
 | Copy text (OCR) | qml/pages/HistoryPage.qml:996-998, src/AppContext.cpp:1001 | crates/page-history/src/lib.rs:1045, crates/page-capture/src/after.rs:71, crates/page-edit/src/editor/session.rs:415-426 | done | `copy_text_insert_and_print_say_what_the_original_says` (crates/page-edit/src/editor/session.rs:653) |
 | Print… | qml/pages/HistoryPage.qml:999-1001, src/AppContext.cpp:5339 | crates/page-history/src/lib.rs:1046, crates/page-capture/src/after.rs:73, crates/page-edit/src/print.rs:112-119 | done | `the_picture_keeps_its_size_or_shrinks_to_the_margins` (crates/page-edit/src/print.rs:227), `the_page_follows_the_paper_and_its_orientation` (crates/page-edit/src/print.rs:239), `the_cross_reference_points_at_each_object` (crates/page-edit/src/print.rs:256), manual: needs the print portal's dialog and a printer on a desktop |
@@ -2026,24 +2026,24 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Opens an image from History, toast when unreadable | src/AppContext.cpp:5117-5125 | crates/page-capture/src/preview.rs:48-63 | done | none |
-| Card sized to the picture or 70% of the screen, minimum 380 (280 bare) by 160 | qml/PreviewWindow.qml:20-45 | crates/page-capture/src/preview.rs:22-46, crates/page-capture/src/preview.rs:56, crates/page-capture/src/preview.rs:66-77 | done | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:258) |
-| Opens on the screen under the pointer | src/AppContext.cpp:5641-5642 | crates/page-capture/src/preview.rs:66, crates/page-capture/src/preview.rs:69 | partial (sized for and centred on the primary display) | none |
-| Drag the bar to move, 6 px threshold | qml/PreviewWindow.qml:128-164, src/PreviewController.cpp:85-89 | crates/page-capture/src/preview.rs:156-171, crates/page-capture/src/preview.rs:231-242 | done | manual: needs a real pointer |
-| Carry the card onto another monitor | src/PreviewController.cpp:99-155, qml/PreviewWindow.qml:150-158 | crates/page-capture/src/preview.rs:240 (an ordinary window, the compositor moves it) | done | manual: needs the compositor |
-| Pin on top (on at open), tooltip follows the state | qml/PreviewWindow.qml:166-178, src/PreviewController.cpp:51-83 | crates/page-capture/src/preview.rs:146-154, crates/page-capture/src/preview.rs:91-103, crates/unisic-capture/src/linux/kwin.rs:229-250 | partial (a KWin script only; nothing on other compositors, X11, Windows or macOS) | manual: needs the compositor |
-| Layer-shell surface: pinned above fullscreen, unpinned still above windows | src/PreviewController.cpp:20-49, src/PreviewController.cpp:63-76 | crates/page-capture/src/preview.rs:5-7 (ordinary window, KWin keepAbove) | partial (no layer-shell surface; unpinned is a plain window) | manual: needs the compositor |
-| Edit, then the preview closes | qml/PreviewWindow.qml:189-193 | crates/page-capture/src/preview.rs:128-133 | done | none |
-| Copy image | qml/PreviewWindow.qml:194-198 | crates/page-capture/src/preview.rs:134 | done | none |
-| Upload | qml/PreviewWindow.qml:199-203 | crates/page-capture/src/preview.rs:135-139 | done | none |
-| Copy text (OCR) | qml/PreviewWindow.qml:204-208 | crates/page-capture/src/preview.rs:171-175, crates/page-capture/src/after.rs:71, crates/page-edit/src/editor/session.rs:415-426 | done | `copy_text_insert_and_print_say_what_the_original_says` (crates/page-edit/src/editor/session.rs:653) |
-| Show in folder | qml/PreviewWindow.qml:209-213, src/platform/DesktopShell.cpp:29 | crates/page-capture/src/preview.rs:145 | done | none |
-| File buttons only for a history file | qml/PreviewWindow.qml:183-187 | crates/page-capture/src/preview.rs:53-56, crates/page-capture/src/preview.rs:173 | done | none |
-| Opacity slider 0.2 to 1.0 | qml/PreviewWindow.qml:226-236, unisic-kit/qml/components/USlider.qml:104-108 | crates/page-capture/src/preview.rs:28, crates/page-capture/src/preview.rs:106-113, crates/page-capture/src/preview.rs:176-184 | partial (pointer only; the original slider also takes the arrow keys) | manual: needs a real pointer |
-| Close | qml/PreviewWindow.qml:216-225 | crates/page-capture/src/preview.rs:185 | done | none |
-| Resize grip, aspect ratio kept | qml/PreviewWindow.qml:255-323 | crates/page-capture/src/preview.rs:186-217 | partial (plain system resize, aspect not kept; the original keeps it in layer mode) | manual: needs a real pointer |
-| Screen-reader names for the bar, slider and grip | qml/PreviewWindow.qml:134-137, qml/PreviewWindow.qml:228, qml/PreviewWindow.qml:270-273 | crates/page-capture/src/preview.rs:158-160, crates/page-capture/src/preview.rs:176, crates/page-capture/src/preview.rs:194-195 | done | manual: needs a screen reader |
-| Owner-only temp PNG copy, removed on close, stale ones swept | src/AppContext.cpp:5543-5600, src/AppContext.cpp:5643-5652 | crates/page-capture/src/preview.rs:248 (shows the saved file itself) | not applicable (the port writes no copy for a history file) | none |
+| Opens an image from History, toast when unreadable | src/AppContext.cpp:5117-5125 | crates/page-capture/src/preview.rs:131-134, crates/page-capture/src/preview.rs:155-165 | done | none |
+| Card sized to the picture or 70% of the screen, minimum 380 (280 bare) by 160 | qml/PreviewWindow.qml:20-45 | crates/page-capture/src/preview.rs:24-28, crates/page-capture/src/preview.rs:84-88, crates/page-capture/src/preview.rs:156, crates/page-capture/src/preview.rs:174-180, crates/page-capture/src/preview.rs:199-205 | done | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:624) |
+| Opens on the screen under the pointer | src/AppContext.cpp:5641-5642 | crates/page-capture/src/preview.rs:160-165, crates/page-capture/src/preview.rs:236-241, crates/page-capture/src/preview.rs:197-205, crates/unisic-capture/src/lib.rs:97-114 | done (KWin names the active output; another Wayland compositor gives its first output and X11 the primary display, where Qt on Wayland knows the pointer only over its own windows) | manual: checked in a virtual KWin |
+| Drag the bar to move, 6 px threshold | qml/PreviewWindow.qml:128-164, src/PreviewController.cpp:85-89 | crates/page-capture/src/preview.rs:282-311, crates/page-capture/src/preview.rs:455-468, crates/page-capture/src/preview.rs:533-556 (the card inside a layer surface, the window elsewhere) | done | manual: needs a real pointer |
+| Carry the card onto another monitor | src/PreviewController.cpp:99-155, qml/PreviewWindow.qml:150-158 | crates/page-capture/src/preview.rs:321-347, crates/page-capture/src/preview.rs:349-375 (past the screen's edge the card goes on a new surface on the screen under the pointer; off every screen it stays against the edge; an ordinary window is moved by the compositor) | done | manual: needs a real pointer and two screens |
+| Pin on top (on at open), tooltip follows the state | qml/PreviewWindow.qml:166-178, src/PreviewController.cpp:51-83 | crates/page-capture/src/preview.rs:414-427, crates/page-capture/src/preview.rs:266-278, crates/unisic-capture/src/linux/kwin.rs:229-250 | partial (layer shell, or a KWin script for the plain window; an X11 window manager other than KWin, Windows and macOS get nothing: gpui has no keep-above for a window, see the notes) | manual: unpinning checked in a virtual KWin |
+| Layer-shell surface: pinned above fullscreen, unpinned still above windows | src/PreviewController.cpp:20-49, src/PreviewController.cpp:63-76 | crates/page-capture/src/preview.rs:166-196, crates/page-capture/src/preview.rs:234-260, crates/page-capture/src/preview.rs:349-375, crates/page-capture/src/preview.rs:380-385 (overlay layer pinned, top layer unpinned, input clipped to the card; the pin opens the card on a new surface, as gpui cannot change a surface's layer) | done | manual: checked in a virtual KWin |
+| Edit, then the preview closes | qml/PreviewWindow.qml:189-193 | crates/page-capture/src/preview.rs:396-401 | done | none |
+| Copy image | qml/PreviewWindow.qml:194-198 | crates/page-capture/src/preview.rs:402 | done | none |
+| Upload | qml/PreviewWindow.qml:199-203 | crates/page-capture/src/preview.rs:403-407 | done | none |
+| Copy text (OCR) | qml/PreviewWindow.qml:204-208 | crates/page-capture/src/preview.rs:408-412, crates/page-capture/src/after.rs:71, crates/page-edit/src/editor/session.rs:415-426 | done | `copy_text_insert_and_print_say_what_the_original_says` (crates/page-edit/src/editor/session.rs:653) |
+| Show in folder | qml/PreviewWindow.qml:209-213, src/platform/DesktopShell.cpp:29 | crates/page-capture/src/preview.rs:413 | done | none |
+| File buttons only for a history file | qml/PreviewWindow.qml:183-187 | crates/page-capture/src/preview.rs:136-139, crates/page-capture/src/preview.rs:472 | done | none |
+| Opacity slider 0.2 to 1.0 | qml/PreviewWindow.qml:226-236, unisic-kit/qml/components/USlider.qml:104-118 | crates/page-capture/src/preview.rs:30, crates/page-capture/src/preview.rs:116-128, crates/page-capture/src/preview.rs:428-453, crates/page-capture/src/preview.rs:559-565 (Tab reaches it; arrows, Page Up and Down, Home and End) | done | `a_qr_code_opens_in_a_preview_and_its_file_goes_with_it` (crates/page-capture/src/preview.rs:578) |
+| Close | qml/PreviewWindow.qml:216-225 | crates/page-capture/src/preview.rs:475 | done | none |
+| Resize grip, aspect ratio kept | qml/PreviewWindow.qml:255-323 | crates/page-capture/src/preview.rs:102-108, crates/page-capture/src/preview.rs:290-293, crates/page-capture/src/preview.rs:476-490 (aspect kept on a layer surface; the plain window gets the system resize, as in the original) | done | `a_layered_card_starts_top_right_and_keeps_the_pictures_shape` (crates/page-capture/src/preview.rs:604) |
+| Screen-reader names for the bar, slider and grip | qml/PreviewWindow.qml:134-137, qml/PreviewWindow.qml:228, qml/PreviewWindow.qml:270-273 | crates/page-capture/src/preview.rs:457-459, crates/page-capture/src/preview.rs:435, crates/page-capture/src/preview.rs:484-485 | done | manual: needs a screen reader |
+| Owner-only temp PNG copy, removed on close, stale ones swept | src/AppContext.cpp:5543-5600, src/AppContext.cpp:5643-5652 | crates/page-capture/src/preview.rs:527 (shows the saved file itself) | not applicable (the port writes no copy for a history file) | none |
 
 ### Capture statistics
 
@@ -2063,7 +2063,7 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 - Middle-click autoscroll and wheel boost (S to M): kit components the port lacks; likely the same for every scrolling page.
 - Confirmation is page-local (S): register it as a shell dialog, or have the page report it, so the drop router and Ctrl+V stand down.
 - Drag-out (M): X11 and Windows have no `start_external_drag` in the gpui fork; the own-drag guard needs a flag while `external_drag` is live (gpui fork change).
-- Floating preview (M to L): open on the pointer's screen; a layer-shell or a portable keep-above path outside KWin; keyboard on the opacity slider; aspect-kept resize. A layer-shell surface is a user decision (needs gpui support).
+- Floating preview keep-above without layer shell (S, gpui fork): a `Window::set_keep_above(bool)` in gpui that sets `_NET_WM_STATE_ABOVE` on X11, `HWND_TOPMOST` on Windows and a floating window level on macOS; xdg-shell has no such state, so GNOME stays as in the original. A `Window::set_layer(Layer)` (zwlr_layer_surface_v1.set_layer) would let the pin change the layer in place instead of opening a new surface.
 - Capture statistics (M): `unisic.stats` writer with the same signature as the website's check, plus the Settings group with its two buttons; the signing key lives in the original's CaptureStats.cpp. Overlaps the settings part.
 - Undetermined: whether the scrim's `occlude()` already blocks external drops while a History confirmation is up (not run); whether KWin `keepAbove` keeps the preview above a fullscreen window; the Windows `tar -a` ZIP path is marked untested in crates/page-history/src/actions.rs:133-134; AT-SPI press actions on the tile, check box and star (the original wires `Accessible.onPressAction`) were not checked against gpui's accessibility layer.
 
@@ -2155,7 +2155,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Shortener reply validated, failure keeps full link | src/upload/UploadManager.cpp:1772 | crates/unisic-upload/src/curl.rs:541, crates/unisic-upload/src/lib.rs:600-605 | done | `shortener` (crates/unisic-upload/src/tests.rs:507) |
 | Move file to trash after upload | src/AppContext.cpp:4227-4235 | switch only, crates/page-settings/src/lib.rs:3162 | partial (setting drawn, nothing reads it) | none |
 | Upload format re-encode | src/AppContext.cpp:5913-5920 | combo only, crates/page-settings/src/lib.rs:3270; crates/page-capture/src/upload.rs:55 | partial (setting drawn, bytes sent as they are) | none |
-| QR code of uploaded link (History, card) | qml/pages/HistoryPage.qml:992, qml/NotificationPopup.qml:216 | crates/page-capture/src/after.rs:63, crates/page-capture/src/preview.rs:69-81, crates/page-capture/src/card.rs:223 | partial (History opens the QR preview; the card's `qr` action is still off) | `a_qr_code_opens_in_a_preview_and_its_file_goes_with_it` (crates/page-capture/src/preview.rs:289) |
+| QR code of uploaded link (History, card) | qml/pages/HistoryPage.qml:992, qml/NotificationPopup.qml:216 | crates/page-capture/src/after.rs:63, crates/page-capture/src/preview.rs:141-153, crates/page-capture/src/card.rs:223 | partial (History opens the QR preview; the card's `qr` action is still off) | `a_qr_code_opens_in_a_preview_and_its_file_goes_with_it` (crates/page-capture/src/preview.rs:578) |
 
 ### Upload sources
 
@@ -2237,7 +2237,7 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 - **Variable chip bar (missing, S):** the kit already has `insert_token`; the sheet needs one floating bar fed by the focused field's variables with label and description.
 - **Trash after upload (partial, S):** read `afterUploadTrashFile` in `crates/page-capture/src/upload.rs` and `crates/page-servers/src/sources.rs` after success, with the original's guards (external action still reading the path).
 - **Upload format (partial, M):** re-encode stills before upload; needs encoders for png/jpg/webp/gif at the two `shortcut:` sites.
-- **QR of an uploaded link (partial, S):** `after::SHOW_QR` opens the code in the floating preview (`crates/page-capture/src/preview.rs:69`); the card's `qr` action is still off, and "QR code of copied text" still opens the plain window of `crates/page-servers/src/sources.rs:309`.
+- **QR of an uploaded link (partial, S):** `after::SHOW_QR` opens the code in the floating preview (`crates/page-capture/src/preview.rs:142`); the card's `qr` action is still off, and "QR code of copied text" still opens the plain window of `crates/page-servers/src/sources.rs:309`.
 - **Main-window upload progress bar (missing, S):** only the capture card shows progress; file, clipboard and watched-folder uploads show a toast at start and end.
 - **Capture page server name (partial, S):** `crates/page-capture/src/lib.rs:184` is a fixed list writing `activeDestination`, which the uploader does not read (top of the list is active).
 - **Link-only History tiles (partial, M):** a copied image or an unsaved editor picture gets no History entry; needs the store to take an entry without a file.
@@ -2437,7 +2437,7 @@ Covers the capture card (`qml/NotificationPopup.qml`, `src/notify/*` without Cli
 | Countdown bar, brighter while paused | qml/NotificationPopup.qml:366-378, qml/NotificationPopup.qml:633-647 | crates/page-capture/src/card.rs:527-533, crates/page-capture/src/card.rs:594-603 | done | none |
 | Upload progress in the bar | qml/NotificationPopup.qml:635-647 | crates/page-capture/src/card.rs:527-533 | done | none |
 | Status line (Uploading n%, link in accent, failure in red, file name, "Not saved") | qml/NotificationPopup.qml:316-331 | crates/page-capture/src/card.rs:354-360 | done | none |
-| Thumbnail click opens the floating preview | qml/NotificationPopup.qml:303, src/notify/CaptureNotification.cpp:145-150 | crates/page-capture/src/card.rs:394-398, crates/page-capture/src/preview.rs:55 | done | manual: needs real pointer |
+| Thumbnail click opens the floating preview | qml/NotificationPopup.qml:303, src/notify/CaptureNotification.cpp:145-150 | crates/page-capture/src/card.rs:394-398, crates/page-capture/src/preview.rs:137 | done | manual: needs real pointer |
 | Always-on preview cue over the thumbnail | qml/NotificationPopup.qml:284-296 | crates/page-capture/src/card.rs:414-419 | done | none |
 | Drag the file out to another app (unsaved capture as a temp PNG kept owner-only) | qml/NotificationPopup.qml:264-313, src/notify/CaptureNotification.cpp:60-84 | crates/page-capture/src/card.rs:399-403, crates/page-capture/src/after.rs:44-53 | partial (the scratch PNG keeps default permissions in the shared temp dir) | manual: needs real pointer |
 | Card read as one notification with a state name | qml/NotificationPopup.qml:338-345 | crates/page-capture/src/card.rs:362-368, crates/page-capture/src/card.rs:577-578 | done | none |
@@ -2803,7 +2803,7 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Card preview (3 s) | qml/pages/SettingsPage.qml:5183, src/diag/SmokeTests.cpp:3338 | crates/page-settings/src/dev.rs:100 | partial (drawn, disabled) | `the_card_preview_hides_a_button_on_a_click_and_moves_it_on_a_drag` (crates/page-settings/src/lib.rs:4023) |
 | Notification action order | qml/pages/SettingsPage.qml:5184, src/diag/SmokeTests.cpp:3378 | crates/page-settings/src/dev.rs:101 | partial (drawn, disabled) | `action_order_takes_known_ids_once_and_appends_the_rest` (crates/page-capture/src/card.rs:614), `order_slots_and_sizes_follow_the_original` (crates/page-settings/src/notif.rs:342) |
 | Notification drag payload | qml/pages/SettingsPage.qml:5234, src/diag/SmokeTests.cpp:5067 | crates/page-settings/src/dev.rs:149 | partial (drawn, disabled) | none |
-| Open preview window | qml/pages/SettingsPage.qml:5216, src/diag/SmokeTests.cpp:5196 | crates/page-settings/src/dev.rs:133 | partial (drawn, disabled) | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:258) |
+| Open preview window | qml/pages/SettingsPage.qml:5216, src/diag/SmokeTests.cpp:5196 | crates/page-settings/src/dev.rs:133 | partial (drawn, disabled) | `the_card_fits_the_picture_or_seven_tenths_of_the_screen` (crates/page-capture/src/preview.rs:624) |
 | Pin preview from history | qml/pages/SettingsPage.qml:5217, src/diag/SmokeTests.cpp:5271 | crates/page-settings/src/dev.rs:134 | partial (drawn, disabled) | none |
 | Move preview to the next screen | qml/pages/SettingsPage.qml:5218, src/diag/SmokeTests.cpp:5312 | crates/page-settings/src/dev.rs:135 | partial (drawn, disabled) | none |
 | Capture sound | qml/pages/SettingsPage.qml:5236, src/diag/SmokeTests.cpp:3110 | crates/page-settings/src/dev.rs:151 | partial (drawn, disabled) | manual: needs real audio |

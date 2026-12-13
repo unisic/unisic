@@ -12,6 +12,7 @@ use gpui::{
 };
 use std::rc::Rc;
 use unisic_kit::{kit::*, theme::*};
+use unisic_ocr::background;
 use unisic_tools::{
     Entry, Tool,
     draw::Listed,
@@ -546,18 +547,23 @@ impl Editor {
         if enabled { self.on(b.cursor_pointer(), command, cx).into_any_element() } else { b.opacity(0.4).into_any_element() }
     }
 
-    /// The two whole-picture actions. Remove background has no back end in this port and is
-    /// left out, as the original leaves it out without a remover.
-    fn whole_buttons(&self, compact: bool, cx: &mut Context<Self>) -> [AnyElement; 2] {
+    /// The whole-picture actions; Remove background only where the remover is offered (Linux).
+    fn whole_buttons(&self, compact: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let redact = if self.layout.floating() { "editorWholeRedact" } else { "editorPanelRedact" };
         let auto = self.whole_button(redact, "Auto-redact", "line-redact", !self.session.ocr_busy, compact, SessionCommand::AutoRedact(redact), cx);
-        [self.whole_button("editorWholeCopy", "Copy text", "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx), self.tracked(redact, auto, cx)]
+        let mut buttons = vec![self.whole_button("editorWholeCopy", "Copy text", "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx), self.tracked(redact, auto, cx)];
+        if background::available() {
+            let idle = !self.removing && !background::busy() && !self.session.ocr_mode;
+            buttons.push(self.whole_button("editorWholeBg", "Remove background", "line-remove-bg", idle, compact, SessionCommand::RemoveBackground, cx));
+        }
+        buttons
     }
 
     /// wholePill's row with its labels, and icon only.
     fn whole_widths(&self, window: &Window) -> (f32, f32) {
         let text = |t| text_width(window, t, FONT_S + 1., BOLD, None).ceil() + 52.;
-        (text("Copy text") + 2. + text("Auto-redact"), 2. * CHIP + 2.)
+        let (labelled, bare) = (text("Copy text") + 2. + text("Auto-redact"), 2. * CHIP + 2.);
+        if background::available() { (labelled + 2. + text("Remove background"), bare + 2. + CHIP) } else { (labelled, bare) }
     }
 
     /// The panels' header: the app, the file, and the cluster on the right.

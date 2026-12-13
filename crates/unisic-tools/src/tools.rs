@@ -305,16 +305,18 @@ pub enum Chip {
     Shapes,
 }
 
-pub fn main_row() -> impl Iterator<Item = Chip> {
-    let first_shape = TOOLS.iter().position(|s| s.shape);
-    TOOLS.iter().enumerate().filter(|(_, s)| s.overlay).filter_map(move |(i, s)| match s.shape {
+/// Tools `hidden` names drop out, and so does the Shapes chip once all its members have.
+pub fn main_row(hidden: &str) -> impl Iterator<Item = Chip> {
+    let mut shapes_placed = false;
+    visible_for(Context::Overlay, hidden).filter_map(move |s| match s.shape {
         false => Some(Chip::Tool(s.tool)),
-        true => (Some(i) == first_shape).then_some(Chip::Shapes),
+        true => (!std::mem::replace(&mut shapes_placed, true)).then_some(Chip::Shapes),
     })
 }
 
-pub fn shapes() -> impl Iterator<Item = Tool> {
-    TOOLS.iter().filter(|s| s.shape).map(|s| s.tool)
+/// The Shapes group's members `hidden` leaves on the overlay.
+pub fn shapes(hidden: &str) -> impl Iterator<Item = Tool> {
+    visible_for(Context::Overlay, hidden).filter(|s| s.shape).map(|s| s.tool)
 }
 
 #[cfg(test)]
@@ -335,11 +337,22 @@ mod tests {
 
     #[test]
     fn shapes_collapse_into_one_chip() {
-        let row: Vec<Chip> = main_row().collect();
+        let row: Vec<Chip> = main_row("").collect();
         assert_eq!(row.len(), 13);
         assert_eq!(row[..4], [Chip::Tool(Tool::Select), Chip::Tool(Tool::Edit), Chip::Tool(Tool::Pen), Chip::Shapes]);
         assert_eq!(row[12], Chip::Tool(Tool::Step));
-        assert_eq!(shapes().count(), 6);
+        assert_eq!(shapes("").count(), 6);
+    }
+
+    #[test]
+    fn hidden_tools_leave_the_overlay_bar_but_select_stays() {
+        let row: Vec<Chip> = main_row("select,pen,blur").collect();
+        assert_eq!(row[..3], [Chip::Tool(Tool::Select), Chip::Tool(Tool::Edit), Chip::Shapes]);
+        assert!(!row.contains(&Chip::Tool(Tool::Blur)));
+        let shapes_ids: Vec<&str> = shapes("").map(|t| t.spec().id).collect();
+        let all = shapes_ids.join(",");
+        assert!(!main_row(&all).any(|c| c == Chip::Shapes), "no members, no group chip");
+        assert_eq!(shapes("line,arrow").count(), 4);
     }
 
     #[test]

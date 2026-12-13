@@ -61,9 +61,9 @@ pub enum Cli {
 
 // isKnownOption and optionRequiresValue, with this port's --upload. --help and
 // --version are answered before this, a recording to a file by page_record::cli.
-const FLAGS: [&str; 11] = [
+const FLAGS: [&str; 12] = [
     "--fullscreen", "--region", "--scroll", "--window", "--measure", "--monitor", "--recapture", "--gif",
-    "--tray-only", "--help", "--version",
+    "--record", "--tray-only", "--help", "--version",
 ];
 const VALUED: [&str; 8] =
     ["--screen", "--delay", "--output", "--format", "--export-settings", "--import-settings", "--hotkey", "--upload"];
@@ -146,15 +146,26 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
     if output.is_some() && !["png", "jpg", "webp", "gif"].contains(&format.as_str()) {
         return Err("--format expects png, jpg, webp, or gif".into());
     }
+    // Without --output a recording flag picks its source among the capture flags.
+    let (gif, video) = (has("--gif"), has("--record"));
+    if gif || video {
+        let action = match (gif, video, capture.map(|run| run.action)) {
+            (true, true, _) => return Err("pick one of --gif and --record".into()),
+            (true, _, None | Some(Action::CaptureRegion)) => Action::RecordGif,
+            (true, _, Some(Action::CaptureFullscreen)) => Action::GifScreen,
+            (_, true, None | Some(Action::CaptureRegion)) => Action::RecordVideo,
+            (_, true, Some(Action::CaptureFullscreen)) => Action::RecordScreen,
+            (_, true, Some(Action::CaptureWindow)) => Action::RecordWindow,
+            _ => return Err("--gif records a region or the full screen, --record also a window".into()),
+        };
+        return Ok(Cli::Launch(Command::Run(Run::new(action))));
+    }
     if let Some(run) = capture {
         let run = Run { delay_ms, ..run };
         return Ok(match output {
             Some(path) => Cli::Output { run, path: path.into(), format },
             None => Cli::Launch(Command::Run(run)),
         });
-    }
-    if has("--gif") {
-        return Ok(Cli::Launch(Command::Run(Run::new(Action::RecordGif))));
     }
     if let Some(id) = value(args, "--hotkey") {
         // The original ignores an id it does not know; a typo here says so instead.
@@ -165,11 +176,10 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
     Ok(Cli::Launch(if has("--tray-only") { Command::Tray } else { Command::Show }))
 }
 
-/// Whether page_record::cli takes these arguments: a recording to a file. A bare
-/// `--gif` records in the app, as the original's does.
+/// Whether page_record::cli takes these arguments: a recording to a file. `--gif` or
+/// `--record` with no more than a source records in the app, as the original's `--gif` does.
 pub fn records(args: &[String]) -> bool {
-    let has = |flag: &str| args.iter().any(|a| a == flag);
-    has("--record") || (has("--gif") && has("--output"))
+    page_record::cli::parse(args).is_some()
 }
 
 #[cfg(test)]
@@ -205,8 +215,15 @@ mod tests {
         // Several at once: the first in cliCommand's order wins, the screen last of all.
         assert_eq!(parse(&["--window", "--region", "--fullscreen"]), launch(Action::CaptureFullscreen));
         assert_eq!(parse(&["--screen", "DP-1", "--recapture"]), launch(Action::Recapture));
-        assert_eq!(parse(&["--gif", "--tray-only", "--scroll"]), launch(Action::CaptureScroll));
         assert_eq!(parse(&["--tray-only", "--gif"]), launch(Action::RecordGif));
+        // A recording flag takes a capture flag as its source.
+        assert_eq!(parse(&["--region", "--gif"]), launch(Action::RecordGif));
+        assert_eq!(parse(&["--gif", "--fullscreen"]), launch(Action::GifScreen));
+        assert_eq!(parse(&["--record"]), launch(Action::RecordVideo));
+        assert_eq!(parse(&["--record", "--fullscreen"]), launch(Action::RecordScreen));
+        assert_eq!(parse(&["--record", "--window"]), launch(Action::RecordWindow));
+        let stop = Run { hotkey: true, ..Run::new(Action::StopRecording) };
+        assert_eq!(parse(&["--hotkey", "stop-recording"]), Ok(Cli::Launch(Command::Run(stop))));
         let delayed = Run { delay_ms: Some(3000), ..Run::new(Action::CaptureRegion) };
         assert_eq!(parse(&["--region", "--delay", "3"]), Ok(Cli::Launch(Command::Run(delayed.clone()))));
         assert_eq!(parse(&["--delay=3", "--region"]), Ok(Cli::Launch(Command::Run(delayed))));
@@ -218,6 +235,8 @@ mod tests {
         assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), output(Run::new(Action::CaptureFullscreen), "/tmp/a.png", "png"));
         assert_eq!(parse(&["--output=-", "--region", "--format=JPEG"]), output(Run::new(Action::CaptureRegion), "-", "jpg"));
         assert_eq!(parse(&["--recapture", "--output", "a", "--format", "gif"]), output(Run::new(Action::Recapture), "a", "gif"));
+        assert_eq!(parse(&["--measure", "--output", "m.png"]), output(Run::new(Action::Measure), "m.png", "png"));
+        assert_eq!(parse(&["--measure", "--region", "--output", "m.png"]), output(Run::new(Action::CaptureRegion), "m.png", "png"));
         let screen = Run { screen: Some("HDMI-A-1".into()), delay_ms: Some(0), ..Run::new(Action::CaptureMonitor) };
         assert_eq!(parse(&["--screen", "HDMI-A-1", "--delay", "0", "--output", "s.webp"]), output(screen, "s.webp", "png"));
         // The first of a repeated option counts, as cliValue reads it.
@@ -241,6 +260,9 @@ mod tests {
         }
         assert!(err(&["--delay", "3"]).starts_with("--delay requires --fullscreen"));
         assert!(err(&["--gif", "--delay", "3"]).starts_with("--delay requires --fullscreen"));
+        assert_eq!(err(&["--gif", "--window"]), "--gif records a region or the full screen, --record also a window");
+        assert_eq!(err(&["--gif", "--scroll"]), "--gif records a region or the full screen, --record also a window");
+        assert_eq!(err(&["--gif", "--record"]), "pick one of --gif and --record");
         assert!(err(&["--output", "a.png"]).starts_with("--output requires --fullscreen"));
         assert_eq!(err(&["--region", "--format", "jpg"]), "--format requires --output");
         assert_eq!(err(&["--region", "--output", "a", "--format", "bmp"]), "--format expects png, jpg, webp, or gif");
@@ -253,6 +275,7 @@ mod tests {
         assert!(records(&args(&["--record", "--output", "a.mp4"])));
         assert!(records(&args(&["--gif", "--output", "a.gif"])));
         assert!(!records(&args(&["--gif"])));
+        assert!(!records(&args(&["--record", "--window"])));
         assert!(!records(&args(&["--region", "--output", "a.png"])));
     }
 

@@ -116,6 +116,16 @@ pub fn same_format(have: &str, want: &str) -> bool {
     have == want || (want == "jpg" && have == "jpeg")
 }
 
+/// The mime type of an extension `extension_for` gives.
+pub fn mime_for(ext: &str) -> &'static str {
+    match ext {
+        "jpg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "image/png",
+    }
+}
+
 /// The extension the bytes earned, from the mime type the encoder reported.
 pub fn extension_for_mime(mime: &str) -> &'static str {
     extension_for(mime.rsplit('/').next().unwrap_or(mime))

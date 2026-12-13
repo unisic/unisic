@@ -357,7 +357,24 @@ mod tests {
     }
 }
 
+/// Where the active window is, where KWin runs; None anywhere else or when it says nothing.
+pub fn active_window() -> Option<[i32; 4]> {
+    let bus = Connection::session().ok()?;
+    Session::detect(Some(&bus)).kwin.then(|| kwin::active_window().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten())?
+}
+
 pub fn screens() -> Vec<(String, u32, u32)> {
     let outputs = screencopy::outputs().unwrap_or_default();
     outputs.into_iter().filter(|(name, _)| !name.is_empty()).map(|(name, [_, _, w, h])| (name, w.max(0) as u32, h.max(0) as u32)).collect()
+}
+
+pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
+    screencopy::layout().unwrap_or_default()
+}
+
+pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
+    let mut outputs = screencopy::layout().ok()?;
+    let active = kwin::active_output();
+    let i = active.and_then(|name| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);
+    (i < outputs.len()).then(|| outputs.swap_remove(i))
 }

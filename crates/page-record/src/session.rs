@@ -4,9 +4,12 @@
 
 use crate::border;
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Global};
-use page_capture::{HiddenForCapture, region};
-use std::{path::PathBuf, time::Duration};
-use unisic_capture::Monitor;
+use page_capture::{HiddenForCapture, after::Capture, region};
+use page_settings::previews::Tone;
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use unisic_capture::{Image, Monitor};
+use unisic_history::Entry;
+use unisic_kit::settings;
 use unisic_record::{
     Finished, Options, Output, Phase, Recorder,
     source::{self, Backend, Target},
@@ -65,28 +68,89 @@ pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
 }
 
 /// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
-async fn remember(done: &Finished, cx: &mut AsyncApp) {
-    remember_file(done.path.clone(), done.kind(), "", cx).await;
-}
-
-/// The same for any finished file of ours: a trimmed copy is a recording too.
 /// `origin` as in the history's entry: "replay" for a saved clip, else empty.
-pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
-    let entry = cx
+pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) -> (Entry, Option<Image>) {
+    let (entry, poster) = cx
         .background_spawn(async move {
             let poster = unisic_record::poster(&file);
-            unisic_history::record_recording(&file, kind, origin, poster.as_ref())
+            (unisic_history::record_recording(&file, kind, origin, poster.as_ref()), poster)
         })
         .await;
     cx.update(|cx| {
         if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
             history.update(cx, |list, cx| {
-                list.insert(0, entry);
-                list.truncate(unisic_history::LIMIT);
+                list.insert(0, entry.clone());
+                unisic_history::cap(list);
                 cx.notify();
             });
         }
     });
+    (entry, poster)
+}
+
+/// The same plus finishRecordingEntry, for any finished file of ours in the app: a
+/// recording, a clip, a kept session or a trimmed copy.
+pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
+    let (entry, poster) = remember_file(file, kind, origin, cx).await;
+    cx.update(|cx| after(entry, poster, origin, cx));
+}
+
+/// A kept session is up to an hour of everything on screen: only ever sent by hand.
+fn uploads(origin: &str, upload_after_capture: bool, clip_upload: bool) -> bool {
+    (upload_after_capture && origin != "session") || (origin == "replay" && clip_upload)
+}
+
+/// HistoryStore::categoryOfFile as the trim window files its cut: a cut of a clip or a
+/// session stays a clip instead of turning into a plain video.
+pub(crate) fn cut_origin(source: &std::path::Path, entries: &[Entry]) -> &'static str {
+    match entries.iter().find(|e| e.file == source).map(Entry::category) {
+        Some("replay" | "session") => "clip",
+        _ => "",
+    }
+}
+
+/// The entries the app shows, for `cut_origin`.
+pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
+    f(cx.try_global::<History>().map(|h| h.0.read(cx).as_slice()).unwrap_or_default())
+}
+
+// shortcut: no external action (runExternalAction), it waits for the capture session's action
+// runner; the finish sound (playRecordingSound) is the shell session's, in remember_file.
+fn after(entry: Entry, poster: Option<Image>, origin: &str, cx: &mut App) {
+    let file = entry.file.clone();
+    unisic_kit::feedback::show_toast(cx, format!("Saved {}", file.display()), false);
+    let options = page_capture::options(cx);
+    if options.copy {
+        let path = file.clone();
+        let copy = cx.background_spawn(async move { unisic_after::clipboard::copy_file(&path).map_err(|_| path) });
+        cx.spawn(async move |cx| {
+            if let Err(path) = copy.await {
+                // No backend of ours here: the path, which is what a text field gets anyway.
+                cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.to_string_lossy().into_owned())));
+            }
+        })
+        .detach();
+    }
+    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    match origin {
+        "replay" => {
+            crate::osd::show("Clip saved", &name, Tone::Ok, 3500, cx);
+            if settings::flag(cx, "clipOpenReplay") {
+                crate::trim::open(file.clone(), cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, false));
+            }
+        }
+        "session" => crate::osd::show("Session saved", &name, Tone::Ok, 3500, cx),
+        _ => {}
+    }
+    if uploads(origin, options.upload, settings::flag(cx, "clipUpload")) {
+        // finishRecordingEntry: a recording's own upload may send its file to the trash too.
+        page_capture::upload::start(page_capture::upload::Send { trash: true, ..page_capture::upload::Send::file(&file) }, cx);
+    }
+    if let (true, Some(history)) = (options.popup, cx.try_global::<History>().map(|h| h.0.clone())) {
+        // The poster stands for the recording; without one the card shows a blank thumbnail.
+        let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
+        page_capture::card::show(Capture { image, file: Some(file), entry: Some(entry), name: String::new() }, history, &options, cx);
+    }
 }
 
 struct Handle(Entity<Session>);
@@ -147,9 +211,6 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
-        if let Ok(Some(done)) = &ended {
-            remember(done, cx).await;
-        }
         cx.update(|cx| {
             session.update(cx, |s, cx| {
                 *s = Session::default();
@@ -178,6 +239,18 @@ fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
     monitors.iter().find(holds).or(monitors.first())
 }
 
+/// The screens. An X11 session asks the X server, where the screenshot backends may have no
+/// way in; there the first is the one under the pointer.
+pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
+    #[cfg(target_os = "linux")]
+    if unisic_record::x11::session() {
+        // Root pixels at scale 1; scale_of reads the image's width only.
+        let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
+        return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
+    }
+    unisic_capture::capture_monitors().map_err(|e| e.to_string())
+}
+
 fn scale_of(monitor: &Monitor) -> f64 {
     monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64
 }
@@ -191,20 +264,22 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // Our own window is the active one after a click on the tile: the one under it is meant.
         Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
         Kind::Screen => {
-            let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+            let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {
                 Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
                 None => monitors.first().ok_or("no screen")?,
             };
             whole = Some(region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) });
-            Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor) }
+            let all = monitors.iter().map(|m| m.geometry).collect();
+            Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor), name: monitor.name.clone(), monitors: all }
         }
         Kind::Region => {
-            let picked = match area {
+            let geometries = |monitors: &[Monitor]| monitors.iter().map(|m| m.geometry).collect::<Vec<_>>();
+            let (picked, all) = match area {
                 Some(rect) => {
-                    let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+                    let monitors = cx.background_spawn(async { screens() }).await?;
                     let monitor = monitor_of(&monitors, rect).ok_or("no screen")?;
-                    region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }
+                    (region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }, geometries(&monitors))
                 }
                 None => {
                     hide(owner, true, cx);
@@ -212,26 +287,28 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                     cx.background_executor().timer(Duration::from_millis(180)).await;
                     let frozen = cx.background_spawn(async { region::freeze() }).await;
                     let (tx, rx) = futures_channel();
+                    let all = frozen.as_ref().map(|m| geometries(m)).unwrap_or_default();
                     match frozen {
-                        Ok(monitors) => cx.update(|cx| region::pick("Record", monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
+                        Ok(monitors) => cx.update(|cx| region::pick(if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video }, monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
                         Err(e) => tx(Err(e.to_string())),
                     }
                     let picked = rx.await;
                     hide(owner, false, cx);
                     match picked? {
-                        Some(place) => place,
+                        Some(place) => (place, all),
                         None => return Ok(None),
                     }
                 }
             };
-            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale };
+            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all };
             place = Some(picked);
             target
         }
     };
-    // Settings::videoSaveDirectory holds recordings; a GIF goes with the captures.
     let videos = cx.update(|cx| {
-        Some(unisic_kit::settings::text(cx, "videoSaveDirectory")).filter(|d| output != Output::Gif && !d.is_empty()).map(PathBuf::from)
+        use unisic_kit::settings::{flag, text};
+        let month = jiff::Zoned::now().strftime("%Y-%m").to_string();
+        folder(&text(cx, "videoSaveDirectory"), flag(cx, "dateSubfolders").then_some(&month))
     });
     let path = match path {
         Some(path) => path,
@@ -261,10 +338,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             set(countdown, cx);
             // A region counts down inside its frame; a screen or window has none, so the
             // number alone shows in the middle of the screen and goes before the first frame.
-            let over = match (&place, whole) {
+            let (over, shown) = match (&place, whole) {
                 (Some(place), _) => {
                     frame = open(place.clone(), false, cx).await;
-                    None
+                    (None, frame.is_some())
                 }
                 (None, whole) => {
                     let whole = whole.or_else(|| {
@@ -272,18 +349,30 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                         let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
                         Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
                     });
-                    match whole {
+                    let over = match whole {
                         Some(whole) => open(whole, true, cx).await,
                         None => None,
-                    }
+                    };
+                    let shown = over.is_some();
+                    (over, shown)
                 }
             };
+            // No overlay could open: toasts count down instead, as the original.
+            let say = |left: u32, cx: &mut AsyncApp| {
+                if !shown {
+                    cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Recording in {left}…"), false));
+                }
+            };
+            say(countdown, cx);
             for left in (0..countdown).rev() {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 if phase(cx) != Some(Phase::Armed) {
                     break;
                 }
                 set(left, cx);
+                if left > 0 {
+                    say(left, cx);
+                }
             }
             if let Some(over) = over {
                 let _ = over.update(cx, |_, window, _| window.remove_window());
@@ -297,7 +386,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     if let (None, Some(place)) = (&frame, place) {
         frame = open(place, false, cx).await;
     }
-    let mut seen = None;
+    // `save` keeps the header's Saving pill up until `finish` below has written the file.
+    let (mut seen, mut save) = (None, None);
     loop {
         cx.background_executor().timer(Duration::from_millis(100)).await;
         let now = cx.update(|cx| status(cx));
@@ -306,6 +396,11 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         }
         // The elapsed time shows whole seconds, so that is how often anything redraws.
         let shown = now.map(|s| (s.phase, s.elapsed.as_secs()));
+        // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
+        if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
+            cx.update(|cx| unisic_kit::feedback::show_toast(cx, "Encoding…", false));
+            save.get_or_insert_with(crate::saves::Save::begin);
+        }
         if shown != seen {
             seen = shown;
             session.update(cx, |_, cx| cx.notify());
@@ -320,6 +415,16 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         Some(recorder) => cx.background_spawn(async move { recorder.finish() }).await,
         None => Ok(None),
     }
+}
+
+/// GifRecorder::start: a GIF or a video into videoSaveDirectory (the captures' folder
+/// when that is empty), in a yyyy-MM folder of it when dateSubfolders is on.
+fn folder(videos: &str, month: Option<&String>) -> Option<PathBuf> {
+    let dir = Some(PathBuf::from(videos)).filter(|_| !videos.is_empty()).or_else(unisic_capture::default_folder)?;
+    Some(match month {
+        Some(m) => dir.join(m),
+        None => dir,
+    })
 }
 
 /// UNISIC_GPUI_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest
@@ -365,5 +470,25 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn a_gif_goes_where_a_video_goes_in_its_month() {
+        let month = "2026-12".to_string();
+        assert_eq!(folder("/v", None), Some("/v".into()));
+        assert_eq!(folder("/v", Some(&month)), Some("/v/2026-12".into()));
+        assert_eq!(folder("", Some(&month)), unisic_capture::default_folder().map(|d| d.join("2026-12")));
+    }
+
+    #[test]
+    fn what_follows_a_recording_matches_finish_recording_entry() {
+        // uploadAfterCapture sends everything but a kept session; clipUpload only clips.
+        assert!(uploads("", true, false) && uploads("clip", true, false) && uploads("replay", true, false));
+        assert!(!uploads("session", true, true) && !uploads("", false, true) && !uploads("clip", false, true));
+        assert!(uploads("replay", false, true) && !uploads("replay", false, false));
+        let entry = |file: &str, origin: &str| Entry { origin: origin.into(), kind: "video".into(), ..Entry::new(file.as_ref(), &Image::new(1, 1)) };
+        let entries = [entry("/v/a.mp4", ""), entry("/v/b.mp4", "replay"), entry("/v/c.mp4", "session"), entry("/v/Unisic_Replay_x.mp4", "")];
+        let origin = |file: &str| cut_origin(file.as_ref(), &entries);
+        assert_eq!([origin("/v/a.mp4"), origin("/v/b.mp4"), origin("/v/c.mp4"), origin("/v/Unisic_Replay_x.mp4"), origin("/v/gone.mp4")], ["", "clip", "clip", "clip", ""]);
     }
 }

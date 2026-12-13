@@ -38,6 +38,30 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
     page_edit::editor::open_in_editor((*capture.image).clone(), None, cx);
 }
 
+/// AppContext::ocrImage: the text in `image`, a barcode's payload first, to the clipboard,
+/// with the toasts the editor's Copy text shows.
+pub fn read_text(image: impl Into<std::sync::Arc<Image>>, cx: &mut gpui::App) {
+    let image = image.into();
+    use page_edit::editor::session::{copy_text_blocking, copy_text_done, copy_text_started};
+    let toast = |after: page_edit::editor::session::After, important: bool, cx: &mut gpui::App| {
+        if let Some(text) = after.copy {
+            crate::files::copy_text(text, cx);
+        }
+        if let Some(text) = after.toast {
+            unisic_kit::feedback::show_toast(cx, text, important);
+        }
+    };
+    toast(copy_text_started(), false, cx);
+    let options = page_edit::editor::session::ocr_options(cx);
+    let read = cx.background_spawn(async move { copy_text_blocking(&image, &options) });
+    cx.spawn(async move |cx| {
+        let result = read.await;
+        let failed = result.is_err();
+        cx.update(|cx| toast(copy_text_done(result), failed, cx));
+    })
+    .detach();
+}
+
 impl Capture {
     /// What an upload of this capture is found by: its file, else a stand-in no file has.
     pub fn key(&self) -> PathBuf {
@@ -45,12 +69,13 @@ impl Capture {
     }
 
     /// The upload of this capture to the active server: its pixels, under its file's
-    /// name, the link on its entry.
+    /// name, the link on its entry. A recording goes up as its file; its image is the poster.
     pub fn send(&self) -> crate::upload::Send {
         let name = self.file.as_deref().map_or_else(|| self.name.clone(), crate::files::file_name);
+        let still = self.entry.as_ref().is_none_or(|e| e.kind == "image") || self.file.is_none();
         crate::upload::Send {
             key: self.key(),
-            image: Some((self.image.clone(), name)),
+            image: still.then(|| (self.image.clone(), name)),
             entry: self.entry.as_ref().map(Entry::id),
             server: None,
             only: false,
@@ -80,18 +105,18 @@ pub type FileHook = Option<fn(&Path, &mut gpui::App)>;
 
 /// History's Upload (App.uploadFromHistory).
 pub const UPLOAD_FILE: FileHook = Some(crate::upload::upload_file);
-/// HOOK, uploads session: show the QR code of an upload's link (App.showQr).
-pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = None;
+/// Shows the QR code of an upload's link (App.showQr).
+pub const SHOW_QR: Option<fn(&str, &mut gpui::App)> = Some(crate::preview::show_qr);
 /// Opens this image in the editor, saving over it (App.editFromHistory).
 pub const EDIT_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// Opens the trim window on this recording (App.openTrimRecording), through the router.
 pub const TRIM_FILE: FileHook = Some(|file, cx| page_edit::open::open_path(file.into(), cx));
 /// HOOK: pin this image as a floating preview (App.previewFromHistory).
 pub const PREVIEW_FILE: FileHook = None;
-/// HOOK: copy the text found in this image (App.ocrFile).
-pub const OCR_FILE: FileHook = None;
-/// HOOK: print this image (App.printFromHistory).
-pub const PRINT_FILE: FileHook = None;
+/// Copies the text found in this image (App.ocrFile).
+pub const OCR_FILE: FileHook = Some(page_edit::editor::session::ocr_file);
+/// Prints this image (App.printFromHistory).
+pub const PRINT_FILE: FileHook = Some(page_edit::print::print_file);
 
 /// The capture on disk, as saveImageAuto (into the save folder) or saveImageExact (the
 /// file the dialog picked) save it, then over the size limit converted, and its history
@@ -177,7 +202,12 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 /// toast. `task` is the capture action a hotkey started, whose task preset applies. The
 /// capture joins `history` whether it was saved or not.
 pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Action>, cx: &mut impl AppContext) {
-    let (options, stamp) = history.read_with(cx, |_, cx| (crate::options_for(task, cx), watermark(cx)));
+    let (options, stamp) = history.update(cx, |_, cx| {
+        let mut options = crate::options_for(task, cx);
+        options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
+        cx.set_global(crate::region::CopyAsked(false));
+        (options, watermark(cx))
+    });
     // Once, before the steps fan out: each of them gets the stamped picture.
     let image = match stamp {
         Some(stamp) => cx.background_spawn(async move { stamp(image) }).await,
@@ -227,7 +257,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
             cx.open_with_system(path);
         }
         list.insert(0, entry);
-        list.truncate(unisic_history::LIMIT);
+        unisic_history::cap(list);
         cx.notify();
         // %i% counts the captures, saved or not.
         if options.template.contains("%i%") {

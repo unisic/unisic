@@ -5,17 +5,23 @@ const COMPACT: bool = true;
 mod border;
 pub mod osd;
 pub mod cli;
-mod game;
+pub mod game;
 pub mod replay;
+mod saves;
 pub mod session;
 mod stamp;
 pub mod trim;
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui::{AnyWindowHandle, App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use std::time::Duration;
 use session::{Kind, Request};
+pub use border::clock;
+pub use saves::saving;
+pub use unisic_record::Phase as RecordPhase;
+pub use unisic_record::replay::game_tag;
+use unisic_shell::Action;
 use unisic_record::{
     Options, Output, Phase,
     audio::{self, AppEntry, Audio},
@@ -27,6 +33,18 @@ use unisic_record::{
 /// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
 /// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
 pub fn init(cx: &mut gpui::App) {
+    // AppContext's ScreenCast probe: optimistic until the portal answers.
+    cx.spawn(async |cx| {
+        let present = cx.background_spawn(async { unisic_shell::dialogs::screencast_portal() }).await;
+        cx.update(|cx| {
+            if !present && !unisic_shell::dialogs::x11_session() {
+                eprintln!("unisic-gpui: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
+            }
+            cx.set_global(Portal(present));
+            cx.refresh_windows();
+        });
+    })
+    .detach();
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
     page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, true)), cx);
     // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
@@ -36,27 +54,58 @@ pub fn init(cx: &mut gpui::App) {
         stamp::refresh(cx);
         replay::update_dot(cx);
         game::update(cx);
+        game::art_settings_changed(cx);
     })
     .detach();
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
-        let (recording, replay) = (session::status(cx).is_some(), replay::replay(cx).read(cx).active());
-        page_capture::set_recording_state(recording, replay, cx);
+        let (status, replay) = (session::status(cx), replay::replay(cx).read(cx).active());
+        // applyTrayIcon: the dot while recording now, gone as soon as the file is written.
+        let live = status.as_ref().is_some_and(|s| !matches!(s.phase, Phase::Encoding | Phase::Done));
+        page_capture::set_recording_state(status.is_some(), replay, live || replay, cx);
     };
     let (session, ring) = (session::session(cx), replay::replay(cx));
     cx.observe(&session, move |_, cx| tray(cx)).detach();
-    cx.observe(&ring, move |_, cx| {
+    cx.observe(&ring, move |ring, cx| {
+        let active = ring.read(cx).running();
+        if cx.try_global::<page_settings::ReplayActive>().is_none_or(|r| r.0 != active) {
+            cx.set_global(page_settings::ReplayActive(active));
+        }
         tray(cx);
         replay::update_dot(cx);
         game::update(cx);
     })
     .detach();
     // Settings::instantReplayAuto: "launch" starts the ring now, "game" the detector.
+    game::init(cx);
     game::update(cx);
     if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
         trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
     }
     replay::dev(cx);
+}
+
+struct Portal(bool);
+
+impl gpui::Global for Portal {}
+
+/// capScreenCastPortal: the ScreenCast portal answered at start. It also picks a single
+/// window (capRecordWindowSource).
+pub fn portal(cx: &App) -> bool {
+    cx.try_global::<Portal>().is_none_or(|p| p.0)
+}
+
+/// App.recordingAvailable: something can hand over the screen, the portal or on an X11
+/// session the X server itself.
+pub fn available(cx: &App) -> bool {
+    portal(cx) || unisic_shell::dialogs::x11_session()
+}
+
+/// A strip's "Open History" link (page.openPage(3)).
+pub fn open_history(window: &mut Window, cx: &mut App) {
+    if let Ok(action) = cx.build_action("unisic::ShowHistory", None) {
+        window.dispatch_action(action, cx);
+    }
 }
 
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
@@ -106,9 +155,112 @@ pub struct RecordPage {
     seen: Vec<AppEntry>,
     app_audio: bool,
     strip_top: [f32; 1],
-    /// What the last recording ended with: the saved file, or why there is none.
-    note: Option<Result<SharedString, SharedString>>,
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
+}
+
+/// The actions `run` takes: the recording branch of AppContext::dispatchHotkey.
+pub const ACTIONS: &[Action] = &[
+    Action::RecordVideo,
+    Action::RecordGif,
+    Action::RecordScreen,
+    Action::GifScreen,
+    Action::RecordWindow,
+    Action::PauseRecording,
+    Action::StopRecording,
+    Action::InstantReplay,
+    Action::ReplayToggle,
+];
+
+/// A hotkey, a tray row or a second launch for the recorder or the ring. A hotkey that
+/// starts a recording stops the running one instead; a tray row only starts, and the
+/// tray's Stop ends the recording before the ring. `owner` is the main window, when the
+/// user is in it: it steps aside while a region is picked.
+pub fn run(action: Action, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    let tray = unisic_shell::from_tray(cx);
+    let phase = session::status(cx).map(|s| s.phase);
+    let ring = replay::replay(cx).read(cx);
+    for step in plan(action, tray, phase, ring.running(), ring.active()) {
+        match step {
+            Step::Stop => session::stop(cx),
+            Step::Pause => session::toggle_pause(cx),
+            Step::StopRing => replay::stop(cx),
+            Step::StartRing => replay::start(cx),
+            Step::SaveClip => replay::save(cx),
+            Step::Record(kind, gif) => record(kind, gif, owner, cx),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Stop,
+    Pause,
+    StopRing,
+    StartRing,
+    SaveClip,
+    Record(Kind, bool),
+}
+
+/// What `run` does, from the recorder's phase (None: idle) and the ring's state.
+fn plan(action: Action, tray: bool, phase: Option<Phase>, running: bool, active: bool) -> Vec<Step> {
+    let recording = phase.is_some();
+    match action {
+        // The emergency stop: everything that records, a ring still starting included.
+        Action::StopRecording if tray && recording => vec![Step::Stop],
+        Action::StopRecording if recording => vec![Step::Stop, Step::StopRing],
+        Action::StopRecording => vec![Step::StopRing],
+        Action::PauseRecording if matches!(phase, Some(Phase::Recording | Phase::Paused)) => vec![Step::Pause],
+        Action::InstantReplay if running => vec![Step::SaveClip],
+        Action::InstantReplay => vec![Step::StartRing],
+        Action::ReplayToggle if active => vec![Step::StopRing],
+        Action::ReplayToggle => vec![Step::StartRing],
+        _ if recording && !tray && ACTIONS[..5].contains(&action) => vec![Step::Stop],
+        _ if recording => vec![],
+        Action::RecordVideo => vec![Step::Record(Kind::Region, false)],
+        Action::RecordGif => vec![Step::Record(Kind::Region, true)],
+        Action::RecordScreen => vec![Step::Record(Kind::Screen, false)],
+        Action::GifScreen => vec![Step::Record(Kind::Screen, true)],
+        Action::RecordWindow => vec![Step::Record(Kind::Window, false)],
+        _ => vec![],
+    }
+}
+
+/// Starts a recording with the recording settings: a GIF or the chosen video format.
+pub fn record(kind: Kind, gif: bool, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    record_with(kind, gif, None, Backend::Auto, owner, cx)
+}
+
+fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    // startVideoWindow: the tray and the hotkey reach here too, not only the disabled tile.
+    if kind == Kind::Window && !portal(cx) {
+        let text = "Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.";
+        return unisic_kit::feedback::show_toast(cx, text, true);
+    }
+    let mut options = options(cx);
+    let output = if gif { Output::Gif } else { options.video_format };
+    if let Some(secs) = limit {
+        (options.gif_max_secs, options.video_max_secs) = (secs, secs);
+    }
+    let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
+    session::start(request, owner, cx, |ended, cx| match ended {
+        Ok(Some(done)) => {
+            eprintln!(
+                "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
+                done.path.display(),
+                done.width,
+                done.height,
+                done.frames,
+                done.duration.as_secs_f64(),
+                done.bytes,
+                done.note.as_deref().unwrap_or_default()
+            );
+            let kind = done.kind();
+            cx.spawn(async move |cx| session::finished(done.path, kind, "", cx).await).detach();
+        }
+        Ok(None) => {}
+        Err(e) if e == "cancelled" => {}
+        Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
+    });
 }
 
 /// "#RRGGBB" as the recorder takes a colour.
@@ -143,6 +295,7 @@ pub fn options(cx: &App) -> Options {
             mic_source: settings::text(cx, "microphoneSource"),
             apps: settings::get(cx).record_app_audio_apps(),
             separate_tracks: flag("separateAudioTracks"),
+            ..Audio::default()
         },
         replay_secs: int("instantReplaySeconds"),
         video_encoder: settings::text(cx, "videoEncoder"),
@@ -182,48 +335,12 @@ impl RecordPage {
             })
             .detach();
         }
-        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], note: None, dev: dev_request() }
+        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], dev: dev_request() }
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
-        let mut options = options(cx);
-        let output = if settings::int(cx, "recordPageMode") == 1 { Output::Gif } else { options.video_format };
-        if let Some(secs) = limit {
-            (options.gif_max_secs, options.video_max_secs) = (secs, secs);
-        }
-        self.note = None;
-        let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
-        let page = cx.weak_entity();
-        session::start(request, Some(window.window_handle()), cx, move |ended, cx| {
-            let note = match ended {
-                Ok(Some(done)) => {
-                    eprintln!(
-                        "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes",
-                        done.path.display(),
-                        done.width,
-                        done.height,
-                        done.frames,
-                        done.duration.as_secs_f64(),
-                        done.bytes
-                    );
-                    let name = done.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    Some(Ok(match done.note {
-                        Some(why) => format!("Saved {name} ({why})."),
-                        None => format!("Saved {name}."),
-                    }
-                    .into()))
-                }
-                Ok(None) => None,
-                Err(e) => {
-                    eprintln!("unisic-gpui: recording: {e}");
-                    Some(Err(e.into()))
-                }
-            };
-            let _ = page.update(cx, |page, cx| {
-                page.note = note;
-                cx.notify();
-            });
-        });
+        let gif = settings::int(cx, "recordPageMode") == 1;
+        record_with(kind, gif, limit, backend, Some(window.window_handle()), cx);
     }
 
     // A switch over the bool setting `name`.
@@ -252,7 +369,8 @@ impl Render for RecordPage {
         // The mode lives in the settings (recordPageMode), so it is the same after a restart.
         let gif = settings::int(cx, "recordPageMode") == 1;
         let status = session::status(cx);
-        let idle = status.is_none();
+        let (available, window_source) = (available(cx), portal(cx));
+        let idle = available && status.is_none();
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
         // Zrodla trzy w rzedzie albo jedno pod drugim, sterowanie zawsze w trzech kolumnach, jak w QML.
@@ -271,15 +389,15 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(match &self.note {
-                        Some(Err(why)) => txt(13.).text_color(rgb(DANGER)).child(why.clone()),
-                        Some(Ok(saved)) => txt(13.).text_color(TEXT_SECONDARY).child(saved.clone()),
-                        None => txt(13.).text_color(TEXT_SECONDARY).child(if gif {
-                            "Press Screen or Region to start recording an optimized .gif."
-                        } else {
-                            "Press Screen, Region or Window to start recording to a video file."
-                        }),
-                    }),
+                    .child(txt(13.).text_color(if available { TEXT_SECONDARY.rgba() } else { rgb(DANGER) }).child(if !available {
+                        "Recording is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen. A running PipeWire process is not enough - the portal is what asks you for permission and opens the stream. Cinnamon, MATE and XFCE ship no such backend yet."
+                    } else if gif {
+                        "Press Screen or Region to start recording an optimized .gif."
+                    } else if window_source {
+                        "Press Screen, Region or Window to start recording to a video file."
+                    } else {
+                        "Press Screen or Region to start recording to a video file. Recording a single window needs a window picker this desktop does not provide, so that source stays unavailable here."
+                    })),
             )
             .child(
                 segmented(
@@ -331,13 +449,19 @@ impl Render for RecordPage {
                 Art::Window,
                 SourceTile {
                     title: "Window",
-                    sub: (if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" })
-                        .into(),
+                    sub: (if gif {
+                        "Unavailable: GIF has no single-window source"
+                    } else if !window_source {
+                        "Unavailable: this desktop has no window picker"
+                    } else {
+                        "Record a single window to a video"
+                    })
+                    .into(),
                     hotkey: if gif { vec![] } else { settings::keys(cx, "hotkeyRecordWindow") },
                     bindable: !gif,
                     hotkey_search: "Video of a window",
                     sub_lines: 2,
-                    enabled: !gif && idle,
+                    enabled: !gif && window_source && idle,
                 },
             ),
         ]
@@ -386,7 +510,7 @@ impl Render for RecordPage {
                 if replaying { "Save replay" } else { "Start replay" },
                 format!("Last {clip_secs} s, always a video"),
                 "hotkeyInstantReplay",
-                true,
+                available,
             ),
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
@@ -395,7 +519,7 @@ impl Render for RecordPage {
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
-                "replay" => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
+                "replay" if enabled => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
                 _ => tile,
             }
         });
@@ -403,7 +527,10 @@ impl Render for RecordPage {
         // HistoryFilterModel with one kind per mode: recordings in Video mode, GIFs in GIF mode.
         let now = unisic_history::label::Zoned::now();
         let kind = if gif { "gif" } else { "video" };
-        let recent: Vec<Recent> = self.history.read(cx).iter().filter(|e| e.kind == kind).map(|e| recent_item(e, &now)).collect();
+        let entries: Vec<&unisic_history::Entry> = self.history.read(cx).iter().filter(|e| e.category() == kind).collect();
+        // A recording opens in the system's player, not the trim window (openToEdit is false).
+        let files: Vec<std::path::PathBuf> = entries.iter().map(|e| e.file.clone()).collect();
+        let recent: Vec<Recent> = entries.iter().map(|e| Recent { file: None, ..recent_item(e, &now) }).collect();
         let col = div()
             .flex()
             .flex_col()
@@ -411,7 +538,7 @@ impl Render for RecordPage {
             .child(header)
             .child(section("Source", div().flex().flex_wrap().gap(px(14.)).children(sources)))
             .child(section("While recording", div().flex().gap(px(14.)).children(controls)))
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "recordRecentGrid",
                 "Recent",
                 "Recent recordings",
@@ -420,6 +547,10 @@ impl Render for RecordPage {
                 w,
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
+                move |item, window, cx| match item {
+                    Some(i) => cx.open_with_system(&files[i]),
+                    None => open_history(window, cx),
+                },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
         let main = main_column("record-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
@@ -583,6 +714,37 @@ fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::an
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hotkeys_toggle_and_the_tray_only_starts() {
+        use Step::*;
+        let rec = Some(Phase::Recording);
+        assert_eq!(plan(Action::RecordVideo, false, None, false, false), [Record(Kind::Region, false)]);
+        assert_eq!(plan(Action::GifScreen, true, None, false, false), [Record(Kind::Screen, true)]);
+        // A second press stops; the tray's row does nothing while a recording runs.
+        assert_eq!(plan(Action::RecordGif, false, rec, false, false), [Stop]);
+        assert_eq!(plan(Action::RecordWindow, true, rec, false, false), []);
+        assert_eq!(plan(Action::PauseRecording, false, rec, false, false), [Pause]);
+        assert_eq!(plan(Action::PauseRecording, false, Some(Phase::Encoding), false, false), []);
+        // The hotkey stops both, the tray the recording first.
+        assert_eq!(plan(Action::StopRecording, false, rec, true, true), [Stop, StopRing]);
+        assert_eq!(plan(Action::StopRecording, true, rec, true, true), [Stop]);
+        assert_eq!(plan(Action::StopRecording, true, None, true, true), [StopRing]);
+        // Save clip starts the ring when it is off; a ring still looking for its window is not saved.
+        assert_eq!(plan(Action::InstantReplay, false, None, true, true), [SaveClip]);
+        assert_eq!(plan(Action::InstantReplay, false, rec, false, true), [StartRing]);
+        assert_eq!(plan(Action::ReplayToggle, false, None, false, true), [StopRing]);
+        assert_eq!(plan(Action::ReplayToggle, true, rec, false, false), [StartRing]);
+    }
+
+    #[gpui::test]
+    fn a_window_recording_without_a_picker_starts_nothing(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Portal(false));
+            record(Kind::Window, false, None, cx);
+            assert!(session::status(cx).is_none());
+        });
+    }
 
     #[test]
     fn app_chips_keep_their_place() {

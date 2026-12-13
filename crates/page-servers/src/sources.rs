@@ -3,16 +3,13 @@
 //! QR code of the copied text. `upload_path` is also the upload of a capture's file:
 //! what the after-capture step and a History tile call.
 
-use gpui::{
-    App, AppContext, Bounds, ClipboardEntry, ClipboardItem, Global, PathPromptOptions, RenderImage, TitlebarOptions, WindowBounds,
-    WindowOptions, div, img, prelude::*, px, size,
-};
-use image::{Frame, Rgba, RgbaImage};
+use gpui::{App, AppContext, ClipboardEntry, ClipboardItem, Global, PathPromptOptions};
+use image::{Rgba, RgbaImage};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use unisic_kit::{settings, theme::*, toast::show_toast};
+use unisic_kit::{settings, toast::show_toast};
 use unisic_upload::{
     Job, Links, Options, Payload, Uploads, upload_payload_with,
     watch::{self, FolderWatch},
@@ -83,13 +80,20 @@ pub fn init(linked: Linked, cx: &mut App) {
 /// copies, opens and announces the link as the settings say, and puts it on the file's
 /// History entry when it has one.
 pub fn upload_path(path: &Path, cx: &mut App) {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match refusal(path) {
+        Some(why) => show_toast(why, cx),
+        None => drop(start_file(std::path::absolute(path).unwrap_or_else(|_| path.into()), None, cx)),
+    }
+}
+
+/// Why `path` is not uploaded: a folder, or nothing there.
+fn refusal(path: &Path) -> Option<String> {
     if path.is_dir() {
-        show_toast("Unisic uploads files, not folders", cx);
+        Some("Unisic uploads files, not folders".into())
     } else if !path.is_file() {
-        show_toast(format!("Can't find {name}"), cx);
+        Some(format!("Can't find {}", path.file_name().unwrap_or_default().to_string_lossy()))
     } else {
-        start_file(std::path::absolute(path).unwrap_or_else(|_| path.into()), None, cx);
+        None
     }
 }
 
@@ -98,12 +102,31 @@ fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job>
     start(Payload::File(path.clone()), Some(path), watched, cx)
 }
 
-/// A file goes re-encoded when an upload format is set and it is a still image in
-/// another; the file on disk is never touched.
+/// AppContext::uploadImageFormat as an extension, and the quality a save uses; None
+/// leaves a file as it is.
+pub fn upload_format(cx: &App) -> Option<(&'static str, u8)> {
+    let s = settings::get(cx);
+    unisic_after::template::upload_format(&s.upload_format()).map(|ext| (ext, s.image_quality().clamp(1, 100) as u8))
+}
+
+/// What goes on the wire: a still picture re-encoded to `format`, the rest as it is.
+/// Blocking, a large picture takes a while.
+pub fn in_format(payload: Payload, format: Option<(&str, u8)>) -> Payload {
+    let Some((ext, quality)) = format else { return payload };
+    let sent = match &payload {
+        Payload::File(path) => unisic_after::save::file_for_upload(path, ext, quality),
+        Payload::Data { bytes, name, .. } => unisic_after::save::for_upload(bytes, name, ext, quality),
+    };
+    sent.map_or(payload, |(bytes, name, mime)| Payload::Data { bytes, name, mime: mime.into() })
+}
+
 fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
     let options = Options::of(settings::get(cx));
-    let wanted = unisic_after::template::upload_format(&settings::get(cx).upload_format());
     let quality = settings::get(cx).image_quality().clamp(1, 100) as u8;
+    // A picture with no file goes up as a capture would: in the save format unless an
+    // upload format is set.
+    let unsaved = upload_format(cx).or(Some((unisic_after::template::extension_for(&settings::get(cx).image_format()), quality)));
+    let format = if file.is_some() { upload_format(cx) } else { unsaved };
     let job = Arc::new(Job::default());
     let quiet_cancel = watched.is_some();
     let work = cx.background_spawn({
@@ -116,27 +139,21 @@ fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: 
             {
                 return Err(String::new());
             }
-            let payload = match (&payload, wanted) {
-                (Payload::File(path), Some(wanted)) => match unisic_after::save::reencode_still(path, wanted, quality) {
-                    Some(e) => {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                        let e = e.map_err(|_| format!("Could not encode {name} for upload"))?;
-                        let name = unisic_after::template::with_extension(&name, e.ext);
-                        Payload::Data { name, mime: unisic_after::save::mime(e.ext), bytes: e.bytes }
-                    }
-                    None => payload,
-                },
-                _ => payload,
-            };
             let mut uploads = Uploads::open_default().map_err(|e| e.to_string())?;
             // The settings in memory are ahead of the file.
             uploads.options = options;
-            let links = upload_payload_with(&uploads, &payload, &job)?;
-            if let Some(file) = &file {
-                let stored = unisic_history::Store::default_location().and_then(|store| store.set_links(file, &links.url, &links.delete_url));
-                if let Err(e) = stored {
-                    eprintln!("unisic-gpui: capture history: {e}");
-                }
+            let picture = match &payload {
+                Payload::Data { bytes, mime, .. } if mime.starts_with("image/") => image::load_from_memory(bytes).ok(),
+                _ => None,
+            };
+            let links = upload_payload_with(&uploads, &in_format(payload, format), &job)?;
+            let stored = unisic_history::Store::default_location().and_then(|store| match (&file, picture) {
+                (Some(file), _) => store.set_links(file, &links.url, &links.delete_url).map(drop),
+                (None, Some(picture)) if !links.url.is_empty() => store.add_link(&picture.into_rgba8(), links.link(), &links.delete_url).map(drop),
+                _ => Ok(()),
+            });
+            if let Err(e) = stored {
+                eprintln!("unisic-gpui: capture history: {e}");
             }
             Ok(links)
         }
@@ -253,7 +270,6 @@ fn copied(cx: &App) -> Copied {
 }
 
 /// "Upload clipboard": the copied file, else the copied image, else the copied text.
-// shortcut: a copied image gets no History entry; the original adds one without a file.
 pub fn upload_clipboard(cx: &mut App) {
     // The name a capture would get now, with the payload's own extension.
     let name = |ext: &str, cx: &App| Path::new(&settings::get(cx).next_file_name()).with_extension(ext).to_string_lossy().into_owned();
@@ -274,9 +290,10 @@ pub fn upload_clipboard(cx: &mut App) {
 }
 
 /// "QR code of copied text".
-pub fn qr_clipboard(cx: &mut App) {
+/// `show` is the preview window's QR view, which lives in a crate that depends on this one.
+pub fn qr_clipboard(show: fn(&str, &mut App), cx: &mut App) {
     match copied(cx) {
-        Copied::Text(text) => show_qr(text.trim(), cx),
+        Copied::Text(text) => show(text.trim(), cx),
         _ => show_toast("Copy some text first, then make its QR code", cx),
     }
 }
@@ -309,43 +326,21 @@ pub fn qr_image(text: &str) -> Result<RgbaImage, String> {
     }))
 }
 
-struct QrWindow(Arc<RenderImage>);
-
-impl Render for QrWindow {
-    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().items_center().justify_center().bg(rgb(SURFACE)).child(img(self.0.clone()).size(px(QR_SIDE as f32)))
-    }
-}
-
-/// Shows `text` as a QR code in a window of its own, or says why not.
-// shortcut: a plain window with the code in it. The original opens its preview tool
-// window (zoom, copy, save); use that once the preview window is ported.
-pub fn show_qr(text: &str, cx: &mut App) {
-    let image = match qr_image(text) {
-        Ok(image) => Arc::new(RenderImage::new([Frame::new(image)])),
-        Err(why) => return show_toast(why, cx),
-    };
-    let side = px(QR_SIDE as f32 + 2. * SPACING_L);
-    let opened = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(side, side), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("QR code preview".into()), ..Default::default() }),
-            app_id: Some("app.unisic.UnisicGpui".into()),
-            ..Default::default()
-        },
-        |_, cx| cx.new(|_| QrWindow(image)),
-    );
-    cx.spawn(async move |cx| {
-        if opened.await.is_ok() {
-            cx.update(|cx| show_toast("QR code preview", cx));
-        }
-    })
-    .detach();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_or_a_missing_file_is_refused_by_name() {
+        let dir = std::env::temp_dir().join(format!("unisic-refusal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("shot.png");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(refusal(&dir).as_deref(), Some("Unisic uploads files, not folders"));
+        assert_eq!(refusal(&dir.join("gone.png")).as_deref(), Some("Can't find gone.png"));
+        assert_eq!(refusal(&file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn qr_code_or_the_reason() {

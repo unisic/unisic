@@ -25,7 +25,7 @@ pub fn capable(what: &str) -> bool {
             border,
             // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
             has("zkde_screencast_unstable_v1"),
-            cfg!(target_os = "linux") && dialogs::recording_available(),
+            cfg!(target_os = "linux") && dialogs::screencast_portal(),
         ]
     });
     match what {
@@ -34,8 +34,9 @@ pub fn capable(what: &str) -> bool {
         "record-border" => border,
         "kwin-record" => kwin,
         "screencast-portal" => portal,
-        // "x11-capture" and "video-preview": this build has no XShm or DXGI frame source
-        // and no video preview in a trim editor.
+        // capX11Capture: the recorder's XShm grabber; Windows has no DXGI one yet.
+        "x11-capture" => dialogs::x11_session(),
+        // "video-preview": no video preview in a trim editor.
         _ => false,
     }
 }

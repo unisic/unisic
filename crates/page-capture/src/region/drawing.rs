@@ -6,6 +6,8 @@ use super::{
     toolbar::{self, Action},
 };
 use gpui::{AnyElement, App, Context, Keystroke, RenderImage, Window};
+use unisic_kit::settings;
+use unisic_tools::props;
 use std::sync::Arc;
 use unisic_annotate::{Mods, Point};
 pub(super) use unisic_tools::draw::mods;
@@ -15,13 +17,18 @@ pub(super) type Layer = unisic_tools::Layer<(u64, crate::selection::Rect)>;
 
 impl Session {
     /// The screen holding the selection, the only one that takes marks.
-    fn drawn(&self) -> Option<usize> {
+    pub(super) fn drawn(&self) -> Option<usize> {
         self.screens.iter().position(|s| s.selection.exists())
     }
 
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         match action {
             Action::Draw(a) => {
+                // A hidden shape is not the one the Shapes chip goes back to.
+                let hidden = settings::text(cx, "hiddenTools");
+                if a == props::Action::Shapes && !unisic_tools::shapes(&hidden).any(|t| t == self.drawing.tools.shape) {
+                    self.drawing.tools.shape = unisic_tools::shapes(&hidden).next().unwrap_or(self.drawing.tools.shape);
+                }
                 if let Some(i) = self.drawn() {
                     let screen = &mut self.screens[i];
                     self.drawing.act(a, &mut screen.marks, bounds(screen.selection.rect));
@@ -30,6 +37,7 @@ impl Session {
             Action::Confirm => return self.confirm(cx),
             Action::Scroll => return self.scroll_instead(cx),
             Action::Cancel => return self.finish(Ok(None), cx),
+            Action::Delete => _ = self.delete_selected(),
         }
         cx.notify();
     }
@@ -37,7 +45,7 @@ impl Session {
     /// The tool letters, once a selection exists (before it, a tool would leave the user
     /// unable to select), and undo/redo. Whether the key was taken.
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let Some(i) = self.drawn().filter(|_| !self.scroll) else { return false };
+        let Some(i) = self.drawn().filter(|_| self.purpose.tools()) else { return false };
         let screen = &mut self.screens[i];
         let taken = self.drawing.key(key, unisic_tools::Tool::for_key, &mut screen.marks, bounds(screen.selection.rect));
         if taken {
@@ -100,7 +108,7 @@ impl Session {
     }
 }
 
-fn bounds(r: crate::selection::Rect) -> [f32; 4] {
+pub(super) fn bounds(r: crate::selection::Rect) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom].map(|v| v as f32)
 }
 
@@ -115,7 +123,20 @@ impl Overlay {
         let s = self.session.read(cx);
         let marks = &s.screens[self.index].marks;
         let props = unisic_tools::tools::context_props(s.drawing.tools.active, s.drawing.selected_tool(marks));
-        let state = toolbar::State { drawing: &s.drawing, props, fonts: unisic_tools::props::fonts(cx), can_undo: marks.can_undo(), can_redo: marks.can_redo(), scroll: s.scroll, confirm: s.confirm, can_scroll: s.scroll_ok };
+        let (hidden, position) = (settings::text(cx, "hiddenTools"), settings::text(cx, "overlayToolbarPosition"));
+        let state = toolbar::State {
+            drawing: &s.drawing,
+            props,
+            fonts: unisic_tools::props::fonts(cx),
+            can_undo: marks.can_undo(),
+            can_redo: marks.can_redo(),
+            scroll: !s.purpose.tools(),
+            confirm: s.purpose.confirm(),
+            can_scroll: s.scroll_ok,
+            icon: unisic_tools::props::icon_size(settings::int(cx, "overlayIconSize")),
+            hidden: &hidden,
+            position: &position,
+        };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {
             session.update(cx, |s, cx| s.act(a, cx))

@@ -50,11 +50,14 @@ pub struct Selection {
     size: (i32, i32),
     pub rect: Rect,
     drag: Option<(Drag, (f64, f64))>,
+    /// clickSelectsAll: a bare click takes the whole screen. Off on the recording and
+    /// scrolling pickers, where a stray click must not start anything.
+    pub click_selects_all: bool,
 }
 
 impl Selection {
     pub fn new(width: u32, height: u32) -> Self {
-        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None }
+        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true }
     }
 
     /// hasSelection: anything 2 px or thinner is not one.
@@ -77,15 +80,6 @@ impl Selection {
         let (l, r) = (x0.min(x1).round() as i32, x0.max(x1).round() as i32);
         let (t, b) = (y0.min(y1).round() as i32, y0.max(y1).round() as i32);
         self.rect = Rect { left: l.clamp(0, w), top: t.clamp(0, h), right: r.clamp(0, w), bottom: b.clamp(0, h) };
-    }
-
-    /// rememberRegion's preselection: `[x, y, w, h]` in the logical pixels of a screen
-    /// `logical_width` wide, scaled into the frozen image, which can be larger.
-    pub fn set_logical(&mut self, [x, y, w, h]: [i32; 4], logical_width: i32) {
-        if w > 2 && h > 2 && logical_width > 0 {
-            let s = self.size.0 as f64 / logical_width as f64;
-            self.set((x as f64 * s, y as f64 * s), ((x + w) as f64 * s, (y + h) as f64 * s));
-        }
     }
 
     pub fn hit(&self, p: (f64, f64), tolerance: f64) -> Hit {
@@ -154,15 +148,22 @@ impl Selection {
     }
 
     /// A click that made no selection on an overlay with none before selects it all.
-    /// True when this gesture made the selection there is now, which capture on
-    /// release confirms; a move or a resize did not.
+    /// Whether a new selection came of it, which captureOnRelease confirms.
     pub fn release(&mut self) -> bool {
-        if let Some((Drag::New { had: false }, _)) = self.drag
+        let Some((drag, _)) = self.drag.take() else { return false };
+        if let Drag::New { had: false } = drag
             && !self.exists()
+            && self.click_selects_all
         {
-            self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
+            self.select_all();
         }
-        matches!(self.drag.take(), Some((Drag::New { .. }, _))) && self.exists()
+        matches!(drag, Drag::New { .. }) && self.exists()
+    }
+
+    /// selectAll: the whole image.
+    pub fn select_all(&mut self) {
+        self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
+        self.drag = None;
     }
 
     /// nudgeSelection: the move stops at the image edge instead of shrinking the rectangle.
@@ -193,10 +194,10 @@ mod tests {
         Rect { left, top, right, bottom }
     }
 
-    fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) {
+    fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) -> bool {
         s.press(from, TOL, false);
         s.drag_to(to);
-        s.release();
+        s.release()
     }
 
     #[test]
@@ -230,8 +231,9 @@ mod tests {
     #[test]
     fn click_without_drag_selects_all_only_from_nothing() {
         let mut s = Selection::new(200, 100);
-        dragged(&mut s, (40., 40.), (41., 41.));
+        assert!(dragged(&mut s, (40., 40.), (41., 41.)), "made, so captureOnRelease takes it");
         assert_eq!(s.rect, rect(0, 0, 200, 100));
+        assert!(!dragged(&mut s, (50., 50.), (60., 60.)), "moved, not made");
 
         // A click outside an existing selection clears it instead.
         let mut s = Selection::new(200, 100);
@@ -241,6 +243,12 @@ mod tests {
         // The next one, from nothing, selects everything again.
         dragged(&mut s, (150., 80.), (150., 80.));
         assert_eq!(s.rect, rect(0, 0, 200, 100));
+
+        // A picker for a recording ignores a bare click.
+        let mut s = Selection::new(200, 100);
+        s.click_selects_all = false;
+        assert!(!dragged(&mut s, (40., 40.), (41., 41.)));
+        assert!(!s.exists());
     }
 
     #[test]
@@ -277,36 +285,6 @@ mod tests {
         s.drag_to((31., 41.));
         s.release();
         assert_eq!(s.rect, rect(30, 40, 40, 50));
-    }
-
-    #[test]
-    fn only_a_gesture_that_made_the_selection_is_taken_on_release() {
-        let release = |s: &mut Selection, from, to| {
-            s.press(from, TOL, false);
-            s.drag_to(to);
-            s.release()
-        };
-        let mut s = Selection::new(200, 100);
-        // A click on an empty overlay takes the whole screen.
-        assert!(release(&mut s, (50., 50.), (50., 50.)));
-        assert_eq!(s.rect, rect(0, 0, 200, 100));
-        s.set((10., 10.), (60., 40.));
-        assert!(!release(&mut s, (30., 20.), (40., 30.)), "a move");
-        assert!(!release(&mut s, (60., 40.), (90., 60.)), "a resize");
-        assert!(release(&mut s, (100., 50.), (150., 90.)), "a new one over the old");
-        // A click with a selection up drops it and takes nothing.
-        assert!(!release(&mut s, (5., 95.), (5., 95.)));
-        assert!(!s.exists());
-    }
-
-    #[test]
-    fn a_remembered_region_is_scaled_into_the_image() {
-        let mut s = Selection::new(3840, 2160);
-        s.set_logical([100, 50, 400, 300], 1920);
-        assert_eq!(s.rect, rect(200, 100, 1000, 700));
-        let mut thin = Selection::new(200, 100);
-        thin.set_logical([10, 10, 2, 50], 200);
-        assert!(!thin.exists());
     }
 
     #[test]

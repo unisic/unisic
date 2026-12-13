@@ -94,19 +94,11 @@ pub fn start(send: Send, cx: &mut App) {
     let upload = cx.background_spawn(async move {
         let encoded = |image: &Image, name: &str| -> Result<Payload, String> {
             let e = save::encode(image, format, quality).map_err(|e| format!("Could not encode {name} for upload: {e}"))?;
-            Ok(Payload::Data { name: template::with_extension(name, e.ext), mime: save::mime(e.ext), bytes: e.bytes })
+            Ok(Payload::Data { name: template::with_extension(name, e.ext), mime: template::mime_for(e.ext).into(), bytes: e.bytes })
         };
-        let payload = match (&image, wanted) {
-            (Some((image, name)), _) => encoded(image, name)?,
-            (None, Some(wanted)) => match save::reencode_still(&path, wanted, quality) {
-                Some(e) => {
-                    let name = files::file_name(&path);
-                    let e = e.map_err(|_| format!("Could not encode {name} for upload"))?;
-                    Payload::Data { name: template::with_extension(&name, e.ext), mime: save::mime(e.ext), bytes: e.bytes }
-                }
-                None => Payload::File(path.clone()),
-            },
-            (None, None) => Payload::File(path.clone()),
+        let payload = match &image {
+            Some((image, name)) => encoded(image, name)?,
+            None => page_servers::sources::in_format(Payload::File(path.clone()), wanted.map(|w| (w, quality))),
         };
         let uploads = Uploads::open_default().map_err(|e| e.to_string())?;
         let links = match picked {
@@ -307,6 +299,18 @@ mod tests {
         wait(cx);
         assert!(said(&sent).contains("filename=\"shot.jpg\"") && said(&sent).contains("image/jpeg"), "{}", said(&sent));
         assert_eq!(std::fs::read(&file).unwrap(), before);
+
+        // A copied picture has no file: History gets a tile with its link alone.
+        unsafe { std::env::set_var("UNISIC_GPUI_CLIPBOARD", format!("image:{}", file.display())) };
+        cx.update(page_servers::sources::upload_clipboard);
+        unsafe { std::env::remove_var("UNISIC_GPUI_CLIPBOARD") };
+        let linked = (0..600).find_map(|_| {
+            cx.run_until_parked();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            store.load().unwrap().into_iter().find(|e| e.file.as_os_str().is_empty())
+        });
+        assert_eq!(linked.map(|e| (e.url, e.width)), Some(("https://h.test/shot".into(), 4)));
+        assert!(said(&sent).contains(".jpg\"") && said(&sent).contains("image/jpeg"), "{}", said(&sent));
 
         // An unsaved capture goes up from its pixels and its link lands on its entry.
         let entry = store.add(Path::new(""), &image).unwrap();

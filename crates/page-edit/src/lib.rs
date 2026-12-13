@@ -1,10 +1,10 @@
 // Edit: pliki, ktore juz sa, do edytora i okna przycinania. Uklad 1:1 z unisic/qml/pages/EditPage.qml.
 pub mod editor;
 pub mod open;
+pub mod print;
 
 use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
-use unisic_shell::Action;
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
     StrokeOptions, Window, canvas, div, point, prelude::*, px, relative,
@@ -175,19 +175,15 @@ impl Render for EditPage {
         // Tylko liczba kolumn, ktora dzieli trzy kafelki.
         let cols: f32 = if w >= 3. * min_card + 2. * flow_sp { 3. } else { 1. };
         let cell_w = ((w - (cols - 1.) * flow_sp) / cols).floor();
+        use unisic_shell::Action;
         let share = [
-            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", "hotkeyUploadFile"),
-            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", "hotkeyUploadClipboard"),
-            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", "hotkeyQrClipboard"),
+            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", Action::UploadFile),
+            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", Action::UploadClipboard),
+            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", Action::QrClipboard),
         ]
-        .map(|(id, icon, title, sub, hotkey)| {
-            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
-            let action = match id {
-                "uploadFile" => Action::UploadFile,
-                "uploadClipboard" => Action::UploadClipboard,
-                _ => Action::QrClipboard,
-            };
-            action_tile(id, tile, cell_w, compact, window).on_click(move |_, _, cx| unisic_shell::dispatch(action, cx))
+        .map(|(id, icon, title, sub, action)| {
+            let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, action.setting().unwrap_or_default()), enabled: true };
+            action_tile(id, tile, cell_w, compact, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
         // `search`: the Settings row "set one" looks for.
         let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str, search| {

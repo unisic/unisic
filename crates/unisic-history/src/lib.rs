@@ -19,8 +19,20 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-/// HistoryStore's cap: past it the oldest entry goes, with its thumbnail.
+/// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
 pub const LIMIT: usize = 500;
+
+/// Holds `entries` (newest first) to LIMIT the way HistoryStore::addEntry does: the oldest
+/// unstarred entry goes first, and a list of starred ones only may run past the cap.
+/// Returns what went.
+pub fn cap(entries: &mut Vec<Entry>) -> Vec<Entry> {
+    let mut gone = Vec::new();
+    while entries.len() > LIMIT {
+        let Some(victim) = entries.iter().rposition(|e| !e.favorite) else { break };
+        gone.push(entries.remove(victim));
+    }
+    gone
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -232,6 +244,14 @@ impl Store {
         self.add_entry(Entry::new(file, image), Some(image))
     }
 
+    /// HistoryStore::addEntry with no path: a picture uploaded but never saved, whose
+    /// tile holds the thumbnail and the link alone.
+    pub fn add_link(&self, image: &RgbaImage, url: &str, delete_url: &str) -> io::Result<Entry> {
+        let mut entry = Entry::new(Path::new(""), image);
+        (entry.file, entry.url, entry.delete_url) = (PathBuf::new(), url.into(), delete_url.into());
+        self.add_entry(entry, Some(image))
+    }
+
     /// Records a GIF or a recording just saved at `file`: `kind` is "gif" or "video",
     /// `origin` as in `Entry`, and `poster` a frame of it for the thumbnail, when the
     /// recorder has one. The size in pixels is the poster's.
@@ -254,7 +274,7 @@ impl Store {
         let added = entry.clone();
         let evicted = self.change(move |entries| {
             entries.insert(0, entry);
-            entries.split_off(entries.len().min(LIMIT))
+            cap(entries)
         })?;
         for thumb in evicted.into_iter().filter_map(|e| e.thumb) {
             let _ = fs::remove_file(thumb);
@@ -341,11 +361,23 @@ impl Store {
         self.change(|entries| entries.iter_mut().find(|e| e.id() == id).map(|e| (e.url, e.delete_url) = (url.into(), delete_url.into())).is_some())
     }
 
-    /// HistoryStore::setFilePathById(id, {}): the file went to the trash after its upload;
-    /// the entry stays for the link, and a load no longer drops it for the missing file.
-    pub fn forget_file(&self, file: &Path) -> io::Result<()> {
+    /// AppContext::trashAfterUpload's move: `file` goes to the trash, never a hard delete
+    /// (the link may die, and then the trash holds the only copy), and its entry keeps
+    /// the link alone (setFilePathById with no path). Under the list's lock, so a load in
+    /// between never sees the file gone and drops the entry.
+    pub fn trash_uploaded(&self, file: &Path) -> io::Result<()> {
+        self.move_out(file, |f| trash::delete(f).map_err(io::Error::other))
+    }
+
+    fn move_out(&self, file: &Path, mover: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
         let file = std::path::absolute(file)?;
-        self.change(|entries| entries.iter_mut().filter(|e| e.file == file).for_each(|e| e.file = PathBuf::new()))
+        self.change(|entries| {
+            mover(&file)?;
+            if let Some(entry) = entries.iter_mut().find(|e| e.file == file) {
+                entry.file = PathBuf::new();
+            }
+            Ok(())
+        })?
     }
 
     fn read(&self) -> io::Result<Vec<Entry>> {
@@ -396,8 +428,7 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
 /// trashAfterUpload: `file` goes to the trash, never deleted (the link may die, and the
 /// trash then holds the only copy), and its entry keeps the link without it.
 pub fn trash_uploaded(file: &Path) -> io::Result<()> {
-    trash::delete(file).map_err(io::Error::other)?;
-    Store::default_location()?.forget_file(file)
+    Store::default_location()?.trash_uploaded(file)
 }
 
 /// Adds a capture just saved at `file` to the default store. A failure is printed on
@@ -551,6 +582,30 @@ mod tests {
     }
 
     #[test]
+    fn an_uploaded_file_moved_out_leaves_its_entry_with_the_link_alone() {
+        let dir = temp("moved-out");
+        let store = Store::new(dir.join("store"));
+        let file = dir.join("shot.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        store.set_links(&file, "https://h.test/x", "").unwrap();
+        // A mover that fails leaves the file and the entry as they were.
+        assert!(store.move_out(&file, |_| Err(io::Error::other("no trash"))).is_err());
+        assert_eq!(store.load().unwrap()[0].file, file);
+        store.move_out(&file, |f| fs::remove_file(f)).unwrap();
+        let entries = store.load().unwrap();
+        assert_eq!((entries.len(), entries[0].file.as_os_str().is_empty(), entries[0].url.as_str()), (1, true, "https://h.test/x"));
+        // A picture that was never saved gets the same kind of entry, with a thumbnail.
+        store.add_link(&image, "https://h.test/y", "https://h.test/del").unwrap();
+        let entries = store.load().unwrap();
+        let new = &entries[0];
+        assert_eq!((entries.len(), new.file.as_os_str().is_empty(), new.url.as_str(), new.delete_url.as_str()), (2, true, "https://h.test/y", "https://h.test/del"));
+        assert!(new.thumb.as_ref().is_some_and(|t| t.exists()) && (new.width, new.height) == (4, 4));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn reconcile_drops_missing_files_and_stray_thumbs() {
         let dir = temp("reconcile");
         let thumbs = dir.join("thumbs");
@@ -693,8 +748,7 @@ mod tests {
         assert!(store.set_links_by_id(unsaved.id(), "https://h.test/u", "").unwrap());
         assert!(store.set_links(&file, "https://h.test/f", "").unwrap());
         // As trash_uploaded leaves it, without touching the user's trash.
-        fs::remove_file(&file).unwrap();
-        store.forget_file(&file).unwrap();
+        store.move_out(&file, |f| fs::remove_file(f)).unwrap();
         let loaded = store.load().unwrap();
         let gone = store.set_links_by_id(12345, "x", "").unwrap();
         fs::remove_dir_all(&dir).unwrap();
@@ -703,4 +757,18 @@ mod tests {
         assert_eq!((unsaved.width, uploaded.id() != unsaved.id(), gone), (8, true, false));
     }
 
+    #[test]
+    fn the_cap_spares_starred_entries() {
+        let entry = |n: usize, favorite: bool| Entry { favorite, ..Entry::new(Path::new(&format!("/c/{n}.png")), &RgbaImage::new(1, 1)) };
+        // Newest first: the two oldest are starred, so the oldest plain ones go instead.
+        let mut list: Vec<Entry> = (0..LIMIT + 2).map(|n| entry(n, n >= LIMIT)).collect();
+        let gone = cap(&mut list);
+        assert_eq!(gone.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [PathBuf::from("/c/499.png"), PathBuf::from("/c/498.png")]);
+        assert_eq!(list.len(), LIMIT);
+        assert!(list[LIMIT - 2].favorite && list[LIMIT - 1].favorite);
+        // HistoryStoreTest: everything starred runs past the cap.
+        let mut starred: Vec<Entry> = (0..LIMIT + 3).map(|n| entry(n, true)).collect();
+        assert!(cap(&mut starred).is_empty());
+        assert_eq!(starred.len(), LIMIT + 3);
+    }
 }

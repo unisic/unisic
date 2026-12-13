@@ -43,6 +43,15 @@ impl Filter {
     }
 }
 
+/// HistoryStore::gameThumbnail: the thumbnail of the newest replay, session or clip
+/// recorded in the game `tag`.
+pub fn game_thumbnail<'a>(entries: &'a [Entry], tag: &str) -> Option<&'a std::path::Path> {
+    entries
+        .iter()
+        .filter(|e| matches!(e.origin.as_str(), "replay" | "session" | "clip") && file_is_for_game(&e.file, tag))
+        .find_map(|e| e.thumb.as_deref())
+}
+
 /// entryIdsBetween: the rows from one to the other, whichever way a Shift-click drew
 /// the range, cut to the `len` rows there are.
 pub fn rows_between(from: isize, to: isize, len: usize) -> std::ops::Range<usize> {
@@ -144,6 +153,14 @@ mod tests {
         let doom = add(&mut list, "/c/Unisic_Replay_2026-12-04_16-09-30_Doom.mp4", "video", "", "replay");
         add(&mut list, "/c/Unisic_Replay_2026-12-04_16-10-30_Hades.mp4", "video", "", "replay");
         assert_eq!(Filter { game: "Doom".into(), ..Filter::default() }.ids(&list), [doom]);
+        assert_eq!(game_thumbnail(&list, "Doom"), None);
+        list[1].thumb = Some("/t/doom.png".into());
+        add(&mut list, "/c/Unisic_Replay_2026-12-04_16-11-30_Doom.mp4", "video", "", "replay");
+        list.insert(0, list[1].clone());
+        list[0].origin = "upload".into();
+        list[0].thumb = Some("/t/other.png".into());
+        assert_eq!(game_thumbnail(&list, "Doom"), Some(std::path::Path::new("/t/doom.png")));
+        assert_eq!(game_thumbnail(&list, ""), None);
     }
 
     #[test]

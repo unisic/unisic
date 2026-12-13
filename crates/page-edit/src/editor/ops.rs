@@ -66,6 +66,11 @@ fn flatten(marks: &mut Marks, to: impl FnOnce(&RgbaImage) -> RgbaImage) {
     marks.rebase(Arc::new(base), Vec::new());
 }
 
+/// replaceBaseFlattened: `image` becomes the picture, the marks burned into it, as one undo step.
+pub fn replace_flattened(marks: &mut Marks, image: RgbaImage) {
+    marks.rebase(Arc::new(image), Vec::new());
+}
+
 pub fn turn(marks: &mut Marks, turn: Turn) {
     flatten(marks, |i| match turn {
         Turn::Left => imageops::rotate270(i),
@@ -146,11 +151,18 @@ pub fn format_for(path: &Path) -> Option<image::ImageFormat> {
 }
 
 /// Encodes `image` for `path`'s extension. In memory first, so a failed encode leaves the
-/// file that was there.
+/// file that was there. A GIF is ffmpeg's, as in the original; without ffmpeg the error is
+/// `Unsupported` and nothing is written.
 pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
     let format = format_for(path).ok_or_else(|| io::Error::other("no encoder for this file type"))?;
     let mut bytes = io::Cursor::new(Vec::new());
-    if format == image::ImageFormat::Jpeg {
+    if format == image::ImageFormat::Gif {
+        let gif = unisic_after::save::encode(image, "gif", 90)?;
+        if gif.ext != "gif" {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "GIF needs ffmpeg"));
+        }
+        bytes = io::Cursor::new(gif.bytes);
+    } else if format == image::ImageFormat::Jpeg {
         // JPEG has no alpha: over white, like a page.
         let mut flat = image::RgbImage::new(image.width(), image.height());
         for (to, from) in flat.pixels_mut().zip(image.pixels()) {
@@ -250,10 +262,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-editor-ops-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let image = RgbaImage::from_fn(16, 8, |x, _| Rgba([x as u8 * 16, 100, 200, 255]));
-        for ext in ["png", "webp", "bmp", "tiff", "gif"] {
+        for ext in ["png", "webp", "bmp", "tiff"] {
             let path = dir.join(format!("a.{ext}"));
             save(&image, &path).unwrap();
             assert!(is_image(&path) && load(&path).unwrap() == image, "{ext}");
+        }
+        // ffmpeg's palette may move a colour; tests/gif.rs has the case without ffmpeg.
+        if unisic_after::save::ffmpeg_available() {
+            save(&image, &dir.join("a.gif")).unwrap();
+            assert_eq!(load(&dir.join("a.gif")).unwrap().dimensions(), (16, 8));
         }
         let jpg = dir.join("a.jpg");
         save(&image, &jpg).unwrap();

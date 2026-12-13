@@ -59,6 +59,47 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
     Ok(Encoded { bytes, ext: "png", note })
 }
 
+/// AppContext::uploadFromHistory's re-encode: the picture in `bytes`, sent as `name`,
+/// in the upload format `ext` (from `template::upload_format`), encoded as a save would
+/// be; the name takes the extension the bytes earned, and the mime type comes along.
+/// None, to send it as it is, when it is in that format already, is no picture this
+/// build reads, or moves: an animated GIF, WebP or PNG would lose its frames.
+pub fn for_upload(bytes: &[u8], name: &str, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use image::{AnimationDecoder, ImageFormat};
+    let suffix = Path::new(name).extension().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    if template::same_format(&suffix, ext) {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    let read = || io::Cursor::new(bytes);
+    let moves = match format {
+        ImageFormat::Gif => codecs::gif::GifDecoder::new(read()).ok()?.into_frames().take(2).count() > 1,
+        ImageFormat::WebP => codecs::webp::WebPDecoder::new(read()).ok()?.has_animation(),
+        ImageFormat::Png => codecs::png::PngDecoder::new(read()).ok()?.is_apng().ok()?,
+        _ => false,
+    };
+    if moves {
+        return None;
+    }
+    let image = image::load_from_memory_with_format(bytes, format).ok()?.into_rgba8();
+    let encoded = encode(&image, ext, quality).ok()?;
+    Some((encoded.bytes, template::with_extension(name, encoded.ext), template::mime_for(encoded.ext)))
+}
+
+/// `for_upload` for the file at `path`, which is only read whole once its first bytes
+/// say it is a picture: a large video stays on disk.
+pub fn file_for_upload(path: &Path, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use std::io::Read;
+    let name = path.file_name()?.to_string_lossy();
+    if template::same_format(&path.extension().unwrap_or_default().to_string_lossy(), ext) {
+        return None;
+    }
+    let mut head = Vec::new();
+    fs::File::open(path).and_then(|f| f.take(64).read_to_end(&mut head)).ok()?;
+    image::guess_format(&head).ok()?;
+    for_upload(&fs::read(path).ok()?, &name, ext, quality)
+}
+
 /// Whether an ffmpeg is on PATH, which a still GIF needs.
 pub fn ffmpeg_available() -> bool {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
@@ -232,33 +273,6 @@ pub fn convert_if_large(path: &Path, image: &RgbaImage, format: &str, over_mb: u
     Some(Converted { path: out, size: encoded.bytes.len() as u64, was })
 }
 
-/// uploadFile's re-encode for an upload format: a still image file not already in
-/// `format`, encoded in it. None sends the file as it is: already that format, more
-/// frames than one (an animated WebP or PNG), or no image (a recording).
-// shortcut: no GIF decoder here, so a GIF goes as it is; the original re-encodes a
-// one-frame GIF. Enable the image crate's gif feature when that is asked for.
-pub fn reencode_still(path: &Path, format: &str, quality: u8) -> Option<io::Result<Encoded>> {
-    use image::{ImageFormat, ImageReader};
-    if template::same_format(path.extension().and_then(|s| s.to_str()).unwrap_or(""), template::extension_for(format)) {
-        return None;
-    }
-    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    let file = || fs::File::open(path).map(io::BufReader::new).ok();
-    let animated = match reader.format()? {
-        ImageFormat::WebP => codecs::webp::WebPDecoder::new(file()?).ok()?.has_animation(),
-        ImageFormat::Png => codecs::png::PngDecoder::new(file()?).ok()?.is_apng().ok()?,
-        ImageFormat::Jpeg => false,
-        _ => return None,
-    };
-    let image = reader.decode().ok().filter(|_| !animated)?.to_rgba8();
-    Some(encode(&image, format, quality))
-}
-
-/// The mime type of the bytes `encode` gave with `ext`.
-pub fn mime(ext: &str) -> String {
-    format!("image/{}", if ext == "jpg" { "jpeg" } else { ext })
-}
-
 // A short write on a full disk must not leave a cut-off file that looks saved.
 fn write_or_remove(mut file: fs::File, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = file.write_all(bytes);
@@ -285,6 +299,25 @@ mod tests {
 
     fn opaque() -> RgbaImage {
         RgbaImage::from_fn(16, 9, |x, y| Rgba([x as u8 * 16, y as u8 * 28, 90, 255]))
+    }
+
+    #[test]
+    fn a_still_goes_up_in_the_upload_format_and_the_rest_as_it_is() {
+        use crate::template::upload_format;
+        assert_eq!([upload_format(""), upload_format(" same "), upload_format("JPEG"), upload_format("tga")], [None, None, Some("jpg"), Some("png")]);
+        let png = encode(&opaque(), "png", 90).unwrap().bytes;
+        let (bytes, name, mime) = for_upload(&png, "shot.png", "jpg", 90).unwrap();
+        assert_eq!((image::guess_format(&bytes).unwrap(), name.as_str(), mime), (image::ImageFormat::Jpeg, "shot.jpg", "image/jpeg"));
+        assert!(for_upload(&png, "shot.PNG", "png", 90).is_none(), "already in it");
+        assert!(for_upload(b"plain text", "notes.txt", "png", 90).is_none(), "no picture");
+        // Two frames: an animation keeps them by going up as it is.
+        let mut gif = Vec::new();
+        let frame = |c| image::Frame::new(RgbaImage::from_pixel(4, 4, Rgba([c, 0, 0, 255])));
+        codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame(0), frame(255)]).unwrap();
+        assert!(for_upload(&gif, "a.gif", "png", 90).is_none());
+        let mut still = Vec::new();
+        codecs::gif::GifEncoder::new(&mut still).encode_frames([frame(0)]).unwrap();
+        assert_eq!(for_upload(&still, "a.gif", "png", 90).unwrap().1, "a.png");
     }
 
     #[test]
@@ -423,25 +456,6 @@ mod tests {
         assert_eq!((c.path, c.note.is_some()), (dir.join("c.png"), true));
         assert_eq!(d.path, dir.join("d.webp"));
         assert!(left.is_empty(), "{left:?}");
-    }
-
-    #[test]
-    fn only_a_still_in_another_format_is_reencoded_for_upload() {
-        let dir = temp("reencode");
-        fs::create_dir_all(&dir).unwrap();
-        let png = save_named(&opaque(), &dir, "a", "png", 90).unwrap().path;
-        // A JPEG named .png: what is in it decides, not the name.
-        let named = dir.join("b.png");
-        fs::write(&named, encode(&opaque(), "jpg", 90).unwrap().bytes).unwrap();
-        fs::write(dir.join("c.mp4"), b"not an image").unwrap();
-        let as_jpg = reencode_still(&png, "jpeg", 90).unwrap().unwrap();
-        let same = reencode_still(&png, "PNG", 90).is_none();
-        let from_jpg = reencode_still(&named, "webp", 90).unwrap().unwrap();
-        let video = reencode_still(&dir.join("c.mp4"), "jpg", 90).is_none();
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((as_jpg.ext, &as_jpg.bytes[..2]), ("jpg", &[0xFF, 0xD8][..]));
-        assert_eq!((same, from_jpg.ext, video), (true, "webp", true));
-        assert_eq!(mime("jpg"), "image/jpeg");
     }
 
     #[test]

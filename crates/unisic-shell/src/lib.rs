@@ -226,6 +226,8 @@ pub enum Event {
     Action(Action),
     /// A second launch's action, with its `--screen`, `--delay` and `--hotkey`.
     Run(instance::Run),
+    /// A row of the tray menu: a start there never stops what runs, see `from_tray`.
+    Menu(Action),
     Hotkeys(hotkeys::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
@@ -301,6 +303,7 @@ pub struct Shell {
     tray: Option<tray::Tray>,
     handler: Rc<dyn Fn(Action, &mut App)>,
     supported: &'static [Action],
+    from_tray: bool,
 }
 
 impl Global for Shell {}
@@ -379,6 +382,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         tray,
         handler: Rc::new(handler),
         supported,
+        from_tray: false,
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
@@ -388,12 +392,21 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
             cx.update(|cx| match event {
-                // A press while a recorder listens is that recorder's chord, not a command.
-                Event::Action(action) if action != Action::Quit && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                // A press while a recorder listens is that recorder's chord, not a command;
+                // the emergency stop fires anyway.
+                Event::Action(action) if ![Action::Quit, Action::StopRecording].contains(&action) && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
                 // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
                 Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Run(run) => launch(run, cx),
+                Event::Menu(action) => {
+                    let handler = cx.global::<Shell>().handler.clone();
+                    cx.defer(move |cx| {
+                        cx.global_mut::<Shell>().from_tray = true;
+                        handler(action, cx);
+                        cx.global_mut::<Shell>().from_tray = false;
+                    });
+                }
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);
                     cx.refresh_windows();
@@ -427,6 +440,11 @@ pub fn launch(run: instance::Run, cx: &mut App) {
         shell.picked_monitor = run.screen;
     }
     dispatch(run.action, cx);
+}
+
+/// The action being handled came from the tray menu (AppContext's m_trayTrigger).
+pub fn from_tray(cx: &App) -> bool {
+    cx.try_global::<Shell>().is_some_and(|s| s.from_tray)
 }
 
 /// Whether the handler given to `run` can do `action`.
@@ -469,6 +487,7 @@ pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }
+    show_tray_icon(cx);
 }
 
 /// Bindings by action, for callers that only show them.

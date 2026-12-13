@@ -1,10 +1,9 @@
-//! The trim window's picture: frames of a recording decoded by an ffmpeg child, one at a
-//! seek or a paced run of them while playing. No sound.
-// shortcut: the preview is silent, the original voices the tracks at their gains; playing
-// them needs an audio output (ffmpeg into pw-play) kept in step with these frames.
+//! The trim window's picture and sound: frames of a recording decoded by an ffmpeg child,
+//! one at a seek or a paced run of them while playing, and while playing its tracks at
+//! their gains, mixed here and played by pw-play (or paplay).
 
 use crate::{ffmpeg, trim};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -23,6 +22,74 @@ struct Shared {
     generation: AtomicU64,
     playing: AtomicBool,
     frame: Mutex<Option<Frame>>,
+    /// Each audio track's gain, -1 for a muted one, and which track is the recording's mix.
+    gains: Mutex<(Vec<f64>, Option<usize>)>,
+}
+
+const RATE: usize = 48_000;
+/// Output frames mixed at a time; a gain change ramps over one of them.
+const CHUNK: usize = 1024;
+/// How far behind the written sound the speaker is (pw-play's default latency).
+const SINK_LATENCY: f64 = 0.1;
+
+/// VideoPreview's _voicedTracks: with a known mix, or once a track is edited, every track
+/// but the mix is voiced at its gain; otherwise (None) the file's first track as it is.
+fn voiced(gains: &[f64], mix: Option<usize>) -> Option<Vec<usize>> {
+    let edited = gains.iter().enumerate().any(|(i, g)| Some(i) != mix && (*g < 0. || (g - 1.).abs() > 0.001));
+    let tracks: Vec<usize> = (0..gains.len()).filter(|&i| Some(i) != mix).collect();
+    (!tracks.is_empty() && (mix.is_some() || edited)).then_some(tracks)
+}
+
+/// The voiced tracks' gains now; AudioOutput tops at 1, so a boost previews at full volume.
+fn gains_of(shared: &Shared, voiced: &Option<Vec<usize>>) -> Vec<f32> {
+    let gains = &shared.gains.lock().unwrap().0;
+    match voiced {
+        Some(tracks) => tracks.iter().map(|&i| gains.get(i).copied().unwrap_or(1.).clamp(0., 1.) as f32).collect(),
+        None => vec![1.],
+    }
+}
+
+/// ffmpeg decoding `tracks` (the first track for none) from `t` at `speed`, each as a
+/// stereo pair side by side in one stream of 48 kHz f32 samples.
+fn audio_args(path: &Path, t: f64, speed: f64, tracks: &[usize]) -> Vec<String> {
+    let tracks = if tracks.is_empty() { &[0][..] } else { tracks };
+    let mut graph: Vec<String> = tracks.iter().enumerate().map(|(n, i)| format!("[0:a:{i}]aresample={RATE},aformat=sample_fmts=flt:channel_layouts=stereo[a{n}]")).collect();
+    let inputs: String = (0..tracks.len()).map(|n| format!("[a{n}]")).collect();
+    let mut chain = if tracks.len() > 1 { format!("{inputs}amerge=inputs={}", tracks.len()) } else { "[a0]anull".into() };
+    // atempo takes 0.5 at least: 0.25 is two halvings.
+    let mut left = speed;
+    while (left - 1.).abs() > 0.001 {
+        let step = left.max(0.5);
+        chain += &format!(",atempo={step}");
+        left /= step;
+    }
+    graph.push(chain + "[out]");
+    let (seek, input) = (format!("{:.3}", t.max(0.)), path.to_string_lossy().into_owned());
+    ["-ss", &seek, "-i", &input, "-filter_complex", &graph.join(";"), "-map", "[out]", "-f", "f32le", "-"].map(String::from).to_vec()
+}
+
+/// One chunk of `from.len()` stereo pairs mixed down to stereo, each pair's gain moving
+/// from `from` to `to` across the chunk so a change fades instead of clicking.
+fn mix(input: &[f32], from: &[f32], to: &[f32]) -> Vec<f32> {
+    let n = from.len();
+    let frames = input.len() / (2 * n);
+    let mut out = Vec::with_capacity(frames * 2);
+    for (f, frame) in input.chunks_exact(2 * n).enumerate() {
+        let k = f as f32 / frames as f32;
+        for c in 0..2 {
+            let s: f32 = (0..n).map(|i| frame[2 * i + c] * (from[i] + (to[i] - from[i]) * k)).sum();
+            out.push(s.clamp(-1., 1.));
+        }
+    }
+    out
+}
+
+/// The first sound output found: pw-play, else PulseAudio's paplay.
+fn sink(log: &Path) -> Option<ffmpeg::Child> {
+    let rate = RATE.to_string();
+    let pw = ["--raw", "--rate", &rate, "--channels", "2", "--format", "f32", "-"].map(String::from);
+    let pa = ["--raw", "--format=float32le", &format!("--rate={rate}"), "--channels=2"].map(String::from);
+    [("pw-play", &pw[..]), ("paplay", &pa[..])].into_iter().find_map(|(program, args)| ffmpeg::Child::feeder(program, args, log).ok())
 }
 
 pub struct Player {
@@ -76,6 +143,65 @@ impl Player {
         self.pause();
         self.shared.playing.store(true, Relaxed);
         self.start(t, Some(speed.max(0.05)));
+        if !trim::is_gif(&self.path) {
+            self.voice(t, speed.max(0.05));
+        }
+    }
+
+    /// The tracks' gains (-1 muted) and the mix's index. True when the set of voiced
+    /// tracks changed, which takes a new `play` to be heard.
+    pub fn set_gains(&self, gains: &[f64], mix: Option<usize>) -> bool {
+        let mut now = self.shared.gains.lock().unwrap();
+        let before = voiced(&now.0, now.1);
+        *now = (gains.to_vec(), mix);
+        before != voiced(gains, mix)
+    }
+
+    fn voice(&self, t: f64, speed: f64) {
+        let generation = self.shared.generation.load(Relaxed);
+        let (shared, path) = (self.shared.clone(), self.path.clone());
+        let tracks = {
+            let g = shared.gains.lock().unwrap();
+            voiced(&g.0, g.1)
+        };
+        thread::spawn(move || {
+            let began = Instant::now();
+            let current = || shared.generation.load(Relaxed) == generation;
+            let pairs = tracks.as_ref().map_or(1, Vec::len);
+            let args = audio_args(&path, t, speed, tracks.as_deref().unwrap_or_default());
+            let log = std::env::temp_dir().join(format!("unisic-preview-audio-{}-{generation}.log", std::process::id()));
+            let sink_log = log.with_extension("sink.log");
+            let Ok((child, mut out)) = ffmpeg::Child::reader(&args, &log) else { return };
+            let mut speaker: Option<(ffmpeg::Child, std::process::ChildStdin)> = None;
+            let mut skip = 0;
+            let mut gains = gains_of(&shared, &tracks);
+            let mut bytes = vec![0; CHUNK * 2 * pairs * 4];
+            let mut pcm = Vec::with_capacity(CHUNK * 2 * 4);
+            while out.read_exact(&mut bytes).is_ok() && current() {
+                let samples: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+                let now = gains_of(&shared, &tracks);
+                let mixed = mix(&samples, &gains, &now);
+                gains = now;
+                if speaker.is_none() {
+                    // As late frames are shown at once, sound that is already due is dropped.
+                    skip = ((began.elapsed().as_secs_f64() + SINK_LATENCY) * RATE as f64) as usize * 2;
+                    let Some(mut child) = sink(&sink_log) else { break };
+                    let Some(stdin) = child.stdin() else { break };
+                    speaker = Some((child, stdin));
+                }
+                let dropped = skip.min(mixed.len());
+                skip -= dropped;
+                pcm.clear();
+                pcm.extend(mixed[dropped..].iter().flat_map(|s| s.to_le_bytes()));
+                if speaker.as_mut().is_some_and(|(_, stdin)| stdin.write_all(&pcm).is_err()) {
+                    break;
+                }
+            }
+            drop(speaker); // the sound stops here, not after what is still buffered
+            drop(child);
+            let _ = std::fs::remove_file(&log);
+            let _ = std::fs::remove_file(&sink_log);
+        });
     }
 
     fn start(&self, t: f64, speed: Option<f64>) {
@@ -141,6 +267,67 @@ mod tests {
         assert_eq!(fit((2560, 1440), (1280, 720)), (1280, 720));
         assert_eq!(fit((401, 301), (1280, 720)), (402, 302));
         assert_eq!(fit((1080, 1920), (1280, 720)), (406, 720));
+    }
+
+    #[test]
+    fn the_stems_are_voiced_once_the_mix_is_known_or_a_track_edited() {
+        assert_eq!(voiced(&[], None), None);
+        // A foreign file: its first track alone, until an edit.
+        assert_eq!(voiced(&[1., 1.], None), None);
+        assert_eq!(voiced(&[1., 0.5], None), Some(vec![0, 1]));
+        assert_eq!(voiced(&[1., -1.], None), Some(vec![0, 1]));
+        // A recording of ours: the stems from the start, the mix muted.
+        assert_eq!(voiced(&[1., 1., 1.], Some(0)), Some(vec![1, 2]));
+        // Only a mix: nothing to rebuild it from, so it plays itself.
+        assert_eq!(voiced(&[1.], Some(0)), None);
+        let player = Player::new(Path::new("none.mp4"), (2, 2), 0., (2, 2));
+        assert!(!player.set_gains(&[1., 1.], None));
+        assert!(player.set_gains(&[1., 0.2], None));
+        assert!(!player.set_gains(&[1., 0.7], None));
+        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1])), [1., 0.7]);
+        player.set_gains(&[1., -1., 2.], Some(0));
+        assert_eq!(gains_of(&player.shared, &voiced(&[1., -1., 2.], Some(0))), [0., 1.]);
+    }
+
+    #[test]
+    fn pairs_mix_to_stereo_and_a_gain_change_ramps() {
+        // Two frames of two pairs: (L, R) of the first, then of the second.
+        let input = [0.5, 0.25, 0.5, 0.25, 0.5, 0.25, 0.5, 0.25];
+        assert_eq!(mix(&input, &[1., 0.], &[1., 0.]), [0.5, 0.25, 0.5, 0.25]);
+        assert_eq!(mix(&input, &[1., 1.], &[1., 1.]), [1., 0.5, 1., 0.5]);
+        // Halfway through the chunk the second pair is at half its way from 0 to 1.
+        assert_eq!(mix(&input, &[0., 0.], &[0., 1.]), [0., 0., 0.25, 0.125]);
+        assert_eq!(mix(&[0.9, -0.9, 0.9, -0.9], &[1., 1.], &[1., 1.]), [1., -1.]);
+    }
+
+    #[test]
+    fn the_tracks_decode_side_by_side_at_the_speed() {
+        if ffmpeg::find().is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        let file = std::env::temp_dir().join(format!("unisic-preview-audio-test-{}.mkv", std::process::id()));
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-f", "lavfi", "-i", "sine=frequency=880:duration=1"])
+            .args(["-map", "0", "-map", "1", "-c:a", "pcm_s16le"])
+            .arg(&file)
+            .status();
+        assert!(made.is_ok_and(|s| s.success()));
+        let decoded = |t: f64, speed: f64, tracks: &[usize]| {
+            let log = file.with_extension("log");
+            let (child, mut out) = ffmpeg::Child::reader(&audio_args(&file, t, speed, tracks), &log).unwrap();
+            let mut bytes = Vec::new();
+            out.read_to_end(&mut bytes).unwrap();
+            drop(child);
+            let _ = std::fs::remove_file(&log);
+            bytes.len() as f64 / 4.
+        };
+        // Samples per second of file: 48 kHz, two channels per track.
+        let per_s = RATE as f64 * 2.;
+        for (t, speed, tracks, want) in [(0., 1., &[0, 1][..], 2. * per_s), (0.5, 1., &[1][..], 0.5 * per_s), (0., 1., &[][..], per_s), (0., 2., &[0, 1][..], per_s), (0., 0.25, &[0][..], 4. * per_s)] {
+            let got = decoded(t, speed, tracks);
+            assert!((got / want - 1.).abs() < 0.05, "{t} s at {speed} of {tracks:?}: {got} samples, {want} expected");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

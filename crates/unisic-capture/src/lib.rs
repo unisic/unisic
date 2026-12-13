@@ -106,6 +106,15 @@ pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
     Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
 }
 
+/// The active window's frame, x, y, width and height in logical desktop pixels. Only
+/// KWin can say (a KWin script); None anywhere else. Blocks for up to two seconds.
+pub fn active_window() -> Option<[i32; 4]> {
+    #[cfg(target_os = "linux")]
+    return linux::active_window();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// Name and logical size of each connected screen, for a menu of them. Empty where
 /// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
 pub fn screens() -> Vec<(String, u32, u32)> {
@@ -113,6 +122,25 @@ pub fn screens() -> Vec<(String, u32, u32)> {
     return linux::screens();
     #[cfg(not(target_os = "linux"))]
     Vec::new()
+}
+
+/// Every monitor as `pointer_screen` gives one, in the compositor's order. Empty where no
+/// Wayland compositor lists its outputs. Blocks for a Wayland round trip.
+pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
+    #[cfg(target_os = "linux")]
+    return linux::screen_layout();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+/// The monitor under the pointer: its connector name, logical [x, y, width, height] and
+/// device pixels per logical pixel. KWin says which; elsewhere the first, as
+/// `Target::ActiveScreen` takes it. None where no Wayland compositor lists its outputs.
+pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
+    #[cfg(target_os = "linux")]
+    return linux::pointer_screen();
+    #[cfg(not(target_os = "linux"))]
+    None
 }
 
 /// Every monitor at once, each in its own image at its native resolution where the

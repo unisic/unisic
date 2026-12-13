@@ -125,14 +125,16 @@ pub fn quiet_end(cx: &mut App) {
 }
 
 /// Whether a recording and the instant replay run, as the recorder last said.
+/// Recording, instant replay, the tray's red dot.
 #[derive(Clone, Copy, PartialEq)]
-struct Recording(bool, bool);
+struct Recording(bool, bool, bool);
 
 impl gpui::Global for Recording {}
 
-/// The recorder tells the tray what runs; called on every change of its state.
-pub fn set_recording_state(recording: bool, replay: bool, cx: &mut App) {
-    let now = Recording(recording, replay);
+/// The recorder tells the tray what runs, and whether its icon wears the red dot;
+/// called on every change of its state.
+pub fn set_recording_state(recording: bool, replay: bool, badge: bool, cx: &mut App) {
+    let now = Recording(recording, replay, badge);
     if cx.try_global::<Recording>() != Some(&now) {
         cx.set_global(now);
         tray_state(cx);
@@ -150,13 +152,13 @@ pub fn dev_options(cx: &mut App) {
 /// and the screens for its "Capture monitor" submenu.
 fn tray_state(cx: &mut App) {
     let has_last_region = options(cx).last_region.is_some();
-    let Recording(recording, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false));
+    let Recording(recording, replay, badge) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
     let screens = cx.background_spawn(async { unisic_capture::screens() });
     cx.spawn(async move |cx| {
         // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
         let screens = screens.await;
         cx.update(|cx| {
-            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens }, cx)
+            unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, replay, has_last_region, screens, badge }, cx)
         });
     })
     .detach();
@@ -209,7 +211,8 @@ pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
 #[derive(Clone, PartialEq)]
 enum Shot {
     Now(Target),
-    Region,
+    /// The overlays: a shot, a measure or text to read.
+    Region(region::Purpose),
     /// Repeat last region.
     Last,
 }
@@ -263,12 +266,14 @@ impl CapturePage {
             Ok("window") => Some(Shot::Now(Target::ActiveWindow)),
             Ok("monitor") => Some(Shot::Now(Target::ActiveScreen)),
             Ok("last") => Some(Shot::Last),
-            Ok("region") => Some(Shot::Region),
+            Ok("region") => Some(Shot::Region(region::Purpose::Shot)),
+            Ok("measure") => Some(Shot::Region(region::Purpose::Measure)),
+            Ok("ocr") => Some(Shot::Region(region::Purpose::Ocr)),
             Ok(other) => {
-                eprintln!("UNISIC_GPUI_SHOOT: want fullscreen, window, region or last, got {other:?}");
+                eprintln!("UNISIC_GPUI_SHOOT: want fullscreen, window, region, measure, ocr or last, got {other:?}");
                 None
             }
-            Err(_) => (region::dev_mode() || scroll::dev_mode()).then_some(Shot::Region),
+            Err(_) => (region::dev_mode() || scroll::dev_mode()).then_some(Shot::Region(region::Purpose::Shot)),
         };
         let supported = scroll::supported(cx);
         cx.spawn(async move |this, cx| {
@@ -428,7 +433,11 @@ impl CapturePage {
             let shot = match (shot, last) {
                 (Shot::Now(target), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }),
                 (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }),
-                _ => {
+                (shot, _) => {
+                    let purpose = match shot {
+                        Shot::Region(purpose) => purpose,
+                        _ => region::Purpose::Shot,
+                    };
                     let frozen = cx.background_spawn(async { region::freeze() }).await;
                     if hide {
                         unhide(cx);
@@ -437,7 +446,8 @@ impl CapturePage {
                         Err(e) => keep(this, history, task, Err(e.to_string()), cx).await,
                         Ok(monitors) => {
                             AsyncApp::update(cx, |cx| {
-                                region::open(monitors, Some(owner), cx, move |picked, cx| {
+                                region::open(purpose, monitors, Some(owner), cx, move |picked, cx| {
+                                    let picked = read_text_of(purpose, picked, cx);
                                     cx.spawn(async move |cx| keep(this, history, task, picked, cx).await).detach()
                                 })
                             });
@@ -467,6 +477,8 @@ pub const ACTIONS: &[Action] = &[
     Action::CaptureScreen,
     Action::CaptureMonitor,
     Action::Recapture,
+    Action::Measure,
+    Action::OcrRegion,
 ];
 
 /// The shot an action stands for; None for one that is not a plain shot (scrolling).
@@ -481,7 +493,10 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
             Some(name) => Shot::Now(Target::Screen(name)),
             None => Shot::Now(Target::ActiveScreen),
         },
-        Action::CaptureRegion => Shot::Region,
+        Action::CaptureRegion => Shot::Region(region::Purpose::Shot),
+        // AppContext::captureMeasure and captureRegionOcr: the same overlays, named for them.
+        Action::Measure => Shot::Region(region::Purpose::Measure),
+        Action::OcrRegion => Shot::Region(region::Purpose::Ocr),
         Action::Recapture => Shot::Last,
         _ => return None,
     })
@@ -585,7 +600,11 @@ fn alone(
             (Some(Shot::Now(target)), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }).await,
             (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }).await,
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
-            _ => {
+            (shot, _) => {
+                let purpose = match shot {
+                    Some(Shot::Region(purpose)) => purpose,
+                    _ => region::Purpose::Scroll,
+                };
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
                 // A scrolling capture keeps the window down until it ends, as the page's does.
                 let down = hide && action == Action::CaptureScroll;
@@ -596,11 +615,14 @@ fn alone(
                     if down {
                         hide_owner(owner, false, cx);
                     }
+                    let picked = read_text_of(purpose, picked, cx);
                     done(picked, cx)
                 };
                 return cx.update(|cx| match frozen {
-                    Ok(monitors) if action == Action::CaptureScroll => scroll::open(monitors, owner.map(|w| w.window_id()), cx, done),
-                    Ok(monitors) => region::open(monitors, None, cx, done),
+                    Ok(monitors) => {
+                        let owner = owner.filter(|_| purpose == region::Purpose::Scroll).map(|w| w.window_id());
+                        region::open(purpose, monitors, owner, cx, done)
+                    }
                     Err(e) => done(Err(e.to_string()), cx),
                 });
             }
@@ -640,6 +662,18 @@ fn guidance(err: &str, desktop: &str) -> String {
         "Install an xdg-desktop-portal backend for your desktop."
     };
     format!("{text}. {advice}")
+}
+
+/// Read text ends in the clipboard (AppContext::ocrImage), not in the after-capture steps:
+/// its crop is taken here and the rest goes on as a cancel would.
+fn read_text_of(purpose: region::Purpose, picked: region::Picked, cx: &mut App) -> region::Picked {
+    match picked {
+        Ok(Some(image)) if purpose == region::Purpose::Ocr => {
+            after::read_text(image, cx);
+            Ok(None)
+        }
+        picked => picked,
+    }
 }
 
 /// Runs the after-capture steps on a shot, or shows why it failed. `None` was
@@ -1410,6 +1444,21 @@ mod tests {
         // Past the edge is cut off, wholly outside is an error.
         assert_eq!(crop_logical(&monitor, [190, 90, 50, 50]).unwrap().dimensions(), (20, 20));
         assert!(crop_logical(&monitor, [200, 0, 50, 50]).is_err());
+    }
+
+    #[gpui::test]
+    fn read_text_takes_its_crop_and_the_others_go_on(cx: &mut gpui::TestAppContext) {
+        use region::Purpose;
+        // Empty, so the recognizer fails at once and nothing reaches the clipboard.
+        let picked = || Ok(Some(Image::new(0, 0)));
+        cx.update(|cx| {
+            assert_eq!(read_text_of(Purpose::Shot, picked(), cx), picked());
+            assert_eq!(read_text_of(Purpose::Measure, picked(), cx), picked());
+            assert_eq!(read_text_of(Purpose::Ocr, picked(), cx), Ok(None));
+            assert_eq!(read_text_of(Purpose::Ocr, Ok(None), cx), Ok(None));
+            assert_eq!(read_text_of(Purpose::Ocr, Err("no".into()), cx), Err("no".into()));
+        });
+        cx.run_until_parked();
     }
 
     #[test]

@@ -120,6 +120,11 @@ fn urls_and_tokens() {
     assert_eq!(extract_url("$json:files[1].url$", answer), "u1");
     assert_eq!(extract_url("$json:n$", answer), "7");
     assert_eq!(extract_url(r#"$regex:"link":"([^"]+)"$"#, answer), "https://host/x.png");
+    // PCRE as in QRegularExpression: look-around, back-references, group 1 only once a group took part.
+    assert_eq!(extract_url(r#"$regex:(?<="link":")[^"]+$"#, answer), "https://host/x.png");
+    assert_eq!(extract_url(r#"$regex:"url":(["'])(u1)\1$"#, answer), "\"");
+    assert_eq!(extract_url(r#"$regex:(x)?"n":(\d)$"#, answer), "");
+    assert_eq!(extract_url(r#"$regex:(?:x)?"n":\d$"#, answer), r#""n":7"#);
     assert_eq!(extract_url("$json:data.link$?d=$json:n$", answer), "https://host/x.png?d=7");
     // Nothing found is no link, never the spec itself.
     assert_eq!(extract_url("$json:nope.deeper$", answer), "");
@@ -605,4 +610,25 @@ fn progress_survives_any_split_of_the_bar() {
         assert!(seen.iter().all(|p| [5.3, 42., 100.].contains(p)) && seen.is_sorted(), "{seen:?} in reads of {size} bytes");
         assert_eq!(seen.last(), Some(&100.), "in reads of {size} bytes");
     }
+}
+
+#[test]
+fn the_header_pill_reads_the_uploads_under_way() {
+    use std::sync::{Arc, atomic::AtomicU32};
+    let job = |p| Arc::new(AtomicU32::new(p));
+    assert_eq!(summed(&[]), None);
+    assert_eq!(summed(&[job(0)]), Some(None));
+    // Unknown ones wait; the known ones are averaged.
+    assert_eq!(summed(&[job(0), job(201), job(601)]), Some(Some(0.4)));
+}
+
+#[test]
+fn a_get_says_the_status_and_sends_the_headers() {
+    let server = serve(|seen| Some(if seen.path == "/gone" { (404, "nope".into()) } else { (200, "0123456789".into()) }));
+    assert_eq!(get(&format!("{}/x", server.url), &["Authorization: Bearer k"], 100).unwrap(), (200, b"0123456789".to_vec()));
+    assert_eq!(server.seen.lock().unwrap()[0].headers["authorization"], "Bearer k");
+    assert_eq!(get(&format!("{}/gone", server.url), &[], 100).unwrap(), (404, b"nope".to_vec()));
+    // A body over the limit is not taken, as GameArt aborts at 8 MB.
+    assert!(get(&format!("{}/x", server.url), &[], 4).is_err());
+    assert!(get("https://example.invalid/", &[], 100).unwrap_err().starts_with("Refused"));
 }

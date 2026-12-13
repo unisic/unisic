@@ -29,6 +29,8 @@ const CARET_W: f32 = 1.;
 // UTextField's pills reach this far past their glyphs, less where a neighbour is close.
 const PILL_PAD_X: f32 = 3.;
 const PILL_PAD_Y: f32 = 1.;
+// QPlatformTheme's PasswordMaskCharacter.
+const BULLET: char = '\u{25CF}';
 
 /// The editing keys, live only inside a focused field. Call once at startup.
 pub fn bind_text_keys(cx: &mut App) {
@@ -161,6 +163,22 @@ impl Edit {
         self.reversed = false;
     }
 
+    /// UTextField.insertToken over the text alone: `token` over the selection or at the
+    /// caret, the caret `back` chars before its end. `parked` is where the last token left
+    /// the caret and where that token ends: a caret still there steps past it first, or
+    /// two chips nest one variable in another. Returns the new parking place.
+    fn insert_token(&mut self, token: &str, back: usize, parked: Option<(usize, usize)>) -> Option<(usize, usize)> {
+        let mut at = self.sel.clone();
+        if let Some((_, end)) = parked.filter(|&(caret, end)| at == (caret..caret) && end <= self.text.len()) {
+            at = end..end;
+        }
+        self.replace(at.clone(), token);
+        let end = at.start + token.len();
+        let caret = end - token.chars().rev().take(back).map(char::len_utf8).sum::<usize>();
+        self.move_to(caret);
+        (back > 0).then_some((caret, end))
+    }
+
     /// Puts `new` in place of `range`, with the caret after it.
     fn replace(&mut self, range: Range<usize>, new: &str) {
         let a = floor(&self.text, range.start);
@@ -258,8 +276,12 @@ pub struct TextInput {
     escape_clears: bool,
     on_change: Option<OnChange>,
     dev_focus: bool,
+    // Where the last insert_token left the caret inside its token, and the token's end.
+    parked: Option<(usize, usize)>,
     // Selects and copies, never changes: a result shown in a field.
     read_only: bool,
+    // echoMode Password: a bullet per char on screen, nothing to the clipboard.
+    masked: bool,
 }
 
 impl TextInput {
@@ -282,7 +304,9 @@ impl TextInput {
             on_change: None,
             // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
             dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
+            parked: None,
             read_only: false,
+            masked: false,
         }
     }
 
@@ -314,10 +338,17 @@ impl TextInput {
         self.focus.is_focused(window) && window.is_window_active()
     }
 
-    /// UTextField.insertToken: `token` over the selection, or at the caret, as if typed.
-    pub fn insert_token(&mut self, token: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// UTextField.insertToken: `token` over the selection, or at the caret, as if typed,
+    /// with the caret `back` chars before its end (inside `$json:$`).
+    pub fn insert_token(&mut self, token: &str, back: usize, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        self.replace_text_in_range(None, token, window, cx);
+        if self.read_only {
+            return;
+        }
+        let parked = self.edit.insert_token(token, back, self.parked);
+        self.marked = None;
+        self.edited(window, cx);
+        self.parked = parked;
     }
 
     fn moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,6 +358,8 @@ impl TextInput {
     }
 
     fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Typing takes the caret back: the next token goes where the user put it.
+        self.parked = None;
         self.moved(window, cx);
         window.notify_text_input_changed(&self.focus);
         if let Some(f) = self.on_change.clone() {
@@ -367,10 +400,20 @@ impl TextInput {
         .detach();
     }
 
+    /// The text as drawn: one bullet per char while masked.
+    fn shown(&self) -> String {
+        if self.masked { BULLET.to_string().repeat(self.edit.text.chars().count()) } else { self.edit.text.clone() }
+    }
+
+    /// Where byte `i` of the text sits in `shown()`.
+    fn shown_ix(&self, i: usize) -> usize {
+        if self.masked { self.edit.text[..floor(&self.edit.text, i)].chars().count() * BULLET.len_utf8() } else { i }
+    }
+
     fn index_at(&self, p: Point<Pixels>) -> usize {
         match (&self.line, self.bounds) {
-            (Some(line), Some(b)) if line.text.as_ref() == self.edit.text => {
-                nearest(&self.edit.text, f32::from(p.x - b.left()) + self.scroll, |i| f32::from(line.x_for_index(i)))
+            (Some(line), Some(b)) if line.text.as_ref() == self.shown() => {
+                nearest(&self.edit.text, f32::from(p.x - b.left()) + self.scroll, |i| f32::from(line.x_for_index(self.shown_ix(i))))
             }
             _ => self.edit.caret(),
         }
@@ -385,7 +428,7 @@ impl TextInput {
     }
 
     fn copy(&self, cx: &mut App) {
-        if !self.edit.sel.is_empty() {
+        if !self.edit.sel.is_empty() && !self.masked {
             cx.write_to_clipboard(ClipboardItem::new_string(self.edit.selected().to_owned()));
         }
     }
@@ -409,7 +452,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let r = self.range8(&range);
         adjusted.replace(self.range16(&r));
-        Some(self.edit.text[r].to_owned())
+        Some(if self.masked { BULLET.to_string().repeat(self.edit.text[r].chars().count()) } else { self.edit.text[r].to_owned() })
     }
 
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
@@ -472,7 +515,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<Bounds<Pixels>> {
         let (line, b) = (self.line.as_ref()?, self.bounds?);
         let r = self.range8(&range);
-        let x = |i| b.left() + line.x_for_index(i) - px(self.scroll);
+        let x = |i| b.left() + line.x_for_index(self.shown_ix(i)) - px(self.scroll);
         Some(Bounds::from_corners(point(x(r.start), b.top()), point(x(r.end), b.bottom())))
     }
 
@@ -538,10 +581,10 @@ impl Element for Line {
         let i = self.input.read(cx);
         let (focus, text, sel, caret, marked, scroll, selecting) = (
             i.focus.clone(),
-            i.edit.text.clone(),
-            i.edit.sel.clone(),
-            i.edit.caret(),
-            i.marked.clone().filter(|m| m.end <= i.edit.text.len()),
+            i.shown(),
+            i.shown_ix(i.edit.sel.start)..i.shown_ix(i.edit.sel.end),
+            i.shown_ix(i.edit.caret()),
+            i.marked.clone().filter(|m| m.end <= i.edit.text.len()).map(|m| i.shown_ix(m.start)..i.shown_ix(m.end)),
             i.scroll,
             i.selecting,
         );
@@ -651,6 +694,7 @@ pub struct TextField {
     escape_clears: bool,
     autofocus: bool,
     read_only: bool,
+    masked: bool,
     inert: bool,
     on_change: Option<OnChange>,
 }
@@ -676,6 +720,7 @@ pub fn text_field(
         escape_clears: false,
         autofocus: false,
         read_only: false,
+        masked: false,
         inert: false,
         on_change: None,
     }
@@ -727,6 +772,12 @@ impl TextField {
         self
     }
 
+    /// echoMode Password: each char drawn as a bullet; copy and cut do nothing.
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
     /// Off the Tab chain, for a field under `disabled()`: its layer stops the pointer only.
     pub fn inert(mut self, inert: bool) -> Self {
         self.inert = inert;
@@ -770,7 +821,7 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, inert, on_change } =
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, masked, inert, on_change } =
             self;
         let input = input.unwrap_or_else(|| {
             window.use_keyed_state(id.clone(), cx, |_, cx| {
@@ -790,6 +841,7 @@ impl RenderOnce for TextField {
             i.header = header;
             i.escape_clears = header || escape_clears;
             i.read_only = read_only;
+            i.masked = masked;
             if read_only && i.edit.text != value.as_ref() {
                 i.edit = Edit::new(&value);
             }
@@ -865,7 +917,7 @@ impl RenderOnce for TextField {
             .on_action(act::<CopyText>(&input, window, |i, _, cx| i.copy(cx)))
             .on_action(act::<CutText>(&input, window, |i, w, cx| {
                 i.copy(cx);
-                if !i.read_only && i.edit.cut() {
+                if !i.read_only && !i.masked && i.edit.cut() {
                     i.edited(w, cx);
                 }
             }))
@@ -952,6 +1004,24 @@ mod tests {
         assert_eq!(e.caret(), 5);
         e.left(false);
         assert_eq!(e.caret(), 1);
+    }
+
+    #[test]
+    fn a_token_steps_past_the_one_it_left_the_caret_in() {
+        let mut e = Edit::new("https://x/");
+        let parked = e.insert_token("$json:$", 1, None);
+        assert_eq!((e.text.as_str(), e.caret()), ("https://x/$json:$", "https://x/$json:".len()));
+        let parked = e.insert_token("$regex:$", 1, parked);
+        assert_eq!(e.text, "https://x/$json:$$regex:$");
+        assert_eq!(parked, Some(("https://x/$json:$$regex:".len(), e.text.len())));
+        // A caret the user moved is theirs: the token goes there.
+        e.jump(0, false);
+        assert_eq!(e.insert_token("$text$", 0, parked), None);
+        assert!(e.text.starts_with("$text$https"));
+        // Over a selection.
+        e.select_all();
+        e.insert_token("%file%", 0, None);
+        assert_eq!(e.text, "%file%");
     }
 
     #[test]
@@ -1046,6 +1116,36 @@ mod tests {
         assert_eq!(pill_pads(&[(0., 10.)]), [(3., 3.)]);
         assert_eq!(pill_pads(&[(0., 10.), (10., 20.), (14., 30.)]), [(3., 0.), (0., 0.), (0., 3.)]);
         assert_eq!(pill_pads(&[(0., 10.), (15., 20.)]), [(3., 2.), (2., 3.)]);
+    }
+
+    struct Key {
+        input: Option<Entity<TextInput>>,
+    }
+
+    impl gpui::Render for Key {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let id: ElementId = "key".into();
+            let input = self.input.get_or_insert_with(|| cx.new(|cx| TextInput::new(&id, "", cx))).clone();
+            div().size_full().child(text_field(id, "", "", "").over(&input).masked(true))
+        }
+    }
+
+    #[gpui::test]
+    fn a_masked_field_draws_bullets_and_keeps_its_text_off_the_clipboard(cx: &mut gpui::TestAppContext) {
+        cx.update(bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, _| Key { input: None });
+        cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+        cx.simulate_click(point(px(60.), px(20.)), gpui::Modifiers::default());
+        cx.simulate_input("sęk");
+        cx.simulate_keystrokes("ctrl-a ctrl-c ctrl-x");
+        let input = view.read_with(cx, |v, _| v.input.clone().unwrap());
+        input.read_with(cx, |i, _| {
+            assert_eq!(i.text(), "sęk");
+            assert_eq!(i.shown(), "\u{25CF}\u{25CF}\u{25CF}");
+            assert_eq!(i.shown_ix("sę".len()), 2 * BULLET.len_utf8());
+            assert_eq!(i.line.as_ref().map(|l| l.text.to_string()), Some(i.shown()));
+        });
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("before"));
     }
 
     #[test]

@@ -1187,7 +1187,12 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_M))
-                    .child(self.field(("path", key), shown, path_placeholder(r.bind, placeholder, settings::get(cx)), r.bind, cx).w_full().flex_1())
+                    .child(
+                        self.field(("path", key), shown, path_placeholder(r.bind, placeholder, settings::get(cx)), r.bind, cx)
+                            .masked(r.bind.setting() == Some("steamGridDbKey"))
+                            .w_full()
+                            .flex_1(),
+                    )
                     .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
                         let s = settings::get(cx);
                         let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };

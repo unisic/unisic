@@ -63,9 +63,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// HotkeyDefaults.h UNISIC_HOTKEY_EMERGENCY_STOP: always bound, not editable.
-    pub const EMERGENCY_STOP: &str = if cfg!(windows) { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" };
-
     /// The setting that holds this action's chords (Settings.h hotkey*), None for an
     /// action without a hotkey row.
     pub fn setting(self) -> Option<&'static str> {
@@ -95,7 +92,7 @@ impl Action {
     }
 
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
-    /// fixed emergency stop: it has no row, the backends bind it on their own.
+    /// fixed emergency stop: it has no row, the backends bind the hidden `hotkeyEmergencyStop`.
     pub const HOTKEYS: [Action; 20] = [
         Action::CaptureFullscreen,
         Action::CaptureRegion,

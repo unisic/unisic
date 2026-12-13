@@ -13,6 +13,9 @@ use gpui::{App, FocusHandle};
 use std::{collections::HashMap, sync::mpsc};
 use unisic_kit::settings;
 
+/// The emergency stop's setting, which has no row.
+const STOP: &str = "hotkeyEmergencyStop";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backend {
     /// Still probing, or this desktop has no way to bind a global key.
@@ -46,6 +49,8 @@ pub struct Hotkeys {
     /// Why an action's key does not work, shown on its row.
     pub conflicts: HashMap<Action, String>,
     pub recording: Option<Recording>,
+    /// The emergency stop's chord as last asked for (`hotkeyEmergencyStop`).
+    stop: String,
     tx: Option<mpsc::Sender<Cmd>>,
 }
 
@@ -62,10 +67,15 @@ impl Hotkeys {
     pub(crate) fn start(desktop: bool, cx: &App) -> Self {
         let stored = Action::HOTKEYS.into_iter().filter_map(|a| Some((a, settings::text(cx, a.setting()?))));
         let bindings: HashMap<Action, String> = stored.filter(|(_, keys)| !keys.is_empty()).collect();
+        let stop = settings::text(cx, STOP);
         #[cfg(target_os = "linux")]
         let tx = desktop.then(|| {
             let (tx, rx) = mpsc::channel();
-            let (stored, again) = (bindings.clone(), tx.clone());
+            let mut stored = bindings.clone();
+            if !stop.is_empty() {
+                stored.insert(Action::StopRecording, stop.clone());
+            }
+            let again = tx.clone();
             std::thread::spawn(move || linux::run(stored, rx, again));
             tx
         });
@@ -74,7 +84,7 @@ impl Hotkeys {
             let _ = desktop;
             None
         };
-        Self { backend: Backend::None, bindings, conflicts: HashMap::new(), recording: None, tx }
+        Self { backend: Backend::None, bindings, conflicts: HashMap::new(), recording: None, stop, tx }
     }
 
     pub(crate) fn apply(&mut self, update: Update) {
@@ -133,7 +143,15 @@ pub(crate) fn applied(update: Update, cx: &mut App) {
 }
 
 /// The settings changed under the shell (an import, another row): binds what they name.
-pub(crate) fn sync(cx: &App) {
+pub(crate) fn sync(cx: &mut App) {
+    let stop = settings::text(cx, STOP);
+    let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
+    // Against what was asked, not the desktop's answer: a refused stop is not pushed again
+    // on every settings change.
+    if hotkeys.stop != stop {
+        hotkeys.set(Action::StopRecording, stop.clone());
+        hotkeys.stop = stop;
+    }
     let hotkeys = &cx.global::<crate::Shell>().hotkeys;
     for action in Action::HOTKEYS {
         let wished = action.setting().map(|name| settings::text(cx, name)).unwrap_or_default();
@@ -404,7 +422,8 @@ mod linux {
         // The fixed emergency stop, pushed on every start so a System Settings edit of
         // it does not last.
         match bus.call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(id(Action::StopRecording),)) {
-            Ok(_) => kga_set(bus, Action::StopRecording, Action::EMERGENCY_STOP),
+            // "" releases a stop an earlier run bound.
+            Ok(_) => kga_set(bus, Action::StopRecording, stored.get(&Action::StopRecording).map_or("", String::as_str)),
             Err(e) => eprintln!("unisic-gpui: hotkeys: doRegister stop-recording: {e}"),
         }
         send(Event::Hotkeys(Update::Backend(Backend::KGlobalAccel)));
@@ -488,7 +507,7 @@ mod linux {
         }
     }
 
-    /// A session with every assigned action and the emergency stop bound; the ids the
+    /// A session with every assigned action (the emergency stop included) bound; the ids the
     /// portal took (none when the user cancelled its dialog).
     fn portal_bind(bus: &Connection, bindings: &HashMap<Action, String>, serial: u32) -> Result<(OwnedObjectPath, Vec<String>), String> {
         let token = |kind: &str| format!("unisic_gpui_{kind}_{}_{serial}", std::process::id());
@@ -500,13 +519,11 @@ mod linux {
         }
         let session = created.get("session_handle").and_then(|v| v.downcast_ref::<&str>().ok()).ok_or("no session handle")?;
         let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
-        let stop = (Action::StopRecording, Action::EMERGENCY_STOP);
         let shortcuts: Vec<(&str, HashMap<&str, Value>)> = bindings
             .iter()
-            .map(|(action, list)| (*action, list.as_str()))
-            .chain([stop])
             .map(|(action, list)| {
                 let mut about = HashMap::from([("description", Value::from(action.label()))]);
+                let action = *action;
                 let trigger = keys::portal_trigger(list);
                 if !trigger.is_empty() {
                     about.insert("preferred_trigger", Value::from(trigger));
@@ -689,7 +706,7 @@ mod tests {
 
     #[test]
     fn the_desktops_answer_replaces_the_binding_and_the_conflict() {
-        let mut h = Hotkeys { backend: Backend::None, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, tx: None };
+        let mut h = Hotkeys { backend: Backend::None, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, stop: String::new(), tx: None };
         let a = Action::CaptureRegion;
         h.apply(Update::Bound { action: a, keys: "F9".into(), conflict: Some("taken".into()) });
         assert_eq!((h.binding(a), h.conflicts.get(&a).map(String::as_str)), ("F9", Some("taken")));
@@ -703,7 +720,7 @@ mod tests {
     fn apply_hotkeys_sends_every_action_a_cleared_one_as_unbound() {
         let (tx, rx) = mpsc::channel();
         let bindings = HashMap::from([(Action::CaptureRegion, "Meta+Shift+2".to_owned())]);
-        let h = Hotkeys { backend: Backend::KGlobalAccel, bindings, conflicts: HashMap::new(), recording: None, tx: Some(tx) };
+        let h = Hotkeys { backend: Backend::KGlobalAccel, bindings, conflicts: HashMap::new(), recording: None, stop: String::new(), tx: Some(tx) };
         h.apply_all();
         let sent: Vec<(Action, String)> = rx.try_iter().filter_map(|c| if let Cmd::Set(a, k) = c { Some((a, k)) } else { None }).collect();
         assert_eq!(sent.len(), Action::HOTKEYS.len());
@@ -712,7 +729,7 @@ mod tests {
 
     #[test]
     fn a_reordered_answer_keeps_the_users_order() {
-        let mut h = Hotkeys { backend: Backend::None, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, tx: None };
+        let mut h = Hotkeys { backend: Backend::None, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, stop: String::new(), tx: None };
         let a = Action::CaptureRegion;
         h.apply(Update::Bound { action: a, keys: "Print, Meta+Shift+2".into(), conflict: None });
         h.apply(Update::Bound { action: a, keys: "Meta+Shift+2, Print".into(), conflict: None });

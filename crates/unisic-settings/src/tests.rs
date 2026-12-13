@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("settings.json"));
-    assert_eq!(DEFS.len(), 184);
+    assert_eq!(DEFS.len(), 185);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 200);
     assert_eq!(s.image_format(), "png");
@@ -32,11 +32,13 @@ fn hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound() {
     let defaults = [s.hotkey_full_screen(), s.hotkey_region(), s.hotkey_window(), s.hotkey_record(), s.hotkey_ocr(), s.hotkey_copy_last()];
     assert_eq!(defaults, ["Meta+Shift+1", "Meta+Shift+2", "Meta+Shift+3", "Meta+Shift+R", "Meta+Shift+T", "Meta+Shift+C"]);
     assert_eq!((s.hotkey_gif().as_str(), s.hotkey_instant_replay().as_str(), s.hotkey_scroll().as_str()), ("Meta+Shift+G", "Meta+Shift+I", ""));
-    assert!(s.set_hotkey_region(""));
+    assert_eq!(s.hotkey_emergency_stop(), "Ctrl+Escape");
+    assert!(s.set_hotkey_region("") && s.set_hotkey_emergency_stop(""));
     s.save().unwrap();
     let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(saved["settings"]["hotkeyRegion"], "");
-    assert_eq!(Settings::open(&path).hotkey_region(), "");
+    assert_eq!((&saved["settings"]["hotkeyRegion"], &saved["settings"]["hotkeyEmergencyStop"]), (&"".into(), &"".into()));
+    let s = Settings::open(&path);
+    assert_eq!((s.hotkey_region().as_str(), s.hotkey_emergency_stop().as_str()), ("", ""));
 }
 
 #[test]

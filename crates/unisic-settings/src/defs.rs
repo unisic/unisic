@@ -153,6 +153,9 @@ settings! {
     str hotkey_instant_replay set_hotkey_instant_replay "hotkeyInstantReplay" "hotkeys/instantReplay" = "Meta+Shift+I";
     str hotkey_record set_hotkey_record "hotkeyRecord" "hotkeys/record" = if cfg!(windows) { "Shift+Print" } else { "Meta+Shift+R" };
     str hotkey_ocr set_hotkey_ocr "hotkeyOcr" "hotkeys/ocrRegion" = if cfg!(windows) { "Meta+Shift+O" } else { "Meta+Shift+T" };
+    // The original's fixed emergency stop, with no row in the UI. "" binds none: on a
+    // desktop that also runs the C++ app, that app holds the key.
+    str hotkey_emergency_stop set_hotkey_emergency_stop "hotkeyEmergencyStop" "hotkeys/emergencyStop" = if cfg!(windows) { "Ctrl+Alt+Escape" } else { "Ctrl+Escape" };
     str hotkey_record_screen set_hotkey_record_screen "hotkeyRecordScreen" "hotkeys/recordScreen" = "";
     str hotkey_gif_screen set_hotkey_gif_screen "hotkeyGifScreen" "hotkeys/gifScreen" = "";
     str hotkey_record_window set_hotkey_record_window "hotkeyRecordWindow" "hotkeys/recordWindow" = "";

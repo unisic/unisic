@@ -529,13 +529,15 @@ fn theme_list() -> (Vec<String>, &'static [&'static str]) {
     (ids, names.leak())
 }
 
-// Every row a search can find: tab, group, row key and label.
-fn search(query: &str) -> Vec<(usize, usize, usize, &'static str)> {
+// Every row a search can find: tab, group, row key and label. A row or group not drawn
+// is not listed either, so no result jumps to nothing (SettingsPage.qml's collectRows).
+fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str)> {
     let q = query.to_lowercase();
+    let s = settings::get(cx);
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
-        for (g, grp) in pane.iter().enumerate() {
-            for (i, r) in grp.rows.iter().enumerate() {
+        for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
+            for (i, r) in grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -2206,7 +2208,7 @@ impl SettingsPage {
 
     // The rows a search found, in place of the panes.
     fn results(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let found = search(&self.query);
+        let found = search(&self.query, cx);
         div()
             .id("results")
             .flex_1()
@@ -3797,8 +3799,6 @@ mod tests {
         s.set_ocr_auto_language(false);
         s.set_external_action_command(" oxipng $input ");
         assert!(holds("ocrEngine=tesseract,!ocrAutoLanguage", &s) && holds("externalActionCommand", &s));
-        assert_eq!(search("PIXEL LOUPE").len(), 1);
-        assert!(search("no such row").is_empty());
     }
 
     // The page in gpui's headless window, over a settings file of the test's own.
@@ -4124,6 +4124,14 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "loupe");
         at("result-Show a pixel loupe while selecting", cx);
+        cx.update(|_, cx| {
+            assert_eq!(search("PIXEL LOUPE", cx).len(), 1);
+            assert!(search("no such row", cx).is_empty());
+            // The logo rows are drawn only with an image watermark, the screenshot's or the replay's.
+            assert!(search("logo image", cx).is_empty());
+            settings::update(cx, |s| s.set_watermark_type("image"));
+            assert_eq!(search("logo image", cx).len(), 1);
+        });
     }
 
     #[gpui::test]

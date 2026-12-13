@@ -13,11 +13,14 @@ use crate::{
     upload::{self, Status},
 };
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, Entity, FontWeight, Global, ObjectFit, Pixels, Point, RenderImage, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, img, linear_color_stop, linear_gradient, point,
-    prelude::*, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, DispatchPhase, Entity, FileDropEvent, FontWeight, Global, MouseButton,
+    MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
+    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, size,
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use unisic_after::Options;
 use unisic_capture::image::{Frame, imageops};
 use unisic_history::Entry;
@@ -26,6 +29,8 @@ use unisic_kit::{kit::*, theme::*};
 /// NotifCard::kPad: a clear gutter around the card so its shadow is not cut off.
 const PAD: f32 = 16.;
 const TICK: Duration = Duration::from_millis(100);
+/// hoverExitTimer: a pointer that only grazes the edge does not restart the countdown.
+const GRACE: Duration = Duration::from_millis(140);
 
 /// UNISIC_GPUI_CARD=window puts the card in an ordinary window, which a window shot
 /// can take; UNISIC_GPUI_CARD=<action> (edit, copy, folder, upload or delete) clicks
@@ -49,6 +54,10 @@ struct Card {
     /// Auto-hide: the whole time and what is left of it; None stays until closed.
     hide: Option<(Duration, Duration)>,
     hovered: bool,
+    /// When the pointer left the card.
+    exited: Option<Instant>,
+    /// From a press on the thumbnail until its release, or the end of its drag out.
+    dragging: bool,
     /// Ticks left of the checkmark on Copy, and on Copy link.
     copied: u8,
     linked: u8,
@@ -110,7 +119,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
                 }
             })
             .detach();
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, copied: 0, linked: 0, sent, menu: None, can_pick }
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, can_pick }
         })
     };
     let options_for = |kind, origin| WindowOptions {
@@ -276,9 +285,9 @@ impl Card {
         if let Some(id) = dev_click {
             self.act(&id, window, cx);
         }
+        let waits = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now());
         if let Some((_, left)) = &mut self.hide
-            && !self.hovered
-            && self.menu.is_none()
+            && !waits
         {
             *left = left.saturating_sub(TICK);
             if left.is_zero() {
@@ -486,6 +495,13 @@ impl Render for Card {
                 .role(gpui::Role::Button)
                 .aria_label("Capture thumbnail")
                 .aria_description("Opens the floating preview. Drag it to another app to hand over the file.")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.dragging = true;
+                        cx.notify();
+                    }),
+                )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some((file, own)) = this.file_for_handover() {
                         crate::preview::open_with(&file, own, cx);
@@ -624,7 +640,7 @@ impl Render for Card {
             Some(Status::Uploading(Some(done))) => Some(done),
             _ => None,
         };
-        let paused = self.hovered || self.menu.is_some() || progress.is_some();
+        let paused = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now()) || progress.is_some();
         let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
         // shortcut: the servers are listed over the card, not in a menu window of their
         // own (a layer surface has no child popup in gpui); more than fit scroll.
@@ -682,6 +698,7 @@ impl Render for Card {
             .line_height(gpui::relative(1.36))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
+                this.exited = (!*hovered).then(Instant::now);
                 cx.notify();
             }))
             .child(body)
@@ -697,8 +714,36 @@ impl Render for Card {
                     .bg(alpha(ACCENT, if paused { 0.9 } else { 0.5 }))
             }))
             .children(menu);
-        div().size_full().p(px(PAD)).font_family(FONT_FAMILY).child(card)
+        // The drag out leaves the window: its end comes as the platform's FileDropEvent::Ended.
+        let release = self.dragging.then(|| {
+            let card = cx.weak_entity();
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    let up = card.clone();
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = up.update(cx, |this, _| this.dragging = false);
+                        }
+                    });
+                    window.on_mouse_event(move |e: &FileDropEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && matches!(e, FileDropEvent::Ended) {
+                            let _ = card.update(cx, |this, _| this.dragging = false);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0()
+        });
+        div().size_full().p(px(PAD)).font_family(FONT_FAMILY).child(card).children(release)
     }
+}
+
+/// NotificationPopup.autoHidePaused: the pointer on the card or gone for less than
+/// GRACE, the thumbnail held or dragged out, or the server menu up.
+fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now: Instant) -> bool {
+    hovered || dragging || menu || exited.is_some_and(|t| now.duration_since(t) < GRACE)
 }
 
 #[cfg(test)]
@@ -709,6 +754,16 @@ mod tests {
     fn action_order_takes_known_ids_once_and_appends_the_rest() {
         assert_eq!(ordered(""), ACTIONS);
         assert_eq!(ordered("delete,nope,copy,delete"), ["delete", "copy", "edit", "link", "qr", "folder", "upload", "ocr", "trim"]);
+    }
+
+    #[test]
+    fn the_countdown_waits_a_moment_after_the_pointer_leaves_and_through_a_drag() {
+        let now = Instant::now();
+        let ago = |ms| Some(now - Duration::from_millis(ms));
+        assert!(waits(false, ago(100), false, false, now));
+        assert!(!waits(false, ago(150), false, false, now));
+        assert!(!waits(false, None, false, false, now));
+        assert!(waits(false, None, true, false, now) && waits(false, None, false, true, now) && waits(true, None, false, false, now));
     }
 
     #[test]

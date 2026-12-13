@@ -47,7 +47,16 @@ impl Capture {
         }
         let file = std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)));
         if !file.exists() {
-            self.image.save(&file).ok()?;
+            let mut open = std::fs::OpenOptions::new();
+            open.write(true).create_new(true);
+            // The temp folder is world-listable: the frame is the owner's alone, as in dragUri.
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+            let mut out = std::io::BufWriter::new(open.open(&file).ok()?);
+            if self.image.write_to(&mut out, unisic_capture::image::ImageFormat::Png).is_err() || out.into_inner().is_err() {
+                let _ = std::fs::remove_file(&file);
+                return None;
+            }
         }
         Some((file, false))
     }
@@ -207,6 +216,18 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, inhibited: bool,
 /// card keeps off a fullscreen app (`muted`), the server judges its own.
 fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
     (notifications && !(card && muted)).then_some(card)
+}
+
+#[test]
+fn an_unsaved_capture_is_handed_over_as_a_png_only_its_owner_reads() {
+    let capture = Capture { image: Arc::new(Image::from_pixel(3, 2, unisic_capture::image::Rgba([9, 8, 7, 255]))), file: None, entry: None };
+    let (file, own) = capture.handover_file().unwrap();
+    assert!(!own);
+    assert_eq!(unisic_capture::image::open(&file).unwrap().to_rgba8(), *capture.image);
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o777, 0o600);
+    assert_eq!(capture.handover_file().unwrap().0, file);
+    std::fs::remove_file(file).unwrap();
 }
 
 #[test]

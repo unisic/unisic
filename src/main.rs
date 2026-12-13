@@ -719,7 +719,7 @@ fn run_action(action: Action, cx: &mut App) {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // --export-settings and --import-settings: batch modes, no window.
-    if let Some(code) = unisic_settings::cli(&args) {
+    if let Some(code) = unisic_upload::settings_cli(&args) {
         std::process::exit(code);
     }
     if args.first().is_some_and(|a| a == "--upload") {

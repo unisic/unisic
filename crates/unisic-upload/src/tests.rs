@@ -132,6 +132,30 @@ fn urls_and_tokens() {
     assert_eq!(server_error_message(b"<html>"), "");
 }
 
+// AppContext::importSettings: the file's servers replace the list, the one it names goes on top.
+#[test]
+fn a_settings_import_replaces_the_servers() {
+    let dir = scratch("replace");
+    let mut up = Uploads::open(&dir);
+    up.save_destination(dest(serde_json::json!({"name": "gone", "requestUrl": "https://a"})), "").unwrap();
+    let file = serde_json::json!([{"name": "old", "requestUrl": "https://b"}, {"name": "named", "requestUrl": "https://c"}, 7]);
+    up.replace_all(file.as_array().unwrap().clone(), "named").unwrap();
+    let names = Uploads::open(&dir).names();
+    assert_eq!(names[..2], ["named", "old"]);
+    // The built-in servers come back; what was only here does not.
+    assert!(names.contains(&"catbox.moe".to_string()) && !names.contains(&"gone".to_string()), "{names:?}");
+    assert_eq!(up.json()[0]["requestUrl"], "https://c");
+}
+
+#[test]
+fn settings_cli_answers_before_any_store_is_touched() {
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(settings_cli(&args(&["unisic", "--version"])), None);
+    assert_eq!(settings_cli(&args(&["unisic", "--export-settings"])), Some(2));
+    let missing = scratch("cli").join("nope.json");
+    assert_eq!(settings_cli(&args(&["unisic", "--import-settings", missing.to_str().unwrap()])), Some(1));
+}
+
 // tests/UploadUrlTest.cpp: uploadChain
 #[test]
 fn chain_and_store() {

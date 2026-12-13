@@ -246,6 +246,8 @@ pub struct Imported {
     /// The file switched the after-capture command on or changed it, so it was
     /// switched off again: a command from somebody else's file must be reviewed first.
     pub action_disarmed: bool,
+    /// The file's upload servers, for the uploads store to take in place of its own.
+    pub destinations: Option<Vec<Value>>,
 }
 
 impl Settings {
@@ -265,7 +267,7 @@ impl Settings {
         let mut s = Self { path, values: Map::new(), dirty: false, problem: None, locked: false, corrupt_backup: None };
         match fs::read_to_string(&s.path) {
             Ok(text) => match parse(&text) {
-                Ok(values) => s.values = values,
+                Ok((values, _)) => s.values = values,
                 Err(why) => s.set_aside(&why),
             },
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -354,7 +356,7 @@ impl Settings {
         if self.locked {
             return Err(io::Error::other(self.problem.clone().unwrap_or_default()));
         }
-        let done = write_private(&self.path, &document(self.values.clone()));
+        let done = write_private(&self.path, &document(self.values.clone(), Value::Null));
         self.problem = done.as_ref().err().map(|e| format!("cannot write {}: {e}", self.path.display()));
         if done.is_ok() {
             self.dirty = false;
@@ -363,9 +365,9 @@ impl Settings {
     }
 
     /// Writes every setting with its value in force, defaults included, so the file
-    /// gives this setup on any machine. `.json` is added to a path without it.
-    /// Returns the path written.
-    pub fn export(&self, path: &Path) -> Result<PathBuf, String> {
+    /// gives this setup on any machine, and `destinations`, the upload servers (left
+    /// out when Null). `.json` is added to a path without it. Returns the path written.
+    pub fn export(&self, path: &Path, destinations: Value) -> Result<PathBuf, String> {
         if path.as_os_str().is_empty() {
             return Err("No file selected".into());
         }
@@ -373,8 +375,12 @@ impl Settings {
         if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
             path.as_mut_os_string().push(".json");
         }
-        let all = DEFS.iter().map(|d| (d.name.to_owned(), self.value(d.name))).collect();
-        match write_private(&path, &document(all)) {
+        let mut all: Map<String, Value> = DEFS.iter().map(|d| (d.name.to_owned(), self.value(d.name))).collect();
+        // The top server is the active one; the import moves the one this names up.
+        if let Some(top) = destinations.get(0).and_then(|d| d.get("name")).filter(|n| n.is_string()) {
+            all.insert("activeDestination".into(), top.clone());
+        }
+        match write_private(&path, &document(all, destinations)) {
             Ok(()) => Ok(path),
             Err(e) => Err(format!("Cannot write {}: {e}", path.display())),
         }
@@ -383,9 +389,9 @@ impl Settings {
     /// Takes the settings a file names and leaves the rest. The caller saves.
     pub fn import(&mut self, path: &Path) -> Result<Imported, String> {
         let text = fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-        let file = parse(&text).map_err(|_| "Not a Unisic settings file".to_owned())?;
+        let (file, destinations) = parse(&text).map_err(|_| "Not a Unisic settings file".to_owned())?;
         let (armed, command) = (self.external_action_enabled(), self.external_action_command());
-        let mut done = Imported::default();
+        let mut done = Imported { destinations, ..Default::default() };
         for (k, v) in &file {
             // Old exports name a setting by its QSettings key, the General ones under
             // a "general" group the original has since folded to the top level.
@@ -432,19 +438,28 @@ impl Drop for Settings {
     }
 }
 
-fn document(settings: Map<String, Value>) -> String {
-    let root = serde_json::json!({ "app": "unisic", "version": 1, "settings": settings });
+fn document(settings: Map<String, Value>, destinations: Value) -> String {
+    let mut root = serde_json::json!({ "app": "unisic", "version": 1, "settings": settings });
+    if !destinations.is_null() {
+        root["destinations"] = destinations;
+    }
     serde_json::to_string_pretty(&root).unwrap_or_default() + "\n"
 }
 
-fn parse(text: &str) -> Result<Map<String, Value>, String> {
-    let root: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+type Parsed = (Map<String, Value>, Option<Vec<Value>>);
+
+fn parse(text: &str) -> Result<Parsed, String> {
+    let mut root: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if root["app"] != "unisic" {
         return Err("no \"app\": \"unisic\"".into());
     }
-    match &root["settings"] {
-        Value::Object(s) => Ok(s.clone()),
-        Value::Null => Ok(Map::new()),
+    let destinations = match root["destinations"].take() {
+        Value::Array(list) => Some(list),
+        _ => None,
+    };
+    match root["settings"].take() {
+        Value::Object(s) => Ok((s, destinations)),
+        Value::Null => Ok((Map::new(), destinations)),
         _ => Err("\"settings\" is not an object".into()),
     }
 }
@@ -470,37 +485,6 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     done
-}
-
-/// `--export-settings PATH` and `--import-settings PATH`, as the original's batch
-/// modes: the exit code when `args` asked for one of them, None when the app should
-/// start. No window is involved.
-pub fn cli(args: &[String]) -> Option<i32> {
-    let at = args.iter().position(|a| a == "--export-settings" || a == "--import-settings")?;
-    let Some(path) = args.get(at + 1) else {
-        eprintln!("{} needs a file", args[at]);
-        return Some(2);
-    };
-    let mut s = Settings::load();
-    let done = if args[at] == "--export-settings" {
-        s.export(Path::new(path)).map(|p| println!("Settings exported to {}", p.display()))
-    } else {
-        s.import(Path::new(path)).and_then(|done| {
-            s.save().map_err(|e| format!("Settings were not saved: {e}"))?;
-            println!("Settings imported: {} applied, {} skipped", done.applied, done.skipped.len());
-            if done.action_disarmed {
-                println!("The external action is off: check its command, then switch it on");
-            }
-            Ok(())
-        })
-    };
-    Some(match done {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("{e}");
-            1
-        }
-    })
 }
 
 #[cfg(test)]

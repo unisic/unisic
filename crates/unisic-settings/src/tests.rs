@@ -170,17 +170,21 @@ fn export_carries_defaults_and_import_takes_them_back() {
     let mut a = Settings::open(dir.join("a/settings.json"));
     a.set_capture_delay_ms(500);
     a.set_theme_name("nord");
-    let file = a.export(&dir.join("backup")).unwrap();
+    let servers = serde_json::json!([{ "name": "mine", "requestURL": "https://x" }, { "name": "catbox.moe" }]);
+    let file = a.export(&dir.join("backup"), servers.clone()).unwrap();
     assert_eq!(file, dir.join("backup.json"));
     let root: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(root["app"], "unisic");
     assert_eq!(root["settings"].as_object().unwrap().len(), DEFS.len());
     assert_eq!(root["settings"]["autoSave"], true);
     assert_eq!(root["settings"]["themeName"], "nord");
+    // The file names the server on top as the active one, as the original keeps them.
+    assert_eq!((&root["destinations"], &root["settings"]["activeDestination"]), (&servers, &"mine".into()));
 
     let mut b = Settings::open(dir.join("b/settings.json"));
     let done = b.import(&file).unwrap();
     assert_eq!((done.applied, done.skipped.len(), done.action_disarmed), (DEFS.len(), 0, false));
+    assert_eq!(done.destinations.as_deref(), servers.as_array().map(Vec::as_slice));
     assert_eq!((b.capture_delay_ms(), b.theme_name().as_str()), (500, "nord"));
     assert!(b.import(&dir.join("missing.json")).is_err());
     fs::write(dir.join("other.json"), "{\"app\": \"else\"}").unwrap();
@@ -211,14 +215,3 @@ fn import_reads_the_originals_file_and_its_old_keys() {
     assert_eq!((s.ocr_languages().as_str(), s.hotkey_region().as_str()), ("pol+eng", "Print"));
 }
 
-#[test]
-fn cli_modes_run_without_the_app() {
-    let dir = temp("cli");
-    let out = dir.join("out.json");
-    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(cli(&args(&["unisic", "--version"])), None);
-    assert_eq!(cli(&args(&["unisic", "--export-settings"])), Some(2));
-    assert_eq!(cli(&args(&["unisic", "--import-settings", dir.join("nope.json").to_str().unwrap()])), Some(1));
-    assert_eq!(cli(&args(&["unisic", "--export-settings", out.to_str().unwrap()])), Some(0));
-    assert!(out.exists());
-}

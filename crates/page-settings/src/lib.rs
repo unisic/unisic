@@ -803,7 +803,8 @@ impl SettingsPage {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
             this.update(cx, |this, cx| {
-                this.notice = Some(match settings::get(cx).export(&path) {
+                let servers = unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json());
+                this.notice = Some(match settings::get(cx).export(&path, servers) {
                     Ok(_) => ("Settings exported".into(), false),
                     Err(why) => (why, true),
                 });
@@ -925,10 +926,18 @@ impl SettingsPage {
 
     fn import_from(&mut self, path: &Path, cx: &mut Context<Self>) {
         let mut done = None;
+        let mut active = String::new();
         settings::update(cx, |s| {
             done = Some(s.import(path));
+            active = s.active_destination();
             matches!(done, Some(Ok(_)))
         });
+        if let Some(Ok(unisic_settings::Imported { destinations: Some(list), .. })) = &mut done {
+            let replaced = unisic_upload::Uploads::open_default().and_then(|mut u| u.replace_all(std::mem::take(list), &active));
+            if let Err(e) = replaced {
+                done = Some(Err(format!("Couldn't save the upload servers: {e}")));
+            }
+        }
         self.notice = Some(match done {
             Some(Ok(i)) if i.action_disarmed => {
                 ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
@@ -4215,7 +4224,7 @@ mod tests {
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_capture_delay_ms(500));
-            settings::get(cx).export(&out).unwrap();
+            settings::get(cx).export(&out, unisic_settings::Value::Null).unwrap();
             settings::update(cx, |s| s.set_capture_delay_ms(0));
         });
         view.update(cx, |v, cx| v.import_from(&out, cx));

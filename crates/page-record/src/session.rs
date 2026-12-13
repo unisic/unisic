@@ -357,7 +357,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     if let (None, Some(place)) = (&frame, place) {
         frame = open(place, false, cx).await;
     }
-    let mut seen = None;
+    // `save` keeps the header's Saving pill up until `finish` below has written the file.
+    let (mut seen, mut save) = (None, None);
     loop {
         cx.background_executor().timer(Duration::from_millis(100)).await;
         let now = cx.update(|cx| status(cx));
@@ -369,6 +370,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
         if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
             cx.update(|cx| unisic_kit::feedback::show_toast(cx, "Encoding…", false));
+            save.get_or_insert_with(crate::saves::Save::begin);
         }
         if shown != seen {
             seen = shown;

@@ -499,7 +499,11 @@ impl Trim {
             let file = output.clone();
             let done = cx
                 .background_spawn(async move {
-                    let done = export.run(&file, &|f| progress.store((f * 100.) as u32, Relaxed), &cancel);
+                    let save = crate::saves::Save::begin();
+                    let done = export.run(&file, &|f| {
+                        progress.store((f * 100.) as u32, Relaxed);
+                        save.set(f as f32);
+                    }, &cancel);
                     EXPORTING.lock().unwrap().retain(|p| *p != file);
                     // The saved size, which a crop or a scale changed.
                     done.map(|()| trim::probe(&file).unwrap_or_default())

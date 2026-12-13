@@ -244,6 +244,7 @@ fn begin(auto: bool, cx: &mut App) {
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
             .background_spawn(async move {
+                let _save = keep_session.then(crate::saves::Save::begin);
                 let mut recorder = recorder;
                 loop {
                     match Arc::try_unwrap(recorder) {
@@ -298,6 +299,7 @@ pub fn save(cx: &mut App) {
     cx.spawn(async move |cx| {
         let saved = cx
             .background_spawn(async move {
+                let _save = crate::saves::Save::begin();
                 recorder.save_replay(&game, seconds)
             })
             .await;

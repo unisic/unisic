@@ -11,7 +11,7 @@ pub mod watch;
 #[cfg(test)]
 mod tests;
 
-pub use curl::{Job, Payload, Uploaded, find_curl, parse_shorten_reply, shorten, test_destination, upload_to};
+pub use curl::{Job, Payload, Uploaded, find_curl, in_flight, parse_shorten_reply, shorten, test_destination, upload_to};
 pub use extract::{extract_token, extract_url, server_error_message};
 pub use redact::{MARKER, redact, redact_with};
 

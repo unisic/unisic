@@ -67,7 +67,7 @@ pub async fn open(place: Place, only: bool, session: Entity<Session>, cx: &mut A
 }
 
 /// mm:ss, h:mm:ss from an hour on.
-fn clock(secs: u64) -> String {
+pub fn clock(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
 }

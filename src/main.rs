@@ -44,7 +44,8 @@ struct Unisic {
     history: Entity<Vec<unisic_history::Entry>>,
     // Where a press on the bare header landed; a drag past 6 px from it moves the window.
     press: Option<Point<Pixels>>,
-    recording: bool,
+    // HeaderSearch's width, measured from the last frame: it gives way to the pills.
+    search_width: Rc<Cell<f32>>,
 }
 
 impl Unisic {
@@ -129,14 +130,16 @@ impl Unisic {
                     .child("0.8.10"),
             );
 
-        // HeaderSearch is 440 px at every width the 880 px minimum allows.
-        let search = kit::header_search(&self.search);
+        let pills = Pills::now(cx);
+        let search = kit::header_search(&self.search).w(px(self.search_width.get()));
 
         let right = div()
             .flex()
             .items_center()
             .gap(px(2.))
-            .when(self.recording, |d| d.child(recording_pill("00:00")))
+            .children(pills.recording.map(|(secs, paused, can_pause)| recording_pill(secs, paused, can_pause)))
+            .children(pills.activity.map(|(what, value)| activity_pill(what, value)))
+            .when(pills.replay, |d| d.child(replay_pill()))
             .when(frameless, |d| {
                 d.child(div().w(px(SPACING_S)))
                     .child(
@@ -180,8 +183,19 @@ impl Unisic {
                     }
                 }))
             })
-            .child(left)
-            .child(right)
+            .on_children_prepainted({
+                let width = self.search_width.clone();
+                move |b, window, _| {
+                    if let [all, left, right] = b[..] {
+                        let side = f32::from(left.right() - all.left()).max(f32::from(all.right() - right.left())) + 12.;
+                        let w = search_width(f32::from(all.size.width), side);
+                        if width.replace(w) != w {
+                            window.refresh();
+                        }
+                    }
+                }
+            })
+            // First, so the pills draw over it where a narrow window makes them meet.
             .child(
                 div()
                     .absolute()
@@ -191,7 +205,14 @@ impl Unisic {
                     .justify_center()
                     .child(search),
             )
+            .child(left)
+            .child(right)
     }
+}
+
+/// Main.qml's HeaderSearch width: centred, clear of the wider side by 12 px, 160 to 440 px.
+fn search_width(header: f32, side: f32) -> f32 {
+    (header - 2. * side).clamp(160., 440.)
 }
 
 /// The 38x30 minimize, maximize and close buttons of the frameless window.
@@ -199,33 +220,112 @@ fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<D
     kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
 
-/// The header's recording pill; Main.qml shows it only while recording.
-fn recording_pill(elapsed: &'static str) -> Div {
+/// What the header's pills show (Main.qml's headerRight).
+#[derive(Clone, PartialEq)]
+struct Pills {
+    /// Seconds, paused, can pause; None while no recording runs or while it is written out.
+    recording: Option<(u64, bool, bool)>,
+    /// "Saving…" or "Uploading…" and how far, when known.
+    activity: Option<(&'static str, Option<f32>)>,
+    replay: bool,
+}
+
+impl Pills {
+    fn now(cx: &mut App) -> Self {
+        use page_record::RecordPhase::*;
+        let recording = page_record::session::status(cx).and_then(|s| match s.phase {
+            Encoding | Done => None,
+            phase => Some((s.elapsed.as_secs(), phase == Paused, matches!(phase, Recording | Paused))),
+        });
+        Pills {
+            recording,
+            activity: activity(page_record::saving(), unisic_upload::in_flight()),
+            replay: page_record::replay::replay(cx).read(cx).active(),
+        }
+    }
+}
+
+/// The activity pill: a save before an upload, as `saving ? saveProgress : uploads.progress`.
+fn activity(saving: Option<Option<f32>>, uploading: Option<Option<f32>>) -> Option<(&'static str, Option<f32>)> {
+    saving.map(|v| ("Saving…", v)).or(uploading.map(|v| ("Uploading…", v)))
+}
+
+fn activity_text(what: &str, value: Option<f32>) -> String {
+    value.map_or(what.to_string(), |v| format!("{what} {}%", (v * 100.).round()))
+}
+
+fn pill(tint: u32) -> Div {
     div()
         .h(px(30.))
         .flex()
         .items_center()
-        .gap(px(SPACING_S))
-        .pl(px(SPACING_S + 1.))
-        .pr(px(1.))
         .rounded(px(RADIUS_S))
-        .bg(alpha(DANGER, 0.12))
+        .bg(alpha(tint, 0.12))
         .border_1()
-        .border_color(alpha(DANGER, 0.28))
-        .child(div().size(px(8.)).rounded_full().bg(rgb(DANGER)))
-        .child(
-            div()
-                .font_family(FONT_MONO)
-                .text_size(px(FONT_S))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(elapsed),
-        )
+        .border_color(alpha(tint, 0.28))
+}
+
+/// A 26x24 button of a pill; the pill is label enough, so it names itself to a reader only.
+fn pill_button(id: &'static str, icon: &'static str, label: &'static str) -> kit::Animated<Stateful<Div>> {
+    kit::icon_button(id, icon, 13., false).occlude().w(px(26.)).h(px(24.)).aria_label(label)
+}
+
+/// The recording pill: a blinking dot (steady while paused), the time, pause and stop.
+fn recording_pill(secs: u64, paused: bool, can_pause: bool) -> Div {
+    let dot = div().size(px(8.)).rounded_full().bg(rgb(DANGER));
+    let dot = if paused {
+        dot.into_any_element()
+    } else {
+        // To 0.2 and back in 600 ms each, linear.
+        gpui::AnimationExt::with_animation(dot, "rec-pill-dot", gpui::Animation::new(Duration::from_millis(1200)).repeat(), |d, t| {
+            d.opacity(if t < 0.5 { 1. - 1.6 * t } else { 0.2 + 1.6 * (t - 0.5) })
+        })
+        .into_any_element()
+    };
+    let time = page_record::clock(secs) + if paused { " (paused)" } else { "" };
+    pill(DANGER)
+        .gap(px(SPACING_S))
+        .pl(px(SPACING_S + 2.))
+        .pr(px(2.))
+        .child(dot)
+        .child(div().font_family(FONT_MONO).text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).child(time))
         .child(
             div()
                 .flex()
-                .child(kit::icon_button("pause", "pause", 13., false).occlude().w(px(26.)).h(px(24.)))
-                .child(kit::icon_button("stop", "stop", 13., false).occlude().w(px(26.)).h(px(24.))),
+                .when(can_pause, |d| {
+                    let (icon, label) = if paused { ("play", "Resume recording") } else { ("pause", "Pause recording") };
+                    d.child(pill_button("pill-pause", icon, label).on_click(|_, _, cx| page_record::session::toggle_pause(cx)))
+                })
+                .child(pill_button("pill-stop", "stop", "Stop recording").on_click(|_, _, cx| page_record::session::stop(cx))),
         )
+}
+
+/// A save or an upload under way, its progress as a bar along the bottom.
+fn activity_pill(what: &'static str, value: Option<f32>) -> Stateful<Div> {
+    let text = |t: String| div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).child(t);
+    let label = activity_text(what, value);
+    pill(ACCENT)
+        .id("activity")
+        .relative()
+        .overflow_hidden()
+        .px(px(SPACING_S + 2.))
+        .role(gpui::Role::ProgressIndicator)
+        .aria_label(SharedString::from(label.clone()))
+        // Sized for "100%" so the pill does not twitch as the digits change.
+        .child(text(format!("{what} 100%")).invisible())
+        .child(div().absolute().inset_0().flex().items_center().justify_center().child(text(label)))
+        .children(value.map(|v| div().absolute().left_0().bottom_0().h(px(3.)).w(relative(v.max(0.))).bg(rgb(ACCENT))))
+}
+
+/// The instant replay pill: a steady dot, Clips, and stop. Last, so nothing moves it.
+fn replay_pill() -> Div {
+    pill(DANGER)
+        .gap(px(SPACING_S))
+        .pl(px(SPACING_S + 2.))
+        .pr(px(2.))
+        .child(div().size(px(8.)).rounded_full().bg(rgb(DANGER)))
+        .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).child("Clips"))
+        .child(pill_button("pill-replay-stop", "stop", "Stop replay").on_click(|_, _, cx| page_record::replay::stop(cx)))
 }
 
 /// UWindowResizer: 7 px edges and 14 px corners over the frameless window.
@@ -524,6 +624,19 @@ fn open_window(start: Page, cx: &mut App) {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
+                // The pills read a recorder, the saves and the uploads, which say nothing when
+                // they change: looked at four times a second, redrawn only on a change.
+                cx.spawn(async move |this, cx| {
+                    let mut shown = None;
+                    while let Ok(now) = this.update(cx, |_, cx| Pills::now(cx)) {
+                        if shown.as_ref() != Some(&now) {
+                            shown = Some(now);
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        }
+                        cx.background_executor().timer(Duration::from_millis(250)).await;
+                    }
+                })
+                .detach();
                 Unisic {
                     page: start,
                     page_view: start.view(&history, cx),
@@ -531,7 +644,7 @@ fn open_window(start: Page, cx: &mut App) {
                     focus,
                     search: cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx)),
                     press: None,
-                    recording: false,
+                    search_width: Rc::new(Cell::new(440.)),
                 }
             })
         },
@@ -764,6 +877,19 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Option<(Shot, PathBuf, String)>, String> {
         parse_cli(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_save_takes_the_activity_pill_before_an_upload() {
+        assert_eq!(activity(None, None), None);
+        assert_eq!(activity(Some(None), Some(Some(0.5))), Some(("Saving…", None)));
+        assert_eq!(activity(None, Some(Some(0.5))), Some(("Uploading…", Some(0.5))));
+        assert_eq!(activity_text("Saving…", None), "Saving…");
+        assert_eq!(activity_text("Uploading…", Some(0.426)), "Uploading… 43%");
+        // The search gives way to the pills, and is never narrower than 160 px.
+        assert_eq!(search_width(1060., 200.), 440.);
+        assert_eq!(search_width(1060., 400.), 260.);
+        assert_eq!(search_width(880., 400.), 160.);
     }
 
     #[test]

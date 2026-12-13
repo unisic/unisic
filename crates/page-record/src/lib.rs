@@ -7,6 +7,7 @@ pub mod osd;
 pub mod cli;
 mod game;
 pub mod replay;
+mod saves;
 pub mod session;
 mod stamp;
 pub mod trim;
@@ -16,6 +17,9 @@ use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{AnyWindowHandle, App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use std::time::Duration;
 use session::{Kind, Request};
+pub use border::clock;
+pub use saves::saving;
+pub use unisic_record::Phase as RecordPhase;
 use unisic_shell::Action;
 use unisic_record::{
     Options, Output, Phase,

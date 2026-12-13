@@ -596,3 +596,13 @@ fn progress_survives_any_split_of_the_bar() {
         assert_eq!(seen.last(), Some(&100.), "in reads of {size} bytes");
     }
 }
+
+#[test]
+fn the_header_pill_reads_the_uploads_under_way() {
+    use std::sync::{Arc, atomic::AtomicU32};
+    let job = |p| Arc::new(AtomicU32::new(p));
+    assert_eq!(summed(&[]), None);
+    assert_eq!(summed(&[job(0)]), Some(None));
+    // Unknown ones wait; the known ones are averaged.
+    assert_eq!(summed(&[job(0), job(201), job(601)]), Some(Some(0.4)));
+}

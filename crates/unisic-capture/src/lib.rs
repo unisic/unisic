@@ -94,6 +94,16 @@ pub fn screens() -> Vec<(String, u32, u32)> {
     Vec::new()
 }
 
+/// The monitor under the pointer: its connector name, logical [x, y, width, height] and
+/// device pixels per logical pixel. KWin says which; elsewhere the first, as
+/// `Target::ActiveScreen` takes it. None where no Wayland compositor lists its outputs.
+pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
+    #[cfg(target_os = "linux")]
+    return linux::pointer_screen();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// Every monitor at once, each in its own image at its native resolution where the
 /// backend allows. Never asks through a dialog.
 pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {

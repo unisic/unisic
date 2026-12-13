@@ -877,6 +877,8 @@ impl Editor {
             if let Some(key) = keys::text_key(key) {
                 self.drawing.edit_key(&key, &mut self.marks, bounds);
             }
+            // Typed here: the platform must not hand the same letter to the input handler.
+            cx.stop_propagation();
             return;
         }
         if let Some(command) = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty()) {

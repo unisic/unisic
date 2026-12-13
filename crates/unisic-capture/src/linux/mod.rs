@@ -323,3 +323,10 @@ pub fn screens() -> Vec<(String, u32, u32)> {
     let outputs = screencopy::outputs().unwrap_or_default();
     outputs.into_iter().filter(|(name, _)| !name.is_empty()).map(|(name, [_, _, w, h])| (name, w.max(0) as u32, h.max(0) as u32)).collect()
 }
+
+pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
+    let mut outputs = screencopy::layout().ok()?;
+    let active = kwin::active_output();
+    let i = active.and_then(|name| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);
+    (i < outputs.len()).then(|| outputs.swap_remove(i))
+}

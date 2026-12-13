@@ -204,6 +204,9 @@ pub struct Drawing {
     /// The text or callout being typed into, and the caret as a byte offset into its words.
     /// Not a mark until committed.
     editing: Option<(Item, usize)>,
+    /// The input method's preedit inside `editing`'s words: shown as typed, replaced by
+    /// whatever comes next.
+    marked: Option<std::ops::Range<usize>>,
     /// The placed mark `editing` was taken from, to put back or replace.
     reedit: Option<(usize, Item)>,
     /// The selected marks, the last one the primary.
@@ -249,6 +252,7 @@ impl Default for Drawing {
             armed: None,
             straight: None,
             editing: None,
+            marked: None,
             reedit: None,
             selected: Vec::new(),
             drawn: false,
@@ -808,8 +812,8 @@ impl Drawing {
     /// take a whole grapheme (an emoji with its modifiers, a letter with its accents),
     /// anything printable goes in at the caret. Every key is taken then, so a letter never
     /// switches the tool mid-word.
-    // shortcut: plain key events, so no IME composition or dead keys and no selection;
-    // give the canvas an input handler (unisic-kit's TextInput has one) when that is needed.
+    // shortcut: no selection in the words; the canvas needs each glyph's place from
+    // unisic-annotate's text layout to draw one and to put a click between letters.
     pub fn edit_key<B: Clone>(&mut self, key: &Keystroke, marks: &mut Annotations<B>, bounds: [f32; 4]) -> bool {
         let Some((item, caret)) = &mut self.editing else { return false };
         let Some(text) = item.shape.text_mut() else { return false };
@@ -856,13 +860,39 @@ impl Drawing {
     }
 
     pub fn edit_type(&mut self, typed: &str) {
-        if let Some((item, caret)) = &mut self.editing
-            && let Some(text) = item.shape.text_mut()
-        {
-            text.insert_str(*caret, typed);
-            *caret += typed.len();
-            self.rev += 1;
-        }
+        self.edit_replace(typed);
+        self.marked = None;
+    }
+
+    /// The input method's preedit: in place of the last one, or at the caret.
+    pub fn edit_mark(&mut self, preedit: &str) {
+        self.marked = self.edit_replace(preedit).filter(|r| !r.is_empty());
+    }
+
+    /// The preedit, now plain text.
+    pub fn edit_unmark(&mut self) {
+        self.marked = None;
+    }
+
+    /// The text or callout being typed, the caret in its words and the preedit there.
+    pub fn typing(&self) -> Option<(&Item, usize, Option<std::ops::Range<usize>>)> {
+        self.editing.as_ref().map(|(item, caret)| (item, *caret, self.marked.clone()))
+    }
+
+    /// `typed` in place of the preedit, or at the caret, which goes after it; the range it took.
+    fn edit_replace(&mut self, typed: &str) -> Option<std::ops::Range<usize>> {
+        let (item, caret) = self.editing.as_mut()?;
+        let text = item.shape.text_mut()?;
+        let at = self.marked.take().filter(|r| text.get(r.clone()).is_some()).unwrap_or(*caret..*caret);
+        text.replace_range(at.clone(), typed);
+        *caret = at.start + typed.len();
+        self.rev += 1;
+        Some(at.start..*caret)
+    }
+
+    fn start_typing(&mut self, item: Item, caret: usize) {
+        self.editing = Some((item, caret));
+        self.marked = None;
     }
 
     /// Turns what was typed into a mark: a callout grown around its words (kept even when
@@ -908,7 +938,7 @@ impl Drawing {
         let item = marks.edit_all(false).remove(i);
         let caret = item.shape.clone().text_mut().map_or(0, |t| t.len());
         self.reedit = Some((i, item.clone()));
-        self.editing = Some((item, caret));
+        self.start_typing(item, caret);
         self.rev += 1;
         true
     }
@@ -988,7 +1018,7 @@ impl Drawing {
             Tool::Text => {
                 let mut item = Item::new(Shape::Text { at: p, text: String::new() }, color, self.width);
                 (item.size, item.style) = (self.font_size, self.text_style.clone());
-                self.editing = Some((item, 0));
+                self.start_typing(item, 0);
                 self.rev += 1;
                 return true;
             }
@@ -1193,7 +1223,7 @@ impl Drawing {
                         (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
                     }
                     self.select(marks, None);
-                    self.editing = Some((item, 0));
+                    self.start_typing(item, 0);
                     self.rev += 1;
                 }
                 (None, Tool::Sticker) => self.stamp(marks, bounds, start),
@@ -1240,7 +1270,7 @@ impl Drawing {
                     None => _ = marks.add(item),
                 }
             }
-            Shape::Callout { .. } if !item.is_tiny() => self.editing = Some((item, 0)),
+            Shape::Callout { .. } if !item.is_tiny() => self.start_typing(item, 0),
             _ => {
                 if marks.add(item) {
                     self.select_drawn(marks);
@@ -1629,6 +1659,28 @@ mod tests {
         d.edit_type("!");
         assert!(d.edit_key(&key("enter"), &mut marks, b));
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "xb!".into() });
+    }
+
+    #[test]
+    fn a_preedit_shows_until_what_is_committed_takes_its_place() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        d.act(Action::Pick(Tool::Text), &mut marks, b);
+        d.press(&mut marks, b, [10., 10.], Mods::default(), |_| None);
+        d.edit_type("ab");
+        d.edit_key(&key("left"), &mut marks, b);
+        // A dead key, then the letter it composed (the platform sends that as a key).
+        d.edit_mark("\u{b4}");
+        assert_eq!(d.typing().map(|(_, caret, marked)| (caret, marked)), Some((3, Some(1..3))));
+        d.edit_type("\u{e9}");
+        // An input method's preedit growing, then committed as a word.
+        d.edit_mark("ni");
+        d.edit_mark("\u{4f60}");
+        d.edit_type("\u{4f60}\u{597d}");
+        d.edit_mark("x");
+        d.edit_mark("");
+        assert_eq!(d.typing().map(|(_, caret, marked)| (caret, marked)), Some((9, None)));
+        d.edit_key(&key("enter"), &mut marks, b);
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "a\u{e9}\u{4f60}\u{597d}b".into() });
     }
 
     #[test]

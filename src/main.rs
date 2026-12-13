@@ -75,6 +75,19 @@ impl Unisic {
             .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
     }
 
+    /// A dialog of the page's own is up (Main.qml's activePageItem.modalOpen).
+    fn page_modal(&self, cx: &App) -> bool {
+        let view = match self.page_view.clone().downcast::<page_history::HistoryPage>() {
+            Ok(page) => return page.read(cx).modal_open(),
+            Err(view) => view,
+        };
+        let view = match view.downcast::<page_servers::ServersPage>() {
+            Ok(page) => return page.read(cx).modal_open(),
+            Err(view) => view,
+        };
+        view.downcast::<page_settings::SettingsPage>().is_ok_and(|page| page.read(cx).modal_open())
+    }
+
     /// The header search's rows for the words in it, and the captures listed under them.
     fn results(&mut self, cx: &App) -> (Vec<search::Row>, Vec<unisic_history::Entry>) {
         let query = self.search.read(cx).text().trim().to_owned();
@@ -393,7 +406,7 @@ impl Render for Unisic {
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
-        let modal = dialog.is_some();
+        let modal = dialog.is_some() || self.page_modal(cx);
         div()
             .id("unisic")
             .track_focus(&self.focus)

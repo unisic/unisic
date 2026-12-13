@@ -560,6 +560,11 @@ fn mark(d: Div, _: String) -> Div {
 }
 
 impl SettingsPage {
+    /// A row's help is up, so the window's drop and Ctrl+V stand down (SettingsPage.qml's modalOpen).
+    pub fn modal_open(&self) -> bool {
+        self.help.is_some()
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
         // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,

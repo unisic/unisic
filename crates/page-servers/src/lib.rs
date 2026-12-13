@@ -71,6 +71,11 @@ pub struct ServersPage {
 }
 
 impl ServersPage {
+    /// The edit sheet is up, so the window's drop and Ctrl+V stand down (DestinationsPage.qml's modalOpen).
+    pub fn modal_open(&self) -> bool {
+        self.editing.is_some()
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         // One small file, read where the page is built: the list is there on the first frame.
         let uploads = Uploads::open_default().unwrap_or_else(|e| {

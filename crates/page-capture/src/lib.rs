@@ -1,6 +1,7 @@
 // Strona Capture wg unisic/qml/pages/CapturePage.qml: kafle po lewej, inspektor po prawej.
 // Geometria zawsze z galezi `compact` QML, bo okno 1060x700 daje strone nizsza niz 760 px.
 const COMPACT: bool = true;
+pub mod action;
 pub mod after;
 pub mod upload;
 pub mod card;

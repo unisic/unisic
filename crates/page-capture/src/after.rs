@@ -229,6 +229,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         if let Ok(png) = png {
             copy_fallback(png, cx);
         }
+        crate::action::run(capture.file.as_deref(), Some(capture.image.clone()), cx);
         if options.popup {
             crate::card::show(capture.clone(), cx.entity(), &options, cx);
         }

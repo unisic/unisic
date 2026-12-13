@@ -154,9 +154,10 @@ pub fn start(send: Send, cx: &mut App) {
 }
 
 /// AppContext::trashAfterUpload, for an uploaded capture's file (`file`), the recorder's
-/// included. Off while an after-capture program is set up, which may still read it.
+/// included. Off while an after-capture program is set up or still reads the file.
 pub fn trash_after_upload(file: &Path, cx: &mut App) {
-    let action = settings::flag(cx, "externalActionEnabled") && !settings::text(cx, "externalActionCommand").trim().is_empty();
+    let action = settings::flag(cx, "externalActionEnabled") && !settings::text(cx, "externalActionCommand").trim().is_empty()
+        || crate::action::reads(file, cx);
     if !settings::flag(cx, "afterUploadTrashFile") || file.as_os_str().is_empty() || action {
         return;
     }

@@ -1061,7 +1061,7 @@ fn main() {
                 unisic_shell::notify::problem(text.into(), cx);
             }
         });
-        unisic_shell::run(cx, [page_capture::ACTIONS, page_record::ACTIONS].concat().leak(), run_action);
+        unisic_shell::run(cx, supported().leak(), run_action);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);
@@ -1100,9 +1100,22 @@ fn main() {
     });
 }
 
+/// Everything `run_action` handles; the tray and the Developer pane grey the rest.
+fn supported() -> Vec<Action> {
+    const OWN: &[Action] = &[Action::EditImage, Action::TrimVideo, Action::UploadFile, Action::UploadClipboard, Action::QrClipboard];
+    [page_capture::ACTIONS, page_record::ACTIONS, OWN].concat()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tray_row_has_a_handler() {
+        let all = supported();
+        let greyed: Vec<_> = unisic_shell::tray::MENU.iter().filter(|e| e.3 != unisic_shell::tray::LOCKED_GROUP && !all.contains(&e.1)).map(|e| e.2).collect();
+        assert!(greyed.is_empty(), "{greyed:?}");
+    }
 
     #[test]
     fn the_patch_hint_pulses_three_times_then_rests_readable() {

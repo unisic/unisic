@@ -37,10 +37,10 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Hotkeys | Global hotkeys | 82 | 67 | 7 | 5 | 3 | 38 | 24 |
 | Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 32 | 25 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 7 | 16 | 2 | 56 | 25 |
-| Developer | Developer pane and smoke tests | 200 | 54 | 132 | 11 | 3 | 111 | 28 |
-| **All parts** | | **1779** | **1419** | **244** | **64** | **52** | **1009** | **302** |
+| Developer | Developer pane and smoke tests | 200 | 62 | 124 | 11 | 3 | 111 | 28 |
+| **All parts** | | **1779** | **1427** | **236** | **64** | **52** | **1009** | **302** |
 
-Of 1779 rows, 80% are done, 14% partial, 4% missing and 3% not applicable. 57% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 118 of its rows are buttons drawn disabled.
+Of 1779 rows, 80% are done, 13% partial, 4% missing and 3% not applicable. 57% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 110 of its rows are buttons drawn disabled.
 
 ## Prioritized gaps
 
@@ -2502,7 +2502,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 |---|---|---|---|---|
 | Tray icon (StatusNotifierItem) | src/AppContext.cpp:7391 | crates/unisic-shell/src/tray.rs:427, crates/unisic-shell/src/lib.rs:350 | done | manual: needs a tray host |
 | Left click opens the window | src/AppContext.cpp:7442-7444 | crates/unisic-shell/src/tray.rs:195-197 | done | manual: needs a tray host |
-| Menu: capture, recording, copy/upload/QR, Open Unisic, Quit, with separators | src/AppContext.cpp:7191-7221, src/AppContext.cpp:7286 | crates/unisic-shell/src/tray.rs:8-32, crates/unisic-shell/src/tray.rs:61 | done | `menu_layout_hides_disables_and_separates` (crates/unisic-shell/src/tray.rs:520) |
+| Menu: capture, recording, copy/upload/QR, Open Unisic, Quit, with separators | src/AppContext.cpp:7191-7221, src/AppContext.cpp:7286 | crates/unisic-shell/src/tray.rs:8-32, crates/unisic-shell/src/tray.rs:61, src/main.rs:1104-1107 (every row but the update entry has a handler) | done | `menu_layout_hides_disables_and_separates` (crates/unisic-shell/src/tray.rs:709), `every_tray_row_has_a_handler` (src/main.rs:1114) |
 | Icons on menu rows, styled menu | src/AppContext.cpp:7157-7170, src/AppContext.cpp:7250-7278 | crates/unisic-shell/src/tray.rs:224, crates/unisic-shell/src/tray.rs:434-480 | done (each row's sym icon as 16 px PNG `icon-data` in the palette's window text, kdeglobals on Plasma, drawn again on a scheme flip; the stylesheet is the original's Windows-only branch) | `every_menu_entry_has_its_icon_in_the_scheme_ink` (crates/unisic-shell/src/tray.rs:519); manual: tray-only run on a private bus and virtual KWin, GetLayout gave icon-data on all 21 rows, inked #fcfcfc dark, light again after the flip |
 | Rows that follow state: start/save replay, stop recording, re-capture | src/AppContext.cpp:7361-7367 | crates/unisic-shell/src/tray.rs:38-46 | done | `menu_follows_the_recording_and_the_screens` (crates/unisic-shell/src/tray.rs:539) |
 | Capture monitor submenu with screen sizes | src/AppContext.cpp:7371-7383 | crates/unisic-shell/src/tray.rs:88-91 | done | `menu_follows_the_recording_and_the_screens` (crates/unisic-shell/src/tray.rs:539) |
@@ -2715,7 +2715,7 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Capture first monitor by name | qml/pages/SettingsPage.qml:5170, src/AppContext.cpp:1645 | crates/page-settings/src/dev.rs:87, crates/page-capture/src/lib.rs:383-386 | partial (no name is passed: without a tray pick it shoots the screen at the cursor) | `one_screen_is_cut_from_the_workspace` (crates/unisic-capture/src/linux/mod.rs:304) |
 | Re-capture last region | qml/pages/SettingsPage.qml:5171, src/AppContext.cpp:1706 | crates/page-settings/src/dev.rs:88, crates/page-capture/src/lib.rs:388 | done | none |
 | Tool shortcuts (overlay): opens a region capture | qml/pages/SettingsPage.qml:5197, src/AppContext.cpp:1492 | crates/page-settings/src/dev.rs:114 | done | none |
-| OCR region | qml/pages/SettingsPage.qml:5235, src/AppContext.cpp:1785 | crates/page-settings/src/dev.rs:150 | partial (drawn, disabled: OcrRegion is not among the actions the shell runs, crates/page-capture/src/lib.rs:365-373) | `reads_rendered_text` (crates/unisic-ocr/tests/e2e.rs:61, skips without the runtime) |
+| OCR region | qml/pages/SettingsPage.qml:5235, src/AppContext.cpp:1785 | crates/page-settings/src/dev.rs:107, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `reads_rendered_text` (crates/unisic-ocr/tests/e2e.rs:61, skips without the runtime) |
 | Capture delay (1.1 s, passes at 1 s or more) | qml/pages/SettingsPage.qml:5244, src/diag/SmokeTests.cpp:760 | crates/page-settings/src/dev.rs:159 | partial (drawn, disabled) | none |
 | Do not disturb while capturing | qml/pages/SettingsPage.qml:5265, src/diag/SmokeTests.cpp:1259 | crates/page-settings/src/dev.rs:135, crates/page-settings/src/dev.rs:231, crates/unisic-shell/src/notify.rs:192 | done | manual: needs a KDE notification server |
 | Hide while capturing | qml/pages/SettingsPage.qml:5266, src/diag/SmokeTests.cpp:1276 | crates/page-settings/src/dev.rs:181 | partial (drawn, disabled) | none |
@@ -2735,12 +2735,12 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Rec GIF (screen) | qml/pages/SettingsPage.qml:5172, src/AppContext.cpp:1854 | crates/page-settings/src/dev.rs:89 | partial (drawn, disabled: the shell's supported list is page_capture::ACTIONS, src/main.rs:727) | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976, skips without ffmpeg) |
-| Rec GIF (region) | qml/pages/SettingsPage.qml:5173, src/AppContext.cpp:1841 | crates/page-settings/src/dev.rs:90 | partial (drawn, disabled, as above) | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
-| Rec MP4 (screen) | qml/pages/SettingsPage.qml:5174, src/AppContext.cpp:1870 | crates/page-settings/src/dev.rs:91 | partial (drawn, disabled, as above) | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
-| Rec MP4 (region) | qml/pages/SettingsPage.qml:5175, src/AppContext.cpp:1880 | crates/page-settings/src/dev.rs:92 | partial (drawn, disabled, as above) | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
-| Rec MP4 (window) | qml/pages/SettingsPage.qml:5176, src/AppContext.cpp:1893 | crates/page-settings/src/dev.rs:93 | partial (drawn, disabled, as above) | manual: needs the portal |
-| Stop recording | qml/pages/SettingsPage.qml:5177, src/AppContext.cpp:1972 | crates/page-settings/src/dev.rs:94 | partial (drawn, disabled, as above) | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
+| Rec GIF (screen) | qml/pages/SettingsPage.qml:5172, src/AppContext.cpp:1854 | crates/page-settings/src/dev.rs:46, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976, skips without ffmpeg) |
+| Rec GIF (region) | qml/pages/SettingsPage.qml:5173, src/AppContext.cpp:1841 | crates/page-settings/src/dev.rs:47, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
+| Rec MP4 (screen) | qml/pages/SettingsPage.qml:5174, src/AppContext.cpp:1870 | crates/page-settings/src/dev.rs:48, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
+| Rec MP4 (region) | qml/pages/SettingsPage.qml:5175, src/AppContext.cpp:1880 | crates/page-settings/src/dev.rs:49, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
+| Rec MP4 (window) | qml/pages/SettingsPage.qml:5176, src/AppContext.cpp:1893 | crates/page-settings/src/dev.rs:50, src/main.rs:1104-1107 (the action is among those the shell runs) | done | manual: needs the portal |
+| Stop recording | qml/pages/SettingsPage.qml:5177, src/AppContext.cpp:1972 | crates/page-settings/src/dev.rs:51, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
 | Record border (4 s around a centred region) | qml/pages/SettingsPage.qml:5178, src/diag/SmokeTests.cpp:5245 | crates/page-settings/src/dev.rs:95 | partial (drawn, disabled) | manual: needs the compositor |
 | KWin native record probe (one output stream) | qml/pages/SettingsPage.qml:5179, src/diag/SmokeTests.cpp:5218 | crates/page-settings/src/dev.rs:96 | partial (drawn, disabled) | manual: needs the compositor |
 | X11 record grab (one XShm/DXGI frame) | qml/pages/SettingsPage.qml:5180, src/diag/SmokeTests.cpp:6785 | crates/page-settings/src/dev.rs:97 | partial (drawn, disabled; the grabber is `unisic_record::x11::Grab`, the button is not wired) | none |
@@ -2795,7 +2795,7 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Auto-redact review window | qml/pages/SettingsPage.qml:5192, src/diag/SmokeTests.cpp:4558 | crates/page-settings/src/dev.rs:109 | partial (drawn, disabled) | `kinds_keep_their_order_and_findings_follow_their_kind` (crates/page-edit/src/editor/review.rs:275) |
 | Tool shortcuts (editor): opens the editor | qml/pages/SettingsPage.qml:5196, src/diag/SmokeTests.cpp:5013 | crates/page-settings/src/dev.rs:113 | partial (drawn, disabled) | `shortcuts_are_unique_letters` (crates/unisic-tools/src/tools.rs:325) |
 | Edit from history (overwrite editor) | qml/pages/SettingsPage.qml:5198, src/diag/SmokeTests.cpp:5037 | crates/page-settings/src/dev.rs:115 | partial (drawn, disabled) | none |
-| Open a file… | qml/pages/SettingsPage.qml:5199, src/AppContext.cpp:4411 | crates/page-settings/src/dev.rs:116, src/main.rs:583 | partial (drawn, disabled: src/main.rs:583 handles EditImage, but the shell's supported list leaves it out) | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
+| Open a file… | qml/pages/SettingsPage.qml:5199, src/AppContext.cpp:4411 | crates/page-settings/src/dev.rs:73, src/main.rs:1104-1107 (the action is among those the shell runs) | done | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
 | Drop import routing (file, pixels, multi-drop) | qml/pages/SettingsPage.qml:5200, src/diag/SmokeTests.cpp:6426 | crates/page-settings/src/dev.rs:117 | partial (drawn, disabled) | `a_drop_opens_its_first_file_and_says_where_the_rest_went` (crates/page-edit/src/open.rs:361) |
 | Paste import (Ctrl+V: image, copied file, multi-file) | qml/pages/SettingsPage.qml:5201, src/diag/SmokeTests.cpp:6509 | crates/page-settings/src/dev.rs:118 | partial (drawn, disabled) | none |
 | Text render (multi-line, outline, background) | qml/pages/SettingsPage.qml:5240, src/diag/SmokeTests.cpp:723 | crates/page-settings/src/dev.rs:155 | partial (drawn, disabled) | `a_text_has_a_face_a_plate_and_an_outline` (crates/unisic-annotate/src/raster.rs:629) |

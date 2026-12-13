@@ -1,7 +1,7 @@
 // The Developer pane's own parts (dev build only): what the desktop can do, the smoke
 // test and the single actions. The rows themselves are DEVELOPER in lib.rs.
 
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use gpui::{App, ClipboardItem};
 use unisic_settings::{Settings, filename, themes};
@@ -10,57 +10,7 @@ use unisic_shell::{Action, dialogs};
 /// Whether the pane exists: App.devBuild.
 pub const BUILD: bool = cfg!(debug_assertions);
 
-/// The rows of "Developer", by the name their `Ctl::Cap` carries. Asked once.
-pub fn capable(what: &str) -> bool {
-    static CAPS: OnceLock<[bool; 5]> = OnceLock::new();
-    let [notifications, layer_shell, border, kwin, portal] = *CAPS.get_or_init(|| {
-        let globals = wayland_globals();
-        let has = |name: &str| globals.as_ref().is_some_and(|g| g.iter().any(|i| i == name));
-        let layer_shell = has("zwlr_layer_shell_v1");
-        // capRecordBorder: layer-shell, an X11 session, KWin's fullscreen fallback or XWayland.
-        let border = layer_shell || globals.is_none() || dialogs::on_session_bus("org.kde.KWin") || std::env::var_os("DISPLAY").is_some();
-        [
-            dialogs::on_session_bus("org.freedesktop.Notifications"),
-            layer_shell,
-            border,
-            // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
-            has("zkde_screencast_unstable_v1"),
-            cfg!(target_os = "linux") && dialogs::recording_available(),
-        ]
-    });
-    match what {
-        "notifications" => notifications,
-        "layer-shell" => layer_shell,
-        "record-border" => border,
-        "kwin-record" => kwin,
-        "screencast-portal" => portal,
-        // "x11-capture" and "video-preview": this build has no XShm or DXGI frame source
-        // and no video preview in a trim editor.
-        _ => false,
-    }
-}
-
-// The interfaces the compositor offers; None when this is not a Wayland session.
-#[cfg(target_os = "linux")]
-fn wayland_globals() -> Option<Vec<String>> {
-    use wayland_client::{
-        Connection, Dispatch, QueueHandle,
-        globals::{GlobalListContents, registry_queue_init},
-        protocol::wl_registry::{Event, WlRegistry},
-    };
-    struct Nothing;
-    impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
-        fn event(_: &mut Self, _: &WlRegistry, _: Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
-    }
-    let conn = Connection::connect_to_env().ok()?;
-    let (globals, _) = registry_queue_init::<Nothing>(&conn).ok()?;
-    Some(globals.contents().with_list(|list| list.iter().map(|g| g.interface.clone()).collect()))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn wayland_globals() -> Option<Vec<String>> {
-    None
-}
+pub use unisic_shell::dialogs::capable;
 
 /// What a button of "Run a single action" does.
 #[derive(Clone, Copy)]
@@ -206,7 +156,7 @@ pub fn run(run: Run, cx: &mut App) {
         Run::Log => dialogs::show(dialogs::Dialog::Log, cx),
         Run::SystemCheck => dialogs::show(dialogs::Dialog::SystemCheck, cx),
         Run::Diagnostics => {
-            cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text()));
+            cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
             unisic_shell::toast("Diagnostics copied", cx);
         }
         Run::Check(name) => {
@@ -295,7 +245,7 @@ fn diagnostic_log(_: &Settings) -> Result<String, String> {
 }
 
 fn dependency_report(_: &Settings) -> Result<String, String> {
-    let text = dialogs::diagnostics_text();
+    let text = dialogs::diagnostics_text(None);
     if !text.contains("[Desktop]") {
         return Err("no [Desktop] section".into());
     }

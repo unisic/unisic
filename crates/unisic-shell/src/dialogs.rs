@@ -3,6 +3,8 @@
 // activity log's in logview.rs and the release notes' in notes.rs; all share the overlay
 // and its keys.
 
+use std::sync::OnceLock;
+
 use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
 use unisic_kit::kit::{Variant, button, icon};
 use unisic_kit::theme::*;
@@ -95,20 +97,63 @@ fn tessdata() -> Vec<String> {
     files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".traineddata")?.to_owned())).collect()
 }
 
-/// Plain English keys on purpose: it is pasted into bug reports.
-fn diagnostics(path: &std::ffi::OsStr) -> String {
+/// AppContext::systemDiagnostics. Plain English keys on purpose: it is pasted into bug
+/// reports. No Qt line, and no screenshot cursor or cursor metadata line: the capture
+/// and recording crates do not offer those probes yet.
+fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) -> String {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(unset)".into());
-    let mut out = format!(
-        "Unisic GPUI {}\n\n[Desktop]\nXDG_CURRENT_DESKTOP: {}\nXDG_SESSION_TYPE: {}\nWayland display: {}\n\n[Tools]\n",
-        env!("CARGO_PKG_VERSION"),
+    let yn = |b: bool| if b { "yes" } else { "no" };
+    let mut out = format!("Unisic GPUI {} (build {})\n", env!("CARGO_PKG_VERSION"), crate::notes::build_number());
+    if let Some(date) = crate::notes::build_date() {
+        out += &format!("Build date: {date}\n");
+    }
+    out += &format!("App id: {}  ·  config: {}\n", crate::APP_ID, config.display());
+    out += &format!(
+        "\n[Desktop]\nXDG_CURRENT_DESKTOP: {}\nXDG_SESSION_TYPE: {}\nWayland display: {}\nKWin on bus: {}\n",
         env("XDG_CURRENT_DESKTOP"),
         env("XDG_SESSION_TYPE"),
         if std::env::var_os("WAYLAND_DISPLAY").is_some() { "yes" } else { "(none)" },
+        yn(on_session_bus("org.kde.KWin")),
     );
+    let card = capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+    let why_no_card = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        " (no layer-shell on X11 and no X display for the helper)"
+    } else if env("XDG_CURRENT_DESKTOP").to_lowercase().contains("cosmic") {
+        " (layer-shell disabled on COSMIC (compositor bug))"
+    } else {
+        " (compositor does not offer wlr-layer-shell)"
+    };
+    out += "\n[Capabilities]\n";
+    out += &format!("Recording (ScreenCast): {}\n", yn(recording_available()));
+    out += &format!("ScreenCast portal backend: {}\n", yn(capable("screencast-portal")));
+    out += &format!("KWin-native screencast: {}\n", yn(capable("kwin-record")));
+    out += &format!("Direct capture (XShm/DXGI): {}\n", yn(capable("x11-capture")));
+    out += &format!("Native notifications: {}\n", yn(capable("notifications")));
+    out += &format!("Custom notification card: {}{}\n", yn(card), if card { "" } else { why_no_card });
+    out += &format!("Record region frame: {}\n", yn(capable("record-border")));
+    out += &format!("Video playback: {}\n", yn(capable("video-preview")));
+    out += &format!("Do not disturb: {}\n", yn(crate::notify::can_hold()));
+    out += &format!("Input device access (click/key overlays): {}\n", yn(input_readable()));
+    out += &format!("Global hotkey backend: {backend}\n");
+    out += "\n[External tools]\n";
     for tool in TOOLS.iter().flat_map(|(_, tools)| tools.iter()) {
         let at = find(tool, path).map_or("MISSING".into(), |p| p.display().to_string());
         out += &format!("{tool}: {at}\n");
+        if *tool == "ffmpeg" && let Some(version) = find(tool, path).and_then(|exe| first_line(&exe)) {
+            out += &format!("  {version}\n");
+        }
     }
+    let packs = tessdata();
+    let mut langs: Vec<&str> = Vec::new();
+    for pack in packs.iter().map(String::as_str).filter(|p| *p != "osd" && *p != "equ") {
+        if !langs.contains(&pack) {
+            langs.push(pack);
+        }
+    }
+    // Tesseract weights the first language most; English is the safe primary.
+    langs.sort_by_key(|l| *l != "eng");
+    out += &format!("Tesseract langpacks: {}\n", if langs.is_empty() { "(none installed)".into() } else { langs.join("+") });
+    out += &format!("OCR script-detect (osd): {}\n", yn(packs.iter().any(|p| p == "osd")));
     let file = unisic_log::file_path().map_or("(memory only)".into(), |p| p.display().to_string());
     let previous = match unisic_log::previous_run() {
         unisic_log::PreviousRun::Crashed { signal, .. } => &format!("crashed ({signal})"),
@@ -120,12 +165,41 @@ fn diagnostics(path: &std::ffi::OsStr) -> String {
     out
 }
 
-/// Opens a dialog on request (Settings): closing it latches nothing.
-/// What "Copy diagnostics" puts on the clipboard.
-pub fn diagnostics_text() -> String {
-    diagnostics(&std::env::var_os("PATH").unwrap_or_default())
+// ffmpegVersionLine: "ffmpeg version 7.1 ...", or None when it fails or takes over 1.5 s.
+fn first_line(exe: &std::path::Path) -> Option<String> {
+    let mut child = std::process::Command::new(exe)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let start = std::time::Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if start.elapsed() > std::time::Duration::from_millis(1500) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().next().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty())
 }
 
+/// What "Copy diagnostics" puts on the clipboard. Without the app (a smoke check) the
+/// hotkey backend reads "(none)".
+pub fn diagnostics_text(cx: Option<&App>) -> String {
+    let backend = match cx.and_then(|cx| cx.try_global::<Shell>()).map(|shell| shell.hotkeys.backend) {
+        Some(crate::hotkeys::Backend::KGlobalAccel) => "kglobalaccel",
+        Some(crate::hotkeys::Backend::Portal) => "portal",
+        _ => "(none)",
+    };
+    let config = cx.map_or_else(|| unisic_settings::config_dir().join("settings.json"), |cx| unisic_kit::settings::get(cx).path().to_owned());
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config)
+}
+
+/// Opens a dialog on request (Settings): closing it latches nothing.
 pub fn show(dialog: Dialog, cx: &mut App) {
     open(dialog, false, cx);
 }
@@ -217,6 +291,69 @@ pub fn recording_available() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn recording_available() -> bool {
     true
+}
+
+/// What the desktop can do, by the name a Developer pane row carries. Asked once.
+pub fn capable(what: &str) -> bool {
+    static CAPS: OnceLock<[bool; 5]> = OnceLock::new();
+    let [notifications, layer_shell, border, kwin, portal] = *CAPS.get_or_init(|| {
+        let globals = wayland_globals();
+        let has = |name: &str| globals.as_ref().is_some_and(|g| g.iter().any(|i| i == name));
+        let layer_shell = has("zwlr_layer_shell_v1");
+        // capRecordBorder: layer-shell, an X11 session, KWin's fullscreen fallback or XWayland.
+        let border = layer_shell || globals.is_none() || on_session_bus("org.kde.KWin") || std::env::var_os("DISPLAY").is_some();
+        [
+            on_session_bus("org.freedesktop.Notifications"),
+            layer_shell,
+            border,
+            // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
+            has("zkde_screencast_unstable_v1"),
+            cfg!(target_os = "linux") && recording_available(),
+        ]
+    });
+    match what {
+        "notifications" => notifications,
+        "layer-shell" => layer_shell,
+        "record-border" => border,
+        "kwin-record" => kwin,
+        "screencast-portal" => portal,
+        // "x11-capture" and "video-preview": this build has no XShm or DXGI frame source
+        // and no video preview in a trim editor.
+        _ => false,
+    }
+}
+
+// The interfaces the compositor offers; None when this is not a Wayland session.
+#[cfg(target_os = "linux")]
+fn wayland_globals() -> Option<Vec<String>> {
+    use wayland_client::{
+        Connection, Dispatch, QueueHandle,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::wl_registry::{Event, WlRegistry},
+    };
+    struct Nothing;
+    impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
+        fn event(_: &mut Self, _: &WlRegistry, _: Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    }
+    let conn = Connection::connect_to_env().ok()?;
+    let (globals, _) = registry_queue_init::<Nothing>(&conn).ok()?;
+    Some(globals.contents().with_list(|list| list.iter().map(|g| g.interface.clone()).collect()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wayland_globals() -> Option<Vec<String>> {
+    None
+}
+
+/// InputPermission::probe: the click and key overlays can read the input devices.
+// shortcut: any readable event device counts, the original asks libinput for one with a pointer; the same answer unless only some devices are readable.
+pub fn input_readable() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
+        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
+    })
 }
 
 /// Whether somebody owns `name` on the session bus (QDBusConnectionInterface::isServiceRegistered).
@@ -403,8 +540,9 @@ fn system_check() -> AnyElement {
                 .flex()
                 .justify_end()
                 .gap(px(SPACING_S))
-                .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(diagnostics(&path)));
+                .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(|_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(diagnostics_text(Some(cx))));
+                    crate::toast("Diagnostics copied", cx);
                 }))
                 .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
         );
@@ -510,15 +648,22 @@ mod tests {
     fn report_names_what_is_missing() {
         let dir = std::env::temp_dir().join(format!("unisic-syscheck-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for tool in ["ffmpeg", "curl"] {
-            std::fs::write(dir.join(tool), "").unwrap();
-        }
+        std::fs::write(dir.join("ffmpeg"), "#!/bin/sh\necho 'ffmpeg version 9.9 test'\n").unwrap();
+        std::fs::write(dir.join("curl"), "").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(dir.join("ffmpeg"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
         assert_eq!(rows[2], ("curl", true, "Found.".into()));
-        let text = diagnostics(dir.as_os_str());
+        let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"));
         assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
         assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
+        assert!(text.starts_with(&format!("Unisic GPUI {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
+        assert!(text.contains("config: /cfg/settings.json\n\n[Desktop]\n") && text.contains("\nKWin on bus: "), "{text}");
+        assert!(text.contains("\n\n[Capabilities]\nRecording (ScreenCast): ") && text.contains("\nGlobal hotkey backend: portal\n\n[External tools]\n"), "{text}");
+        #[cfg(unix)]
+        assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", dir.join("ffmpeg").display())), "{text}");
+        assert!(text.contains("\nTesseract langpacks: ") && text.contains("\nOCR script-detect (osd): "), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

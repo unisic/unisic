@@ -4117,7 +4117,6 @@ dependencies = [
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
- "wayland-client",
 ]
 
 [[package]]
@@ -6103,6 +6102,7 @@ dependencies = [
  "unisic-kit",
  "unisic-log",
  "unisic-settings",
+ "wayland-client",
  "zbus 5.19.0",
 ]
 

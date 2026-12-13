@@ -31,14 +31,26 @@ pub fn open(cx: &mut gpui::App) {
     unisic_kit::settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
 }
 
-/// App.buildNumber and App.buildDate, given at build time as the original's CMake takes
-/// them: "build 412 · 20250101-1200", or "dev" for a local build.
+/// App.buildNumber: the CI run that built this (UNISIC_BUILD_NUMBER at build time, as the
+/// original's CMake takes it), or "dev".
+pub fn build_number() -> &'static str {
+    option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).unwrap_or("dev")
+}
+
+/// App.buildDate: UNISIC_BUILD_DATE at build time, if given.
+// shortcut: the original falls back to the HEAD commit's date; a build script with git
+// would do the same.
+pub fn build_date() -> Option<&'static str> {
+    option_env!("UNISIC_BUILD_DATE").filter(|d| !d.is_empty())
+}
+
+/// The second line of the version chip's tip: "build 412 · 20250101-1200", or "dev".
 pub fn build() -> String {
-    let number = option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).map_or("dev".into(), |n| format!("build {n}"));
-    match option_env!("UNISIC_BUILD_DATE").filter(|d| !d.is_empty()) {
-        Some(date) => format!("{number} · {date}"),
-        None => number,
-    }
+    let number = match build_number() {
+        "dev" => "dev".into(),
+        n => format!("build {n}"),
+    };
+    build_date().map_or(number.clone(), |date| format!("{number} · {date}"))
 }
 
 /// AppContext::changelog: the lines under "## <version>" and its "### <language>".

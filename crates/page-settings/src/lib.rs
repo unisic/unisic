@@ -260,7 +260,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
         // A test sees the page as on a computer that can do everything.
         _ if cfg!(test) => true,
-        "input" => *INPUT.get_or_init(input_readable),
+        "input" => *INPUT.get_or_init(dialogs::input_readable),
         "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
@@ -272,17 +272,6 @@ fn probe(what: &str, s: &Settings) -> bool {
         "dnd" => unisic_shell::notify::can_hold(),
         _ => false,
     }
-}
-
-// InputPermission::probe. shortcut: any readable event device counts, the original asks
-// libinput for one with a pointer; the same answer unless only some devices are readable.
-fn input_readable() -> bool {
-    if !cfg!(target_os = "linux") {
-        return true;
-    }
-    std::fs::read_dir("/dev/input").is_ok_and(|dir| {
-        dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())
-    })
 }
 
 // OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
@@ -2130,7 +2119,7 @@ impl SettingsPage {
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
                 .when(text == "Copy diagnostics", |b| {
                     b.on_click(|_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text()));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
                         unisic_shell::toast("Diagnostics copied", cx);
                     })
                 })
@@ -2145,7 +2134,7 @@ impl SettingsPage {
                     let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).on_click(move |_, _, cx| match i {
                         0 => dialogs::show(dialogs::Dialog::Log, cx),
                         1 => {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log()));
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log(cx)));
                             unisic_shell::toast("Diagnostics and log copied", cx);
                         }
                         _ => unisic_shell::logview::show_log_file(cx),

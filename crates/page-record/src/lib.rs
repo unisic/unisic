@@ -35,9 +35,9 @@ use unisic_record::{
 pub fn init(cx: &mut gpui::App) {
     // AppContext's ScreenCast probe: optimistic until the portal answers.
     cx.spawn(async |cx| {
-        let present = cx.background_spawn(async { unisic_shell::dialogs::recording_available() }).await;
+        let present = cx.background_spawn(async { unisic_shell::dialogs::screencast_portal() }).await;
         cx.update(|cx| {
-            if !present {
+            if !present && !unisic_shell::dialogs::x11_session() {
                 eprintln!("unisic-gpui: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
             }
             cx.set_global(Portal(present));
@@ -95,9 +95,10 @@ pub fn portal(cx: &App) -> bool {
     cx.try_global::<Portal>().is_none_or(|p| p.0)
 }
 
-/// App.recordingAvailable: something can hand over the screen.
+/// App.recordingAvailable: something can hand over the screen, the portal or on an X11
+/// session the X server itself.
 pub fn available(cx: &App) -> bool {
-    portal(cx)
+    portal(cx) || unisic_shell::dialogs::x11_session()
 }
 
 /// A strip's "Open History" link (page.openPage(3)).
@@ -230,6 +231,11 @@ pub fn record(kind: Kind, gif: bool, owner: Option<AnyWindowHandle>, cx: &mut Ap
 }
 
 fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    // startVideoWindow: the tray and the hotkey reach here too, not only the disabled tile.
+    if kind == Kind::Window && !portal(cx) {
+        let text = "Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.";
+        return unisic_kit::feedback::show_toast(cx, text, true);
+    }
     let mut options = options(cx);
     let output = if gif { Output::Gif } else { options.video_format };
     if let Some(secs) = limit {
@@ -725,6 +731,15 @@ mod tests {
         assert_eq!(plan(Action::InstantReplay, false, rec, false, true), [StartRing]);
         assert_eq!(plan(Action::ReplayToggle, false, None, false, true), [StopRing]);
         assert_eq!(plan(Action::ReplayToggle, true, rec, false, false), [StartRing]);
+    }
+
+    #[gpui::test]
+    fn a_window_recording_without_a_picker_starts_nothing(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Portal(false));
+            record(Kind::Window, false, None, cx);
+            assert!(session::status(cx).is_none());
+        });
     }
 
     #[test]

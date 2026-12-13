@@ -23,6 +23,8 @@ pub mod pw;
 pub mod replay;
 pub mod source;
 pub mod trim;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
 use source::{Frame, FrameSource};
 use std::{
@@ -164,6 +166,18 @@ impl Options {
             (true, false) => source::Pointer::Embedded,
             (true, true) => source::Pointer::Metadata,
         }
+    }
+
+    /// The pointer the recorder draws, if any. A source whose frames never hold it (a direct
+    /// grab) gets it drawn even without the highlight, then bare: no halo, no ripples.
+    pub fn drawn_pointer(&self, apart: bool) -> Option<overlay::PointerStyle> {
+        let lit = self.pointer() == source::Pointer::Metadata;
+        (lit || self.include_cursor && apart).then_some(overlay::PointerStyle {
+            halo: lit && self.cursor_halo,
+            halo_color: self.cursor_halo_color,
+            ripple: lit && self.cursor_click_ripple,
+            draw_pointer: true,
+        })
     }
 
     pub fn max_duration(&self, output: Output) -> Option<Duration> {
@@ -725,9 +739,7 @@ fn run(
     // sound keeps flowing, so both stay in step through the gap; the spans are cut from both afterwards.
     let (mut pauses, mut pause_began, mut paused_total) = (Vec::<(Duration, Duration)>::new(), None::<Duration>, Duration::ZERO);
     let (mut frames, mut last_pts, mut note) = (0u64, None::<u64>, None);
-    let mut pointer = (options.pointer() == source::Pointer::Metadata).then(|| {
-        overlay::Pointer::new(overlay::PointerStyle { halo: options.cursor_halo, halo_color: options.cursor_halo_color, ripple: options.cursor_click_ripple, draw_pointer: true })
-    });
+    let mut pointer = options.drawn_pointer(source.pointer_apart()).map(overlay::Pointer::new);
     let mut keys = options.keystrokes.then(|| overlay::Keystrokes::new(options.keystroke_colors));
     // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
     let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
@@ -970,6 +982,18 @@ mod tests {
         fs::read_dir(cache_root().unwrap())
             .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(&mine)).collect())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_direct_grab_draws_the_bare_pointer_without_the_highlight() {
+        let bare = Options { include_cursor: true, ..Default::default() };
+        assert_eq!(bare.drawn_pointer(false), None, "the compositor embeds it");
+        let drawn = bare.drawn_pointer(true).unwrap();
+        assert!(drawn.draw_pointer && !drawn.halo && !drawn.ripple);
+        let lit = Options { cursor_highlight: true, ..bare };
+        assert_eq!(lit.drawn_pointer(false), lit.drawn_pointer(true));
+        assert!(lit.drawn_pointer(false).is_some_and(|s| s.halo && s.ripple));
+        assert_eq!(Options::default().drawn_pointer(true), None);
     }
 
     // One test, because they share the process-wide data folder variable.

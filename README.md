@@ -97,7 +97,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
-| X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
+| X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one. Recording grabs the screen from the X server (MIT-SHM, the pointer from XFixes) as the original does, checked on Xvfb from the command line; a single window still needs the portal |
 | Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |

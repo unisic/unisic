@@ -161,9 +161,20 @@ fn has_warnings() -> bool {
     report(&std::env::var_os("PATH").unwrap_or_default()).iter().any(|row| !row.1)
 }
 
-/// App.recordingAvailable: the ScreenCast portal is there.
-#[cfg(target_os = "linux")]
+/// App.recordingAvailable: the ScreenCast portal is there, or an X11 session the recorder
+/// grabs directly.
 pub fn recording_available() -> bool {
+    x11_session() || screencast_portal()
+}
+
+/// X11ShmGrabber::isAvailable, the rule unisic_record::x11::session follows: an X11 session.
+pub fn x11_session() -> bool {
+    std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t.eq_ignore_ascii_case("x11")) && std::env::var_os("DISPLAY").is_some()
+}
+
+/// App.capScreenCastPortal: the ScreenCast portal answers on the session bus.
+#[cfg(target_os = "linux")]
+pub fn screencast_portal() -> bool {
     let version = zbus::blocking::Connection::session().and_then(|bus| {
         let portal = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
         let args = ("org.freedesktop.portal.ScreenCast", "version");
@@ -174,7 +185,7 @@ pub fn recording_available() -> bool {
 
 // shortcut: no recording backend off Linux to ask; the note about the portal stays hidden.
 #[cfg(not(target_os = "linux"))]
-pub fn recording_available() -> bool {
+pub fn screencast_portal() -> bool {
     true
 }
 

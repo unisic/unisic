@@ -238,6 +238,18 @@ fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
     monitors.iter().find(holds).or(monitors.first())
 }
 
+/// The screens. An X11 session asks the X server, where the screenshot backends may have no
+/// way in; there the first is the one under the pointer.
+fn screens() -> Result<Vec<Monitor>, String> {
+    #[cfg(target_os = "linux")]
+    if unisic_record::x11::session() {
+        // Root pixels at scale 1; scale_of reads the image's width only.
+        let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
+        return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
+    }
+    unisic_capture::capture_monitors().map_err(|e| e.to_string())
+}
+
 fn scale_of(monitor: &Monitor) -> f64 {
     monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64
 }
@@ -251,7 +263,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // Our own window is the active one after a click on the tile: the one under it is meant.
         Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
         Kind::Screen => {
-            let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+            let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {
                 Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
                 None => monitors.first().ok_or("no screen")?,
@@ -262,7 +274,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         Kind::Region => {
             let picked = match area {
                 Some(rect) => {
-                    let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+                    let monitors = cx.background_spawn(async { screens() }).await?;
                     let monitor = monitor_of(&monitors, rect).ok_or("no screen")?;
                     region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }
                 }

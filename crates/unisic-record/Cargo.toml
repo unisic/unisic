@@ -20,5 +20,8 @@ libc = "0.2"
 sha2 = "0.11"
 pipewire = "0.10"
 wayland-client = "0.31.15"
+# The X11 session's frame source (MIT-SHM, the XFixes pointer, RandR monitors): the X11
+# client crate gpui's own X11 platform uses. Pure Rust, so nothing new to link.
+x11rb = { version = "0.13", features = ["shm", "xfixes", "randr"] }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }

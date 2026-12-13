@@ -50,6 +50,12 @@ pub trait FrameSource {
     fn pointer(&mut self) -> Vec<PointerSample> {
         Vec::new()
     }
+
+    /// The frames never hold the pointer, asked for or not: it comes only from `pointer`,
+    /// so the recorder draws it whenever it is wanted (a direct grab).
+    fn pointer_apart(&self) -> bool {
+        false
+    }
 }
 
 /// How the pointer gets into a recording.
@@ -113,7 +119,13 @@ impl Backend {
 /// Opens the first frame source that works for `target`. May block on the portal's dialog.
 #[cfg(target_os = "linux")]
 pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
-    use crate::{kwin_cast, kwin_window, portal};
+    use crate::{kwin_cast, kwin_window, portal, x11};
+    // GifRecorder::start: an X11 session grabs the screen straight from the X server; a
+    // window still goes to the portal.
+    if let (Target::Area { rect, screen, scale }, Backend::Auto, true) = (target, backend, x11::session()) {
+        let px = |r: &[i32; 4]| r.map(|v| (v as f64 * scale).round() as i32);
+        return Ok(Box::new(x11::Grab::open(None, px(rect), px(screen), cursor != Pointer::Hidden, fps)?));
+    }
     let boxed = |s: crate::pw::Stream| Box::new(s) as Box<dyn FrameSource>;
     let cast = || match target {
         Target::Area { rect, scale, .. } => kwin_cast::open(kwin_cast::What::Region(*rect, *scale), cursor, fps).map(boxed),

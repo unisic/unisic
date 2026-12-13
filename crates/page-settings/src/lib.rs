@@ -251,7 +251,8 @@ fn probe(what: &str, s: &Settings) -> bool {
         "input" => *INPUT.get_or_init(input_readable),
         "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
         "mic-monitor" => audio::on_path("ffmpeg"),
-        "window-source" | "recording" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::screencast_portal),
+        "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         _ => false,
     }
 }

@@ -3,7 +3,7 @@
 mod pages;
 
 use gpui::{
-    AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
+    AnimationExt as _, AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
     FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, size,
@@ -125,12 +125,16 @@ impl Unisic {
                     .rounded(px(4.))
                     .bg(alpha(ACCENT, 0.08))
                     .hover_fade(|s| s.bg(alpha(ACCENT, 0.18)))
+                    .tab_stop(1., 3.)
                     .cursor_pointer()
                     .font_family(FONT_MONO)
                     .text_size(px(11.))
                     .text_color(TEXT_SECONDARY)
-                    .child("0.8.10"),
-            );
+                    .tooltip(unisic_kit::feedback::tip(format!("What's new\n{}", unisic_shell::notes::build())))
+                    .on_click(|_, _, cx| unisic_shell::notes::open(cx))
+                    .child(env!("CARGO_PKG_VERSION")),
+            )
+            .when(unisic_shell::notes::unseen(unisic_kit::settings::get(cx)), |d| d.child(patch_hint()));
 
         // HeaderSearch is 440 px at every width the 880 px minimum allows.
         let search = kit::header_search(&self.search);
@@ -202,6 +206,36 @@ impl Unisic {
 }
 
 /// The 38x30 minimize, maximize and close buttons of the frameless window.
+// The one-time nudge after an update: until the notes are opened it points at the chip,
+// a few pulses each time the window is made, then full opacity.
+fn patch_hint() -> impl IntoElement {
+    let arrow = kit::icon("chevron-down", 14.)
+        .text_color(rgb(ACCENT))
+        .with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::FRAC_PI_2)));
+    div()
+        .id("patch-hint")
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .cursor_pointer()
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(ACCENT))
+        .on_click(|_, _, cx| unisic_shell::notes::open(cx))
+        .child(arrow)
+        .child("See patch notes")
+        .with_animation("patch-hint", gpui::Animation::new(Duration::from_millis(3 * 1300)), |d, t| d.opacity(pulse(t)))
+}
+
+// Three times 1 to 0.4 and back, each half eased in and out (Easing.InOutQuad).
+fn pulse(t: f32) -> f32 {
+    let half = (t * 6.).min(5.999);
+    let x = half.fract();
+    let eased = if x < 0.5 { 2. * x * x } else { 1. - (-2. * x + 2.).powi(2) / 2. };
+    let fall = if (half as u32) % 2 == 0 { eased } else { 1. - eased };
+    if t >= 1. { 1. } else { 1. - 0.6 * fall }
+}
+
 fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<Div>> {
     kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
@@ -866,6 +900,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_patch_hint_pulses_three_times_then_rests_readable() {
+        let at = |t: f32| (pulse(t) * 100.).round() / 100.;
+        assert_eq!([at(0.), at(1. / 6.), at(2. / 6.), at(3. / 6.), at(5. / 6.), at(1.)], [1., 0.4, 1., 0.4, 0.4, 1.]);
+        assert!(at(1. / 12.) > 0.4 && at(1. / 12.) < 1.);
+    }
 
     #[test]
     fn a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind() {

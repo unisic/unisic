@@ -266,6 +266,8 @@ fn probe(what: &str, s: &Settings) -> bool {
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
         // App.capCustomNotification: layer shell, or an X server for the card's window.
         "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
+        // App.capNativeNotification || App.capCustomNotification.
+        "notifier" => dev::capable("notifications") || probe("custom-card", s),
         // App.capDoNotDisturb.
         "dnd" => unisic_shell::notify::can_hold(),
         _ => false,
@@ -2083,10 +2085,7 @@ impl SettingsPage {
                 .text_color(TEXT_SECONDARY)
                 .hover_fade(|d| d.text_color(rgb(ACCENT)))
                 .cursor_pointer()
-                .on_click(|_, _, cx| {
-                    dialogs::show(dialogs::Dialog::Notes, cx);
-                    settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
-                })
+                .on_click(|_, _, cx| unisic_shell::notes::open(cx))
                 .child(text)
                 .into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
@@ -3386,11 +3385,12 @@ const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Notifications",
         rows: &[
-            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup"),
+            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup,?custom-card"),
             note(
                 "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
-            ).shown("showCapturePopup"),
-            row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true)).more().set(Bind::Flag("showNotifications")),
+            ).shown("showCapturePopup,?custom-card"),
+            row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true))
+            .more().set(Bind::Flag("showNotifications")).needs("?notifier").hint("No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification."),
             row(
                 "line-card",
                 "Show Unisic's own card",
@@ -3874,6 +3874,10 @@ mod tests {
         assert!(search("no such row").is_empty());
     }
 
+    // The theme tokens are one table for the process: each page's start paints it, so the
+    // test that checks a repaint holds this while it looks.
+    static TOKENS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // The page in gpui's headless window, over a settings file of the test's own.
     fn page<'a>(
         name: &str,
@@ -3885,6 +3889,7 @@ mod tests {
         let file = dir.join("settings.json");
         cx.update(|cx| {
             bind_text_keys(cx);
+            let _tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
             settings::init_with(cx, Settings::open(&file));
         });
         let (view, cx) = cx.add_window_view(|_, cx| SettingsPage::new(cx));
@@ -3993,6 +3998,7 @@ mod tests {
     #[gpui::test]
     fn the_theme_setting_repaints_the_tokens_at_once(cx: &mut TestAppContext) {
         let (view, cx, file) = page("theme", cx);
+        let _tokens = TOKENS.lock().unwrap_or_else(|e| e.into_inner());
         let before = rgb(BACKGROUND);
         assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
         // The headless window is light, and so is "system" there; the tokens are one

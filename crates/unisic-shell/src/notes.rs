@@ -20,6 +20,27 @@ pub fn version() -> &'static str {
     newest.filter(|_| cfg!(debug_assertions)).unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
+/// App.patchNotesUnseen: this version's notes were not opened yet.
+pub fn unseen(s: &unisic_settings::Settings) -> bool {
+    s.last_seen_version() != env!("CARGO_PKG_VERSION")
+}
+
+/// The one action of the header's version chip and the Settings version row.
+pub fn open(cx: &mut gpui::App) {
+    crate::dialogs::show(crate::dialogs::Dialog::Notes, cx);
+    unisic_kit::settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
+}
+
+/// App.buildNumber and App.buildDate, given at build time as the original's CMake takes
+/// them: "build 412 · 20250101-1200", or "dev" for a local build.
+pub fn build() -> String {
+    let number = option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).map_or("dev".into(), |n| format!("build {n}"));
+    match option_env!("UNISIC_BUILD_DATE").filter(|d| !d.is_empty()) {
+        Some(date) => format!("{number} · {date}"),
+        None => number,
+    }
+}
+
 /// AppContext::changelog: the lines under "## <version>" and its "### <language>".
 fn changelog(md: &str, version: &str, polish: bool) -> String {
     let (version, lang) = (format!("## {version}"), if polish { "### Polski" } else { "### English" });
@@ -360,6 +381,17 @@ mod tests {
     use super::*;
 
     const MD: &str = "# Notes\n\n## 0.9.0\n\n### English\nLead text.\n\n**New**\n- **Title**: body\n  goes on\n- plain item\n\n**Fixed**:\n* **A** B\n\n### Polski\n**Nowe**\n- **Tytuł**: treść\n\n## 0.8.0\n\n### English\n- old\n";
+
+    #[test]
+    fn the_notes_stay_unseen_until_this_version_is_marked() {
+        let mut s = unisic_settings::Settings::defaults();
+        assert!(unseen(&s));
+        s.set_last_seen_version("0.0.1".into());
+        assert!(unseen(&s));
+        s.set_last_seen_version(env!("CARGO_PKG_VERSION").into());
+        assert!(!unseen(&s));
+        assert!(build().starts_with("dev") || build().starts_with("build "));
+    }
 
     #[test]
     fn the_changelog_gives_one_version_in_one_language() {

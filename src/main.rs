@@ -17,7 +17,10 @@ use unisic_shell::{Action, instance::{Command, Start}};
 
 actions!(
     unisic,
-    [ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch]
+    [
+        ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch, HideWindow,
+        QuitApp, ToggleShortcuts
+    ]
 );
 
 // shortcut: reads assets from the source tree, so the binary runs only next to its
@@ -144,7 +147,11 @@ impl Unisic {
                             .on_click(|_, window, _| window.minimize_window()),
                     )
                     .child(window_button("window", 13.).on_click(|_, window, _| window.zoom_window()))
-                    .child(window_button("close", 14.).on_click(|_, window, _| window.remove_window()))
+                    .child(window_button("close", 14.).on_click(|_, window, cx| {
+                        if may_close(cx) {
+                            window.remove_window();
+                        }
+                    }))
             });
 
         div()
@@ -278,6 +285,19 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.update(cx, |s, cx| s.focus_all(window, cx))
             }))
+            // Main.qml hideToTray: with no tray icon to come back from, minimise instead.
+            .on_action(|_: &HideWindow, window, cx| match cx.global::<unisic_shell::Shell>().tray_shown {
+                true => {
+                    cx.global_mut::<Main>().parked = true;
+                    window.remove_window();
+                }
+                false => window.minimize_window(),
+            })
+            .on_action(|_: &QuitApp, _, cx| {
+                let verdict = leave(false, false, busy(cx), editors(cx));
+                act(verdict, "Ctrl+Q / quit action", cx);
+            })
+            .on_action(|_: &ToggleShortcuts, _, cx| unisic_shell::dialogs::toggle_shortcuts(cx))
             // The open router: files dragged over and dropped, or Ctrl+V that no text field
             // took. Off while a dialog owns the window: the editor would open behind it.
             .when(!modal, |d| {
@@ -497,9 +517,71 @@ struct Main {
     window: Option<WindowHandle<Unisic>>,
     // Asked for and not up yet: a second Show must not open a second window.
     opening: bool,
+    /// The window went to the tray (Ctrl+W, or close to tray): closing the last other
+    /// window then leaves the app there.
+    parked: bool,
 }
 
 impl Global for Main {}
+
+/// What closing the main window (`close`) or Ctrl+Q does, after Main.qml's onClosing and
+/// quitApp. `to_tray`: close to tray is on and a tray shows our icon.
+#[derive(Debug, PartialEq)]
+enum Leave {
+    Hide,
+    Refuse(&'static str),
+    Quit,
+}
+
+fn leave(close: bool, to_tray: bool, busy: bool, editors: usize) -> Leave {
+    if close && to_tray {
+        Leave::Hide
+    } else if busy {
+        Leave::Refuse("Recording in progress. Stop it before closing")
+    } else if editors == 0 {
+        Leave::Quit
+    } else if close {
+        Leave::Hide
+    } else {
+        Leave::Refuse("Close the editor first (unsaved annotations)")
+    }
+}
+
+/// A recording or its encode, or a replay ring the user started (an automatic one may go).
+fn busy(cx: &mut App) -> bool {
+    let ring = page_record::replay::replay(cx).read(cx);
+    let replay = ring.active() && !ring.auto();
+    replay || page_record::session::status(cx).is_some()
+}
+
+fn editors(cx: &App) -> usize {
+    cx.windows().iter().filter(|w| w.downcast::<page_edit::editor::Editor>().is_some()).count()
+}
+
+/// Carries out `verdict`; true when the window may go.
+fn act(verdict: Leave, reason: &str, cx: &mut App) -> bool {
+    match verdict {
+        Leave::Hide => true,
+        Leave::Refuse(text) => {
+            unisic_kit::feedback::show_toast(cx, text, true);
+            false
+        }
+        Leave::Quit => {
+            unisic_log::set_quit_reason(reason);
+            cx.quit();
+            false
+        }
+    }
+}
+
+/// The main window's close button, or the compositor's.
+fn may_close(cx: &mut App) -> bool {
+    let shell = cx.global::<unisic_shell::Shell>();
+    let to_tray = shell.options.close_to_tray && shell.tray_shown;
+    let verdict = leave(true, to_tray, busy(cx), editors(cx));
+    cx.global_mut::<Main>().parked = to_tray;
+    act(verdict, "main window closed, hide-to-tray off or no tray", cx)
+}
 
 fn open_window(start: Page, cx: &mut App) {
     if cx.global::<Main>().opening {
@@ -521,6 +603,7 @@ fn open_window(start: Page, cx: &mut App) {
         },
         move |window, cx| {
             unisic_kit::settings::follow_system(window);
+            window.on_window_should_close(cx, |_, cx| may_close(cx));
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -543,7 +626,7 @@ fn open_window(start: Page, cx: &mut App) {
             let main = cx.global_mut::<Main>();
             main.opening = false;
             match window {
-                Ok(window) => main.window = Some(window),
+                Ok(window) => (main.window, main.parked) = (Some(window), false),
                 Err(e) => eprintln!("unisic-gpui: main window: {e}"),
             }
             cx.activate(true);
@@ -688,23 +771,25 @@ fn main() {
             KeyBinding::new("ctrl-7", ShowSettings, None),
             KeyBinding::new("ctrl-,", ShowSettings, None),
             KeyBinding::new("ctrl-k", FocusSearch, None),
+            KeyBinding::new("ctrl-w", HideWindow, None),
+            KeyBinding::new("ctrl-q", QuitApp, None),
+            KeyBinding::new("ctrl-/", ToggleShortcuts, None),
         ]);
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {
             let main = cx.global_mut::<Main>();
-            let was_main = main.window.is_some_and(|w| w.window_id() == closed);
-            if was_main {
+            // may_close or Ctrl+W already chose to hide it rather than quit.
+            if main.window.is_some_and(|w| w.window_id() == closed) {
                 main.window = None;
+                return;
             }
-            // Close to tray only while a tray host shows our icon: with none, a closed
-            // window would leave a program nobody can reach.
+            // With no tray icon, the last window gone would leave a program nobody can reach.
+            // Unlike Main.qml, a window parked with Ctrl+W stays parked.
+            let parked = main.parked;
             let shell = cx.global::<unisic_shell::Shell>();
-            if cx.windows().is_empty() && !(shell.options.close_to_tray && shell.tray_shown) {
-                unisic_log::set_quit_reason(if was_main {
-                    "main window closed, hide-to-tray off or no tray"
-                } else {
-                    "last editor closed with no window and no tray"
-                });
+            let to_tray = shell.tray_shown && (shell.options.close_to_tray || parked);
+            if cx.windows().is_empty() && !to_tray && !busy(cx) {
+                unisic_log::set_quit_reason("last editor closed with no window and no tray");
                 cx.quit();
             }
         })
@@ -723,7 +808,7 @@ fn main() {
         page_history::follow(history.clone(), cx);
         page_record::session::set_history(history.clone(), cx);
         page_record::init(cx);
-        cx.set_global(Main { history, window: None, opening: false });
+        cx.set_global(Main { history, window: None, opening: false, parked: false });
         // The watched folder; an uploaded file's History tile gets its link at once.
         page_servers::sources::init(
             |file, url, delete_url, cx| {
@@ -775,6 +860,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind() {
+        let busy = Leave::Refuse("Recording in progress. Stop it before closing");
+        let editors = Leave::Refuse("Close the editor first (unsaved annotations)");
+        // Close: the tray wins over everything, then a recording, then open editors.
+        assert_eq!(leave(true, true, true, 1), Leave::Hide);
+        assert_eq!(leave(true, false, true, 1), busy);
+        assert_eq!(leave(true, false, false, 2), Leave::Hide);
+        assert_eq!(leave(true, false, false, 0), Leave::Quit);
+        // Ctrl+Q ignores the tray.
+        assert_eq!(leave(false, true, true, 0), busy);
+        assert_eq!(leave(false, true, false, 1), editors);
+        assert_eq!(leave(false, true, false, 0), Leave::Quit);
+    }
 
     fn parse(args: &[&str]) -> Result<Option<(Shot, PathBuf, String)>, String> {
         parse_cli(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())

@@ -331,7 +331,7 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Frameless title bar: drag past 6 px moves, double click maximizes | qml/Main.qml:262-280 | src/main.rs:161-183 | done | manual: needs real pointer |
 | Resize edges of the frameless window | qml/Main.qml:1187 | src/main.rs:232-240, src/main.rs:329-340 | done | manual: needs the compositor |
 | Minimize, maximize, close buttons | qml/Main.qml:622-646 | src/main.rs:140-148 | partial (shown when the compositor grants client decorations, not by useSystemDecoration; see Shell part) | manual: needs the compositor |
-| Window shortcuts Ctrl+1 to Ctrl+7, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+/ | qml/Main.qml:158-176 | src/main.rs:676-684 | partial (Ctrl+W, Ctrl+Q, Ctrl+/ missing; see Shell part) | none |
+| Window shortcuts Ctrl+1 to Ctrl+7, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+/ | qml/Main.qml:158-176 | src/main.rs:765-776 | done | `a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind` (src/main.rs:865) |
 | Header search field, 440x30, Ctrl K cap | qml/Main.qml:437-446, qml/components/HeaderSearch.qml:26 | crates/unisic-kit/src/input.rs:690-696, src/main.rs:132-133 | done | none |
 | Ctrl+K focuses the search | qml/Main.qml:169 | src/main.rs:278-280, src/main.rs:684 | done | none |
 | Escape leaves and clears the search | qml/components/HeaderSearch.qml:30, qml/components/HeaderSearch.qml:245 | crates/unisic-kit/src/input.rs:779, crates/unisic-kit/src/input.rs:865-871 | done | none |
@@ -2550,11 +2550,11 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Close hides to the tray when one exists (minimizeToTrayOnClose) | qml/Main.qml:191-197, src/Settings.h:553 | src/main.rs:687-698, crates/page-settings/src/lib.rs:2585-2591 | done | manual: needs a tray host |
-| Close refused while recording or converting, with a toast | qml/Main.qml:204-206 | missing (src/main.rs:695 quits) | missing | none |
-| Open editors keep the app alive, last one closed quits | qml/Main.qml:207-208, qml/Main.qml:220-227 | src/main.rs:695 | done | none |
-| Ctrl+W hides to the tray | qml/Main.qml:159 | missing (src/main.rs:675-685) | missing | none |
-| Ctrl+Q quits | qml/Main.qml:160 | missing (src/main.rs:675-685) | missing | none |
-| Ctrl+/ shortcuts list | qml/Main.qml:158, qml/Main.qml:179-188 | missing | missing | none |
+| Close refused while recording or converting, with a toast | qml/Main.qml:204-206 | src/main.rs:529-584, src/main.rs:606 (the compositor's close), src/main.rs:150 (the drawn one) | done | `a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind` (src/main.rs:865) |
+| Open editors keep the app alive, last one closed quits | qml/Main.qml:207-208, qml/Main.qml:220-227 | src/main.rs:529-584, src/main.rs:779-796 (not while a recording runs; a window parked with Ctrl+W stays in the tray when the last editor closes, where Main.qml:220-227 quits unless close to tray is on) | done | `a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind` (src/main.rs:865) |
+| Ctrl+W hides to the tray, minimises with no tray | qml/Main.qml:130-139, qml/Main.qml:159 | src/main.rs:289-295, src/main.rs:774 | done | manual: no synthetic keys on a desktop here; the action is the drawn close's path |
+| Ctrl+Q quits, refused with a toast while recording or with editors open | qml/Main.qml:141-152, qml/Main.qml:160 | src/main.rs:296-299, src/main.rs:775 | done | `a_close_hides_or_waits_and_ctrl_q_never_leaves_work_behind` (src/main.rs:865) |
+| Ctrl+/ shortcuts list | qml/Main.qml:158, qml/Main.qml:179-188, unisic-kit/qml/components/UShortcutsHelp.qml | crates/unisic-shell/src/dialogs.rs:25-44, crates/unisic-shell/src/dialogs.rs:388-460, src/main.rs:776 | done (opened over another dialog it waits: one dialog at a time here, the original stacks them) | manual: `UNISIC_GPUI_DIALOG=shortcuts` on a virtual KWin matches UShortcutsHelp |
 | Ctrl+1 to Ctrl+7, Ctrl+comma, Ctrl+K | qml/Main.qml:168-176 | src/main.rs:675-685 | done | none |
 | One instance per user, a second launch hands over its command | src/main.cpp:197, src/main.cpp:484, src/main.cpp:997 | crates/unisic-shell/src/instance.rs:1-4, crates/unisic-shell/src/instance.rs:128-166, src/main.rs:667-670 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
 | --tray-only start | src/main.cpp:75, qml/Main.qml:787 | crates/unisic-shell/src/instance.rs:40, src/main.rs:734-750 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
@@ -2685,8 +2685,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 - **Crash handler and previous-run report (done on Linux):** `crates/unisic-log/src/crash.rs` is the signal-safe handler; a panic on the main thread that unwinds out of `main` (`unisic_log::PanicGuard`) leaves the same block, since a Rust crash is more often a panic than a signal. As in the original the crash file stays for the user to attach, so every later start reads it again and only the key keeps the toast to once per crash. Windows (CrashHandler_win.cpp) waits with the rest of Windows.
 - **Header version chip (partial, S):** `src/main.rs:129` hard-codes "0.8.10" while the crate is 0.1.0; it has no click and no unseen dot. Use `unisic_shell::notes::version()` and `lastSeenVersion`.
 - **useSystemDecoration (partial, S to M):** stored and offered in Welcome and Appearance, but `src/main.rs:514` always asks for client decorations; needs server decorations plus hiding the drawn title bar.
-- **Close while recording (missing, S):** the window close quits mid-recording when close-to-tray is off or no tray host exists; add a should-close guard with the toast.
-- **Window keys (missing, S):** Ctrl+W, Ctrl+Q, Ctrl+/ and the shortcuts list.
+- **Close while recording and the window keys (done):** `src/main.rs` `leave` decides a close and Ctrl+Q as Main.qml does; the compositor's close goes through `on_window_should_close`. Ctrl+/ opens the list as a shell dialog.
 - **Tray polish (partial or missing, S each):** menu row icons, recording red dot, recolour on a desktop scheme flip, tray notifications (needs org.freedesktop.Notifications).
 - **Tray and autostart on Windows (missing, M):** Shell_NotifyIcon and the HKCU Run key; depends on the port targeting Windows at all.
 - **Autostart upkeep (missing, S):** rewrite a stale Exec at start; Flatpak Background portal (M, only if the port ships as a Flatpak).

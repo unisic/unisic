@@ -1,9 +1,10 @@
-// The System check dialog, after USystemCheck.qml and AppContext::dependencyReport.
-// The Welcome tour's body is in welcome.rs, the activity log's in logview.rs and the
-// release notes' in notes.rs; all share the overlay and its keys.
+// The System check dialog, after USystemCheck.qml and AppContext::dependencyReport, and
+// the Ctrl+/ list after UShortcutsHelp.qml. The Welcome tour's body is in welcome.rs, the
+// activity log's in logview.rs and the release notes' in notes.rs; all share the overlay
+// and its keys.
 
 use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
-use unisic_kit::kit::{Variant, button};
+use unisic_kit::kit::{Variant, button, icon};
 use unisic_kit::theme::*;
 
 use crate::Shell;
@@ -16,6 +17,29 @@ pub enum Dialog {
     Log,
     /// UPatchNotes: a click on the version.
     Notes,
+    /// UShortcutsHelp: Ctrl+/ in the main window.
+    Shortcuts,
+}
+
+/// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
+pub const SHORTCUTS: [(&[&str], &str); 7] = [
+    (&["Ctrl", "/"], "Show / hide this list"),
+    (&["Ctrl", "W"], "Hide window to tray"),
+    (&["Ctrl", "Q"], "Quit Unisic"),
+    (&["Ctrl", "V"], "Paste an image into the editor"),
+    (&["Ctrl", ","], "Open Settings"),
+    (&["Ctrl", "K"], "Search actions, settings and captures"),
+    (&["Ctrl", "1"], "Jump to a page (Ctrl+1 \u{2026} Ctrl+7)"),
+];
+
+/// Ctrl+/: opens the list, or closes it when it is the open dialog. Another dialog
+/// stays as it is: there is one dialog at a time here.
+pub fn toggle_shortcuts(cx: &mut App) {
+    match cx.try_global::<Shell>().map(|s| s.dialog) {
+        Some(None) => show(Dialog::Shortcuts, cx),
+        Some(Some(Dialog::Shortcuts)) => close(cx),
+        _ => {}
+    }
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
@@ -210,7 +234,7 @@ pub fn on_session_bus(_: &str) -> bool {
     false
 }
 
-/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log or notes opens it at startup,
+/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log, notes or shortcuts opens it at startup,
 /// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {
     let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
@@ -219,6 +243,7 @@ pub(crate) fn from_env() -> (Option<Dialog>, usize) {
         ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
         ("log", _) => (Some(Dialog::Log), 0),
         ("notes", _) => (Some(Dialog::Notes), 0),
+        ("shortcuts", _) => (Some(Dialog::Shortcuts), 0),
         _ => (None, 0),
     }
 }
@@ -255,6 +280,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     }
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
+        Dialog::Shortcuts => shortcuts(),
         Dialog::Welcome => crate::welcome::body(cx.global::<Shell>()).into_any_element(),
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
@@ -356,6 +382,79 @@ fn system_check() -> AnyElement {
         .bg(MODAL_SCRIM)
         .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .child(card)
+        .into_any_element()
+}
+
+fn shortcuts() -> AnyElement {
+    let rows = SHORTCUTS.into_iter().map(|(keys, label)| {
+        let caps = keys.iter().enumerate().flat_map(|(i, key)| {
+            let plus = (i > 0).then(|| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("+").into_any_element());
+            let cap = div()
+                .min_w(px(24.))
+                .h(px(24.))
+                .px(px(7.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIUS_S))
+                .bg(rgb(SURFACE_HI))
+                .border_1()
+                .border_color(DIVIDER)
+                .text_size(px(FONT_S + 1.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(*key);
+            plus.into_iter().chain([cap.into_any_element()])
+        });
+        div()
+            .h(px(30.))
+            .flex()
+            .items_center()
+            .gap(px(SPACING_M))
+            .child(div().flex_1().min_w_0().truncate().text_color(TEXT_SECONDARY).child(label))
+            .child(div().flex().flex_none().items_center().gap(px(4.)).children(caps))
+    });
+    let sheet = div()
+        .id("shortcuts")
+        .w(px(460.))
+        .max_w_full()
+        .max_h_full()
+        .overflow_y_scroll()
+        .p(px(SPACING_XL))
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_M))
+        .rounded(px(RADIUS_L))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACING_S))
+                .child(icon("keyboard", 20.).text_color(rgb(ACCENT)))
+                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("Keyboard shortcuts")),
+        )
+        .child(div().h(px(1.)).flex_none().bg(DIVIDER))
+        .child(div().flex().flex_col().gap(px(SPACING_S)).children(rows))
+        .child(
+            div()
+                .pt(px(SPACING_S))
+                .text_center()
+                .text_size(px(FONT_S))
+                .text_color(TEXT_TERTIARY)
+                .child("Press Ctrl+/ or Esc to close"),
+        );
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(SPACING_XL))
+        .bg(MODAL_SCRIM)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
+        .child(sheet)
         .into_any_element()
 }
 

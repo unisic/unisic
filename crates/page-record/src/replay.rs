@@ -34,6 +34,11 @@ impl Replay {
         self.recorder.is_some() || self.starting
     }
 
+    /// Started by the game detector or at launch, not by the user.
+    pub fn auto(&self) -> bool {
+        self.auto
+    }
+
     /// What a clip saved now would hold: the running ring's length, capped by the setting.
     pub fn clip_seconds(&self, cx: &App) -> u32 {
         let seconds = seconds(cx);

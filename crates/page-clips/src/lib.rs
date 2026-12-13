@@ -2,14 +2,14 @@
 use unisic_kit::{kit::*, settings, theme::*};
 use page_capture::recent_item;
 use page_edit::open::show_toast;
-use page_record::replay;
+use page_record::{game_tag, replay};
 use gpui::{
-    ClickEvent, Context, Div, Entity, FontWeight, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative, transparent_black,
+    AnyElement, ClickEvent, Context, Div, Entity, FontWeight, ObjectFit, PathPromptOptions, Rgba, Role, SharedString, Stateful, Toggled,
+    Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, transparent_black,
 };
+use std::path::{Path, PathBuf};
+use unisic_history::filter::{Filter, game_thumbnail};
 
-// Przykladowe wartosci w miejscu App i App.settings (domyslne z unisic/src/Settings.h).
-const RECORDING_AVAILABLE: bool = true;
 // Listy combo z ClipsPage.qml.
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
@@ -17,7 +17,6 @@ const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
 const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
 const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
-const CURRENT_GAME: &str = "";
 // The value each combo entry stores, in the order of the lists above.
 const SOURCE_IDS: &[&str] = &["screen", "window"];
 const AUTO_IDS: &[&str] = &["off", "launch", "game"];
@@ -28,7 +27,8 @@ const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
 pub struct ClipsPage {
     // The capture history; the Clips strip shows its saved clips.
     history: Entity<Vec<unisic_history::Entry>>,
-    game_filter: Option<String>,
+    /// A game's file tag: Recordings and Clips show its files only; "" for all.
+    game_filter: String,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
 }
@@ -38,7 +38,9 @@ impl ClipsPage {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let replay = replay::replay(cx);
         cx.observe(&replay, |_, _, cx| cx.notify()).detach();
-        Self { history, game_filter: None, strip_tops: [0.; 2] }
+        let games = page_record::game::games(cx);
+        cx.observe(&games, |_, _, cx| cx.notify()).detach();
+        Self { history, game_filter: String::new(), strip_tops: [0.; 2] }
     }
 
     fn aside(&self, window: &Window, cx: &mut Context<Self>, compact: bool) -> Stateful<Div> {
@@ -143,8 +145,9 @@ impl Render for ClipsPage {
         };
         let chosen_secs = settings::int(cx, "instantReplaySeconds").max(0) as u32;
         let len = length_label(clip_secs);
+        let available = page_record::available(cx);
 
-        let lede: SharedString = if !RECORDING_AVAILABLE {
+        let lede: SharedString = if !available {
             "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
         } else if active && pending {
             format!(
@@ -168,13 +171,15 @@ impl Render for ClipsPage {
                     title: if active { "Stop replay" } else { "Start replay" },
                     sub: (if active { "Running" } else { "Off" }).into(),
                     hotkey: settings::keys(cx, "hotkeyReplayToggle"),
-                    enabled: active || RECORDING_AVAILABLE,
+                    enabled: active || available,
                 },
                 cell_w,
                 compact,
                 window,
             )
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if active { replay::stop(cx) } else { replay::start(cx) })),
+            .when(active || available, |tile| {
+                tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if active { replay::stop(cx) } else { replay::start(cx) }))
+            }),
             action_tile(
                 "saveClip",
                 Tile {
@@ -217,14 +222,23 @@ impl Render for ClipsPage {
                 .detach();
             })),
         ];
-        // shortcut: a tile of the strip does nothing yet; kit's recent_strip takes no click, and
-        // the original opens the trim window from it.
+        // A tile opens in the trim window through the app's opener (openToEdit).
         let now = unisic_history::label::Zoned::now();
-        let clips: Vec<Recent> = self.history.read(cx).iter().filter(|e| replay::is_clip(e)).map(|e| recent_item(e, &now)).collect();
-
         let games = settings::get(cx).games();
-        let played_note = if CURRENT_GAME != "" {
-            Some(format!("Playing now: {CURRENT_GAME}. Clips and sessions are named after it."))
+        let playing = page_record::game::name(cx);
+        let (sessions, clips, thumbs) = {
+            let history = self.history.read(cx);
+            let strip = |kind: &str| -> Vec<Recent> {
+                let filter = Filter { kind: kind.into(), game: self.game_filter.clone(), ..Filter::default() };
+                let tile = |e: &unisic_history::Entry| Recent { name: tile_name(&e.file).into(), ..recent_item(e, &now) };
+                history.iter().filter(|e| filter.accepts(e)).map(tile).collect()
+            };
+            let thumbs: Vec<Option<PathBuf>> = games.iter().map(|(name, ..)| game_thumbnail(history, &game_tag(name)).map(Path::to_path_buf)).collect();
+            (strip("session"), strip("replay"), thumbs)
+        };
+
+        let played_note = if !playing.is_empty() {
+            Some(format!("Playing now: {playing}. Clips and sessions are named after it."))
         } else if games.is_empty() {
             Some(if settings::text(cx, "instantReplayAuto") == "game" || active {
                 "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
@@ -237,15 +251,20 @@ impl Render for ClipsPage {
         let per_row = ((w + 10.) / 160.).floor().max(1.);
         let card_w = ((w - (per_row - 1.) * 10.) / per_row).floor();
         let none = games.is_empty();
-        let cards = games.into_iter().take(per_row as usize).enumerate().map(|(i, (name, when))| {
-            let checked = self.game_filter.as_ref() == Some(&name);
-            game_card(i, &name, when, card_w, checked, lh).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.game_filter = if checked { None } else { Some(name.clone()) };
+        let cards: Vec<_> = games
+            .into_iter()
+            .zip(thumbs)
+            .take(per_row as usize)
+            .enumerate()
+            .map(|(i, ((name, when, cover), fallback))| {
+                let tag = game_tag(&name);
+                let checked = !self.game_filter.is_empty() && self.game_filter == tag;
+                game_card(i, &name, when, &cover, fallback, card_w, checked, lh).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.game_filter = if checked { String::new() } else { tag.clone() };
                     cx.notify();
-                },
-            ))
-        });
+                }))
+            })
+            .collect();
 
         let [top1, top2] = self.strip_tops;
         let sessions_empty = if settings::flag(cx, "clipKeepSession") {
@@ -267,7 +286,7 @@ impl Render for ClipsPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Clips"))
-                    .child(div().text_size(px(13.)).text_color(if RECORDING_AVAILABLE {
+                    .child(div().text_size(px(13.)).text_color(if available {
                         TEXT_SECONDARY.rgba()
                     } else {
                         rgb(DANGER)
@@ -290,20 +309,21 @@ impl Render for ClipsPage {
                     .children(played_note.map(|t| {
                         div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(t)
                     }))
-                    .when(!none, |d| d.child(div().flex().gap(px(10.)).children(cards))),
+                    .when(!none, |d| d.child(div().image_cache(retain_all("covers")).flex().gap(px(10.)).children(cards))),
             )
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "clipsSessionGrid",
                 "Recordings",
                 "Session recordings",
                 sessions_empty,
-                &[],
+                &sessions,
                 w,
                 // pol tego, co zostaje; klipy ponizej biora reszte
                 (page_h - 2. * col_y - top1 - spacing) / 2.,
                 lh,
+                |_, window, cx| page_record::open_history(window, cx),
             ))
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "clipsRecentGrid",
                 "Clips",
                 "Recent clips",
@@ -312,6 +332,7 @@ impl Render for ClipsPage {
                 w,
                 page_h - 2. * col_y - top2,
                 lh,
+                |_, window, cx| page_record::open_history(window, cx),
             ));
 
         div()
@@ -339,11 +360,42 @@ fn length_label(s: u32) -> String {
     }
 }
 
-// GameCard.qml bez obrazka: odcien palety i pierwsza litera nazwy.
+/// The game's part of a replay or session file name, "Hades II · 20:00"; any other name
+/// (a renamed or cut clip) stays as it is. A trailing "-64" stays: it may be the game's own.
+fn tile_name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let parsed = || {
+        let rest = name.strip_prefix("Unisic_Replay_").or_else(|| name.strip_prefix("Unisic_Session_"))?;
+        let (stem, ext) = rest.rsplit_once('.')?;
+        // "2026-01-01_20-00-00", then "-<n>" on a clash, then "_<game>".
+        let stamp = "dddd-dd-dd_dd-dd-dd";
+        let stamped = stem.len() >= stamp.len() && stem.bytes().zip(stamp.bytes()).all(|(c, s)| if s == b'd' { c.is_ascii_digit() } else { c == s });
+        if ext.is_empty() || !ext.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || !stamped {
+            return None;
+        }
+        let mut tail = &stem[stamp.len()..];
+        if let Some(after) = tail.strip_prefix('-') {
+            let n = after.bytes().take_while(u8::is_ascii_digit).count();
+            if n == 0 {
+                return None;
+            }
+            tail = &after[n..];
+        }
+        let game = tail.strip_prefix('_').filter(|g| !g.is_empty())?;
+        Some(format!("{game} · {}:{}", &stem[11..13], &stem[14..16]))
+    };
+    parsed().unwrap_or(name)
+}
+
+/// GameCard.qml: the game's picture, else the newest clip's thumbnail, else a tint of
+/// the palette with the name's first letter; a game's icon sits whole above the name.
+#[allow(clippy::too_many_arguments)]
 fn game_card(
     ix: usize,
     name: &str,
     when: String,
+    cover: &str,
+    fallback: Option<PathBuf>,
     width: f32,
     checked: bool,
     lh: f32,
@@ -352,6 +404,42 @@ fn game_card(
     let h = (width * 215. / 460.).round();
     let name_h = 12. * lh;
     let letter: String = name.chars().next().into_iter().flat_map(char::to_uppercase).collect();
+    // What shows when the picture is missing or will not load.
+    let behind = move || -> AnyElement {
+        div()
+            .absolute()
+            .size_full()
+            .child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .pb(px(name_h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px((h * 0.42).round()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(alpha(TEXT_PRIMARY, 0.55))
+                    .child(letter.clone()),
+            )
+            .children(fallback.clone().map(|f| img(f).absolute().size_full().rounded(px(10.)).object_fit(ObjectFit::Cover)))
+            .into_any_element()
+    };
+    let picture = if cover.is_empty() {
+        behind()
+    } else if cover.ends_with("-icon.png") {
+        let (top, bottom) = ((h * 0.12).round(), name_h + 14. + (h * 0.06).round());
+        img(PathBuf::from(cover))
+            .absolute()
+            .top(px(top))
+            .w(px(width))
+            .h(px((h - top - bottom).max(0.)))
+            .object_fit(ObjectFit::Contain)
+            .with_fallback(behind)
+            .into_any_element()
+    } else {
+        img(PathBuf::from(cover)).absolute().size_full().rounded(px(10.)).object_fit(ObjectFit::Cover).with_fallback(behind).into_any_element()
+    };
     div()
         .id(("game", ix))
         .relative()
@@ -374,19 +462,7 @@ fn game_card(
                     linear_color_stop(alpha(ACCENT, 0.38), 0.),
                     linear_color_stop(alpha(TERTIARY, 0.55), 1.),
                 ))
-                .child(
-                    div()
-                        .absolute()
-                        .size_full()
-                        .pb(px(name_h))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px((h * 0.42).round()))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(alpha(TEXT_PRIMARY, 0.55))
-                        .child(letter),
-                )
+                .child(picture)
                 .child(
                     div()
                         .absolute()
@@ -423,4 +499,20 @@ fn game_card(
                 .when(!checked, |d| d.border_1().border_color(alpha(ACCENT, 0.14)))
                 .hover_fade(move |s| if checked { s } else { s.bg(alpha(TEXT_PRIMARY, 0.06)).border_color(alpha(ACCENT, 0.40)) }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_names_the_game_and_the_time() {
+        let name = |f: &str| tile_name(Path::new(f));
+        assert_eq!(name("/c/Unisic_Session_2026-01-01_20-00-00_Hades II.mp4"), "Hades II · 20:00");
+        assert_eq!(name("Unisic_Replay_2026-01-01_20-05-09-2_Doom-64.mp4"), "Doom-64 · 20:05");
+        assert_eq!(name("Unisic_Replay_2026-01-01_20-05-09_Celeste-trimmed.mp4"), "Celeste-trimmed · 20:05");
+        for kept in ["Unisic_Replay_2026-01-01_20-05-09.mp4", "Unisic_Replay_2026-01-01_20-05-09-2.mp4", "my clip.mp4", "Unisic_Replay_2026-01-01_20-05_x.mp4", "Unisic_Replay_2026-01-01_20-05-09_.mp4"] {
+            assert_eq!(name(kept), kept);
+        }
+    }
 }

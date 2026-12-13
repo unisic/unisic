@@ -4087,6 +4087,7 @@ dependencies = [
  "unisic-kit",
  "unisic-record",
  "unisic-shell",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -6069,6 +6070,7 @@ dependencies = [
  "pipewire",
  "resvg",
  "serde_json",
+ "sha2",
  "unisic-capture",
  "wayland-client",
  "wayland-protocols-plasma",

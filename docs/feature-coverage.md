@@ -74,7 +74,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 17 | External action runner (`externalActionCommand`, timeout, enabled are stored, nothing runs them). | M | None | Capture, Settings B |
 | 18 | Native desktop notifications (`org.freedesktop.Notifications`). The tray red dot while recording is done. | M | zbus is already a dependency. | Notify, Shell |
 | 19 | Header search shows no results. The recording, upload and replay pills are done. | M | none | Pages A |
-| 20 | Clips page: "Playing now", game card filter, recordings strip and the unavailable state are placeholders (`crates/page-clips/src/lib.rs:12`, `:20`, `:222`, `:294-303`); game art lookups (SteamGridDB, Wikipedia) missing. | M | Game detection from the recorder. | Pages B, Recording, Settings A |
+| 20 | Done: Clips page "Playing now", game card filter, recordings strip, unavailable state; game pictures from Heroic, Lutris, the desktop icon, SteamGridDB and Wikipedia. Left: the API key field is not masked (needs a password mode in the kit's text input). | S | Kit text input | Pages B, Recording, Settings A |
 | 21 | Trim window: preview has no sound, icon buttons have no tooltips, no pause on focus loss. | M, S, S | Audio sink choice for the sound. | Trim |
 | 22 | Capture statistics (`unisic.stats`) and the Settings row. | M | The signing scheme of the original's `src/history/CaptureStats.cpp`. | History, Settings A, Shell |
 | 23 | Crash notice for the previous run (`crashNoticeSeen` stored, unread). | M | `crates/unisic-log` already writes the clean-exit line. | Shell |
@@ -433,8 +433,8 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 |---|---|---|---|---|
 | Title follows the mode ("Screen recording" / "GIF recording") | qml/pages/RecordPage.qml:90-93 | crates/page-record/src/lib.rs:273 | done | none |
 | Video / GIF switch, kept in recordPageMode across navigation and restarts | qml/pages/RecordPage.qml:15-19, qml/pages/RecordPage.qml:124-135, src/Settings.h:832 | crates/page-record/src/lib.rs:252-253, crates/page-record/src/lib.rs:284-298 | done | none |
-| Hint line naming the tiles that start a recording, per mode | qml/pages/RecordPage.qml:107-112 | crates/page-record/src/lib.rs:277-282 | partial (no variant for a desktop without a window picker) | none |
-| Recording unavailable (no ScreenCast backend): red explanation, tiles and replay disabled | qml/pages/RecordPage.qml:28, qml/pages/RecordPage.qml:113-114, qml/pages/RecordPage.qml:253 | missing (no availability probe; `idle` only means no session, crates/page-record/src/lib.rs:255) | missing | none |
+| Hint line naming the tiles that start a recording, per mode | qml/pages/RecordPage.qml:107-112 | crates/page-record/src/lib.rs:385-393 | done | manual: a desktop without a ScreenCast portal shows the unavailable line in red (seen in a virtual KWin with no portal) |
+| Recording unavailable (no ScreenCast backend): red explanation, tiles and replay disabled | qml/pages/RecordPage.qml:28, qml/pages/RecordPage.qml:113-114, qml/pages/RecordPage.qml:253 | crates/page-record/src/lib.rs:36-47 (the probe at start, optimistic until it answers), crates/page-record/src/lib.rs:94-101, crates/page-record/src/lib.rs:365-366, crates/page-record/src/lib.rs:494-512 | done | manual: run where no ScreenCast portal answers; the line is red, the source tiles and Start replay are disabled |
 | Result line of the last recording (saved name or error) | none (port-only) | crates/page-record/src/lib.rs:197-221, crates/page-record/src/lib.rs:274-276 | not applicable (port-only addition) | none |
 
 ### Record page: sources
@@ -444,7 +444,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Screen tile: GIF mode runs startGifFullScreen, Video mode startVideoScreen | qml/pages/RecordPage.qml:158-170 | crates/page-record/src/lib.rs:303-314, crates/page-record/src/lib.rs:349-350, crates/page-record/src/lib.rs:188-198 | done | manual: needs the portal |
 | Region tile: region picker, then startGifRegion / startVideoRegion | qml/pages/RecordPage.qml:171-183 | crates/page-record/src/lib.rs:315-326, crates/page-record/src/session.rs:202-226 | done | manual: needs real pointer |
 | Window tile: Video only, disabled in GIF mode with "GIF has no single-window source" | qml/pages/RecordPage.qml:184-201 | crates/page-record/src/lib.rs:327-339 | done | manual: needs the compositor |
-| Window tile disabled with "this desktop has no window picker" (X11 backend) | qml/pages/RecordPage.qml:194, qml/pages/RecordPage.qml:197-198 | missing (enabled whenever Video mode is idle, crates/page-record/src/lib.rs:337) | missing | none |
+| Window tile disabled with "this desktop has no window picker" (X11 backend) | qml/pages/RecordPage.qml:194, qml/pages/RecordPage.qml:197-198 | crates/page-record/src/lib.rs:441-452 (follows the portal probe) | done | manual: with no ScreenCast portal the tile reads "Unavailable: this desktop has no window picker" and is disabled |
 | Tiles stay in place, disabled while a recording runs or is saved | qml/pages/RecordPage.qml:28, qml/pages/RecordPage.qml:144-148, qml/pages/RecordPage.qml:166 | crates/page-record/src/lib.rs:255, crates/page-record/src/lib.rs:312, crates/page-record/src/lib.rs:324, crates/page-record/src/lib.rs:337 | done | none |
 | Subtitle follows the mode | qml/pages/RecordPage.qml:163-164, qml/pages/RecordPage.qml:176-177, qml/pages/RecordPage.qml:193-195 | crates/page-record/src/lib.rs:308, crates/page-record/src/lib.rs:320, crates/page-record/src/lib.rs:332 | done | none |
 | Hotkey caps per mode (hotkeyGifScreen / hotkeyRecordScreen, hotkeyGif / hotkeyRecord, hotkeyRecordWindow) | qml/pages/RecordPage.qml:165, qml/pages/RecordPage.qml:179, qml/pages/RecordPage.qml:196 | crates/page-record/src/lib.rs:309, crates/page-record/src/lib.rs:321, crates/page-record/src/lib.rs:334 | done | `a_tile_shows_the_first_binding_key_by_key` (crates/unisic-kit/src/settings.rs:196) |
@@ -503,19 +503,19 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Recent strip, newest first, as many whole rows as fit | qml/pages/RecordPage.qml:259-269, qml/components/RecentStrip.qml:84-124 | crates/page-record/src/lib.rs:411-421, crates/unisic-kit/src/kit.rs:1355-1371 | done | `recent_grid_follows_gridview` (crates/unisic-kit/src/kit.rs:1651) |
-| One category per mode: recordings without replay clips in Video, GIFs in GIF | qml/pages/RecordPage.qml:48-55, src/history/HistoryFilterModel.cpp:117-118 | crates/page-record/src/lib.rs:401-403 (filters by kind) | partial (replay clips and sessions also show in Video mode) | none |
+| One category per mode: recordings without replay clips in Video, GIFs in GIF | qml/pages/RecordPage.qml:48-55, src/history/HistoryFilterModel.cpp:117-118 | crates/page-record/src/lib.rs:520 (`Entry::category`) | done | `replay_is_its_own_category` (crates/unisic-history/src/filter.rs) |
 | Empty text per mode | qml/pages/RecordPage.qml:266-267 | crates/page-record/src/lib.rs:415 | done | none |
 | Tile: thumbnail or icon, GIF / MP4 badge, file name, age and size | qml/components/RecentStrip.qml:129-245 | crates/page-capture/src/lib.rs:481-498, crates/unisic-kit/src/kit.rs:1393-1475 | done | none |
 | "2 min ago" lines refresh every minute while the page shows | qml/components/RecentStrip.qml:36-43 | ages recomputed at each redraw (crates/page-record/src/lib.rs:400), no minute timer | partial (an idle page keeps a stale age) | none |
-| Click a recording opens it in the default player (openFile) | qml/components/RecentStrip.qml:156-161, src/AppContext.cpp:6360-6363 | crates/page-record/src/lib.rs:32-33, crates/unisic-kit/src/kit.rs:1407-1413 (opens the trim window) | partial (trim window instead of the system player) | none |
-| "Open History" link | qml/components/RecentStrip.qml:75-81, qml/pages/RecordPage.qml:268 | crates/unisic-kit/src/kit.rs:1369-1371, crates/unisic-kit/src/kit.rs:1481 (recent_strip passes a no-op) | partial (link drawn, does nothing) | none |
+| Click a recording opens it in the default player (openFile) | qml/components/RecentStrip.qml:156-161, src/AppContext.cpp:6360-6363 | crates/page-record/src/lib.rs:521-523, crates/page-record/src/lib.rs:540-543 | done | manual: click a tile on the Record page; the system player opens it |
+| "Open History" link | qml/components/RecentStrip.qml:75-81, qml/pages/RecordPage.qml:268 | crates/page-record/src/lib.rs:103-108, crates/page-record/src/lib.rs:542 | done | manual: the link opens the History page |
 
 ### Clips page: header and instant replay tiles
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Title "Clips" and the lede for off / running / running with a longer length pending | qml/pages/ClipsPage.qml:89-106, qml/pages/ClipsPage.qml:239-248 | crates/page-clips/src/lib.rs:146-158, crates/page-clips/src/lib.rs:333-339, crates/page-record/src/replay.rs:43-46 | done | none |
-| Replay unavailable (no ScreenCast backend): red lede, Start disabled | qml/pages/ClipsPage.qml:16, qml/pages/ClipsPage.qml:96-97, qml/pages/ClipsPage.qml:133 | crates/page-clips/src/lib.rs:12 (RECORDING_AVAILABLE is a constant true) | missing | none |
+| Replay unavailable (no ScreenCast backend): red lede, Start disabled | qml/pages/ClipsPage.qml:16, qml/pages/ClipsPage.qml:96-97, qml/pages/ClipsPage.qml:133 | crates/page-clips/src/lib.rs:148, crates/page-clips/src/lib.rs:163-182, crates/page-record/src/game.rs:93 (no automatic start either) | done | manual: run where no ScreenCast portal answers (seen in a virtual KWin) |
 | Start / Stop replay tile (startInstantReplay / stopInstantReplay), icon, colour and "Running" / "Off" follow the ring | qml/pages/ClipsPage.qml:125-135 | crates/page-clips/src/lib.rs:162-176 | done | manual: needs the portal |
 | Toggle tile shows hotkeyReplayToggle | qml/pages/ClipsPage.qml:132 | crates/page-clips/src/lib.rs:168 | done | none |
 | Save clip tile (saveInstantReplay), enabled only while running, "The last 30 s" / "The last 2 min" | qml/pages/ClipsPage.qml:136-146 | crates/page-clips/src/lib.rs:177-191 | done | manual: needs the portal |
@@ -527,25 +527,25 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Note: "Playing now: X", "No game seen yet", or how games are found | qml/pages/ClipsPage.qml:164-176 | crates/page-clips/src/lib.rs:225-235 | partial ("Playing now" never shows: CURRENT_GAME is a constant "", crates/page-clips/src/lib.rs:20, though crates/page-record/src/game.rs:41-43 knows the game) | none |
+| Note: "Playing now: X", "No game seen yet", or how games are found | qml/pages/ClipsPage.qml:164-176 | crates/page-clips/src/lib.rs:228, crates/page-clips/src/lib.rs:240-250, crates/page-clips/src/lib.rs:42-43 (redrawn when the game changes) | done | manual: start a game with the detector on; the note names it |
 | Game cards from recentGames, newest first, one row of as many as fit | qml/pages/ClipsPage.qml:37-41, qml/pages/ClipsPage.qml:177-202 | crates/page-clips/src/lib.rs:224, crates/page-clips/src/lib.rs:236-247, crates/unisic-settings/src/filename.rs:132-145 | done | `a_recent_game_is_split_into_name_and_time` (crates/unisic-settings/src/filename.rs:175) |
-| A detected game goes on top once, list of 12, an older cover kept | src/AppContext.cpp:2109-2136 | crates/page-record/src/game.rs:106-137 | partial (an older cover is kept only when none was found, not by gameCoverRank) | `a_game_goes_on_top_once_and_keeps_its_picture` (crates/page-record/src/game.rs:144) |
-| Card picture: game art, else the newest clip's thumbnail, else the first letter; an icon sits whole | qml/components/GameCard.qml:7-10, qml/components/GameCard.qml:23-73, src/AppContext.cpp:2211 | crates/page-clips/src/lib.rs:341-388 (tint and first letter only) | partial (no cover, clip thumbnail or icon; covers beyond Steam not fetched, crates/page-record/src/game.rs:5-7) | none |
+| A detected game goes on top once, list of 12, an older cover kept | src/AppContext.cpp:2109-2136 | crates/page-record/src/game.rs:121-150 | done | `a_game_goes_on_top_once_and_keeps_its_picture` (crates/page-record/src/game.rs:304) |
+| Card picture: game art, else the newest clip's thumbnail, else the first letter; an icon sits whole | qml/components/GameCard.qml:7-10, qml/components/GameCard.qml:23-73, src/AppContext.cpp:2211 | crates/page-clips/src/lib.rs:390-480, crates/unisic-history/src/filter.rs:46-53 | done | `game_tag_narrows_replays` (crates/unisic-history/src/filter.rs:151) for the clip thumbnail; manual: a cover, an icon and a thumbnail card side by side (seen in a virtual KWin) |
 | Name over a shade, accent border when checked, hover tint | qml/components/GameCard.qml:82-117 | crates/page-clips/src/lib.rs:389-424 | done | none |
 | "Last played <date>" description | qml/pages/ClipsPage.qml:198 | crates/page-clips/src/lib.rs:363, crates/unisic-settings/src/filename.rs:139-145 | partial (en_US date format for every locale) | `a_recent_game_is_split_into_name_and_time` (crates/unisic-settings/src/filename.rs:175) |
-| Click a card narrows Recordings and Clips to that game; again clears | qml/pages/ClipsPage.qml:21-35, qml/pages/ClipsPage.qml:196, qml/pages/ClipsPage.qml:199 | crates/page-clips/src/lib.rs:240-245 (checked state only; the clip list ignores it, crates/page-clips/src/lib.rs:222) | partial (card toggles, nothing is filtered) | none |
+| Click a card narrows Recordings and Clips to that game; again clears | qml/pages/ClipsPage.qml:21-35, qml/pages/ClipsPage.qml:196, qml/pages/ClipsPage.qml:199 | crates/page-clips/src/lib.rs:229-238, crates/page-clips/src/lib.rs:254-268, crates/unisic-record/src/replay.rs:177 (`game_tag`) | done | `game_tag_narrows_replays` (crates/unisic-history/src/filter.rs:151) |
 
 ### Clips page: recordings and clips strips
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Recordings strip: whole replay sessions | qml/pages/ClipsPage.qml:30-35, qml/pages/ClipsPage.qml:205-220 | crates/page-clips/src/lib.rs:294-303 (always given `&[]`) | partial (heading and empty text only; sessions are saved to history, crates/page-record/src/replay.rs:255, but never listed) | none |
+| Recordings strip: whole replay sessions | qml/pages/ClipsPage.qml:30-35, qml/pages/ClipsPage.qml:205-220 | crates/page-clips/src/lib.rs:229-238, crates/page-clips/src/lib.rs:314-324 | done | manual: stop a ring with Keep the whole session on; the session shows |
 | Recordings empty text follows clipKeepSession | qml/pages/ClipsPage.qml:214-216 | crates/page-clips/src/lib.rs:250-254 | done | none |
 | Strips share the height: sessions half, clips the rest | qml/pages/ClipsPage.qml:211-212, qml/pages/ClipsPage.qml:228 | crates/page-clips/src/lib.rs:300-302, crates/page-clips/src/lib.rs:312 | done | none |
-| Clips strip: saved replay clips (category "replay") | qml/pages/ClipsPage.qml:24-29, qml/pages/ClipsPage.qml:222-235 | crates/page-clips/src/lib.rs:222, crates/page-clips/src/lib.rs:305-314, crates/page-record/src/replay.rs:331-333 | done | `replay_is_its_own_category` (crates/unisic-history/src/filter.rs:121) |
+| Clips strip: saved replay clips (category "replay") | qml/pages/ClipsPage.qml:24-29, qml/pages/ClipsPage.qml:222-235 | crates/page-clips/src/lib.rs:229-238, crates/page-clips/src/lib.rs:326-335 | done | `replay_is_its_own_category` (crates/unisic-history/src/filter.rs:121) |
 | Click a clip or session opens it in the trim window (openPath) | qml/pages/ClipsPage.qml:217, qml/pages/ClipsPage.qml:231-232, qml/components/RecentStrip.qml:156-158 | crates/page-record/src/lib.rs:33, crates/page-edit/src/open.rs:95-103 | done | `the_router_goes_by_the_name_and_says_why_not` (crates/page-edit/src/open.rs:330) |
-| Tile names "Game · 20:00" from the file name | qml/pages/ClipsPage.qml:42-61, qml/pages/ClipsPage.qml:218, qml/pages/ClipsPage.qml:233 | missing (the file name, crates/page-capture/src/lib.rs:492) | missing | none |
-| "Open History" links of both strips | qml/pages/ClipsPage.qml:219, qml/pages/ClipsPage.qml:234 | crates/unisic-kit/src/kit.rs:1369, crates/unisic-kit/src/kit.rs:1481 (no-op) | partial (links drawn, do nothing) | none |
+| Tile names "Game · 20:00" from the file name | qml/pages/ClipsPage.qml:42-61, qml/pages/ClipsPage.qml:218, qml/pages/ClipsPage.qml:233 | crates/page-clips/src/lib.rs:363-389 | done | `a_tile_names_the_game_and_the_time` (crates/page-clips/src/lib.rs:509) |
+| "Open History" links of both strips | qml/pages/ClipsPage.qml:219, qml/pages/ClipsPage.qml:234 | crates/page-clips/src/lib.rs:324, crates/page-clips/src/lib.rs:336, crates/page-record/src/lib.rs:103-108 | done | manual: the link opens the History page |
 
 ### Clips page: side panel
 
@@ -720,8 +720,8 @@ The first four Settings panes: every setting row (the setting, its default, the 
 | Upload clips right away (clipUpload, off) | src/Settings.h:704, qml/pages/SettingsPage.qml:2834-2838, src/AppContext.cpp:3974 | crates/unisic-settings/src/defs.rs:133, crates/page-settings/src/lib.rs:2890-2896 | partial (saved and shown, nothing reads it) | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
 | Keep the whole session (clipKeepSession, off) | src/Settings.h:717, qml/pages/SettingsPage.qml:2841-2845 | crates/unisic-settings/src/defs.rs:139, crates/page-settings/src/lib.rs:2897-2903, crates/page-record/src/replay.rs:157 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
 | Session recordings folder, its note and Open, shown while keeping sessions (clipSessionDirectory) | src/Settings.h:720, qml/pages/SettingsPage.qml:2847-2887 | crates/unisic-settings/src/defs.rs:140, crates/page-settings/src/lib.rs:2904-2906, crates/page-record/src/replay.rs:158 | done | none |
-| SteamGridDB API key field (steamGridDbKey) and Get a key | src/Settings.h:745, qml/pages/SettingsPage.qml:2889-2921, src/AppContext.cpp:2217 | crates/unisic-settings/src/defs.rs:150, crates/page-settings/src/lib.rs:2907-2911, crates/page-settings/src/lib.rs:1185 | partial (the key is shown in clear text where the original masks it, and nothing reads it: crates/page-record/src/game.rs:5-7) | none |
-| Game pictures from Wikipedia (gameArtWikipedia, off) | src/Settings.h:748, qml/pages/SettingsPage.qml:2925-2929, src/AppContext.cpp:2196 | crates/unisic-settings/src/defs.rs:151, crates/page-settings/src/lib.rs:2912-2918 | partial (saved and shown, nothing reads it: crates/page-record/src/game.rs:5-7) | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699) |
+| SteamGridDB API key field (steamGridDbKey) and Get a key | src/Settings.h:745, qml/pages/SettingsPage.qml:2889-2921, src/AppContext.cpp:2217 | crates/unisic-settings/src/defs.rs:150, crates/page-settings/src/lib.rs:2930-2934, crates/page-settings/src/lib.rs:1196, crates/page-record/src/game.rs:180-193 (a new key looks again after 1.5 s) | partial (the key is shown in clear text where the original masks it; the kit's text input has no password mode) | none |
+| Game pictures from Wikipedia (gameArtWikipedia, off) | src/Settings.h:748, qml/pages/SettingsPage.qml:2925-2929, src/AppContext.cpp:2196 | crates/unisic-settings/src/defs.rs:151, crates/page-settings/src/lib.rs:2935-2941, crates/page-record/src/game.rs:262-268 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:3699), `wikipedia_takes_the_article_or_a_search_hit_of_the_same_name` (crates/unisic-record/src/art.rs:487) |
 
 ### Clips: on screen and clip editor
 
@@ -752,7 +752,7 @@ The first four Settings panes: every setting row (the setting, its default, the 
 - **Capture delay (partial, S):** wait `captureDelayMs` in milliseconds below 1 s and round up above it, as `withDelay` does.
 - **Clip audio volumes and clip keystrokes (partial, S to M):** the recorder's `Audio` has no volume, so the ring needs a per-source gain in the ffmpeg graph. clipKeystrokes is a one-line switch of the options in `replay::begin`.
 - **clipUpload (partial, S):** call the upload path after a clip is saved (crates/page-record/src/replay.rs:305-318).
-- **Game art from SteamGridDB and Wikipedia (partial, M):** network lookups and a cache. The key field also has to be masked, which may need a password mode in the kit's text input.
+- **SteamGridDB key field (partial, S):** the lookups and the cache are done; the key field still has to be masked, which needs a password mode in the kit's text input.
 - **Updater (partial and missing, L):** automatic checks, channel, Check now and the status, install and restart rows are all one subsystem; the original also has a script and self-update path per platform.
 - **Statistics (missing, M):** counting captures into unisic.stats and the row with its two buttons.
 - **Interface language (partial, L):** a translation system and catalogues for eight languages.
@@ -1706,13 +1706,13 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | The game's process tree for the window lookup | src/record/GameDetectorSteam.cpp:148 | crates/unisic-record/src/game.rs:216-257 | done | `our_own_process_tree_starts_with_us` (crates/unisic-record/src/game.rs:456) |
 | The game names the ring's files | src/AppContext.cpp:2107-2140 | crates/page-record/src/game.rs:129-132, crates/page-record/src/replay.rs:122-127 | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
 | Recently played (recentGames, at most 12, one per name) | src/AppContext.cpp:2109-2140 | crates/page-record/src/game.rs:107-127, crates/page-record/src/game.rs:133-136 | done | `a_game_goes_on_top_once_and_keeps_its_picture` (crates/page-record/src/game.rs:144) |
-| The better picture wins (cover ranking) | src/AppContext.cpp:2142-2165 | crates/page-record/src/game.rs:113-118 | partial (an older picture is kept only when the new one is empty; no ranking) | `a_game_goes_on_top_once_and_keeps_its_picture` (crates/page-record/src/game.rs:144) |
+| The better picture wins (cover ranking) | src/AppContext.cpp:2142-2165 | crates/unisic-record/src/art.rs:44-59, crates/page-record/src/game.rs:283-297 | done | `names_and_ranks` (crates/unisic-record/src/art.rs:444), `a_picture_replaces_a_worse_one_only` (crates/page-record/src/game.rs:320) |
 | Steam's library art on disk | src/record/GameMatch.h:176-212 | crates/unisic-record/src/game.rs:164-181 | done | `steam_files_and_the_geforce_log_are_read` (crates/unisic-record/src/game.rs:443) |
-| Heroic's art | src/record/GameMatch.h:243-272, src/record/GameMatch.h:292 | missing (crates/page-record/src/game.rs:5-7) | missing | none |
-| Lutris's art | src/record/GameMatch.h:273-291 | missing (crates/page-record/src/game.rs:5-7) | missing | none |
-| The desktop entry's icon | src/record/GameMatch.h:339, src/AppContext.cpp:2169-2195 | missing (crates/page-record/src/game.rs:5-7) | missing | none |
-| SteamGridDB with the user's key (steamGridDbKey) | src/record/GameArt.cpp:145-182, src/AppContext.cpp:2208-2250 | crates/page-settings/src/lib.rs:2911 | partial (key field shown, nothing fetches) | none |
-| Wikipedia pictures (gameArtWikipedia) | src/record/GameArt.cpp:183-230, src/AppContext.cpp:2196-2205 | crates/page-settings/src/lib.rs:2918 | partial (switch shown, nothing fetches) | none |
+| Heroic's art | src/record/GameMatch.h:243-272, src/record/GameMatch.h:292 | crates/unisic-record/src/art.rs:211-235, crates/unisic-record/src/art.rs:283-301 | done | `launchers_and_desktop_entries_name_the_game` (crates/unisic-record/src/art.rs:510) |
+| Lutris's art | src/record/GameMatch.h:273-291 | crates/unisic-record/src/art.rs:237-262, crates/unisic-record/src/art.rs:302-322 | done | `launchers_and_desktop_entries_name_the_game` (crates/unisic-record/src/art.rs:510) |
+| The desktop entry's icon | src/record/GameMatch.h:339, src/AppContext.cpp:2169-2195 | crates/unisic-record/src/art.rs:342-392, crates/page-record/src/game.rs:269-280 | partial (a theme name is looked up in hicolor and pixmaps only, not the desktop's own icon theme) | `launchers_and_desktop_entries_name_the_game` (crates/unisic-record/src/art.rs:510) |
+| SteamGridDB with the user's key (steamGridDbKey) | src/record/GameArt.cpp:145-182, src/AppContext.cpp:2208-2250 | crates/unisic-record/src/art.rs:152-178, crates/page-record/src/game.rs:195-260, crates/unisic-upload/src/curl.rs:627 (one GET through curl) | done | `steamgriddb_asks_with_the_key_once_per_game` (crates/unisic-record/src/art.rs:456), `a_get_says_the_status_and_sends_the_headers` (crates/unisic-upload/src/tests.rs) |
+| Wikipedia pictures (gameArtWikipedia) | src/record/GameArt.cpp:183-230, src/AppContext.cpp:2196-2205 | crates/unisic-record/src/art.rs:180-208, crates/page-record/src/game.rs:262-268 | done | `wikipedia_takes_the_article_or_a_search_hit_of_the_same_name` (crates/unisic-record/src/art.rs:487) |
 
 ### Notes
 
@@ -1721,7 +1721,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 - **Monitor under the pointer (partial, S):** screen recordings and the screen ring take `monitors.first()`; the original takes the screen under the cursor.
 - **KWin click-to-pick window (partial, S):** `org.kde.KWin.queryWindowInfo` as in `src/record/GifRecorder.cpp:659-687`.
 - **Portal restore token and wrong-monitor guard (missing and partial, M):** persist mode, per source and screen keys, no token for multi-monitor full screen, and `StreamGeometry`.
-- **X11 recording (missing, M):** an XShm grabber with XFixes pointer samples behind `FrameSource`, plus the "no window picker" message.
+- **X11 recording (missing, M):** an XShm grabber with XFixes pointer samples behind `FrameSource`; `page_record::available` should then also be true on an X11 session. The "no window picker" message follows the portal probe already.
 - **Windows recording (missing, L):** DXGI duplication source, WASAPI audio, low-level click and key hooks, the Steam registry probe, the window-area recording, and topmost click-through frame and pill. Needs a decision on when Windows recording is in scope.
 - **GNOME and X11 helpers for the frame, pill and dot (missing, M):** the original runs an override-redirect XWayland helper process; gpui would need an X11 override-redirect window or a helper binary.
 - **After a recording (done but the external action):** `session::finished` (`crates/page-record/src/session.rs:93`) runs finishRecordingEntry for a recording, a clip, a session and a trimmed copy. The external action waits for the capture session's action runner; call it from `after` in `crates/page-record/src/session.rs:119` once it is merged.
@@ -1730,7 +1730,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 - **Ring gaps (partial, S):** clip volumes, application audio and separate tracks in the ring, clipKeystrokes, the region frame painted into the clip on KWin.
 - **Window resized mid recording (partial, S):** hold the last frame (or scale to the first size) instead of ending.
 - **Keystroke badge colours (partial, S):** pass the theme's badge colours into `Options::keystroke_colors`.
-- **Game pictures (missing and partial, M):** Heroic, Lutris, desktop icon, SteamGridDB, Wikipedia, and the cover ranking. The network sources need the privacy wording the original has.
+- **Game pictures (done but the icon theme):** `crates/unisic-record/src/art.rs` holds GameArt and the launcher lookups; `game::fill_covers` walks the chain 3 s after start, when a game is seen, and 1.5 s after the key or the switch changed. Settings > Clips carries the original's privacy wording. A theme icon is looked up in hicolor and pixmaps only.
 - **Countdown toasts and window-sized disc (missing and partial, S).**
 - Undetermined: whether the gpui pop-up on Windows is really click-through and topmost (no Windows recording exists to reach it); whether `crates/page-settings/src/dev.rs:90-94` smoke entries exercise the recording actions or only hit the "not ported yet" log; whether the portal's restore token matters on single-monitor GNOME (the port asks every time). No test runs a real portal, KWin or PipeWire stream, so every source row rests on reading the code.
 

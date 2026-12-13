@@ -5,7 +5,7 @@ const COMPACT: bool = true;
 mod border;
 pub mod osd;
 pub mod cli;
-mod game;
+pub mod game;
 pub mod replay;
 mod saves;
 pub mod session;
@@ -20,6 +20,7 @@ use session::{Kind, Request};
 pub use border::clock;
 pub use saves::saving;
 pub use unisic_record::Phase as RecordPhase;
+pub use unisic_record::replay::game_tag;
 use unisic_shell::Action;
 use unisic_record::{
     Options, Output, Phase,
@@ -32,6 +33,18 @@ use unisic_record::{
 /// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
 /// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
 pub fn init(cx: &mut gpui::App) {
+    // AppContext's ScreenCast probe: optimistic until the portal answers.
+    cx.spawn(async |cx| {
+        let present = cx.background_spawn(async { unisic_shell::dialogs::recording_available() }).await;
+        cx.update(|cx| {
+            if !present {
+                eprintln!("unisic-gpui: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
+            }
+            cx.set_global(Portal(present));
+            cx.refresh_windows();
+        });
+    })
+    .detach();
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
     page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, true)), cx);
     // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
@@ -41,6 +54,7 @@ pub fn init(cx: &mut gpui::App) {
         stamp::refresh(cx);
         replay::update_dot(cx);
         game::update(cx);
+        game::art_settings_changed(cx);
     })
     .detach();
     // The tray's Stop and Save rows follow the recorder and the ring.
@@ -63,11 +77,34 @@ pub fn init(cx: &mut gpui::App) {
     })
     .detach();
     // Settings::instantReplayAuto: "launch" starts the ring now, "game" the detector.
+    game::init(cx);
     game::update(cx);
     if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
         trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
     }
     replay::dev(cx);
+}
+
+struct Portal(bool);
+
+impl gpui::Global for Portal {}
+
+/// capScreenCastPortal: the ScreenCast portal answered at start. It also picks a single
+/// window (capRecordWindowSource).
+pub fn portal(cx: &App) -> bool {
+    cx.try_global::<Portal>().is_none_or(|p| p.0)
+}
+
+/// App.recordingAvailable: something can hand over the screen.
+pub fn available(cx: &App) -> bool {
+    portal(cx)
+}
+
+/// A strip's "Open History" link (page.openPage(3)).
+pub fn open_history(window: &mut Window, cx: &mut App) {
+    if let Ok(action) = cx.build_action("unisic::ShowHistory", None) {
+        window.dispatch_action(action, cx);
+    }
 }
 
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
@@ -325,7 +362,8 @@ impl Render for RecordPage {
         // The mode lives in the settings (recordPageMode), so it is the same after a restart.
         let gif = settings::int(cx, "recordPageMode") == 1;
         let status = session::status(cx);
-        let idle = status.is_none();
+        let (available, window_source) = (available(cx), portal(cx));
+        let idle = available && status.is_none();
         let (page_w, page_h) = page_size(window);
         let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
         // Zrodla trzy w rzedzie albo jedno pod drugim, sterowanie zawsze w trzech kolumnach, jak w QML.
@@ -344,10 +382,14 @@ impl Render for RecordPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
-                    .child(txt(13.).text_color(TEXT_SECONDARY).child(if gif {
+                    .child(txt(13.).text_color(if available { TEXT_SECONDARY.rgba() } else { rgb(DANGER) }).child(if !available {
+                        "Recording is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen. A running PipeWire process is not enough - the portal is what asks you for permission and opens the stream. Cinnamon, MATE and XFCE ship no such backend yet."
+                    } else if gif {
                         "Press Screen or Region to start recording an optimized .gif."
-                    } else {
+                    } else if window_source {
                         "Press Screen, Region or Window to start recording to a video file."
+                    } else {
+                        "Press Screen or Region to start recording to a video file. Recording a single window needs a window picker this desktop does not provide, so that source stays unavailable here."
                     })),
             )
             .child(
@@ -398,12 +440,18 @@ impl Render for RecordPage {
                 Art::Window,
                 SourceTile {
                     title: "Window",
-                    sub: (if gif { "Unavailable: GIF has no single-window source" } else { "Record a single window to a video" })
-                        .into(),
+                    sub: (if gif {
+                        "Unavailable: GIF has no single-window source"
+                    } else if !window_source {
+                        "Unavailable: this desktop has no window picker"
+                    } else {
+                        "Record a single window to a video"
+                    })
+                    .into(),
                     hotkey: if gif { vec![] } else { settings::keys(cx, "hotkeyRecordWindow") },
                     bindable: !gif,
                     sub_lines: 2,
-                    enabled: !gif && idle,
+                    enabled: !gif && window_source && idle,
                 },
             ),
         ]
@@ -452,7 +500,7 @@ impl Render for RecordPage {
                 if replaying { "Save replay" } else { "Start replay" },
                 format!("Last {clip_secs} s, always a video"),
                 "hotkeyInstantReplay",
-                true,
+                available,
             ),
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
@@ -461,7 +509,7 @@ impl Render for RecordPage {
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
-                "replay" => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
+                "replay" if enabled => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
                 _ => tile,
             }
         });
@@ -469,7 +517,10 @@ impl Render for RecordPage {
         // HistoryFilterModel with one kind per mode: recordings in Video mode, GIFs in GIF mode.
         let now = unisic_history::label::Zoned::now();
         let kind = if gif { "gif" } else { "video" };
-        let recent: Vec<Recent> = self.history.read(cx).iter().filter(|e| e.kind == kind).map(|e| recent_item(e, &now)).collect();
+        let entries: Vec<&unisic_history::Entry> = self.history.read(cx).iter().filter(|e| e.category() == kind).collect();
+        // A recording opens in the system's player, not the trim window (openToEdit is false).
+        let files: Vec<std::path::PathBuf> = entries.iter().map(|e| e.file.clone()).collect();
+        let recent: Vec<Recent> = entries.iter().map(|e| Recent { file: None, ..recent_item(e, &now) }).collect();
         let col = div()
             .flex()
             .flex_col()
@@ -477,7 +528,7 @@ impl Render for RecordPage {
             .child(header)
             .child(section("Source", div().flex().flex_wrap().gap(px(14.)).children(sources)))
             .child(section("While recording", div().flex().gap(px(14.)).children(controls)))
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "recordRecentGrid",
                 "Recent",
                 "Recent recordings",
@@ -486,6 +537,10 @@ impl Render for RecordPage {
                 w,
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
+                move |item, window, cx| match item {
+                    Some(i) => cx.open_with_system(&files[i]),
+                    None => open_history(window, cx),
+                },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
         let main = main_column("record-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);

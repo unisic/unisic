@@ -3,6 +3,7 @@
 // as a lossless intermediate; stopping converts that into the GIF (two palette passes),
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
+pub mod art;
 pub mod audio;
 pub mod ffmpeg;
 pub mod game;

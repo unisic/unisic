@@ -323,11 +323,6 @@ pub fn save(cx: &mut App) {
     .detach();
 }
 
-/// True for a history entry that is a saved clip.
-pub fn is_clip(entry: &unisic_history::Entry) -> bool {
-    entry.category() == "replay"
-}
-
 /// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>]]": the ring records that
 /// rectangle of the first screen, not all of it, and the steps run by themselves.
 fn dev_spec() -> Option<(Option<[i32; 4]>, String)> {

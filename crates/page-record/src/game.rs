@@ -1,18 +1,17 @@
 //! The game being played, for instant replay's "while a game is running" mode, the names
 //! of clips and sessions, %game% in the watermark and "Recently played".
-//! AppContext::updateGameDetector, onGameChanged and applyInstantReplayAuto.
-//!
-//! shortcut: a game's picture is Steam's own art on disk only. The original also looks in
-//! Heroic and Lutris, renders the desktop entry's icon, and (with the user's key or switch)
-//! asks SteamGridDB and Wikipedia; add those with the card that shows the picture.
+//! AppContext::updateGameDetector, onGameChanged, applyInstantReplayAuto and the pictures
+//! of "Recently played" (fillGameCovers, gameCoverFallback, setGameCover).
 
 use crate::{replay, stamp};
 use gpui::{App, AppContext, Entity, Global, Task};
 use std::{
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
 use unisic_kit::settings;
+use unisic_record::art::{self, GameArt};
 use unisic_record::game::{Detector, Game};
 
 #[derive(Default)]
@@ -22,13 +21,23 @@ pub struct Games {
     looking: Option<Task<()>>,
     /// The mode and whether a game ran when the automatic start was last decided.
     decided: (String, bool),
+    /// SteamGridDB and Wikipedia, with what each had no picture for.
+    art: Arc<Mutex<GameArt>>,
+    /// A round of fillGameCovers runs; `again` asks for one more after it.
+    covering: bool,
+    again: bool,
+    /// The key and the Wikipedia switch the pictures were last looked for with, and the
+    /// wait for a key being typed to rest.
+    asked_with: Option<(String, bool)>,
+    rest: Option<Task<()>>,
 }
 
 struct Handle(Entity<Games>);
 
 impl Global for Handle {}
 
-fn games(cx: &mut App) -> Entity<Games> {
+/// Observe it to follow the game being played.
+pub fn games(cx: &mut App) -> Entity<Games> {
     if let Some(handle) = cx.try_global::<Handle>() {
         return handle.0.clone();
     }
@@ -81,7 +90,9 @@ pub fn update(cx: &mut App) {
     }
     games.update(cx, |g, _| g.decided = decided);
     if auto_wanted(cx) {
-        replay::start_auto(cx);
+        if crate::available(cx) {
+            replay::start_auto(cx);
+        }
     } else {
         replay::stop_auto(cx);
     }
@@ -94,7 +105,10 @@ fn set(found: Option<Game>, cx: &mut App) {
         return;
     }
     let (renamed, toggled) = (was.as_ref().map(|g| &g.name) != found.as_ref().map(|g| &g.name), was.is_some() != found.is_some());
-    games.update(cx, |g, _| g.game = found.clone());
+    games.update(cx, |g, cx| {
+        g.game = found.clone();
+        cx.notify();
+    });
     if renamed {
         changed(found.unwrap_or_default(), cx);
     }
@@ -104,17 +118,18 @@ fn set(found: Option<Game>, cx: &mut App) {
 }
 
 /// An entry of Settings::recentGames is "<epoch seconds>\t<name>[\t<cover path>]".
-fn remember(mut entries: Vec<String>, now: i64, game: &Game) -> Vec<String> {
+fn remember(mut entries: Vec<String>, now: i64, game: &Game, art_dir: &Path) -> Vec<String> {
     let mut cover = game.cover.clone();
     entries.retain(|entry| {
         let mut fields = entry.split('\t').skip(1);
         if fields.next() != Some(&game.name) {
             return true;
         }
-        // An older picture is kept when this detector found none (a game seen through
-        // Steam once, by GameMode now).
-        if cover.is_empty() {
-            cover = fields.next().unwrap_or("").to_string();
+        // An older picture is kept when it ranks better than what this detector found (a
+        // game seen through Steam once, by GameMode now).
+        let older = fields.next().unwrap_or("");
+        if art::cover_rank(older, art_dir) < art::cover_rank(&cover, art_dir) {
+            cover = older.to_string();
         }
         false
     });
@@ -132,8 +147,153 @@ fn changed(game: Game, cx: &mut App) {
     if game.name.is_empty() {
         return;
     }
-    let entries = remember(settings::get(cx).recent_games(), jiff::Timestamp::now().as_second(), &game);
+    let entries = remember(settings::get(cx).recent_games(), jiff::Timestamp::now().as_second(), &game, &art_dir());
     settings::update(cx, |s| s.set_recent_games(entries));
+    fill_covers(cx);
+}
+
+/// GameArt::dir: <app data>/game-art.
+fn art_dir() -> PathBuf {
+    unisic_upload::data_dir().unwrap_or_default().join("game-art")
+}
+
+/// At start: the helpers taken for games up to 0.8.10-test8 leave the list, and the
+/// pictures are looked for 3 s in.
+pub fn init(cx: &mut App) {
+    let mut entries = settings::get(cx).recent_games();
+    let before = entries.len();
+    entries.retain(|e| !unisic_record::game::not_a_game(e.split('\t').nth(1).unwrap_or("")));
+    if entries.len() != before {
+        settings::update(cx, |s| s.set_recent_games(entries));
+    }
+    let asked_with = (settings::text(cx, "steamGridDbKey"), settings::flag(cx, "gameArtWikipedia"));
+    games(cx).update(cx, |g, _| g.asked_with = Some(asked_with));
+    cx.spawn(async |cx| {
+        cx.background_executor().timer(Duration::from_secs(3)).await;
+        cx.update(fill_covers);
+    })
+    .detach();
+}
+
+/// A settings change: a new key or the Wikipedia switch looks again, once the key being
+/// typed rests 1.5 s.
+pub fn art_settings_changed(cx: &mut App) {
+    let now = (settings::text(cx, "steamGridDbKey"), settings::flag(cx, "gameArtWikipedia"));
+    let games = games(cx);
+    if games.read(cx).asked_with.as_ref().is_none_or(|was| *was == now) {
+        return;
+    }
+    let rest = cx.spawn(async |cx| {
+        cx.background_executor().timer(Duration::from_millis(1500)).await;
+        cx.update(fill_covers);
+    });
+    games.update(cx, |g, _| (g.asked_with, g.rest) = (Some(now), Some(rest)));
+}
+
+/// fillGameCovers: pictures for the entries that could get a better one. The launchers'
+/// files and the desktop entries are read off the UI thread, then each game walks the
+/// chain one at a time: SteamGridDB first when the user entered a key, then the
+/// launcher's art, Wikipedia when switched on, the game's icon.
+pub fn fill_covers(cx: &mut App) {
+    let games = games(cx);
+    if games.read(cx).covering {
+        games.update(cx, |g, _| g.again = true);
+        return;
+    }
+    let (dir, key, wiki) = (art_dir(), settings::text(cx, "steamGridDbKey"), settings::flag(cx, "gameArtWikipedia"));
+    let floor = if key.trim().is_empty() { 1 } else { 0 };
+    let wanted: Vec<(String, String)> = settings::get(cx)
+        .recent_games()
+        .iter()
+        .map(|e| {
+            let mut f = e.split('\t').skip(1);
+            (f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string())
+        })
+        .filter(|(_, cover)| art::cover_rank(cover, &dir) > floor)
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let found = games.update(cx, |g, _| {
+        g.covering = true;
+        g.art.clone()
+    });
+    cx.spawn(async move |cx| {
+        let names: Vec<String> = wanted.iter().map(|(n, _)| n.clone()).collect();
+        let local = cx
+            .background_spawn(async move {
+                let apps = art::app_dirs();
+                names.iter().map(|n| (art::launcher_cover(n), art::desktop_icon(n, &apps))).collect::<Vec<_>>()
+            })
+            .await;
+        for ((name, current), (launcher, icon)) in wanted.into_iter().zip(local) {
+            let (found, dir, key, asked) = (found.clone(), dir.clone(), key.clone(), name.clone());
+            let picture = cx.background_spawn(async move { cover_for(&mut found.lock().unwrap(), &dir, &key, wiki, &asked, &current, &launcher, &icon) }).await;
+            if let Some(picture) = picture {
+                cx.update(|cx| set_cover(&name, &picture, cx));
+            }
+        }
+        cx.update(|cx| {
+            let again = games.update(cx, |g, _| {
+                g.covering = false;
+                std::mem::take(&mut g.again)
+            });
+            if again {
+                fill_covers(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// One game's walk down the chain; None leaves its picture as it is.
+#[allow(clippy::too_many_arguments)]
+fn cover_for(found: &mut GameArt, dir: &Path, key: &str, wiki: bool, name: &str, current: &str, launcher: &str, icon: &str) -> Option<PathBuf> {
+    let get = |url: &str, headers: &[&str], limit| unisic_upload::get(url, headers, limit);
+    match found.fetch(&get, dir, key, name) {
+        Ok(Some(path)) => return Some(path),
+        Ok(None) => {}
+        Err(e) => eprintln!("unisic-gpui: SteamGridDB picture for {name} failed: {e}"),
+    }
+    if art::cover_rank(current, dir) <= 1 {
+        return None;
+    }
+    if !launcher.is_empty() {
+        return Some(launcher.into());
+    }
+    if wiki {
+        match found.fetch_wikipedia(&get, dir, name) {
+            Ok(Some(path)) => return Some(path),
+            Ok(None) => {}
+            Err(e) => eprintln!("unisic-gpui: Wikipedia picture for {name} failed: {e}"),
+        }
+    }
+    if icon.is_empty() {
+        return None;
+    }
+    if let Some(path) = art::cached(dir, name, "-icon") {
+        return Some(path);
+    }
+    let path = dir.join(format!("{}-icon.png", art::name_key(name)));
+    let png = art::icon_png(icon)?;
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, png)).ok()?;
+    Some(path)
+}
+
+/// setGameCover: the entry named `name` takes `cover` when it beats the one it has.
+fn with_cover(mut entries: Vec<String>, name: &str, cover: &str, art_dir: &Path) -> Option<Vec<String>> {
+    let entry = entries.iter_mut().find(|e| e.split('\t').nth(1) == Some(name))?;
+    if art::cover_rank(cover, art_dir) >= art::cover_rank(entry.split('\t').nth(2).unwrap_or(""), art_dir) {
+        return None;
+    }
+    *entry = format!("{}\t{cover}", entry.split('\t').take(2).collect::<Vec<_>>().join("\t"));
+    Some(entries)
+}
+
+fn set_cover(name: &str, cover: &Path, cx: &mut App) {
+    if let Some(entries) = with_cover(settings::get(cx).recent_games(), name, &cover.to_string_lossy(), &art_dir()) {
+        settings::update(cx, |s| s.set_recent_games(entries));
+    }
 }
 
 #[cfg(test)]
@@ -142,12 +302,27 @@ mod tests {
 
     #[test]
     fn a_game_goes_on_top_once_and_keeps_its_picture() {
+        let dir = Path::new("/art");
         let game = |name: &str, cover: &str| Game { name: name.into(), pid: 1, cover: cover.into() };
-        let list = remember(vec!["5\tB".into(), "4\tA\t/a.jpg".into()], 9, &game("A", ""));
+        let list = remember(vec!["5\tB".into(), "4\tA\t/a.jpg".into()], 9, &game("A", ""), dir);
         assert_eq!(list, ["9\tA\t/a.jpg", "5\tB"]);
-        let list = remember(list, 10, &game("B", "/b.jpg"));
+        let list = remember(list, 10, &game("B", "/b.jpg"), dir);
         assert_eq!(list, ["10\tB\t/b.jpg", "9\tA\t/a.jpg"]);
         let many = (0..20).map(|i| format!("1\tG{i}")).collect();
-        assert_eq!(remember(many, 2, &game("New", "")).len(), 12);
+        assert_eq!(remember(many, 2, &game("New", ""), dir).len(), 12);
+        // gameCoverRank: SteamGridDB's picture beats Steam's art, Steam's beats an icon.
+        let list = remember(vec!["4\tA\t/art/a.jpg".into(), "3\tC\t/art/c-icon.png".into()], 9, &game("A", "/steam/a.jpg"), dir);
+        assert_eq!(list[0], "9\tA\t/art/a.jpg");
+        assert_eq!(remember(list, 10, &game("C", "/steam/c.jpg"), dir)[0], "10\tC\t/steam/c.jpg");
+    }
+
+    #[test]
+    fn a_picture_replaces_a_worse_one_only() {
+        let dir = Path::new("/art");
+        let list = vec!["5\tB\t/art/b-wiki.jpg".to_string(), "4\tA".into()];
+        assert_eq!(with_cover(list.clone(), "B", "/art/b-icon.png", dir), None);
+        assert_eq!(with_cover(list.clone(), "B", "/heroic/b", dir).unwrap()[0], "5\tB\t/heroic/b");
+        assert_eq!(with_cover(list.clone(), "A", "/art/a-icon.png", dir).unwrap()[1], "4\tA\t/art/a-icon.png");
+        assert_eq!(with_cover(list, "Z", "/art/z.jpg", dir), None);
     }
 }

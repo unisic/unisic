@@ -619,3 +619,29 @@ pub(crate) fn shorten_at(api: &str, service: &str, url: &str) -> Result<String, 
         }
     })
 }
+
+/// One https GET, redirects followed: the HTTP status and at most `limit` bytes of the
+/// body. Err only when no answer came. The headers go through the config on stdin, so
+/// an API key never shows in argv; curl drops an Authorization header on a redirect to
+/// another host.
+pub fn get(url: &str, headers: &[&str], limit: u64) -> Result<(u16, Vec<u8>), String> {
+    let curl = find_curl().ok_or(NO_CURL)?;
+    let body = Staged::new(&[])?;
+    // The test server is plain http on loopback, which run() alone lets a test reach.
+    let proto = if cfg!(test) { "=http,https" } else { "=https" };
+    let mut args = ["-sS", "-L", "--proto", proto, "--proto-redir", proto, "--max-time", "15", "-w", "%{http_code}", "-K", "-"].map(String::from).to_vec();
+    args.extend(["--max-filesize".into(), limit.to_string(), "-o".into(), body.0.to_string_lossy().into_owned()]);
+    let mut config = config_line("url", url);
+    for header in headers {
+        config += &config_line("header", header);
+    }
+    let out = run(&curl, &args, &config, url, &Job::default(), Duration::from_secs(20))?;
+    if out.code != Some(0) {
+        let said = curl_error_text(&out.stderr);
+        return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
+    }
+    let status = String::from_utf8_lossy(&out.body).trim().parse().map_err(|_| "no HTTP status".to_string())?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&body.0).and_then(|f| f.take(limit).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+    Ok((status, bytes))
+}

@@ -10,6 +10,7 @@ unisic-annotate = { path = "../unisic-annotate" }
 unisic-tools = { path = "../unisic-tools" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
+unisic-after = { path = "../unisic-after" }
 unisic-ocr = { path = "../unisic-ocr" }
 unisic-upload = { path = "../unisic-upload" }
 unisic-shell = { path = "../unisic-shell" }

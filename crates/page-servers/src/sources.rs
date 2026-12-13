@@ -98,10 +98,31 @@ fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job>
     start(Payload::File(path.clone()), Some(path), watched, cx)
 }
 
-// shortcut: the bytes go as they are. The original re-encodes a still image to the
-// "upload format" setting first; this port has no encoder for those formats yet.
+/// AppContext::uploadImageFormat as an extension, and the quality a save uses; None
+/// leaves a file as it is.
+pub fn upload_format(cx: &App) -> Option<(&'static str, u8)> {
+    let s = settings::get(cx);
+    unisic_after::template::upload_format(&s.upload_format()).map(|ext| (ext, s.image_quality().clamp(1, 100) as u8))
+}
+
+/// What goes on the wire: a still picture re-encoded to `format`, the rest as it is.
+/// Blocking, a large picture takes a while.
+pub fn in_format(payload: Payload, format: Option<(&str, u8)>) -> Payload {
+    let Some((ext, quality)) = format else { return payload };
+    let sent = match &payload {
+        Payload::File(path) => unisic_after::save::file_for_upload(path, ext, quality),
+        Payload::Data { bytes, name, .. } => unisic_after::save::for_upload(bytes, name, ext, quality),
+    };
+    sent.map_or(payload, |(bytes, name, mime)| Payload::Data { bytes, name, mime: mime.into() })
+}
+
 fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
     let options = Options::of(settings::get(cx));
+    let quality = settings::get(cx).image_quality().clamp(1, 100) as u8;
+    // A picture with no file goes up as a capture would: in the save format unless an
+    // upload format is set.
+    let unsaved = upload_format(cx).or(Some((unisic_after::template::extension_for(&settings::get(cx).image_format()), quality)));
+    let format = if file.is_some() { upload_format(cx) } else { unsaved };
     let job = Arc::new(Job::default());
     let quiet_cancel = watched.is_some();
     let work = cx.background_spawn({
@@ -117,12 +138,18 @@ fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: 
             let mut uploads = Uploads::open_default().map_err(|e| e.to_string())?;
             // The settings in memory are ahead of the file.
             uploads.options = options;
-            let links = upload_payload_with(&uploads, &payload, &job)?;
-            if let Some(file) = &file {
-                let stored = unisic_history::Store::default_location().and_then(|store| store.set_links(file, &links.url, &links.delete_url));
-                if let Err(e) = stored {
-                    eprintln!("unisic-gpui: capture history: {e}");
-                }
+            let picture = match &payload {
+                Payload::Data { bytes, mime, .. } if mime.starts_with("image/") => image::load_from_memory(bytes).ok(),
+                _ => None,
+            };
+            let links = upload_payload_with(&uploads, &in_format(payload, format), &job)?;
+            let stored = unisic_history::Store::default_location().and_then(|store| match (&file, picture) {
+                (Some(file), _) => store.set_links(file, &links.url, &links.delete_url).map(drop),
+                (None, Some(picture)) if !links.url.is_empty() => store.add_link(&picture.into_rgba8(), links.link(), &links.delete_url).map(drop),
+                _ => Ok(()),
+            });
+            if let Err(e) = stored {
+                eprintln!("unisic-gpui: capture history: {e}");
             }
             Ok(links)
         }
@@ -239,7 +266,6 @@ fn copied(cx: &App) -> Copied {
 }
 
 /// "Upload clipboard": the copied file, else the copied image, else the copied text.
-// shortcut: a copied image gets no History entry; the original adds one without a file.
 pub fn upload_clipboard(cx: &mut App) {
     // The name a capture would get now, with the payload's own extension.
     let name = |ext: &str, cx: &App| Path::new(&settings::get(cx).next_file_name()).with_extension(ext).to_string_lossy().into_owned();

@@ -58,6 +58,47 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
     Ok(Encoded { bytes, ext: "png", note })
 }
 
+/// AppContext::uploadFromHistory's re-encode: the picture in `bytes`, sent as `name`,
+/// in the upload format `ext` (from `template::upload_format`), encoded as a save would
+/// be; the name takes the extension the bytes earned, and the mime type comes along.
+/// None, to send it as it is, when it is in that format already, is no picture this
+/// build reads, or moves: an animated GIF, WebP or PNG would lose its frames.
+pub fn for_upload(bytes: &[u8], name: &str, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use image::{AnimationDecoder, ImageFormat};
+    let suffix = Path::new(name).extension().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    if template::same_format(&suffix, ext) {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    let read = || io::Cursor::new(bytes);
+    let moves = match format {
+        ImageFormat::Gif => codecs::gif::GifDecoder::new(read()).ok()?.into_frames().take(2).count() > 1,
+        ImageFormat::WebP => codecs::webp::WebPDecoder::new(read()).ok()?.has_animation(),
+        ImageFormat::Png => codecs::png::PngDecoder::new(read()).ok()?.is_apng().ok()?,
+        _ => false,
+    };
+    if moves {
+        return None;
+    }
+    let image = image::load_from_memory_with_format(bytes, format).ok()?.into_rgba8();
+    let encoded = encode(&image, ext, quality).ok()?;
+    Some((encoded.bytes, template::with_extension(name, encoded.ext), template::mime_for(encoded.ext)))
+}
+
+/// `for_upload` for the file at `path`, which is only read whole once its first bytes
+/// say it is a picture: a large video stays on disk.
+pub fn file_for_upload(path: &Path, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
+    use std::io::Read;
+    let name = path.file_name()?.to_string_lossy();
+    if template::same_format(&path.extension().unwrap_or_default().to_string_lossy(), ext) {
+        return None;
+    }
+    let mut head = Vec::new();
+    fs::File::open(path).and_then(|f| f.take(64).read_to_end(&mut head)).ok()?;
+    image::guess_format(&head).ok()?;
+    for_upload(&fs::read(path).ok()?, &name, ext, quality)
+}
+
 /// Whether an ffmpeg is on PATH, which a still GIF needs.
 pub fn ffmpeg_available() -> bool {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
@@ -174,6 +215,25 @@ mod tests {
 
     fn opaque() -> RgbaImage {
         RgbaImage::from_fn(16, 9, |x, y| Rgba([x as u8 * 16, y as u8 * 28, 90, 255]))
+    }
+
+    #[test]
+    fn a_still_goes_up_in_the_upload_format_and_the_rest_as_it_is() {
+        use crate::template::upload_format;
+        assert_eq!([upload_format(""), upload_format(" same "), upload_format("JPEG"), upload_format("tga")], [None, None, Some("jpg"), Some("png")]);
+        let png = encode(&opaque(), "png", 90).unwrap().bytes;
+        let (bytes, name, mime) = for_upload(&png, "shot.png", "jpg", 90).unwrap();
+        assert_eq!((image::guess_format(&bytes).unwrap(), name.as_str(), mime), (image::ImageFormat::Jpeg, "shot.jpg", "image/jpeg"));
+        assert!(for_upload(&png, "shot.PNG", "png", 90).is_none(), "already in it");
+        assert!(for_upload(b"plain text", "notes.txt", "png", 90).is_none(), "no picture");
+        // Two frames: an animation keeps them by going up as it is.
+        let mut gif = Vec::new();
+        let frame = |c| image::Frame::new(RgbaImage::from_pixel(4, 4, Rgba([c, 0, 0, 255])));
+        codecs::gif::GifEncoder::new(&mut gif).encode_frames([frame(0), frame(255)]).unwrap();
+        assert!(for_upload(&gif, "a.gif", "png", 90).is_none());
+        let mut still = Vec::new();
+        codecs::gif::GifEncoder::new(&mut still).encode_frames([frame(0)]).unwrap();
+        assert_eq!(for_upload(&still, "a.gif", "png", 90).unwrap().1, "a.png");
     }
 
     #[test]

@@ -232,6 +232,14 @@ impl Store {
         self.add_entry(Entry::new(file, image), Some(image))
     }
 
+    /// HistoryStore::addEntry with no path: a picture uploaded but never saved, whose
+    /// tile holds the thumbnail and the link alone.
+    pub fn add_link(&self, image: &RgbaImage, url: &str, delete_url: &str) -> io::Result<Entry> {
+        let mut entry = Entry::new(Path::new(""), image);
+        (entry.file, entry.url, entry.delete_url) = (PathBuf::new(), url.into(), delete_url.into());
+        self.add_entry(entry, Some(image))
+    }
+
     /// Records a GIF or a recording just saved at `file`: `kind` is "gif" or "video",
     /// `origin` as in `Entry`, and `poster` a frame of it for the thumbnail, when the
     /// recorder has one. The size in pixels is the poster's.
@@ -564,6 +572,12 @@ mod tests {
         store.move_out(&file, |f| fs::remove_file(f)).unwrap();
         let entries = store.load().unwrap();
         assert_eq!((entries.len(), entries[0].file.as_os_str().is_empty(), entries[0].url.as_str()), (1, true, "https://h.test/x"));
+        // A picture that was never saved gets the same kind of entry, with a thumbnail.
+        store.add_link(&image, "https://h.test/y", "https://h.test/del").unwrap();
+        let entries = store.load().unwrap();
+        let new = &entries[0];
+        assert_eq!((entries.len(), new.file.as_os_str().is_empty(), new.url.as_str(), new.delete_url.as_str()), (2, true, "https://h.test/y", "https://h.test/del"));
+        assert!(new.thumb.as_ref().is_some_and(|t| t.exists()) && (new.width, new.height) == (4, 4));
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -3,13 +3,14 @@
 //!
 //! Everything here blocks; call it from a background thread.
 
+pub mod background;
 pub mod paddle;
 pub mod sensitive;
 
 use image::RgbaImage;
 use ort::environment::Environment;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
 /// One recognized glyph (single symbol or letter), in reading order. `line` groups glyphs into
 /// text lines and `space_before` marks a word boundary, so a copied range keeps its spacing.
@@ -46,53 +47,125 @@ fn model(file: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
 
-// ORT_DYLIB_PATH names the one library to use. Otherwise the soname upstream, Fedora, Arch and the
-// Flatpak install, then the unversioned name.
+// ORT_DYLIB_PATH names the one library to use. Otherwise, on Linux, the copy the background
+// removal download unpacked and the one an AppImage or tarball carries in <bin>/../lib, both
+// named outright so an older system runtime cannot shadow them; then the soname upstream, Fedora,
+// Arch and the Flatpak install, the unversioned name, and Debian's libonnxruntime.so.1.<minor>.
 fn runtime_candidates() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|p| !p.is_empty()) {
         return vec![path.into()];
     }
-    let names: &[&str] = if cfg!(windows) {
-        &["onnxruntime.dll"]
-    } else if cfg!(target_os = "macos") {
-        &["libonnxruntime.1.dylib", "libonnxruntime.dylib"]
-    } else {
-        &["libonnxruntime.so.1", "libonnxruntime.so"]
-    };
-    names.iter().map(PathBuf::from).collect()
+    if cfg!(windows) {
+        return vec!["onnxruntime.dll".into()];
+    }
+    if cfg!(target_os = "macos") {
+        return vec!["libonnxruntime.1.dylib".into(), "libonnxruntime.dylib".into()];
+    }
+    let mut paths: Vec<PathBuf> = background::downloaded_runtime().into_iter().collect();
+    if let Some(bin) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+        paths.push(bin.join("../lib").join(background::RUNTIME_FILE));
+    }
+    paths.extend(["libonnxruntime.so.1", "libonnxruntime.so"].map(PathBuf::from));
+    let debian = PathBuf::from(format!("/usr/lib/{}-linux-gnu", std::env::consts::ARCH));
+    let mut versioned: Vec<PathBuf> = std::fs::read_dir(debian)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("libonnxruntime.so.1.")))
+        .collect();
+    versioned.sort_by(|a, b| b.cmp(a));
+    paths.extend(versioned);
+    paths
 }
 
-// dlopen()s ONNX Runtime once per process. ort refuses a library older than the API it was built
-// for (1.20) with an error, so nothing is called on a runtime that cannot answer.
-fn runtime() -> Result<&'static Environment, String> {
-    static RUNTIME: OnceLock<Result<Environment, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            let mut why = String::new();
-            for path in runtime_candidates() {
-                match ort::init_from(&path) {
-                    Ok(builder) => {
-                        return builder
-                            .with_name("unisic")
-                            .with_telemetry(false)
-                            .build()
-                            .map_err(|e| format!("ONNX Runtime is not loaded ({e})"));
-                    }
-                    Err(ort::LoadDynamicError::BadVersion { version_str, .. }) => {
-                        why = format!("ONNX Runtime {version_str} is too old, 1.{} or newer is needed", ort::MINOR_VERSION);
-                    }
-                    Err(e) if why.is_empty() => why = e.to_string(),
-                    Err(_) => {}
+/// The ONNX Runtime this process loaded, for good: ORT does not survive being unloaded.
+struct Loaded {
+    env: Environment,
+    version: String,
+}
+
+struct Probe {
+    loaded: Option<&'static Loaded>,
+    /// Why nothing loaded: the first library's error, or the newest one too old for OCR.
+    why: String,
+}
+
+// The version of the library at `path`, read the way ort reads it, before ort is given it.
+fn version_of(path: &Path) -> Result<(libloading::Library, String), String> {
+    // SAFETY: loading runs the library's initializers; ONNX Runtime's are safe to run and undo.
+    let lib = unsafe { libloading::Library::new(path) }.map_err(|e| e.to_string())?;
+    // SAFETY: OrtGetApiBase has this signature in every release, and GetVersionString returns a
+    // static NUL-terminated string.
+    let version = unsafe {
+        let get = lib.get::<unsafe extern "system" fn() -> *const ort::sys::OrtApiBase>(b"OrtGetApiBase").map_err(|e| e.to_string())?;
+        let base = get();
+        if base.is_null() {
+            return Err(format!("{} has no ONNX Runtime API", path.display()));
+        }
+        std::ffi::CStr::from_ptr(((*base).GetVersionString)()).to_string_lossy().into_owned()
+    };
+    Ok((lib, version))
+}
+
+/// "1.26.0" as (1, 26); anything unreadable as (0, 0).
+fn minor(version: &str) -> (u32, u32) {
+    let mut parts = version.split('.').map(|p| p.parse().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
+// The first runtime new enough for background removal, else the first new enough for OCR, which
+// ort refuses below the API it was built for (1.20). Nothing is called on one that cannot answer.
+fn probe() -> Probe {
+    let mut why = String::new();
+    let mut ocr_only = None;
+    let mut chosen = None;
+    for path in runtime_candidates() {
+        match version_of(&path) {
+            Ok((lib, version)) if minor(&version) >= background::MIN_RUNTIME => {
+                chosen = Some((path, lib, version));
+                break;
+            }
+            Ok((lib, version)) if minor(&version) >= (1, ort::MINOR_VERSION) => {
+                if ocr_only.is_none() {
+                    ocr_only = Some((path, lib, version));
                 }
             }
-            Err(format!("ONNX Runtime is not loaded ({why})"))
-        })
-        .as_ref()
-        .map_err(String::clone)
+            Ok((_, version)) => why = format!("ONNX Runtime {version} is too old, 1.{} or newer is needed", ort::MINOR_VERSION),
+            Err(e) if why.is_empty() => why = e,
+            Err(_) => {}
+        }
+    }
+    // The handle is held until ort has its own, so the library is not unloaded in between.
+    let Some((path, _lib, version)) = chosen.or(ocr_only) else {
+        return Probe { loaded: None, why };
+    };
+    let env = ort::init_from(&path).map_err(|e| e.to_string()).and_then(|b| b.with_name("unisic").with_telemetry(false).build().map_err(|e| e.to_string()));
+    match env {
+        Ok(env) => Probe { loaded: Some(Box::leak(Box::new(Loaded { env, version }))), why: String::new() },
+        Err(why) => Probe { loaded: None, why },
+    }
+}
+
+static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+
+// dlopen()s ONNX Runtime on first use. A probe that found nothing stands until `reprobe`.
+fn runtime() -> Result<&'static Loaded, String> {
+    let mut probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    let probe = probe.get_or_insert_with(self::probe);
+    probe.loaded.ok_or_else(|| format!("ONNX Runtime is not loaded ({})", probe.why))
+}
+
+/// Looks again on the next use when nothing loaded yet; a loaded runtime stays until exit.
+fn reprobe() {
+    let mut probe = PROBE.lock().unwrap_or_else(PoisonError::into_inner);
+    if probe.as_ref().is_some_and(|p| p.loaded.is_none()) {
+        *probe = None;
+    }
 }
 
 fn setup() -> Result<(&'static Environment, PathBuf, PathBuf), String> {
-    let env = runtime()?;
+    let env = &runtime()?.env;
     let find = |file: &str| model(file).ok_or_else(|| format!("ONNX Runtime or the model is missing ({file} not found)"));
     Ok((env, find(DET_MODEL)?, find(REC_MODEL)?))
 }

@@ -4114,6 +4114,7 @@ dependencies = [
  "serde_json",
  "unisic-kit",
  "unisic-log",
+ "unisic-ocr",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
@@ -6054,8 +6055,10 @@ name = "unisic-ocr"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "dirs",
  "fancy-regex",
  "image",
+ "libloading 0.9.1",
  "ort",
  "rxing",
 ]

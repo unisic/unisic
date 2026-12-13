@@ -66,6 +66,11 @@ fn flatten(marks: &mut Marks, to: impl FnOnce(&RgbaImage) -> RgbaImage) {
     marks.rebase(Arc::new(base), Vec::new());
 }
 
+/// replaceBaseFlattened: `image` becomes the picture, the marks burned into it, as one undo step.
+pub fn replace_flattened(marks: &mut Marks, image: RgbaImage) {
+    marks.rebase(Arc::new(image), Vec::new());
+}
+
 pub fn turn(marks: &mut Marks, turn: Turn) {
     flatten(marks, |i| match turn {
         Turn::Left => imageops::rotate270(i),

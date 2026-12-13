@@ -433,10 +433,15 @@ pub fn insert_image_file(marks: &mut Marks, path: &Path, centre: Point) -> After
     After::toast(format!("Could not open {} as a picture", path.file_name().unwrap_or_default().to_string_lossy()))
 }
 
-/// The remover is a separate model the original downloads; this port has none, and the
-/// window hides the control as the original does without it.
-pub fn background_remover_available() -> bool {
-    false
+
+/// removeBackground's answer: the status line, and the picture to put in when nothing was
+/// changed while it ran (`edits` when it started, and now).
+pub fn background_removed(started: u64, now: u64, result: Result<RgbaImage, String>) -> (String, Option<RgbaImage>) {
+    match result {
+        Err(why) => (why, None),
+        Ok(_) if started != now => ("The picture changed while the background was being removed - run it again".into(), None),
+        Ok(cut) => ("Background removed".into(), Some(cut)),
+    }
 }
 
 /// The print job's name: the edited file's, or the app's for a fresh capture.
@@ -522,8 +527,14 @@ mod tests {
         let job = s.start_ocr_pick(marks.base()).expect("no words to use again");
         s.finish_ocr_pick(job.seq, Err("ONNX Runtime or the model is missing".into()));
         assert_eq!((said(&s), s.ocr_busy), (("ONNX Runtime or the model is missing".into(), false), false));
+    }
 
-        assert!(!background_remover_available());
+    #[test]
+    fn a_cut_out_goes_in_only_onto_the_picture_it_was_made_from() {
+        let cut = RgbaImage::new(2, 2);
+        assert_eq!(background_removed(3, 3, Ok(cut.clone())), ("Background removed".into(), Some(cut.clone())));
+        assert_eq!(background_removed(3, 4, Ok(cut)), ("The picture changed while the background was being removed - run it again".into(), None));
+        assert_eq!(background_removed(3, 3, Err("Background removal is already running".into())), ("Background removal is already running".into(), None));
     }
 
     #[test]

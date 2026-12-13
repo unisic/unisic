@@ -808,7 +808,7 @@ Covers `qml/pages/SettingsPage.qml` page chrome (lines 1-1296) and the Editor, A
 |---|---|---|---|---|
 | "Editor tools" note | qml/pages/SettingsPage.qml:3142 | crates/page-settings/src/lib.rs:3008 | done | none |
 | Icon-name override rows only when the style is System | qml/pages/SettingsPage.qml:3275-3283 | crates/page-settings/src/lib.rs:3037, crates/page-settings/src/lib.rs:3064 | done | `a_tool_icon_name_is_kept_in_the_map_and_dropped_when_emptied` (crates/page-settings/src/lib.rs:3938) |
-| Background removal group (download, cancel, delete model, error) | qml/pages/SettingsPage.qml:3179-3250 | crates/page-settings/src/lib.rs:3030 (comment: no back end), crates/page-edit/src/editor/parts.rs:549 | missing | none |
+| Background removal group (download, cancel, delete model, error) | qml/pages/SettingsPage.qml:3179-3250, qml/pages/SettingsPage.qml:296-303 | crates/page-settings/src/lib.rs:3058, crates/page-settings/src/lib.rs:3486, crates/page-settings/src/lib.rs:1640 (the delete confirmation), crates/unisic-ocr/src/background.rs:189 | done | `background_removal_shows_on_linux_and_its_delete_asks_first` (crates/page-settings/src/lib.rs:4062), `the_status_lines_say_what_is_there_and_what_comes_with_the_download` (crates/unisic-ocr/src/background.rs:618), `a_download_is_kept_only_with_the_pinned_size_and_hash` (crates/unisic-ocr/src/background.rs:628) |
 
 ### After capture pane: settings
 
@@ -992,7 +992,7 @@ Properties of `src/Settings.h` that no row of `qml/pages/SettingsPage.qml` (or a
 - Sounds: no playback at all, so the three sound choices and the volume are inert, and the preview and "Add custom sound" buttons are drawn disabled (M: a pw-play/paplay player plus custom sound files; user decision on the bundled cue files).
 - `capturePopupPosition`: the two center positions are placed in the right corner (S, crates/page-capture/src/card.rs:128 and the layer-shell anchor below it).
 - Hotkey defaults: every hotkey ships empty (deliberate, to leave the keys to the original on the same desktop). Restoring the original defaults is a user decision; `Action::default_keys` already holds them (S).
-- Missing chrome: keyboard focus for the rail and "?" badges (S to M), Enter or a click outside leaving a field (S), live theme reload and the broken-theme list (S each), the emergency-stop conflict line (S, after the emergency stop exists), the Background removal group (L, needs a local model runner).
+- Missing chrome: keyboard focus for the rail and "?" badges (S to M), Enter or a click outside leaving a field (S), live theme reload and the broken-theme list (S each), the emergency-stop conflict line (S, after the emergency stop exists).
 - Search lists rows hidden by their show-condition and scrolls only to the group (S).
 - Saved folder defaults are `Unisic-gpui` folders on purpose (no change expected).
 - `every_bound_row_names_a_setting_its_control_can_hold` checks only that a row binds a setting its control can hold; rows citing it have no behaviour test.
@@ -1116,7 +1116,7 @@ Covers the image editor window (`qml/EditorWindow.qml`, `src/editor/*`), the too
 | Crop frame and Apply crop | qml/EditorWindow.qml:1376-1381, src/editor/AnnotationCanvas.cpp:2144 | crates/page-edit/src/editor/parts.rs:351, crates/page-edit/src/editor/window.rs:667 | done | `crop_keeps_the_marks_on_their_pixels_and_undoes` (crates/page-edit/src/editor/ops.rs:184) |
 | Rotate left and right, flip horizontally and vertically | qml/EditorWindow.qml:1634-1640, src/editor/AnnotationCanvas.cpp:2193-2201 | crates/page-edit/src/editor/menus.rs:89-92, crates/page-edit/src/editor/window.rs:422 | done | `turns_move_the_pixels_and_burn_the_marks_in` (crates/page-edit/src/editor/ops.rs:211) |
 | Resize… dialog: width, height, keep aspect, 16384 px and 64 MP limit | qml/EditorWindow.qml:559-633, src/editor/AnnotationCanvas.cpp:2208 | crates/page-edit/src/editor/menus.rs:307, crates/page-edit/src/editor/menus.rs:351-363, crates/page-edit/src/editor/window.rs:427 | done | `resize_has_limits` (crates/page-edit/src/editor/ops.rs:231), `the_resize_form_keeps_the_aspect_and_takes_digits_only` (crates/page-edit/src/editor/menus.rs:436) |
-| Remove background | qml/EditorWindow.qml:1733-1741, src/editor/EditorSession.cpp:49-66 | crates/page-edit/src/editor/session.rs:429-431, crates/page-edit/src/editor/parts.rs:549-550 (hidden, no remover) | missing | none |
+| Remove background | qml/EditorWindow.qml:1733-1741, qml/EditorWindow.qml:1943-1947, src/editor/EditorSession.cpp:49-66, src/editor/BackgroundRemover.cpp | crates/page-edit/src/editor/window.rs:534, crates/page-edit/src/editor/session.rs:439, crates/page-edit/src/editor/parts.rs:551, crates/unisic-ocr/src/background.rs:412 | done | `a_cut_out_goes_in_only_onto_the_picture_it_was_made_from` (crates/page-edit/src/editor/session.rs:533), `the_foreground_under_a_soft_edge_loses_the_old_background` (crates/unisic-ocr/src/background.rs:604); manual: `the_real_model_cuts_out_a_subject` (crates/unisic-ocr/src/background.rs:645, `--ignored`, downloads 184 MB) and `UNISIC_GPUI_EDITOR_DRAW="removebg;settle"` |
 
 ### Save, copy, upload, print
 
@@ -1194,7 +1194,7 @@ Covers the image editor window (`qml/EditorWindow.qml`, `src/editor/*`), the too
 
 ### Notes
 
-- **Remove background (missing, L):** needs a background-removal model, its download and a runner; the button stays hidden as the original hides it without a remover (`crates/page-edit/src/editor/session.rs:429`).
+- **Remove background (done):** BiRefNet lite (`birefnet-lite-dcn.onnx` from the `birefnet-lite-dcn-1` release of unisic/unisic-models) on ONNX Runtime 1.25 or newer, shared with OCR in `crates/unisic-ocr`. Both files are pinned by size and SHA-256 and fetched with `curl` on request; on x86_64 outside the Flatpak a 1.31.1 runtime comes with the model when none new enough is installed. ort holds one runtime per process, so a runtime downloaded after another one loaded is used from the next start (the original reloads at once; the status line says so). Linux only, as in the original.
 - **Save naming and format (partial, S):** Save writes PNG under a fixed name; read imageFormat and filenameTemplate, and convertIncoming for opened files. `unisic-capture::save_new` is PNG only (`crates/unisic-capture/src/lib.rs:143`).
 - **Right-click copy (missing, S):** right-click off a mark (or with Crop) should copy the picture as the original does.
 - **Screen under the pointer and HiDPI size (partial, S, depends on gpui):** the window opens on the primary display at scale 1; needs the pointer's display and its scale before `open_window`.

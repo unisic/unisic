@@ -59,6 +59,7 @@ pub enum SessionCommand {
     OcrSelectAll,
     ClearOcrMode,
     StickerLibrary,
+    RemoveBackground,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -155,6 +156,17 @@ pub struct Editor {
     /// The floating stage's vignette, made once.
     pub(super) vignette: Arc<RenderImage>,
     pub(super) focus: FocusHandle,
+    /// A background removal this window started is running.
+    pub(super) removing: bool,
+}
+
+impl Drop for Editor {
+    // Closing the window stops its run rather than hold 2 GB for seconds more.
+    fn drop(&mut self) {
+        if self.removing {
+            unisic_ocr::background::stop();
+        }
+    }
 }
 
 impl Editor {
@@ -203,6 +215,7 @@ impl Editor {
             last_in_group: Vec::new(),
             vignette: vignette(),
             focus,
+            removing: false,
         }
     }
 
@@ -513,6 +526,28 @@ impl Editor {
                         let after = this.session.finish_upload(edits, result);
                         this.settle();
                         this.apply(after, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            SessionCommand::RemoveBackground => {
+                self.set_status("Removing the background…", false);
+                self.removing = true;
+                let image = self.composited();
+                self.session.sync(&self.marks);
+                let edits = self.session.edits;
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { unisic_ocr::background::remove(&image) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.removing = false;
+                        this.session.sync(&this.marks);
+                        let (status, cut) = session::background_removed(edits, this.session.edits, result);
+                        if let Some(cut) = cut {
+                            ops::replace_flattened(&mut this.marks, cut);
+                            this.sync(cx);
+                        }
+                        this.set_status(status, false);
                         cx.notify();
                     });
                 })

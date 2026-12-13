@@ -29,6 +29,7 @@ use unisic_kit::{
     settings::{self, nearest, number, set, word_at},
     theme::*,
 };
+use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
@@ -64,6 +65,9 @@ enum Ctl {
     Cap(&'static str),
     Smoke,
     DevActions,
+    // App.backgroundRemover: the runtime and model lines, the last error, and the
+    // download, cancel and delete buttons.
+    Background,
     // Wartosc tylko do odczytu, klikalna (wersja programu).
     Value(&'static str),
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
@@ -404,6 +408,10 @@ pub struct SettingsPage {
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
+    // bgDeleteConfirm is open.
+    bg_delete: bool,
+    // A redraw is due while the background removal download runs.
+    bg_tick: std::cell::Cell<bool>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
     dev_record: bool,
     // The two watermark previews as last painted, with the settings they were painted from.
@@ -582,6 +590,8 @@ impl SettingsPage {
             found: None,
             notice: None,
             help: None,
+            bg_delete: false,
+            bg_tick: Default::default(),
             picker: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
             notif_drag: None,
@@ -1158,6 +1168,7 @@ impl SettingsPage {
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
             Ctl::Smoke => return smoke_test(key).into_any_element(),
+            Ctl::Background => return mark(self.background_removal(cx), "backgroundRemoval".to_owned()).into_any_element(),
             Ctl::DevActions => {
                 return div()
                     .flex()
@@ -1623,14 +1634,23 @@ impl SettingsPage {
         .into_any_element()
     }
 
-    // UConfirmDialog with showCancel off: the "?" of a row, closed by its button or a
-    // press beside it. shortcut: Escape does not close it, the page holds no key focus.
-    fn help_dialog(&self, title: SharedString, text: SharedString, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    // UConfirmDialog: with showCancel off the "?" of a row, closed by its button or a press
+    // beside it; `delete` makes it bgDeleteConfirm, Cancel and a destructive Delete.
+    // shortcut: Escape does not close it, the page holds no key focus.
+    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
         fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
-            this.help = None;
+            (this.help, this.bg_delete) = (None, false);
             cx.notify();
         }
+        let confirm = if delete {
+            button("help-close", "Delete", "", Variant::Danger, true).on_click(cx.listener(|this, e, w, cx| {
+                close(this, e, w, cx);
+                background::delete_downloads();
+            }))
+        } else {
+            button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))
+        };
         // A Popup on the window overlay in QML, so it dims the header and rail too.
         deferred(
             anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
@@ -1676,7 +1696,9 @@ impl SettingsPage {
                                     .flex()
                                     .flex_none()
                                     .justify_end()
-                                    .child(mark(div().child(button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))), "help.close".to_owned())),
+                                    .gap(px(SPACING_S))
+                                    .when(delete, |d| d.child(mark(div().child(button("help-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close))), "help.cancel".to_owned())))
+                                    .child(mark(div().child(confirm), "help.close".to_owned())),
                             ),
                     ),
             ),
@@ -2288,7 +2310,11 @@ impl Render for SettingsPage {
                     .child(self.rail(cx))
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
-            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
+            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, false, window, cx)))
+            .when(self.bg_delete, |d| {
+                let text = "The model and any ONNX Runtime that Unisic downloaded are removed. Remove background needs them downloaded again.";
+                d.child(self.help_dialog("Delete the background removal files?".into(), text.into(), true, window, cx))
+            })
             .children(self.picker.as_ref().map(|p| self.color_popup(p, window, cx)))
     }
 }
@@ -2329,8 +2355,10 @@ const PAIR_SECOND: usize = 500;
 
 // Ostatnia grupa panelu Hotkeys jest tylko tam, gdzie pulpit nie da zwiazac skrotu.
 fn shown(g: &Group, cx: &gpui::App) -> bool {
-    g.title != NO_HOTKEYS || binder::unavailable(cx)
+    (g.title != NO_HOTKEYS || binder::unavailable(cx)) && (g.title != BG_REMOVAL || background::available())
 }
+
+const BG_REMOVAL: &str = "Background removal";
 
 const NO_HOTKEYS: &str = "Global hotkeys unavailable on this desktop";
 
@@ -3026,8 +3054,13 @@ const EDITOR: &[Group] = &[
             tool("sticker", "Sticker", "sticker"),
         ],
     },
-    // No "Background removal" group: it shows only where App.backgroundRemover.available,
-    // and this build has no remover.
+    Group {
+        title: BG_REMOVAL,
+        rows: &[
+            note("\"Remove background\" in the editor's More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory."),
+            row("", "", "", Ctl::Background),
+        ],
+    },
     Group {
         title: "Editor tool icons",
         rows: &[
@@ -3449,6 +3482,55 @@ const DEVELOPER: &[Group] = &[
 ];
 
 // The smoke test's button, "Copy log" once there is one, and the log itself.
+impl SettingsPage {
+    fn background_removal(&self, cx: &mut Context<Self>) -> Div {
+        let state = background::download_state();
+        // The download runs on a thread of its own: look again while it lasts and the page is drawn.
+        if state.running && !self.bg_tick.replace(true) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.bg_tick.set(false);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        let download = if state.running {
+            disabled(button("bg-download", format!("Downloading… {}%", (state.progress * 100.).round()), "folder-cloud", Variant::Tonal, true), 0.4).into_any_element()
+        } else {
+            let label = format!("Download ({})", background::download_size_text());
+            button("bg-download", label, "folder-cloud", Variant::Tonal, true)
+                .on_click(cx.listener(|_, _, _, cx| {
+                    background::start_download();
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_S))
+            .child(small_text(background::status_text(), TEXT_SECONDARY.rgba()))
+            .when(!state.error.is_empty(), |d| d.child(small_text(state.error.clone(), rgb(DANGER))))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(SPACING_M))
+                    .when(state.running || background::wants_download(), |d| d.child(download))
+                    .when(state.running, |d| {
+                        d.child(button("bg-cancel", "Cancel", "", Variant::Tonal, true).on_click(|_, _, _| background::cancel_download()))
+                    })
+                    .when(background::has_downloads() && !state.running, |d| {
+                        d.child(button("bg-delete", "Delete downloaded files", "edit-delete", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
+                            this.bg_delete = true;
+                            cx.notify();
+                        })))
+                    }),
+            )
+    }
+}
+
 fn smoke_test(key: usize) -> Div {
     let log = dev::smoke_log();
     let copy = log.clone();
@@ -3974,6 +4056,21 @@ mod tests {
         assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
         click("help.close", cx);
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    #[gpui::test]
+    fn background_removal_shows_on_linux_and_its_delete_asks_first(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("background", cx);
+        show(&view, "Editor", cx);
+        assert_eq!(cx.debug_bounds("backgroundRemoval").is_some(), background::available());
+        view.update(cx, |v, cx| {
+            v.bg_delete = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // Cancel only closes: the files the user downloaded stay.
+        click("help.cancel", cx);
+        assert!(!view.read_with(cx, |v, _| v.bg_delete));
     }
 
     #[test]

@@ -614,8 +614,12 @@ impl Render for CapturePage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("openImage", "Open image", "line-image", ""))
-                    .child(header_button("paste", "Paste", "line-clipboard", "Ctrl V")),
+                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(cx)))
+                    .child(
+                        header_button("paste", "Paste", "line-clipboard", "Ctrl V")
+                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
+                            .on_click(|_, _, cx| page_edit::open::paste(cx)),
+                    ),
             );
 
         let full_sub = if settings::text(cx, "fullscreenScope") == "screen" {
@@ -632,7 +636,7 @@ impl Render for CapturePage {
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
             let enabled = id != "scroll" || scroll_ok;
-            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 2, enabled };
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: "", sub_lines: 2, enabled };
             let tile =
                 source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, COMPACT);
             let action = match id {
@@ -659,7 +663,13 @@ impl Render for CapturePage {
         ];
         let more = more.map(|(id, icon, title, sub, hotkey)| {
             let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
-            action_tile(id, t, card_w, COMPACT, window)
+            let action = match id {
+                "copyText" => Action::OcrRegion,
+                "measure" => Action::Measure,
+                "recordGif" => Action::RecordGif,
+                _ => Action::RecordVideo,
+            };
+            action_tile(id, t, card_w, COMPACT, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
         });
 
         let history = self.history.read(cx);
@@ -672,7 +682,7 @@ impl Render for CapturePage {
             .child(header)
             .child(section("Screenshot", div().flex().flex_wrap().gap(px(12.)).children(shots)))
             .child(section("More ways to capture", div().flex().flex_wrap().gap(px(12.)).children(more)))
-            .child(recent_strip(
+            .child(recent_strip_on(
                 "captureRecentGrid",
                 "Recent",
                 "Recent captures",
@@ -681,6 +691,7 @@ impl Render for CapturePage {
                 w,
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
+                |item, window, cx| if item.is_none() { show_page("History", window, cx) },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
         let main = main_column("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
@@ -847,7 +858,7 @@ impl Render for CapturePage {
                     .items_center()
                     .justify_between()
                     .child(section_label("Upload to"))
-                    .child(link("manage", "Manage")),
+                    .child(link("manage", "Manage").aria_description("Open the Servers page").on_click(|_, window, cx| show_page("Servers", window, cx))),
             )
             .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.

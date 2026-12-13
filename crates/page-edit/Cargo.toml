@@ -6,6 +6,8 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+# The Share tiles go through the door the hotkeys use.
+unisic-shell = { path = "../unisic-shell" }
 unisic-annotate = { path = "../unisic-annotate" }
 unisic-tools = { path = "../unisic-tools" }
 unisic-capture = { path = "../unisic-capture" }

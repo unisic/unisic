@@ -598,7 +598,23 @@ impl SettingsPage {
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
         page.watch_apps(cx);
+        page.open_at(cx);
+        cx.observe_global::<SettingsAt>(Self::open_at).detach();
         page
+    }
+
+    // Main.qml openSettingsAt, from a "set one" or a Manage link: a pane, or a search.
+    fn open_at(&mut self, cx: &mut Context<Self>) {
+        let Some((tab, query)) = cx.try_global::<SettingsAt>().and_then(|at| at.0.clone()) else { return };
+        cx.set_global(SettingsAt(None));
+        self.query = query.to_string();
+        if let Some(tab) = TABS[..tabs()].iter().position(|(label, _)| *label == tab) {
+            self.tab = tab;
+            self.query.clear();
+        }
+        self.pick = None;
+        self.searches += 1;
+        cx.notify();
     }
 
     // App.requestAudioInputDevices: pw-dump can stall, so it runs off the main thread.
@@ -944,7 +960,7 @@ impl SettingsPage {
                     .text_color(TEXT_SECONDARY)
                     .child("Browse by category, or search every option at once."),
             );
-        let search = text_field(("settings-search", self.searches), "", "Search settings…", "magnify")
+        let search = text_field(("settings-search", self.searches), self.query.clone(), "Search settings…", "magnify")
             .w(px(240.))
             .h(px(36.))
             .flex_none()
@@ -4058,6 +4074,26 @@ mod tests {
         click("var.%date%", cx);
         click("var.%i%", cx);
         assert_eq!(saved(&file, cx).filename_template(), "%date%%i%");
+    }
+
+    #[gpui::test]
+    fn a_link_from_another_page_opens_a_pane_or_a_search(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("open-at", cx);
+        let state = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (TABS[v.tab].0, v.query.clone()));
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("Hotkeys", "".into())))));
+        cx.run_until_parked();
+        assert_eq!(state(cx), ("Hotkeys", String::new()));
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("", "Open in the clip editor".into())))));
+        cx.run_until_parked();
+        assert_eq!(state(cx).1, "Open in the clip editor");
+        at("result-Open in the clip editor", cx);
+        // Taken once, and a page made while one waits opens at it.
+        assert!(cx.update(|_, cx| cx.global::<SettingsAt>().0.is_none()));
+        let fresh = cx.update(|_, cx| {
+            cx.set_global(SettingsAt(Some(("Editor", "".into()))));
+            cx.new(SettingsPage::new)
+        });
+        assert_eq!(fresh.read_with(cx, |v, _| (TABS[v.tab].0, v.query.is_empty())), ("Editor", true));
     }
 
     #[gpui::test]

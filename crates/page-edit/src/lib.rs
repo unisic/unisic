@@ -4,8 +4,9 @@ pub mod open;
 
 use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
+use unisic_shell::Action;
 use gpui::{
-    App, ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
+    ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
     StrokeOptions, Window, canvas, div, point, prelude::*, px, relative,
 };
 
@@ -27,15 +28,6 @@ pub struct EditPage {
     strip_top: [f32; 1],
     // The capture history, newest first, shared with Capture and History.
     history: Entity<Vec<Entry>>,
-}
-
-/// The shell's page switch. Its actions live in the binary, so they go by name.
-fn show(page: &'static str) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
-    move |_, window, cx| {
-        if let Ok(action) = cx.build_action(&format!("unisic::Show{page}"), None) {
-            window.dispatch_action(action, cx);
-        }
-    }
 }
 
 // The Capture page's Recent tile, which is private to that crate.
@@ -99,9 +91,11 @@ impl EditPage {
                                     .flex_1()
                                     .min_w_0(),
                             )
-                            // shortcut: lands on Settings as it stands, not on its Editor tab: the
-                            // shell's ShowSettings takes no tab. Pass 4 once it does.
-                            .child(link("manage", "Manage").aria_description("Open Settings at Editor").on_click(show("Settings"))),
+                            .child(
+                                link("manage", "Manage")
+                                    .aria_description("Open Settings at Editor")
+                                    .on_click(|_, window, cx| open_settings("Editor", "", window, cx)),
+                            ),
                     )
                     .child(inspector_row(
                         "Layout",
@@ -177,10 +171,16 @@ impl Render for EditPage {
         ]
         .map(|(id, icon, title, sub, hotkey)| {
             let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
-            action_tile(id, tile, cell_w, compact, window)
+            let action = match id {
+                "uploadFile" => Action::UploadFile,
+                "uploadClipboard" => Action::UploadClipboard,
+                _ => Action::QrClipboard,
+            };
+            action_tile(id, tile, cell_w, compact, window).on_click(move |_, _, cx| unisic_shell::dispatch(action, cx))
         });
-        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str| {
-            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, sub_lines: 1, enabled: true };
+        // `search`: the Settings row "set one" looks for.
+        let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str, search| {
+            let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: search, sub_lines: 1, enabled: true };
             source_tile(id, t, art, card_w, compact)
         };
 
@@ -231,9 +231,9 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage").on_click(|_, _, cx| open::open_dialog(cx)))
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo").on_click(|_, _, cx| open::open_dialog(cx))),
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(cx))),
                     ),
             )
             .child(
@@ -256,7 +256,7 @@ impl Render for EditPage {
                 // A still lands in the editor, a recording where the router sends it.
                 move |item, window, cx| match item {
                     Some(i) => open::open_path(files[i].clone(), cx),
-                    None => show("History")(&ClickEvent::default(), window, cx),
+                    None => show_page("History", window, cx),
                 },
             ));
 

@@ -12,3 +12,7 @@ unicode-segmentation = "1.14"
 image = { version = "0.25.10", default-features = false }
 # The style presets are a JSON array, as the original stores them.
 serde_json = "1"
+unisic-settings = { path = "../unisic-settings" }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

@@ -1644,6 +1644,7 @@ mod tests {
 
     #[test]
     fn the_popup_types_a_hex_and_its_colour_becomes_recent() {
+        let _lists = crate::shared_lists();
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
         d.act(Action::Pick(Tool::Rect), &mut marks, b);
         d.act(Action::MoreColors, &mut marks, b);
@@ -1659,6 +1660,7 @@ mod tests {
 
     #[test]
     fn a_fill_popup_switches_the_fill_on_keeps_its_opacity_and_is_not_recent() {
+        let _lists = crate::shared_lists();
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
         d.act(Action::Colors(Target::Fill), &mut marks, b);
         let alpha = d.picker().unwrap().alpha;

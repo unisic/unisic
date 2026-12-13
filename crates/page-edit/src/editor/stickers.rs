@@ -23,20 +23,6 @@ const CELL: f32 = 44.;
 const ROWS: f32 = 7.;
 const EMOJI_FONTS: &str = "Noto Color Emoji, Segoe UI Emoji, Apple Color Emoji";
 
-// shortcut: the tone is kept for this run only; the original saves editor/stickerTone,
-// which needs the settings store this port lacks.
-static TONE: Mutex<usize> = Mutex::new(0);
-
-pub fn tone() -> usize {
-    TONE.lock().map_or(0, |t| *t)
-}
-
-pub fn set_tone(tone: usize) {
-    if let Ok(mut t) = TONE.lock() {
-        *t = tone.min(5);
-    }
-}
-
 /// stickerCatalog: the emoji in Unicode's order.
 pub struct Catalog {
     pub groups: Vec<String>,
@@ -262,6 +248,8 @@ pub struct Library {
     /// Changes when the search field is to start empty again.
     field: usize,
     scroll: UniformListScrollHandle,
+    /// stickerTone, an index into TONE_NAMES.
+    pub tone: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -278,7 +266,7 @@ pub enum StickerEvent {
 
 impl Library {
     /// openFor: on the group that holds `sticker` (in any tone), with it current.
-    pub fn open_for(sticker: &str) -> Library {
+    pub fn open_for(sticker: &str, tone: usize) -> Library {
         static OPENED: Mutex<usize> = Mutex::new(0);
         let field = OPENED.lock().map_or(0, |mut n| {
             *n += 1000;
@@ -287,7 +275,7 @@ impl Library {
         let at = catalog().index_of(sticker);
         let category = at.map_or(0, |i| catalog().group[i]);
         let current = at.and_then(|i| catalog().shown("", category).iter().position(|&s| s == i)).unwrap_or(0);
-        let library = Library { category, query: String::new(), current, field, scroll: UniformListScrollHandle::new() };
+        let library = Library { category, query: String::new(), current, field, scroll: UniformListScrollHandle::new(), tone: tone.min(5) };
         library.scroll.scroll_to_item(current / COLUMNS, ScrollStrategy::Center);
         library
     }
@@ -312,7 +300,7 @@ impl Library {
                 }
                 self.query = q.clone();
             }
-            StickerEvent::Tone(t) => set_tone(*t),
+            StickerEvent::Tone(t) => self.tone = (*t).min(5),
             StickerEvent::Move(by) => {
                 let count = self.shown().len() as isize;
                 let to = self.current as isize + by;
@@ -320,7 +308,7 @@ impl Library {
                     self.current = to as usize;
                 }
             }
-            StickerEvent::Pick(cell) => return self.shown().get(cell.unwrap_or(self.current)).map(|&i| catalog().sticker_at(i, tone()).to_owned()),
+            StickerEvent::Pick(cell) => return self.shown().get(cell.unwrap_or(self.current)).map(|&i| catalog().sticker_at(i, self.tone).to_owned()),
         }
         if !matches!(event, StickerEvent::Tone(_) | StickerEvent::Close) {
             self.scroll.scroll_to_item(self.current / COLUMNS, if matches!(event, StickerEvent::Move(_)) { ScrollStrategy::Nearest } else { ScrollStrategy::Top });
@@ -393,7 +381,7 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
     let on: On = Rc::new(on);
     let c = catalog();
     let view = window.viewport_size();
-    let tone = tone();
+    let tone = library.tone;
     let shown = Rc::new(library.shown());
     let searching = !library.query.trim().is_empty();
     let width = COLUMNS as f32 * CELL;
@@ -530,9 +518,9 @@ mod tests {
     #[test]
     fn the_library_opens_on_the_stickers_group_and_walks_it() {
         let c = catalog();
-        let mut l = Library::open_for("✋🏽");
+        let mut l = Library::open_for("✋🏽", 0);
         assert_eq!((c.groups[l.category].as_str(), c.emoji[l.shown()[l.current]].as_str()), ("People & Body", "✋"));
-        assert_eq!(Library::open_for(POINTER).category, 0);
+        assert_eq!(Library::open_for(POINTER, 0).category, 0);
         let at = l.current as isize;
         assert_eq!(l.handle(&StickerEvent::Move(9)), None);
         assert_eq!(l.current as isize, at + 9);
@@ -546,6 +534,14 @@ mod tests {
         l.handle(&StickerEvent::Group(2));
         assert!(l.query.is_empty() && l.category == 2 && l.field != field, "a group empties the search");
         assert_eq!(l.handle(&StickerEvent::Pick(Some(0))).as_deref(), Some(c.emoji[c.shown("", 2)[0]].as_str()));
+    }
+
+    #[test]
+    fn the_library_picks_in_the_saved_tone() {
+        let mut l = Library::open_for("✋", 2);
+        assert_eq!(l.handle(&StickerEvent::Pick(None)).as_deref(), Some("✋🏼"));
+        l.handle(&StickerEvent::Tone(9));
+        assert_eq!(l.tone, 5);
     }
 
     #[test]

@@ -6112,6 +6112,7 @@ dependencies = [
  "unicode-segmentation",
  "unisic-annotate",
  "unisic-kit",
+ "unisic-settings",
 ]
 
 [[package]]

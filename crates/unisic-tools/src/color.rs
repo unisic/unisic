@@ -3,13 +3,19 @@
 use std::sync::Mutex;
 use unisic_annotate::Color;
 
-/// Newest first, six at most.
-// shortcut: kept for this run only, shared by the overlay and the editor; the original
-// saves them as editor/recentColors, which needs the settings store this port lacks.
+/// Newest first, six at most. Shared by the overlay and the editor; `memory` loads it from
+/// recentColors and writes it back.
 static RECENT: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 pub fn recent() -> Vec<u32> {
     RECENT.lock().map(|r| r.clone()).unwrap_or_default()
+}
+
+pub fn set_recent(mut list: Vec<u32>) {
+    list.truncate(6);
+    if let Ok(mut r) = RECENT.lock() {
+        *r = list;
+    }
 }
 
 pub fn remember([r, g, b, _]: Color) {

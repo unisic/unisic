@@ -45,7 +45,8 @@ pub fn toggle_shortcuts(cx: &mut App) {
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
-const TOOLS: [(&str, &[&str]); 6] = [
+#[cfg(not(windows))]
+const TOOLS: &[(&str, &[&str])] = &[
     ("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]),
     ("wl-clipboard", &["wl-copy"]),
     ("curl", &["curl"]),
@@ -53,9 +54,14 @@ const TOOLS: [(&str, &[&str]); 6] = [
     ("grim", &["grim"]),
     ("PipeWire tools", &["pw-record", "pw-dump", "pw-play"]),
 ];
+// RuntimeTools_win.cpp: ffmpeg ships beside the exe and curl in System32; the rest goes
+// through the system's own APIs.
+#[cfg(windows)]
+const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
 
 fn find(name: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
-    std::env::split_paths(path).map(|dir| dir.join(name)).find(|p| p.is_file())
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(path).map(|dir| dir.join(&file)).find(|p| p.is_file())
 }
 
 /// (label, ok, detail) per tool group.
@@ -65,7 +71,7 @@ pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
         let detail = if missing.is_empty() { "Found.".into() } else { format!("Missing from this install: {}.", missing.join(", ")) };
         (label, missing.is_empty(), detail)
     };
-    let mut rows: Vec<_> = TOOLS.into_iter().map(row).collect();
+    let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
     let packs = tessdata();
     let langs = packs.iter().any(|p| p != "osd" && p != "equ");
     rows.push((
@@ -651,7 +657,7 @@ mod tests {
         std::fs::set_permissions(dir.join("ffmpeg"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
-        assert_eq!(rows[2], ("curl", true, "Found.".into()));
+        assert!(rows.contains(&("curl", true, "Found.".into())));
         let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"));
         assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
         assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");

@@ -236,7 +236,7 @@ rectangle of the first screen, and the steps run at those seconds after start) a
 (drives it, a step every 400 ms; any other word is a key such as `space`, `i`, `o`).
 
 A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
-instance socket, hotkeys or tray. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray` overrides
+instance socket, hotkeys, tray or portal screenshot grant. `UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray,portal` overrides
 that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
 `UNISIC_GPUI_HOTKEYS=portal` forces the portal backend and `=none` plays a desktop with no
 backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_HOME`),

@@ -96,6 +96,12 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
     chain
 }
 
+pub fn grant_silent() {
+    if let Ok(bus) = Connection::session() {
+        portal::grant_silent(&bus);
+    }
+}
+
 pub fn next_backend() -> (String, bool) {
     first_backend(Session::detect(Connection::session().ok().as_ref()))
 }

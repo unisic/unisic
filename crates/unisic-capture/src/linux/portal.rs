@@ -41,7 +41,51 @@ pub fn capture(bus: &Connection, target: &Target, dialog: bool) -> Result<Image,
     }
 }
 
+/// The ids the portal may file this app's screenshot permission under: the flatpak id
+/// alone in a sandbox, else the desktop file name, the "" bucket of unidentified host
+/// apps and the systemd scope's app id (PortalScreenshot::candidateAppIds).
+fn app_ids(flatpak: Option<String>, cgroup: &str) -> Vec<String> {
+    if let Some(id) = flatpak.filter(|id| !id.is_empty()) {
+        return vec![id];
+    }
+    let mut ids = vec![super::kwin::APP_ID.to_string(), String::new()];
+    if let Some(scoped) = scope_app_id(cgroup).filter(|id| !ids.contains(id)) {
+        ids.push(scoped);
+    }
+    ids
+}
+
+/// scopeAppId: the app of a unit such as `app-gnome-org.gnome.Terminal-1234.scope`, by
+/// the original's `^app-(?:[[:alnum:]]+-)?(.+?)(?:-[[:alnum:]]*)(?:\.scope|\.slice)$`.
+fn scope_app_id(cgroup: &str) -> Option<String> {
+    let unit = cgroup.rsplit('/').next()?.trim();
+    let body = unit.strip_prefix("app-")?;
+    let body = body.strip_suffix(".scope").or_else(|| body.strip_suffix(".slice"))?;
+    let alnum = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric());
+    // The tail after the id has no dash, so the id ends at the last one.
+    let id = |s: &str| s.rsplit_once('-').filter(|(id, tail)| !id.is_empty() && alnum(tail)).map(|(id, _)| id.to_string());
+    // The launcher's prefix is tried first, as the regex's optional group.
+    let prefixed = body.split_once('-').filter(|(prefix, _)| !prefix.is_empty() && alnum(prefix)).and_then(|(_, rest)| id(rest));
+    prefixed.or_else(|| id(body))
+}
+
+/// ensureSilentPermission: a "yes" in the permission store's screenshot table, or GNOME
+/// 43+ and Plasma 6.4+ ask before a silent shot. The "" grant covers every unidentified
+/// host app, the trade-off the original takes. A store that is not there changes nothing.
+pub fn grant_silent(bus: &Connection) {
+    let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    for id in app_ids(std::env::var("FLATPAK_ID").ok(), &cgroup) {
+        let store = "org.freedesktop.impl.portal.PermissionStore";
+        let args = ("screenshot", true, "screenshot", id.as_str(), vec!["yes"]);
+        let _ = bus.call_method(Some(store), "/org/freedesktop/impl/portal/PermissionStore", Some(store), "SetPermission", &args);
+    }
+}
+
 fn request(bus: &Connection, interactive: bool) -> Result<Image, String> {
+    // Before each silent one: a refused dialog leaves a "no" that fails every later one.
+    if !interactive {
+        grant_silent(bus);
+    }
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let token = format!("unisic_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let sender = bus.unique_name().ok_or("no unique bus name")?.trim_start_matches(':').replace('.', "_");
@@ -79,4 +123,25 @@ fn request(bus: &Connection, interactive: bool) -> Result<Image, String> {
     // The portal drops its file in ~/Pictures; ours is the copy that counts.
     let _ = fs::remove_file(&path);
     image.map(|i| i.to_rgba8()).map_err(|e| format!("{uri}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_permission_goes_to_the_ids_the_portal_may_ask_about() {
+        let scope = |unit: &str| scope_app_id(&format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n"));
+        assert_eq!(scope("app-gnome-org.gnome.Terminal-1234.scope").as_deref(), Some("org.gnome.Terminal"));
+        assert_eq!(scope("app-org.kde.konsole-a1b2.scope").as_deref(), Some("org.kde.konsole"));
+        assert_eq!(scope("app-gnome-unisic-gpui-1234.scope").as_deref(), Some("unisic-gpui"));
+        // No room for an id after the prefix: the regex drops its optional group.
+        assert_eq!(scope("app-foo-1234.scope").as_deref(), Some("foo"));
+        assert_eq!(scope("app-org.kde.konsole@x.service"), None);
+        assert_eq!(scope("session-2.scope"), None);
+        let ids = app_ids(None, "0::/user.slice/app-gnome-org.gnome.Terminal-9.scope");
+        assert_eq!(ids, ["app.unisic.UnisicGpui", "", "org.gnome.Terminal"]);
+        assert_eq!(app_ids(None, "0::/user.slice/app-gnome-app.unisic.UnisicGpui-9.scope").len(), 2);
+        assert_eq!(app_ids(Some("app.unisic.Unisic".into()), "anything"), ["app.unisic.Unisic"]);
+    }
 }

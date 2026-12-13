@@ -724,6 +724,10 @@ fn main() {
     };
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);
+    // CaptureManager's startup grant, so even a first portal dialog flow asks nothing.
+    if unisic_shell::desktop_enabled("portal") {
+        std::thread::spawn(unisic_capture::grant_silent_screenshot);
+    }
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         unisic_kit::settings::init(cx);
         cx.bind_keys([

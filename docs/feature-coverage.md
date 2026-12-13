@@ -22,25 +22,25 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 
 | Part | Section | Rows | Done | Partial | Missing | Not applicable | Named test | Manual |
 |---|---|---|---|---|---|---|---|---|
-| CLI | Command line and batch modes | 126 | 46 | 17 | 35 | 28 | 37 | 1 |
-| Pages A | Main window and the Capture and Edit pages | 71 | 35 | 27 | 7 | 2 | 8 | 5 |
+| CLI | Command line and batch modes | 126 | 50 | 17 | 31 | 28 | 40 | 1 |
+| Pages A | Main window and the Capture and Edit pages | 71 | 38 | 25 | 6 | 2 | 11 | 6 |
 | Pages B | Record and Clips pages | 87 | 59 | 20 | 7 | 1 | 12 | 13 |
-| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 61 | 40 | 2 | 0 | 80 | 2 |
-| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 81 | 69 | 6 | 0 | 67 | 0 |
-| Editor | Editor and annotation tools | 130 | 99 | 26 | 4 | 1 | 93 | 7 |
-| Overlay | Region overlay | 99 | 60 | 23 | 15 | 1 | 41 | 16 |
-| Capture | Capture backends, modes and after-capture pipeline | 81 | 52 | 19 | 10 | 0 | 39 | 7 |
+| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 70 | 31 | 2 | 0 | 80 | 2 |
+| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 98 | 52 | 6 | 0 | 82 | 0 |
+| Editor | Editor and annotation tools | 130 | 104 | 22 | 3 | 1 | 97 | 7 |
+| Overlay | Region overlay | 102 | 96 | 4 | 0 | 2 | 70 | 25 |
+| Capture | Capture backends, modes and after-capture pipeline | 81 | 54 | 19 | 8 | 0 | 42 | 7 |
 | Recording | Recording, GIF and instant replay | 142 | 89 | 30 | 21 | 2 | 54 | 31 |
 | Trim | Trim window | 82 | 64 | 9 | 8 | 1 | 26 | 1 |
-| History | History page, store and floating preview | 112 | 84 | 19 | 7 | 2 | 41 | 10 |
-| Uploads | Uploads and Servers | 121 | 103 | 12 | 2 | 4 | 70 | 20 |
-| Hotkeys | Global hotkeys | 82 | 40 | 17 | 22 | 3 | 19 | 16 |
-| Notify | Capture card, notifications, toasts and sounds | 80 | 37 | 29 | 12 | 2 | 14 | 11 |
+| History | History page, store and floating preview | 112 | 85 | 18 | 7 | 2 | 42 | 10 |
+| Uploads | Uploads and Servers | 121 | 113 | 4 | 1 | 3 | 80 | 20 |
+| Hotkeys | Global hotkeys | 82 | 42 | 17 | 20 | 3 | 20 | 16 |
+| Notify | Capture card, notifications, toasts and sounds | 80 | 38 | 29 | 11 | 2 | 15 | 11 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 102 | 44 | 25 | 31 | 2 | 34 | 6 |
 | Developer | Developer pane and smoke tests | 194 | 23 | 109 | 59 | 3 | 101 | 20 |
-| **All parts** | | **1768** | **977** | **491** | **248** | **52** | **736** | **166** |
+| **All parts** | | **1771** | **1067** | **431** | **221** | **52** | **806** | **176** |
 
-Of 1768 rows, 55% are done, 28% partial, 14% missing and 3% not applicable. 42% name a test and 9% need a manual run on a real desktop. The Developer part weighs on the partial count: 82 of its rows are buttons drawn disabled.
+Of 1771 rows, 60% are done, 24% partial, 12% missing and 3% not applicable. 46% name a test and 10% need a manual run on a real desktop. The Developer part weighs on the partial count: 82 of its rows are buttons drawn disabled.
 
 ## Prioritized gaps
 

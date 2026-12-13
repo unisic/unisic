@@ -34,6 +34,11 @@ impl Replay {
         self.recorder.is_some() || self.starting
     }
 
+    /// The ring is buffering (instantReplayActive): not while it still looks for its window.
+    pub fn running(&self) -> bool {
+        self.recorder.is_some()
+    }
+
     /// What a clip saved now would hold: the running ring's length, capped by the setting.
     pub fn clip_seconds(&self, cx: &App) -> u32 {
         let seconds = seconds(cx);
@@ -145,14 +150,17 @@ fn begin(auto: bool, cx: &mut App) {
         cx.notify();
         r.stops
     });
-    // The ring takes the recording settings, with the clips' own sound switches.
+    // The ring takes the recording settings, with the clips' own sound switches, volumes and keys.
     let mut options = crate::options(cx);
+    let volume = |name| Some(settings::int(cx, name).max(0) as u32);
     options.audio = Audio {
         system: settings::flag(cx, "clipSystemAudio"),
         microphone: settings::flag(cx, "clipMicrophone"),
-        mic_source: options.audio.mic_source,
-        ..Audio::default()
+        system_volume: volume("clipSystemVolume"),
+        mic_volume: volume("clipMicrophoneVolume"),
+        ..options.audio
     };
+    options.keystrokes = settings::flag(cx, "clipKeystrokes");
     // GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
     let keep_session = settings::flag(cx, "clipKeepSession");
     let sessions = Some(settings::text(cx, "clipSessionDirectory").trim().to_string()).filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
@@ -161,10 +169,11 @@ fn begin(auto: bool, cx: &mut App) {
     let clips = ["clipSaveDirectory", "videoSaveDirectory"].iter().map(|name| settings::text(cx, name)).find(|d| !d.is_empty()).map(std::path::PathBuf::from);
     cx.spawn(async move |cx| {
         let started = async {
-            let monitors = cx.background_spawn(async { unisic_capture::capture_monitors() }).await.map_err(|e| e.to_string())?;
+            let monitors = cx.background_spawn(async { crate::session::screens() }).await?;
             let monitor = monitors.first().ok_or("no screen")?;
             let scale = monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64;
-            let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale };
+            let (name, all) = (monitor.name.clone(), monitors.iter().map(|m| m.geometry).collect());
+            let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale, name, monitors: all };
             if window && cx.background_spawn(async { windows_known() }).await {
                 // An automatic start waits up to 30 s for a game still loading to open its window.
                 let mut tries = 0;
@@ -202,8 +211,8 @@ fn begin(auto: bool, cx: &mut App) {
                         cx.notify();
                     });
                     // Nothing to say about a start the user cancelled.
-                    if !e.is_empty() {
-                        show_error(format!("Instant replay did not start: {e}"), cx);
+                    if !e.is_empty() && e != "cancelled" {
+                        show_error(format!("Instant replay failed: {e}"), cx);
                     }
                 });
             }
@@ -239,6 +248,7 @@ fn begin(auto: bool, cx: &mut App) {
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
             .background_spawn(async move {
+                let _save = keep_session.then(crate::saves::Save::begin);
                 let mut recorder = recorder;
                 loop {
                     match Arc::try_unwrap(recorder) {
@@ -252,17 +262,13 @@ fn begin(auto: bool, cx: &mut App) {
         match ended {
             // The session a ring kept, written out when it stopped.
             Ok(Some(session)) => {
-                session::remember_file(session.path.clone(), "video", "session", cx).await;
                 eprintln!("unisic-gpui: session saved {}", session.path.display());
-                cx.update(|cx| {
-                    show_toast(format!("Saved {}", session.path.display()), cx);
-                    osd::show("Session saved", &session.path.file_name().unwrap_or_default().to_string_lossy(), Tone::Ok, 3500, cx);
-                });
+                session::finished(session.path, "video", "session", cx).await;
             }
             Ok(None) => {}
             Err(e) => {
                 eprintln!("unisic-gpui: instant replay: {e}");
-                cx.update(|cx| show_error(format!("Instant replay stopped: {e}"), cx));
+                cx.update(|cx| show_error(format!("Instant replay failed: {e}"), cx));
             }
         }
     })
@@ -297,12 +303,10 @@ pub fn save(cx: &mut App) {
     cx.spawn(async move |cx| {
         let saved = cx
             .background_spawn(async move {
+                let _save = crate::saves::Save::begin();
                 recorder.save_replay(&game, seconds)
             })
             .await;
-        if let Ok(path) = &saved {
-            session::remember_file(path.clone(), "video", "replay", cx).await;
-        }
         cx.update(|cx| {
             replay.update(cx, |r, cx| {
                 r.saving = false;
@@ -311,11 +315,7 @@ pub fn save(cx: &mut App) {
             match saved {
                 Ok(path) => {
                     eprintln!("unisic-gpui: clip saved {}", path.display());
-                    show_toast(format!("Saved {}", path.display()), cx);
-                    osd::show("Clip saved", &path.file_name().unwrap_or_default().to_string_lossy(), Tone::Ok, 3500, cx);
-                    if settings::flag(cx, "clipOpenReplay") {
-                        crate::trim::open(path, cx, |e, cx| show_toast(e, cx));
-                    }
+                    cx.spawn(async move |cx| session::finished(path, "video", "replay", cx).await).detach();
                 }
                 Err(e) => {
                     osd::show("Clip not saved", &e, Tone::Error, 4000, cx);
@@ -325,11 +325,6 @@ pub fn save(cx: &mut App) {
         });
     })
     .detach();
-}
-
-/// True for a history entry that is a saved clip.
-pub fn is_clip(entry: &unisic_history::Entry) -> bool {
-    entry.category() == "replay"
 }
 
 /// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>]]": the ring records that

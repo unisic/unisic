@@ -4150,6 +4150,8 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-record",
+ "unisic-shell",
+ "unisic-upload",
 ]
 
 [[package]]
@@ -6144,9 +6146,12 @@ dependencies = [
  "pipewire",
  "resvg",
  "serde_json",
+ "sha2",
  "unisic-capture",
+ "unisic-settings",
  "wayland-client",
  "wayland-protocols-plasma",
+ "x11rb",
  "zbus 5.19.0",
 ]
 

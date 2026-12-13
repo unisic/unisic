@@ -22,6 +22,10 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
     if !gif && !args.iter().any(|a| a == "--record") {
         return None;
     }
+    // Without a file and options the app records it, as the original's --gif does.
+    if args.iter().all(|a| ["--gif", "--record", "--fullscreen", "--region", "--window"].contains(&a.as_str())) {
+        return None;
+    }
     Some((|| {
         if gif && args.iter().any(|a| a == "--record") {
             return Err("pick one of --gif and --record".to_string());
@@ -123,6 +127,16 @@ pub fn run(request: Request, app: Application) -> i32 {
     let result = code.clone();
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         session::start(request, None, cx, move |ended, cx| {
+            if let Ok(Some(done)) = &ended {
+                // Into the history before the end, so the app lists it.
+                let (file, kind) = (done.path.clone(), done.kind());
+                cx.spawn(async move |cx| {
+                    session::remember_file(file, kind, "", cx).await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+            let saved = matches!(ended, Ok(Some(_)));
             code.set(match ended {
                 Ok(Some(done)) => {
                     let secs = done.duration.as_secs_f64();
@@ -149,7 +163,9 @@ pub fn run(request: Request, app: Application) -> i32 {
                     1
                 }
             });
-            cx.quit();
+            if !saved {
+                cx.quit();
+            }
         });
         // A signal while the region is still being picked: there is no recorder to stop yet.
         // (One in the countdown is the recorder's own business: it gives up without a file.)
@@ -181,6 +197,9 @@ mod tests {
     #[test]
     fn cli() {
         assert!(parse(&["--fullscreen", "--output", "a.png"]).is_none());
+        // No file: the app (or the running instance) records, see unisic_shell::instance.
+        assert!(parse(&["--gif"]).is_none());
+        assert!(parse(&["--record", "--window"]).is_none());
         let r = parse(&["--gif", "--area", "10,20,300,200", "--output", "a.gif", "--duration", "3", "--fps", "20", "--cursor"]).unwrap().unwrap();
         assert_eq!((r.kind, r.output, r.area), (Kind::Region, Output::Gif, Some([10, 20, 300, 200])));
         assert_eq!((r.options.gif_fps, r.options.gif_max_secs, r.options.include_cursor), (20, 3, true));
@@ -190,7 +209,7 @@ mod tests {
         assert_eq!(parse(&["--record", "--output", "a.mp4"]).unwrap().unwrap().kind, Kind::Screen);
         for bad in [
             &["--record", "--output", "a.gif"][..],
-            &["--record"],
+            &["--gif", "--duration", "5"],
             &["--gif", "--record", "--output", "a.gif"],
             &["--gif", "--area", "1,2,3", "--output", "a.gif"],
             &["--gif", "--area", "1,2,0,4", "--output", "a.gif"],

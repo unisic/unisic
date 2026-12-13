@@ -172,12 +172,17 @@ pub(crate) fn keep_failed(dir: &Path) -> Option<PathBuf> {
     Some(dir.into())
 }
 
+/// The game's part of a replay or session file name.
+pub fn game_tag(game: &str) -> String {
+    let tag: String = game.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+    tag.trim().chars().take(60).collect()
+}
+
 /// "Unisic_Replay_<stamp>" or "Unisic_Session_<stamp>", "_<game>" after it when one is
 /// known, with what a file name cannot hold made a dash.
 fn stem(kind: &str, game: &str) -> String {
     let mut stem = format!("Unisic_{kind}_{}", jiff::Zoned::now().strftime("%Y-%m-%d_%H-%M-%S"));
-    let tag: String = game.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
-    let tag: String = tag.trim().chars().take(60).collect();
+    let tag = game_tag(game);
     if !tag.is_empty() && !tag.starts_with('.') {
         stem.push('_');
         stem.push_str(&tag);

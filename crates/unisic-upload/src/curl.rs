@@ -11,7 +11,10 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -45,9 +48,44 @@ pub enum Payload {
 #[derive(Default)]
 pub struct Job {
     canceled: AtomicBool,
-    // Per mille plus one; 0 is "not known yet".
-    progress: AtomicU32,
+    // Per mille plus one; 0 is "not known yet". IN_FLIGHT holds it while `upload_to` runs.
+    progress: Arc<AtomicU32>,
     pid: AtomicU32,
+}
+
+// The capture uploads under way, by their jobs' progress. A server test is not one.
+static IN_FLIGHT: Mutex<Vec<Arc<AtomicU32>>> = Mutex::new(Vec::new());
+
+/// UploadManager's busy and progress: None while no capture upload runs, else how far
+/// the running ones are, Some(None) while none of them knows.
+pub fn in_flight() -> Option<Option<f32>> {
+    summed(&IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+// shortcut: the mean of the transfers' fractions, where the original weighs them by bytes;
+// curl's bar gives no byte counts. Parse -w or --progress-meter output if it ever matters.
+pub(crate) fn summed(running: &[Arc<AtomicU32>]) -> Option<Option<f32>> {
+    let known: Vec<f32> = running.iter().filter_map(|p| p.load(Ordering::Relaxed).checked_sub(1)).map(|p| p as f32 / 1000.).collect();
+    (!running.is_empty()).then(|| (!known.is_empty()).then(|| known.iter().sum::<f32>() / known.len() as f32))
+}
+
+/// Counts a chain in IN_FLIGHT until it is dropped.
+struct Counted(Arc<AtomicU32>);
+
+impl Counted {
+    fn new(job: &Job) -> Self {
+        IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).push(job.progress.clone());
+        Counted(job.progress.clone())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        let mut running = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = running.iter().position(|p| Arc::ptr_eq(p, &self.0)) {
+            running.remove(i);
+        }
+    }
 }
 
 impl Job {
@@ -501,6 +539,7 @@ pub fn upload_to(
     {
         return Err(format!("Cannot read {}", path.display()));
     }
+    let _counted = Counted::new(job);
     let mut failed = Vec::new();
     for name in names {
         if job.canceled() {
@@ -579,4 +618,30 @@ pub(crate) fn shorten_at(api: &str, service: &str, url: &str) -> Result<String, 
             "no usable answer".into()
         }
     })
+}
+
+/// One https GET, redirects followed: the HTTP status and at most `limit` bytes of the
+/// body. Err only when no answer came. The headers go through the config on stdin, so
+/// an API key never shows in argv; curl drops an Authorization header on a redirect to
+/// another host.
+pub fn get(url: &str, headers: &[&str], limit: u64) -> Result<(u16, Vec<u8>), String> {
+    let curl = find_curl().ok_or(NO_CURL)?;
+    let body = Staged::new(&[])?;
+    // The test server is plain http on loopback, which run() alone lets a test reach.
+    let proto = if cfg!(test) { "=http,https" } else { "=https" };
+    let mut args = ["-sS", "-L", "--proto", proto, "--proto-redir", proto, "--max-time", "15", "-w", "%{http_code}", "-K", "-"].map(String::from).to_vec();
+    args.extend(["--max-filesize".into(), limit.to_string(), "-o".into(), body.0.to_string_lossy().into_owned()]);
+    let mut config = config_line("url", url);
+    for header in headers {
+        config += &config_line("header", header);
+    }
+    let out = run(&curl, &args, &config, url, &Job::default(), Duration::from_secs(20))?;
+    if out.code != Some(0) {
+        let said = curl_error_text(&out.stderr);
+        return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
+    }
+    let status = String::from_utf8_lossy(&out.body).trim().parse().map_err(|_| "no HTTP status".to_string())?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&body.0).and_then(|f| f.take(limit).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+    Ok((status, bytes))
 }

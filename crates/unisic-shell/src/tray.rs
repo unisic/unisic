@@ -43,6 +43,9 @@ pub struct Dynamic {
     pub has_last_region: bool,
     /// Connector name and pixel size per screen, for the "Capture monitor" submenu.
     pub screens: Vec<(String, u32, u32)>,
+    /// Recording now (not while the file is written) or instant replay: the icon wears
+    /// the red dot (trayIconBadged).
+    pub badge: bool,
 }
 
 /// Submenu rows of "Capture monitor" start here; separators count up from 1000.
@@ -257,7 +260,7 @@ mod linux {
                     send(Event::Monitor(name));
                 }
             } else {
-                send(Event::Action(MENU[item.id as usize - 1].1));
+                send(Event::Menu(MENU[item.id as usize - 1].1));
             }
         }
     }
@@ -337,7 +340,7 @@ mod linux {
     /// as StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
     /// is a file that does not load. One of the app's own monochrome icons is tinted to
     /// stand out on the panel; a file of the user's is shown as it is.
-    fn icons(path: &str, dark: bool) -> Vec<Pixmap> {
+    fn icons(path: &str, dark: bool, badge: bool) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let bundled = match path.strip_prefix(":/resources/icons/tray/") {
             Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
@@ -390,25 +393,64 @@ mod linux {
                     }
                     argb
                 };
+                let mut argb = argb;
+                if badge {
+                    red_dot(&mut argb, side);
+                }
                 Some((side as i32, side as i32, argb))
             })
             .collect()
     }
 
+    /// trayIconBadged: a red dot 44% of the side in the bottom right corner, 4% in from
+    /// the edges, on a dark ring 2 px wide at 64 px.
+    fn red_dot(argb: &mut [u8], side: u32) {
+        let s = side as f32;
+        let (d, m) = ((s * 0.44).round(), (s * 0.04).round());
+        let (centre, r) = (s - m - d / 2., d / 2.);
+        for (i, p) in argb.chunks_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % side) as f32 + 0.5, (i as u32 / side) as f32 + 0.5);
+            let off = ((x - centre).powi(2) + (y - centre).powi(2)).sqrt();
+            for (radius, rgb) in [(r + 2. * s / 64., [0x17, 0x15, 0x3B]), (r, [0xE7, 0x4C, 0x3C])] {
+                let a = (radius - off + 0.5).clamp(0., 1.);
+                if a > 0. {
+                    // Source over, in straight alpha.
+                    let below = p[0] as f32 / 255. * (1. - a);
+                    let out = a + below;
+                    for c in 0..3 {
+                        p[c + 1] = ((rgb[c] as f32 * a + p[c + 1] as f32 * below) / out).round() as u8;
+                    }
+                    p[0] = (out * 255.).round() as u8;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_red_dot_sits_in_the_bottom_right_corner() {
+        let (plain, dotted) = (icons("", true, false), icons("", true, true));
+        let px = |icons: &[Pixmap], x: usize, y: usize| icons[3].2[(y * 64 + x) * 4..][..4].to_vec();
+        // The dot's middle (64 - 3 - 14), its ring, and the untouched top left.
+        assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
+        assert_eq!(px(&dotted, 47, 32), [255, 0x17, 0x15, 0x3B]);
+        assert_eq!(px(&dotted, 10, 10), px(&plain, 10, 10));
+        assert_ne!(px(&plain, 47, 47), px(&dotted, 47, 47));
+    }
+
     #[test]
     fn the_tray_picture_follows_the_path_and_the_scheme() {
-        let logo = icons("", true);
+        let logo = icons("", true, false);
         assert_eq!(logo.iter().map(|p| (p.0, p.2.len())).collect::<Vec<_>>(), [(22, 22 * 22 * 4), (32, 32 * 32 * 4), (48, 48 * 48 * 4), (64, 64 * 64 * 4)]);
         // A file that is not there, or not a picture, leaves the logo.
-        assert_eq!(icons("/nowhere/at/all.png", true), logo);
+        assert_eq!(icons("/nowhere/at/all.png", true, false), logo);
         let own = ":/resources/icons/tray/logo-lens.svg";
         let inked = |icons: &[Pixmap]| icons[3].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
-        let (dark, light) = (inked(&icons(own, true)), inked(&icons(own, false)));
+        let (dark, light) = (inked(&icons(own, true, false)), inked(&icons(own, false, false)));
         assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
 
         let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
         std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();
-        let wide = icons(&file.to_string_lossy(), true);
+        let wide = icons(&file.to_string_lossy(), true, false);
         let _ = std::fs::remove_file(&file);
         // Its own colour, fitted and centred: the top rows of the square stay clear.
         let px = |x: usize, y: usize| wide[3].2[(y * 64 + x) * 4..][..4].to_vec();
@@ -441,7 +483,7 @@ mod linux {
     impl Tray {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
-            let shown = Arc::new(Mutex::new(icons("", true)));
+            let shown = Arc::new(Mutex::new(icons("", true, false)));
             let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1 }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
@@ -488,10 +530,9 @@ mod linux {
         }
 
         /// Shows the picture the trayIconPath setting names; `dark` is the system's scheme.
-        // shortcut: no red dot while recording (the original's trayIconBadged); add it
-        // with the recorder's tray state.
         pub(crate) fn set_icon(&self, path: &str, dark: bool) {
-            let now = icons(path, dark);
+            let badge = self.state.lock().unwrap().now.badge;
+            let now = icons(path, dark, badge);
             let mut shown = self.icons.lock().unwrap();
             if *shown != now {
                 *shown = now;
@@ -548,7 +589,7 @@ mod tests {
         assert!(row(&idle, Action::CaptureMonitor).is_none());
 
         let screens = vec![("DP-1".to_string(), 2560, 1440), ("HDMI-A-1".to_string(), 1920, 1080)];
-        let busy = Dynamic { recording: false, replay: true, has_last_region: true, screens };
+        let busy = Dynamic { recording: false, replay: true, has_last_region: true, screens, badge: true };
         assert!(row(&busy, Action::ReplayToggle).is_none() && row(&busy, Action::InstantReplay).is_some());
         assert!(row(&busy, Action::StopRecording).unwrap().enabled && row(&busy, Action::Recapture).unwrap().enabled);
         let monitor = row(&busy, Action::CaptureMonitor).unwrap();

@@ -29,6 +29,8 @@ const CARET_W: f32 = 1.;
 // UTextField's pills reach this far past their glyphs, less where a neighbour is close.
 const PILL_PAD_X: f32 = 3.;
 const PILL_PAD_Y: f32 = 1.;
+// QPlatformTheme's PasswordMaskCharacter.
+const BULLET: char = '\u{25CF}';
 
 /// The editing keys, live only inside a focused field. Call once at startup.
 pub fn bind_text_keys(cx: &mut App) {
@@ -260,6 +262,8 @@ pub struct TextInput {
     dev_focus: bool,
     // Selects and copies, never changes: a result shown in a field.
     read_only: bool,
+    // echoMode Password: a bullet per char on screen, nothing to the clipboard.
+    masked: bool,
 }
 
 impl TextInput {
@@ -283,6 +287,7 @@ impl TextInput {
             // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
             dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
             read_only: false,
+            masked: false,
         }
     }
 
@@ -363,10 +368,20 @@ impl TextInput {
         .detach();
     }
 
+    /// The text as drawn: one bullet per char while masked.
+    fn shown(&self) -> String {
+        if self.masked { BULLET.to_string().repeat(self.edit.text.chars().count()) } else { self.edit.text.clone() }
+    }
+
+    /// Where byte `i` of the text sits in `shown()`.
+    fn shown_ix(&self, i: usize) -> usize {
+        if self.masked { self.edit.text[..floor(&self.edit.text, i)].chars().count() * BULLET.len_utf8() } else { i }
+    }
+
     fn index_at(&self, p: Point<Pixels>) -> usize {
         match (&self.line, self.bounds) {
-            (Some(line), Some(b)) if line.text.as_ref() == self.edit.text => {
-                nearest(&self.edit.text, f32::from(p.x - b.left()) + self.scroll, |i| f32::from(line.x_for_index(i)))
+            (Some(line), Some(b)) if line.text.as_ref() == self.shown() => {
+                nearest(&self.edit.text, f32::from(p.x - b.left()) + self.scroll, |i| f32::from(line.x_for_index(self.shown_ix(i))))
             }
             _ => self.edit.caret(),
         }
@@ -381,7 +396,7 @@ impl TextInput {
     }
 
     fn copy(&self, cx: &mut App) {
-        if !self.edit.sel.is_empty() {
+        if !self.edit.sel.is_empty() && !self.masked {
             cx.write_to_clipboard(ClipboardItem::new_string(self.edit.selected().to_owned()));
         }
     }
@@ -405,7 +420,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let r = self.range8(&range);
         adjusted.replace(self.range16(&r));
-        Some(self.edit.text[r].to_owned())
+        Some(if self.masked { BULLET.to_string().repeat(self.edit.text[r].chars().count()) } else { self.edit.text[r].to_owned() })
     }
 
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
@@ -468,7 +483,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<Bounds<Pixels>> {
         let (line, b) = (self.line.as_ref()?, self.bounds?);
         let r = self.range8(&range);
-        let x = |i| b.left() + line.x_for_index(i) - px(self.scroll);
+        let x = |i| b.left() + line.x_for_index(self.shown_ix(i)) - px(self.scroll);
         Some(Bounds::from_corners(point(x(r.start), b.top()), point(x(r.end), b.bottom())))
     }
 
@@ -534,10 +549,10 @@ impl Element for Line {
         let i = self.input.read(cx);
         let (focus, text, sel, caret, marked, scroll, selecting) = (
             i.focus.clone(),
-            i.edit.text.clone(),
-            i.edit.sel.clone(),
-            i.edit.caret(),
-            i.marked.clone().filter(|m| m.end <= i.edit.text.len()),
+            i.shown(),
+            i.shown_ix(i.edit.sel.start)..i.shown_ix(i.edit.sel.end),
+            i.shown_ix(i.edit.caret()),
+            i.marked.clone().filter(|m| m.end <= i.edit.text.len()).map(|m| i.shown_ix(m.start)..i.shown_ix(m.end)),
             i.scroll,
             i.selecting,
         );
@@ -647,6 +662,7 @@ pub struct TextField {
     escape_clears: bool,
     autofocus: bool,
     read_only: bool,
+    masked: bool,
     inert: bool,
     on_change: Option<OnChange>,
 }
@@ -672,6 +688,7 @@ pub fn text_field(
         escape_clears: false,
         autofocus: false,
         read_only: false,
+        masked: false,
         inert: false,
         on_change: None,
     }
@@ -723,6 +740,12 @@ impl TextField {
         self
     }
 
+    /// echoMode Password: each char drawn as a bullet; copy and cut do nothing.
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
     /// Off the Tab chain, for a field under `disabled()`: its layer stops the pointer only.
     pub fn inert(mut self, inert: bool) -> Self {
         self.inert = inert;
@@ -766,7 +789,7 @@ fn act<A: Action>(
 
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, inert, on_change } =
+        let TextField { id, base, value, placeholder, icon: icon_name, pills, input, header, escape_clears, autofocus, read_only, masked, inert, on_change } =
             self;
         let input = input.unwrap_or_else(|| {
             window.use_keyed_state(id.clone(), cx, |_, cx| {
@@ -786,6 +809,7 @@ impl RenderOnce for TextField {
             i.header = header;
             i.escape_clears = header || escape_clears;
             i.read_only = read_only;
+            i.masked = masked;
             if read_only && i.edit.text != value.as_ref() {
                 i.edit = Edit::new(&value);
             }
@@ -861,7 +885,7 @@ impl RenderOnce for TextField {
             .on_action(act::<CopyText>(&input, window, |i, _, cx| i.copy(cx)))
             .on_action(act::<CutText>(&input, window, |i, w, cx| {
                 i.copy(cx);
-                if !i.read_only && i.edit.cut() {
+                if !i.read_only && !i.masked && i.edit.cut() {
                     i.edited(w, cx);
                 }
             }))
@@ -1042,6 +1066,36 @@ mod tests {
         assert_eq!(pill_pads(&[(0., 10.)]), [(3., 3.)]);
         assert_eq!(pill_pads(&[(0., 10.), (10., 20.), (14., 30.)]), [(3., 0.), (0., 0.), (0., 3.)]);
         assert_eq!(pill_pads(&[(0., 10.), (15., 20.)]), [(3., 2.), (2., 3.)]);
+    }
+
+    struct Key {
+        input: Option<Entity<TextInput>>,
+    }
+
+    impl gpui::Render for Key {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let id: ElementId = "key".into();
+            let input = self.input.get_or_insert_with(|| cx.new(|cx| TextInput::new(&id, "", cx))).clone();
+            div().size_full().child(text_field(id, "", "", "").over(&input).masked(true))
+        }
+    }
+
+    #[gpui::test]
+    fn a_masked_field_draws_bullets_and_keeps_its_text_off_the_clipboard(cx: &mut gpui::TestAppContext) {
+        cx.update(bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, _| Key { input: None });
+        cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+        cx.simulate_click(point(px(60.), px(20.)), gpui::Modifiers::default());
+        cx.simulate_input("sęk");
+        cx.simulate_keystrokes("ctrl-a ctrl-c ctrl-x");
+        let input = view.read_with(cx, |v, _| v.input.clone().unwrap());
+        input.read_with(cx, |i, _| {
+            assert_eq!(i.text(), "sęk");
+            assert_eq!(i.shown(), "\u{25CF}\u{25CF}\u{25CF}");
+            assert_eq!(i.shown_ix("sę".len()), 2 * BULLET.len_utf8());
+            assert_eq!(i.line.as_ref().map(|l| l.text.to_string()), Some(i.shown()));
+        });
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("before"));
     }
 
     #[test]

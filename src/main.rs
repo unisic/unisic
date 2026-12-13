@@ -631,7 +631,7 @@ fn run_action(action: Action, cx: &mut App) {
                 run.ok()
             });
             if on_page != Some(true) {
-                page_capture::headless(action, history, cx);
+                page_capture::headless(action, history, window.map(Into::into), cx);
             }
         }
         // One dialog for both: what the file is decides where it opens.

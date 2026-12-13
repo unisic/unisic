@@ -172,7 +172,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | `capture-scroll` | src/AppContext.cpp:621-623 | src/main.rs:567-581 | done | none |
 | `capture-window` (with the windowTask preset) | src/AppContext.cpp:624-629 | src/main.rs:567-581, crates/unisic-shell/src/lib.rs:425, crates/page-capture/src/lib.rs:79-89 | done | `a_hotkey_task_replaces_the_four_switches` (crates/unisic-after/src/options.rs:194) |
 | `ocr-region` | src/AppContext.cpp:630 | src/main.rs:587 ("not ported yet") | missing | none |
-| `copy-last` | src/AppContext.cpp:606 | src/main.rs:587 ("not ported yet") | missing | none |
+| `copy-last` | src/AppContext.cpp:606 | src/main.rs:621, crates/page-capture/src/after.rs:154-166 (`copy_last`) | done | `copy_last_before_any_capture_says_so` (crates/page-capture/src/after.rs:328) |
 | `measure` | src/AppContext.cpp:655-657 | src/main.rs:587 ("not ported yet") | missing | none |
 | `record-video` | src/AppContext.cpp:634-636 | src/main.rs:587 ("not ported yet") | missing | none |
 | `record-gif` | src/AppContext.cpp:631-633 | src/main.rs:587 ("not ported yet") | missing | none |
@@ -1419,14 +1419,14 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | OCR region (pick, recognize QR then text, copy) | src/AppContext.cpp:630, src/AppContext.cpp:1785-1804, src/AppContext.cpp:982 | missing: `Action::OcrRegion` is not in crates/page-capture/src/lib.rs:365-373 and falls to "not ported yet" at src/main.rs:587 | missing | none |
 | Measure (region overlay with the Measure tool) | src/AppContext.cpp:655-658, src/AppContext.cpp:1497-1500 | missing: `Action::Measure` falls to "not ported yet" at src/main.rs:587 | missing | none |
 | Copy last capture (hotkey, tray), "No capture to copy yet" | src/AppContext.cpp:606, src/AppContext.cpp:4195-4198, src/AppContext.cpp:4216-4225 | crates/page-capture/src/after.rs:142-159 (the capture as PNG bytes, kept by `finish` at crates/page-capture/src/after.rs:246), src/main.rs:485 | done | `copy_last_before_any_capture_says_so` (crates/page-capture/src/after.rs:320); manual: take a capture, then the Copy last capture hotkey or tray item pastes it and says "Copied to clipboard" |
-| One capture at a time ("Another capture is already active") | src/AppContext.cpp:612, src/AppContext.cpp:1459-1462 | crates/page-capture/src/lib.rs:275 | partial (guarded on the Capture page only; captures run with the window closed or on another page are not) | none |
+| One capture at a time ("Another capture is already active") | src/AppContext.cpp:612, src/AppContext.cpp:1459-1462 | crates/page-capture/src/lib.rs:218-228 (`InFlight`, set from the press until the shot or the picked region arrives), crates/page-capture/src/lib.rs:296, crates/page-capture/src/lib.rs:343, crates/page-capture/src/lib.rs:485 (the page, the tray, the hotkeys and a window on another page all check it) | done (dropped without a word, as the original; the busy answer to a forwarded `--output` is that row's) | `a_capture_asked_for_while_one_is_in_flight_is_dropped` (crates/page-capture/src/lib.rs:1251) |
 
 ### Delay and window hiding
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Capture delay (`captureDelayMs`, default 200 ms), countdown for a second or more | src/AppContext.cpp:1193-1222, src/Settings.h:458 | crates/page-capture/src/lib.rs:51, crates/page-capture/src/lib.rs:286, crates/page-capture/src/lib.rs:376-387, crates/page-capture/src/lib.rs:398 | done | `the_delay_is_milliseconds_and_a_countdown_rounds_up` (crates/page-capture/src/lib.rs:1103) |
-| Hide the own window while capturing, with a 180 ms settle | src/AppContext.cpp:1384-1420, src/AppContext.cpp:1422-1430, src/Settings.h:465 | crates/page-capture/src/lib.rs:307-324 | partial (only when the Capture page is showing; the headless path hides nothing, crates/page-capture/src/lib.rs:393-395) | none |
+| Hide the own window while capturing, with a 180 ms settle | src/AppContext.cpp:1384-1420, src/AppContext.cpp:1422-1430, src/Settings.h:465 | crates/page-capture/src/lib.rs:364-380 (the Capture page), crates/page-capture/src/lib.rs:516-548 (the window open on another page, src/main.rs:634) | partial (a scrolling capture started while another page shows leaves the window up; the window counts as on screen when it has focus, gpui has no exposed or minimized state) | manual: needs the compositor |
 | Include the pointer in the shot | src/Settings.h:438, src/capture/KWinScreenShot2_win.cpp:30-48, src/capture/GrimScreenshot.cpp:20 | crates/page-capture/src/lib.rs:55, crates/unisic-capture/src/lib.rs:75 | partial (KWin, GNOME Shell and wlr-screencopy draw it; Windows ignores it, crates/unisic-capture/src/windows.rs:60) | none |
 | Do not disturb while capturing | src/AppContext.cpp:1350-1351, src/AppContext.cpp:1261-1263, src/Settings.h:562 | crates/page-capture/src/lib.rs:91-126, crates/unisic-capture/src/linux/quiet.rs | done (KDE only, as the original) | manual: needs Plasma's notification server |
 
@@ -1463,8 +1463,8 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | "Saved <path>" toast when not uploading | src/AppContext.cpp:4181-4182 | crates/page-capture/src/after.rs:207-210 | done | none |
 | Open the editor | src/AppContext.cpp:4185-4186 | crates/page-capture/src/after.rs:35-37, crates/page-capture/src/after.rs:147-149 | done | none |
 | Filename counter `%i%` raised once per capture | src/AppContext.cpp:4203-4204 | crates/page-capture/src/after.rs:139-141 | done | none |
-| Save failure reported | src/AppContext.cpp:4109-4111 | crates/page-capture/src/after.rs:77, crates/page-capture/src/lib.rs:449-455 | partial (shown on the Capture page; a headless capture drops it) | none |
-| CLI one-shot capture to a file (CLI audited elsewhere) | src/main.cpp:67-69, src/main.cpp:230-245, src/main.cpp:283-295, src/AppContext.cpp:4070-4085 | src/main.rs:398-431, src/main.rs:473, crates/page-capture/src/after.rs:158-162 | partial (no `--delay`, no `--output -` for stdout, no gif; the shot is also written to the history, which the original skips in CLI mode) | `exact_save_keeps_the_name_it_was_given` (crates/unisic-after/src/save.rs:235) |
+| Save failure reported | src/AppContext.cpp:4109-4111 | crates/page-capture/src/after.rs:101-121 (the original's two texts as important toasts, the reason in the log) | done (while the main window is closed the toast reaches nobody; the system notification fallback is the shell's row "A problem toast goes out as a system notification") | none |
+| CLI one-shot capture to a file (CLI audited elsewhere) | src/main.cpp:67-69, src/main.cpp:230-245, src/main.cpp:283-295, src/AppContext.cpp:4070-4085 | src/main.rs:508-520 (`cli_output`), crates/page-capture/src/lib.rs:483-505 (`cli_shot`), crates/page-capture/src/after.rs:276-299 (`save_cli`: the file or stdout, no history) | done (a GIF recording to a file is page_record::cli's) | `exact_save_keeps_the_name_it_was_given` (crates/unisic-after/src/save.rs:344), `output_takes_one_shot` (src/cli.rs) |
 
 ### Saving
 
@@ -1475,11 +1475,11 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | Month subfolders (`yyyy-MM`) | src/AppContext.cpp:5811-5821, src/Settings.h:862 | crates/unisic-after/src/save.rs:102-104 | done | `auto_save_follows_the_options_and_never_overwrites` (crates/unisic-after/src/save.rs:217) |
 | Never overwrite (`-1`, `-2` suffix) | src/AppContext.cpp:6126-6128 | crates/unisic-after/src/save.rs:116-123 | done | `auto_save_follows_the_options_and_never_overwrites` (crates/unisic-after/src/save.rs:217) |
 | A short write removes the cut-off file | src/AppContext.cpp:6130-6137 | crates/unisic-after/src/save.rs:152-158 | done | none |
-| Ask where to save | src/AppContext.cpp:4086-4103, src/Settings.h:856 | crates/page-settings/src/lib.rs:3209, crates/unisic-shell/src/store.rs:44 (setting only) | partial (setting shown, captures never ask) | none |
+| Ask where to save | src/AppContext.cpp:4086-4103, src/Settings.h:856 | crates/page-capture/src/after.rs:198-210, crates/unisic-after/src/save.rs:155 (`save_chosen`) | done | `a_chosen_file_is_replaced_and_a_changed_name_never_replaces_one` (crates/unisic-after/src/save.rs:373), manual: needs the file dialog portal |
 | Fallback notes ("Saved as PNG to keep transparency", "GIF needs ffmpeg") | src/AppContext.cpp:6116-6121 | crates/unisic-after/src/save.rs:31, crates/unisic-after/src/save.rs:44-52, crates/page-capture/src/after.rs:118 | done | `what_a_format_cannot_hold_becomes_png` (crates/unisic-after/src/save.rs:199) |
 | Strip metadata | src/AppContext.cpp:6097-6101 | crates/unisic-after/src/save.rs:25-58 (the encoders write none) | done | none |
-| Auto-convert large files | src/AppContext.cpp:5923-5960, src/AppContext.cpp:6141-6142, src/Settings.h:519 | crates/page-settings/src/lib.rs:3255-3263 (setting only) | partial (setting shown, nothing converts) | none |
-| Open the file after saving | src/AppContext.cpp:6143-6144, src/Settings.h:554 | crates/page-settings/src/lib.rs:3202 (setting only) | partial (setting shown, nothing opens) | none |
+| Auto-convert large files | src/AppContext.cpp:5923-5960, src/AppContext.cpp:6141-6142, src/Settings.h:519 | crates/page-capture/src/after.rs:127-133, crates/unisic-after/src/save.rs:191 (`convert_if_large`) | done | `a_large_file_is_converted_only_when_that_makes_it_smaller` (crates/unisic-after/src/save.rs:415) |
+| Open the file after saving | src/AppContext.cpp:6143-6144, src/Settings.h:554 | crates/page-capture/src/after.rs:226-228, crates/page-capture/src/after.rs:285-288 (CLI) | done | manual: opens the desktop's viewer |
 
 ### Filename variables
 

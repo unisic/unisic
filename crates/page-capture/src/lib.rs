@@ -16,7 +16,7 @@ use unisic_history::{Entry, label};
 use unisic_kit::{kit::*, settings, theme::*};
 use unisic_shell::Action;
 use gpui::{
-    App, AppContext, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
+    AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Canvas, ClickEvent, Context, Div, Entity, Font, FontWeight, Global, LineCap,
     LineJoin, PathBuilder, PathStyle, Pixels, Point, Rgba, ShapedLine, SharedString, StrokeOptions, TextAlign,
     TextRun, AsyncWindowContext, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, quad, size,
 };
@@ -216,9 +216,19 @@ enum Shot {
     Last,
 }
 
+/// m_captureInFlight with the overlay's active(): from the press until the shot or the
+/// picked region arrives, wherever the capture started. One more meanwhile is dropped.
+#[derive(Default)]
+struct InFlight(bool);
+
+impl Global for InFlight {}
+
+fn in_flight(cx: &mut App) -> bool {
+    cx.default_global::<InFlight>().0
+}
+
 pub struct CapturePage {
     strip_top: [f32; 1],
-    busy: bool,
     // Why the last capture failed; a saved one shows up in Recent instead.
     error: Option<SharedString>,
     // The capture history, newest first, shared with History.
@@ -260,7 +270,6 @@ impl CapturePage {
         .detach();
         Self {
             strip_top: [0.],
-            busy: false,
             error: None,
             history,
             dev_shot,
@@ -283,10 +292,10 @@ impl CapturePage {
     /// scroll isolation keeps it.
     fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (delay, _) = delay_now(cx);
-        if self.busy {
+        if in_flight(cx) {
             return;
         }
-        self.busy = true;
+        cx.set_global(InFlight(true));
         quiet_begin(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
@@ -307,7 +316,8 @@ impl CapturePage {
                 cx.background_executor().timer(Duration::from_millis(180)).await;
             }
             let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
-            let _ = cx.update(|_, cx| {
+            // Through the app, not the window: a window closed meanwhile must not leave the capture in flight.
+            AsyncApp::update(cx, |cx| {
                 let done = move |picked, cx: &mut App| {
                     if hide {
                         let _ = owner.update(cx, |_, window, cx| {
@@ -330,7 +340,7 @@ impl CapturePage {
     /// A region is every monitor frozen, then picked from on the overlays.
     fn shoot(&mut self, shot: Shot, window: &mut Window, cx: &mut Context<Self>) {
         let (delay, task) = delay_now(cx);
-        if self.busy {
+        if in_flight(cx) {
             return;
         }
         let options = options_for(task, cx);
@@ -342,7 +352,7 @@ impl CapturePage {
             (Shot::Last, Some(last)) => Some(last.clone()),
             _ => None,
         };
-        self.busy = true;
+        cx.set_global(InFlight(true));
         quiet_begin(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
@@ -388,7 +398,7 @@ impl CapturePage {
                     match frozen {
                         Err(e) => keep(this, history, task, Err(e.to_string()), cx).await,
                         Ok(monitors) => {
-                            let _ = cx.update(|_, cx| {
+                            AsyncApp::update(cx, |cx| {
                                 region::open(monitors, Some(owner), cx, move |picked, cx| {
                                     cx.spawn(async move |cx| keep(this, history, task, picked, cx).await).detach()
                                 })
@@ -467,14 +477,19 @@ async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
 }
 
 /// A capture with no Capture page to run it: the window is closed to the tray, or shows
-/// another page. Nothing is hidden first; a failure goes to the toast and stderr.
-pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
+/// another page (`owner`, hidden for the shot as the page hides it). A failure goes to
+/// the toast and stderr.
+pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWindowHandle>, cx: &mut App) {
     let page = WeakEntity::new_invalid();
     let shot = shot_of(action, cx);
     let (delay, task) = delay_now(cx);
+    if in_flight(cx) {
+        return;
+    }
+    cx.set_global(InFlight(true));
     quiet_begin(cx);
     card::dismiss(cx);
-    alone(action, shot, delay, cx, move |picked, cx| {
+    alone(action, shot, delay, owner, cx, move |picked, cx| {
         let picked = picked.inspect_err(|e| unisic_kit::feedback::show_toast(cx, e.clone(), true));
         cx.spawn(async move |cx| keep(page, history, task, picked, cx).await).detach()
     });
@@ -489,7 +504,7 @@ pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnc
     };
     let delay = run.delay_ms.unwrap_or_else(|| options(cx).delay_ms);
     quiet_begin(cx);
-    alone(run.action, shot, delay, cx, |picked, cx| {
+    alone(run.action, shot, delay, None, cx, |picked, cx| {
         quiet_end(cx);
         done(picked, cx)
     })
@@ -497,10 +512,32 @@ pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnc
 
 /// The wait, then the shot, or the overlay it is picked on (a region, or a scrolling
 /// capture for `Action::CaptureScroll`).
-fn alone(action: Action, shot: Option<Shot>, delay: u32, cx: &mut App, done: impl FnOnce(region::Picked, &mut App) + 'static) {
+/// `owner`, the main window open on another page, is hidden as the Capture page hides it.
+fn alone(
+    action: Action,
+    shot: Option<Shot>,
+    delay: u32,
+    owner: Option<AnyWindowHandle>,
+    cx: &mut App,
+    done: impl FnOnce(region::Picked, &mut App) + 'static,
+) {
     let options = options(cx);
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
+        let hide = options.hide_window
+            && action != Action::CaptureScroll
+            && shot != Some(Shot::Now(Target::ActiveWindow))
+            && cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
+        let hidden = |on: bool, cx: &gpui::AsyncApp| {
+            cx.update(|cx| {
+                cx.set_global(HiddenForCapture(on));
+                cx.refresh_windows();
+            })
+        };
+        if hide {
+            hidden(true, cx);
+            cx.background_executor().timer(Duration::from_millis(180)).await;
+        }
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
             (Some(Shot::Now(target)), _) => {
@@ -510,6 +547,9 @@ fn alone(action: Action, shot: Option<Shot>, delay: u32, cx: &mut App, done: imp
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
             _ => {
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
+                if hide {
+                    hidden(false, cx);
+                }
                 return cx.update(|cx| match frozen {
                     Ok(monitors) if action == Action::CaptureScroll => scroll::open(monitors, None, cx, done),
                     Ok(monitors) => region::open(monitors, None, cx, done),
@@ -517,6 +557,9 @@ fn alone(action: Action, shot: Option<Shot>, delay: u32, cx: &mut App, done: imp
                 });
             }
         };
+        if hide {
+            hidden(false, cx);
+        }
         cx.update(|cx| done(shot.map(Some), cx));
     })
     .detach();
@@ -532,6 +575,7 @@ async fn keep(
     cx: &mut impl AppContext,
 ) {
     history.update(cx, |_, cx| quiet_end(cx));
+    history.update(cx, |_, cx| cx.set_global(InFlight(false)));
     let error = match shot {
         Ok(Some(image)) => {
             after::finish(image, &history, task, cx).await;
@@ -541,7 +585,6 @@ async fn keep(
         Err(e) => Some(Some(e)),
     };
     let _ = this.update(cx, |this, cx| {
-        this.busy = false;
         if let Some(error) = error {
             this.error = error.map(Into::into);
         }
@@ -1203,6 +1246,30 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn a_capture_asked_for_while_one_is_in_flight_is_dropped(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-in-flight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let history = cx.new(|_| Vec::new());
+        // Recapture with no region yet fails at once, so a started capture shows its toast.
+        let ask = |cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| headless(Action::Recapture, history.clone(), None, cx));
+            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.run_until_parked();
+            cx.update(|cx| (unisic_kit::feedback::toast_text(cx), in_flight(cx)))
+        };
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::set(cx, "doNotDisturbWhileCapturing", false);
+            settings::set(cx, "captureDelayMs", 0);
+            cx.set_global(InFlight(true));
+        });
+        assert_eq!(ask(cx), (None, true));
+        cx.update(|cx| cx.set_global(InFlight(false)));
+        let refused = "No region to re-capture yet - take a region screenshot first";
+        assert_eq!(ask(cx), (Some(refused.into()), false));
+    }
 
     #[gpui::test]
     fn the_delay_is_milliseconds_and_a_countdown_rounds_up(cx: &mut gpui::TestAppContext) {

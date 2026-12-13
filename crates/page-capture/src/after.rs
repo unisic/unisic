@@ -102,15 +102,22 @@ fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         None
     } else if let Some(chosen) = chosen {
         save::save_chosen(image, chosen, &options.format, options.quality)
-            .inspect_err(|e| said.push((format!("Could not save to {}: {e}", chosen.display()), true)))
+            .inspect_err(|e| {
+                eprintln!("unisic-gpui: save to {}: {e}", chosen.display());
+                said.push((format!("Could not save to {}", chosen.display()), true))
+            })
             .ok()
     } else {
-        let mut dir = options.folder.clone().or_else(unisic_capture::default_folder).unwrap_or_default();
+        let folder = options.folder.clone().or_else(unisic_capture::default_folder).unwrap_or_default();
+        let mut dir = folder.clone();
         if options.date_subfolders {
             dir.push(Zoned::now().strftime("%Y-%m").to_string());
         }
         save::save_named(image, &dir, stem, &options.format, options.quality)
-            .inspect_err(|e| said.push((format!("Could not save to {}. Check the save folder in Settings ({e})", dir.display()), true)))
+            .inspect_err(|e| {
+                eprintln!("unisic-gpui: save to {}: {e}", dir.display());
+                said.push((format!("Could not save to {}. Check the save folder in Settings", folder.display()), true))
+            })
             .ok()
     };
     let mut file = saved.map(|saved| {

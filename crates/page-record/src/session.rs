@@ -337,10 +337,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             set(countdown, cx);
             // A region counts down inside its frame; a screen or window has none, so the
             // number alone shows in the middle of the screen and goes before the first frame.
-            let over = match (&place, whole) {
+            let (over, shown) = match (&place, whole) {
                 (Some(place), _) => {
                     frame = open(place.clone(), false, cx).await;
-                    None
+                    (None, frame.is_some())
                 }
                 (None, whole) => {
                     let whole = whole.or_else(|| {
@@ -348,18 +348,30 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                         let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
                         Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
                     });
-                    match whole {
+                    let over = match whole {
                         Some(whole) => open(whole, true, cx).await,
                         None => None,
-                    }
+                    };
+                    let shown = over.is_some();
+                    (over, shown)
                 }
             };
+            // No overlay could open: toasts count down instead, as the original.
+            let say = |left: u32, cx: &mut AsyncApp| {
+                if !shown {
+                    cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Recording in {left}…"), false));
+                }
+            };
+            say(countdown, cx);
             for left in (0..countdown).rev() {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 if phase(cx) != Some(Phase::Armed) {
                     break;
                 }
                 set(left, cx);
+                if left > 0 {
+                    say(left, cx);
+                }
             }
             if let Some(over) = over {
                 let _ = over.update(cx, |_, window, _| window.remove_window());

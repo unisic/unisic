@@ -1429,6 +1429,11 @@ impl SettingsPage {
                 .child(label)
                 .children(ctl)
         };
+        // A hotkey another owner holds: danger frame and tint until it is resolved.
+        let problem = match r.ctl {
+            Ctl::Keys(action) => cx.try_global::<Shell>().is_some_and(|s| s.hotkeys.conflicts.contains_key(&action)),
+            _ => false,
+        };
         div()
             .w_full()
             .p(px(SPACING_M))
@@ -1436,9 +1441,7 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_S))
             .rounded(px(RADIUS_M))
-            .bg(rgb(SURFACE))
             .border_1()
-            .border_color(ACCENT_10)
             .child(head)
             // InputFixFooter: the command that lets the account read input devices.
             .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED), |d| {
@@ -1475,6 +1478,9 @@ impl SettingsPage {
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
                 },
             )
+            .ease_to(("row-problem", key), f32::from(u8::from(problem)), ANIM_MED, LINEAR, |d, t| {
+                d.bg(unisic_kit::anim::mix(rgb(SURFACE), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(ACCENT_10, rgb(DANGER), t))
+            })
             .into_any_element()
     }
 

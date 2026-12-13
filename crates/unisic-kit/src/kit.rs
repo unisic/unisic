@@ -746,6 +746,8 @@ pub fn shortcut_list(
                 None => add.px(px(13.)).border_1().border_color(ACCENT_55),
             }
             .hover_fade(move |s| if idle { s.bg(ACCENT_10) } else { s })
+            // activeFocusOnTab: idle, Space or Return starts recording; focused, its border is 2 px accent.
+            .when(idle, |a| a.tab_stop(-1., RADIUS_M))
             .child(label))
         })
 }
@@ -1719,13 +1721,18 @@ mod tests {
                 .flex()
                 .child(button("a", "A", "", Variant::Filled, true).on_click(press("a")))
                 .child(disabled(button("b", "B", "", Variant::Filled, true).on_click(press("b")), 0.45))
-                .child(switch("c", false).on_click(press("c")));
+                .child(switch("c", false).on_click(press("c")))
+                .child({
+                    let me = cx.entity().downgrade();
+                    let add = move |_: &mut Window, cx: &mut App| me.update(cx, |v, _| v.clicks.push("k")).unwrap();
+                    shortcut_list("k", "", "K", None, add, |_, _, _| {})
+                });
             div().size_full().child(row).child(text_field("f", "", "", "").w(px(200.)))
         }
     }
 
-    // UButton and USwitch: activeFocusOnTab is `enabled`, Enter and Space press, a press
-    // takes no keyboard but leaves a text field.
+    // UButton, USwitch and UShortcutRecorder: activeFocusOnTab is `enabled`, Enter and
+    // Space press, a press takes no keyboard but leaves a text field.
     #[gpui::test]
     fn tab_reaches_buttons_and_switches_but_not_a_disabled_one(cx: &mut gpui::TestAppContext) {
         let (view, cx) = cx.add_window_view(|_, _| Stops { clicks: vec![] });
@@ -1734,12 +1741,12 @@ mod tests {
         assert!(focused(cx));
         cx.simulate_click(gpui::point(px(10.), px(20.)), gpui::Modifiers::default());
         assert!(!focused(cx));
-        for key in ["enter", "space"] {
+        for key in ["enter", "space", "enter"] {
             cx.update(|window, cx| window.focus_next(cx));
             cx.run_until_parked();
             cx.simulate_keystrokes(key);
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
-        assert_eq!(view.read_with(cx, |v, _| v.clicks.clone()), ["a", "a", "c"]);
+        assert_eq!(view.read_with(cx, |v, _| v.clicks.clone()), ["a", "a", "c", "k"]);
     }
 }

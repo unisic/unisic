@@ -147,6 +147,10 @@ pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
         Ok(gone) => history.update(cx, |list, cx| {
             list.retain(|e| !gone.contains(&e.id()));
             cx.notify();
+            // One cue for the batch.
+            if !gone.is_empty() {
+                unisic_shell::sound::trash(cx);
+            }
         }),
         Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
     })

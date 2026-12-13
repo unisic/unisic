@@ -12,6 +12,8 @@ page-edit = { path = "../page-edit" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-record = { path = "../unisic-record" }
+# The start and finish sound cues.
+unisic-shell = { path = "../unisic-shell" }
 # The watermark: page-settings draws it (its preview and the recorder must not drift),
 # unisic-after expands %game% and %date%, resvg is the pixmap type between them.
 page-settings = { path = "../page-settings" }

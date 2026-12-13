@@ -17,6 +17,7 @@ pub mod instance;
 pub mod keys;
 pub mod logview;
 pub mod notes;
+pub mod sound;
 mod store;
 pub mod tray;
 pub mod welcome;

@@ -151,6 +151,8 @@ enum Bind {
     Dest(&'static str),
     // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
     Mic,
+    // Combo: "off", the bundled cues and the user's sounds, by id.
+    Sound(&'static str),
     // Slider over the setting's range; the number in the row's label follows it.
     Level(&'static str),
     // Field or path row: the text.
@@ -165,7 +167,7 @@ impl Bind {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
             Bind::Mic => Some("microphoneSource"),
-            Bind::Dest(n) => Some(n),
+            Bind::Dest(n) | Bind::Sound(n) => Some(n),
             Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Shown(n, _) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
@@ -412,6 +414,8 @@ pub struct SettingsPage {
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
     dests: (Vec<String>, &'static [&'static str]),
+    // captureSoundIds, and the labels for the combo.
+    sounds: (Vec<String>, &'static [&'static str]),
     // MicMonitor: ffmpeg playing the microphone back, with the tab, the device and the
     // volume it was started for.
     monitor: Option<(std::process::Child, usize, String, i32)>,
@@ -501,6 +505,14 @@ fn destination_names() -> Vec<String> {
     unisic_upload::Uploads::open_default().map(|u| u.names()).unwrap_or_default()
 }
 
+// SettingsPage's labelFor: a bundled cue by its name, the user's by the file's.
+fn sound_list() -> (Vec<String>, &'static [&'static str]) {
+    let ids = unisic_shell::sound::ids();
+    // shortcut: leaked on every read, as name_list does; fine for a list read on a click.
+    let labels = ids.iter().map(|id| SOUND_IDS.iter().position(|b| b == id).map_or_else(|| &*id.clone().leak(), |i| SOUND[i])).collect::<Vec<_>>().leak();
+    (ids, labels)
+}
+
 fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
     name_list("Default input", mics)
 }
@@ -588,6 +600,7 @@ impl SettingsPage {
             dev_record: true,
             stamps: Default::default(),
             mics: mic_list(vec![]),
+            sounds: sound_list(),
             dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
             apps: vec![],
             monitor: None,
@@ -784,6 +797,29 @@ impl SettingsPage {
                     Ok(_) => ("Settings exported".into(), false),
                     Err(why) => (why, true),
                 });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // App.addCustomSound: the file goes into the sounds folder and becomes the row's cue.
+    fn add_sound(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add capture sound".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            let added = unisic_shell::sound::add(path);
+            this.update(cx, |this, cx| {
+                match added {
+                    Ok(id) => {
+                        set(cx, name, id.clone());
+                        this.sounds = sound_list();
+                        unisic_kit::feedback::show_toast(cx, format!("Added capture sound \"{id}\""), false);
+                    }
+                    Err(why) => unisic_kit::feedback::show_toast(cx, why, true),
+                }
                 cx.notify();
             })
             .ok();
@@ -1838,6 +1874,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.1,
             Bind::Mic => self.mics.1,
             Bind::Dest(_) => self.dests.1,
+            Bind::Sound(_) => self.sounds.1,
             _ => options,
         };
         let at = match bind {
@@ -1847,6 +1884,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
             Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
+            Bind::Sound(n) => self.sounds.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -1855,6 +1893,7 @@ impl SettingsPage {
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
                 Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
+                Bind::Sound(n) => set(cx, n, this.sounds.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Mic => {
                     let id = this.mics.0.get(ix).cloned().unwrap_or_default();
                     settings::update(cx, |s| s.set_microphone_source(&id));
@@ -2078,18 +2117,32 @@ impl SettingsPage {
                         }
                         _ => unisic_shell::logview::show_log_file(cx),
                     });
-                    // The tip is made for a 40 px anchor; this box centres one on the 34 px button.
-                    let anchor = div().absolute().top(px(-3.)).left(px(-3.)).size(px(40.));
-                    div()
-                        .relative()
-                        .child(button)
-                        .fade(("icon-tip", key * 10 + i), 0., ANIM_FAST, move |d, _, h| d.when(h > 0., |d| d.child(anchor.child(hover_tip(tip.into(), h)))))
+                    tipped(button, tip, key * 10 + i)
                 }))
                 .into_any_element(),
+            // A sound row's Preview, off while its cue is, and Add custom sound.
+            Ctl::Icons(names @ ["play", "list-add"]) => {
+                let Bind::Sound(n) = bind else { return None };
+                let off = text(s, n) == "off";
+                div()
+                    .flex()
+                    .gap(px(SPACING_S))
+                    .children(names.iter().zip(["Preview", "Add custom sound"]).enumerate().map(|(i, (icon, tip))| {
+                        let id = ("icon-button", key * 10 + i);
+                        if i == 0 && off {
+                            return icon_button_inert(id, icon, 15.).size(px(34.)).into_any_element();
+                        }
+                        let button = icon_button(id, icon, 15., false).size(px(34.)).aria_label(tip).on_click(cx.listener(move |this, _, _, cx| match i {
+                            0 => unisic_shell::sound::preview(n, cx),
+                            _ => this.add_sound(n, cx),
+                        }));
+                        tipped(button, tip, key * 10 + i)
+                    }))
+                    .into_any_element()
+            }
             Ctl::Icons(names) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                // Disabled: the sounds they act on are not in this build yet.
                 .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {
@@ -2107,13 +2160,13 @@ impl SettingsPage {
                 }
                 div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
             }
-            // The setting belongs to the first of the two.
+            // The setting belongs to the first of the two; a sound row's buttons act on it.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
                 .children(self.control(key, *a, bind, live, window, cx))
-                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, if matches!(bind, Bind::Sound(_)) { bind } else { Bind::None }, live, window, cx))
                 .into_any_element(),
             Ctl::Task(dest) => {
                 // taskPresetCard.usesUpload.
@@ -2324,6 +2377,17 @@ impl Drop for SettingsPage {
 
 // A group holds fewer rows than this, so the second control of a Pair takes a key no row has.
 const PAIR_SECOND: usize = 500;
+
+// A 34 px icon button with its tooltip on hover.
+fn tipped(button: impl IntoElement, tip: &'static str, key: usize) -> AnyElement {
+    // The tip is made for a 40 px anchor; this box centres one on the 34 px button.
+    let anchor = div().absolute().top(px(-3.)).left(px(-3.)).size(px(40.));
+    div()
+        .relative()
+        .child(button)
+        .fade(("icon-tip", key), 0., ANIM_FAST, move |d, _, h| d.when(h > 0., |d| d.child(anchor.child(hover_tip(tip.into(), h)))))
+        .into_any_element()
+}
 
 // Grupy panelu Hotkeys (SettingsPage.qml visible:): klawisze tam, gdzie jest backend albo
 // magazyn skrotow pulpitu, presety tylko z backendem, ostatnia grupa tylko bez backendu.
@@ -3341,21 +3405,21 @@ const NOTIFICATIONS: &[Group] = &[
                 "Plays a short sound when a screenshot is taken.",
                 Ctl::Pair(&Ctl::Combo(SOUND, 1, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("captureSound", SOUND_IDS)),
+            .more().set(Bind::Sound("captureSound")),
             row(
                 "line-music",
                 "Recording sound",
                 "Plays a short sound when a recording or GIF is finished.",
                 Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("recordingSound", SOUND_IDS)),
+            .more().set(Bind::Sound("recordingSound")),
             row(
                 "line-music",
                 "Recording start sound",
                 "Plays a short sound the moment recording begins (after the countdown).",
                 Ctl::Pair(&Ctl::Combo(SOUND, 3, 160.), SOUND_BUTTONS),
             )
-            .more().set(Bind::Ids("recordStartSound", SOUND_IDS)),
+            .more().set(Bind::Sound("recordStartSound")),
             row(
                 "line-volume",
                 "Sound volume: 75 %",
@@ -3722,6 +3786,7 @@ mod tests {
                 Bind::Index(n) => matches!(kind(n), &Kind::Int(_, 0, hi) if hi as usize + 1 == combo.unwrap().len()),
                 Bind::Level(n) => matches!(kind(n), &Kind::Int(_, lo, hi) if lo < hi) && matches!(r.ctl, Ctl::Slider(..)),
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
+                Bind::Sound(n) => matches!(kind(n), Kind::Str(_)) && combo == Some(SOUND),
                 Bind::Shown(n, _) | Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
                 Bind::Theme | Bind::FileName | Bind::Mic | Bind::Dest(_) => true,
             };
@@ -3733,6 +3798,7 @@ mod tests {
                 (Bind::Flag(n), Ctl::Switch(shown)) => assert_eq!(flag(&s, n), shown, "{}", r.label),
                 (Bind::Num(n) | Bind::Value(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
                 (Bind::Ids(n, ids), Ctl::Combo(_, at, _)) => assert_eq!(ids[at], text(&s, n), "{}", r.label),
+                (Bind::Sound(n), Ctl::Pair(Ctl::Combo(_, at, _), _)) => assert_eq!(SOUND_IDS[*at], text(&s, n), "{}", r.label),
                 (Bind::Level(n), Ctl::Slider(..)) => assert_eq!(with_value(r.label, int(&s, n)), r.label),
                 _ => {}
             }

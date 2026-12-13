@@ -147,6 +147,9 @@ fn begin(auto: bool, cx: &mut App) {
     });
     // The ring takes the recording settings, with the clips' own sound switches.
     let mut options = crate::options(cx);
+    // No countdown: the ring keeps what already happened. Its start cue stays.
+    (options.countdown_secs, options.hold) = (0, unisic_shell::sound::has_start_cue(cx));
+    let cue = options.hold;
     options.audio = Audio {
         system: settings::flag(cx, "clipSystemAudio"),
         microphone: settings::flag(cx, "clipMicrophone"),
@@ -216,6 +219,16 @@ fn begin(auto: bool, cx: &mut App) {
             }
             cx.notify();
         });
+        if cue {
+            while recorder.phase() == Phase::Starting {
+                cx.background_executor().timer(Duration::from_millis(30)).await;
+            }
+            if recorder.phase() == Phase::Armed {
+                let tail = cx.update(|cx| unisic_shell::sound::record_start(cx));
+                cx.background_executor().timer(tail).await;
+                recorder.commit();
+            }
+        }
         // A game found before the ring existed names its session.
         recorder.set_game(&cx.update(game::name));
         cx.update(|cx| {

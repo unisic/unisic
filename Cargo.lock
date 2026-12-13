@@ -4086,6 +4086,7 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-record",
+ "unisic-shell",
 ]
 
 [[package]]

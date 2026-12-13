@@ -99,7 +99,11 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 /// Runs the steps that are switched on and returns what went wrong, if anything.
 /// The capture joins `history` as soon as it is saved.
 pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
-    let options = history.read_with(cx, |_, cx| options(cx));
+    // The shutter the moment it lands: a full screen shot shows nothing else.
+    let options = history.read_with(cx, |_, cx| {
+        unisic_shell::sound::capture(cx);
+        options(cx)
+    });
     let image = Arc::new(image);
     // Both start now; neither waits for the other.
     let save = options.save.then(|| {

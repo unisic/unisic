@@ -12,8 +12,8 @@ unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-ocr = { path = "../unisic-ocr" }
 unisic-upload = { path = "../unisic-upload" }
-# Only to know whether ffmpeg is there, for the Save menu's GIF row.
-unisic-record = { path = "../unisic-record" }
+# A GIF is saved through ffmpeg as the capture pipeline saves one, with the same fallbacks.
+unisic-after = { path = "../unisic-after" }
 # All three already built for the workspace. The sticker catalogue is JSON; resvg draws the
 # sticker art and the pointer; flate2 (png's) unpacks the art, 8.5 MB of SVG in 1.7 MB.
 serde_json = "1"
@@ -21,3 +21,7 @@ resvg = { version = "0.49", default-features = false }
 flate2 = "1"
 # The codecs gpui already builds, for the files the editor opens and saves.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The print portal, as unisic-capture already talks to the screenshot one.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }

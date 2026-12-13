@@ -485,7 +485,7 @@ impl HistoryPage {
                             show_toast(cx, format!("Saved {}", files::file_name(&entry.file)), false);
                             history.update(cx, |list, cx| {
                                 list.insert(0, entry);
-                                list.truncate(unisic_history::LIMIT);
+                                unisic_history::cap(list);
                                 cx.notify();
                             });
                         }

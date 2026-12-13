@@ -18,9 +18,9 @@
 //!
 //! The session: `ocr on|off` (the text selection mode), `ocr all|copy|highlight|redact`,
 //! `ocr line|word x,y` (a click, a double click), `ocr drag x,y x,y`, `copytext`,
-//! `upload`, `redact` (the Auto-redact button), `review <kind> on|off`,
+//! `upload`, `redact` (the Auto-redact button), `removebg`, `review <kind> on|off`,
 //! `review finding <group> on|off`, `review close`. What they start runs on: `settle`
-//! waits for the recognition and the upload to end, `wait <ms>` just waits.
+//! waits for the recognition, the upload and the background removal to end, `wait <ms>` just waits.
 //!
 //! `state <file>` writes the zoom, the picture's size, the layout, the open dialog and
 //! menu, the tool, the selection, the stage's box and pads, the marks, the session
@@ -82,7 +82,7 @@ pub fn run(spec: &str, cx: &mut App) -> Result<(), String> {
                     // Recognition takes seconds; two minutes is a hung model.
                     for _ in 0..2400 {
                         cx.background_executor().timer(Duration::from_millis(50)).await;
-                        if !window.update(cx, |editor, _, _| editor.session.ocr_busy || editor.session.uploading()).unwrap_or(false) {
+                        if !window.update(cx, |editor, _, _| editor.session.ocr_busy || editor.session.uploading() || editor.removing).unwrap_or(false) {
                             break;
                         }
                     }
@@ -215,6 +215,7 @@ impl Editor {
             }
             ("copytext", []) => self.session(SessionCommand::OcrCopyText, window, cx),
             ("upload", []) => self.session(SessionCommand::Upload, window, cx),
+            ("removebg", []) => self.session(SessionCommand::RemoveBackground, window, cx),
             ("redact", []) => {
                 let from = if self.layout.floating() { "editorWholeRedact" } else { "editorPanelRedact" };
                 self.session(SessionCommand::AutoRedact(from), window, cx);

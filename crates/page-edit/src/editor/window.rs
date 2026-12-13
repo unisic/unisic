@@ -18,47 +18,26 @@ use gpui::{
 };
 use image::RgbaImage;
 use std::{path::PathBuf, sync::Arc, time::Instant};
-use unisic_annotate::{Arrange, DEFAULT_COLOR, Item, Shape};
+use unisic_annotate::{Arrange, Item, Shape};
 use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY, rgb};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
+    memory::Memory,
     props::Action,
     tools::{Group, editor_group_of},
 };
 
-/// The Edit page's "Editor defaults": what every new editor starts with, read from
-/// the settings.
+/// The Edit page's "Editor defaults" the window itself starts with; the drawing's own are
+/// `unisic_tools::memory`'s.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Defaults {
     pub layout: Layout,
-    pub stroke_color: u32,
-    pub stroke_width: f32,
-    /// Kept for the settings store; the text tool has no size option yet.
-    pub text_size: f32,
-    /// Both are what a new editor does anyway while nothing is remembered between runs.
-    pub reset_colors: bool,
-    pub reset_tools: bool,
-}
-
-impl Default for Defaults {
-    fn default() -> Self {
-        Defaults { layout: Layout::Panels, stroke_color: 0xFF4757, stroke_width: 4., text_size: 22., reset_colors: false, reset_tools: false }
-    }
 }
 
 impl Defaults {
     pub fn get(cx: &App) -> Defaults {
-        use unisic_kit::settings::{flag, int, text};
-        let d = Defaults::default();
-        let color = text(cx, "editorStrokeColor");
-        Defaults {
-            layout: Layout::ALL.into_iter().find(|l| l.id() == text(cx, "editorLayout")).unwrap_or(d.layout),
-            stroke_color: u32::from_str_radix(color.trim_start_matches('#'), 16).map_or(d.stroke_color, |c| c & 0xFFFFFF),
-            stroke_width: int(cx, "editorStrokeWidth") as f32,
-            text_size: int(cx, "editorFontSize") as f32,
-            reset_colors: flag(cx, "editorResetColors"),
-            reset_tools: flag(cx, "editorResetTools"),
-        }
+        let layout = unisic_kit::settings::text(cx, "editorLayout");
+        Defaults { layout: Layout::ALL.into_iter().find(|l| l.id() == layout).unwrap_or(Layout::Panels) }
     }
 }
 
@@ -80,6 +59,7 @@ pub enum SessionCommand {
     OcrSelectAll,
     ClearOcrMode,
     StickerLibrary,
+    RemoveBackground,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -130,6 +110,8 @@ pub enum Command {
 pub struct Editor {
     pub(super) marks: Marks,
     pub(super) drawing: Drawing,
+    /// Writes the drawing's options and the shared lists back to the settings.
+    memory: Memory,
     pub(super) layer: Layer<(u64, u64)>,
     pub(super) view: View,
     /// The window as last laid out: the pointer and the keys measure against it.
@@ -174,16 +156,24 @@ pub struct Editor {
     /// The floating stage's vignette, made once.
     pub(super) vignette: Arc<RenderImage>,
     pub(super) focus: FocusHandle,
+    /// A background removal this window started is running.
+    pub(super) removing: bool,
+}
+
+impl Drop for Editor {
+    // Closing the window stops its run rather than hold 2 GB for seconds more.
+    fn drop(&mut self) {
+        if self.removing {
+            unisic_ocr::background::stop();
+        }
+    }
 }
 
 impl Editor {
     pub fn new(image: RgbaImage, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let defaults = Defaults::get(cx);
         let mut drawing = Drawing::default();
-        let c = defaults.stroke_color;
-        // The original's red stays unset, so the highlighter brings its yellow.
-        drawing.color = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]).filter(|c| *c != DEFAULT_COLOR);
-        drawing.width = defaults.stroke_width;
+        let memory = Memory::open(&mut drawing, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Space held when the window loses the keyboard would never see its release.
@@ -197,6 +187,7 @@ impl Editor {
         Editor {
             marks: Marks::on(Arc::new(image)),
             drawing,
+            memory,
             layer: Layer::default(),
             view: View::default(),
             frame: Frame::default(),
@@ -224,6 +215,7 @@ impl Editor {
             last_in_group: Vec::new(),
             vignette: vignette(),
             focus,
+            removing: false,
         }
     }
 
@@ -253,6 +245,7 @@ impl Editor {
     /// once per picture, when that tool is picked.
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
         self.settle();
+        self.memory.follow(&self.drawing, cx);
         let base = self.marks.base().clone();
         if self.glyphs_of.as_ref().is_some_and(|of| !Arc::ptr_eq(of, &base)) {
             (self.drawing.glyphs, self.glyphs_of) = (None, None);
@@ -263,9 +256,10 @@ impl Editor {
         self.glyphs_of = Some(base.clone());
         self.drawing.glyphs = self.session.glyph_boxes(&base).map(<[_]>::to_vec);
         if let Some(job) = self.session.begin_glyph_boxes(&base) {
+            let options = session::ocr_options(cx);
             cx.spawn(async move |this, cx| {
                 let image = job.image.clone();
-                let result = cx.background_spawn(async move { session::recognise(&image) }).await;
+                let result = cx.background_spawn(async move { session::recognise(&image, &options) }).await;
                 let _ = this.update(cx, |this, _| {
                     this.session.finish_glyph_boxes(job, result);
                     if let Some(of) = &this.glyphs_of {
@@ -328,7 +322,7 @@ impl Editor {
         let (library, file, sticker) = (action == Action::AllStickers, action == Action::PictureFile, matches!(action, Action::Sticker(_)));
         self.drawing.act(action, &mut self.marks, bounds);
         if library {
-            self.library = Some(Library::open_for(&self.drawing.sticker_name));
+            self.library = Some(Library::open_for(&self.drawing.sticker_name, unisic_kit::settings::int(cx, "stickerTone") as usize));
         } else if file {
             self.insert_dialog(cx);
         } else if sticker {
@@ -538,24 +532,38 @@ impl Editor {
                 })
                 .detach();
             }
-            SessionCommand::Print => {
-                let name = self.path.as_ref().filter(|_| self.saved.is_none()).map(|_| self.file_name());
-                let (image, title) = (self.composited(), session::print_title(name.as_deref()));
+            SessionCommand::RemoveBackground => {
+                self.set_status("Removing the background…", false);
+                self.removing = true;
+                let image = self.composited();
+                self.session.sync(&self.marks);
+                let edits = self.session.edits;
                 cx.spawn(async move |this, cx| {
-                    let result = cx.background_spawn(async move { session::print_blocking(&image, &title) }).await;
+                    let result = cx.background_spawn(async move { unisic_ocr::background::remove(&image) }).await;
                     let _ = this.update(cx, |this, cx| {
-                        this.session.finish_print(result);
+                        this.removing = false;
+                        this.session.sync(&this.marks);
+                        let (status, cut) = session::background_removed(edits, this.session.edits, result);
+                        if let Some(cut) = cut {
+                            ops::replace_flattened(&mut this.marks, cut);
+                            this.sync(cx);
+                        }
+                        this.set_status(status, false);
                         cx.notify();
                     });
                 })
                 .detach();
             }
+            SessionCommand::Print => {
+                let name = self.path.as_ref().filter(|_| self.saved.is_none()).map(|_| self.file_name());
+                crate::print::print(self.composited(), session::print_title(name.as_deref()), cx);
+            }
             // The app answers with its own toasts, not the status line.
             SessionCommand::OcrCopyText => {
                 self.apply(session::copy_text_started(), cx);
-                let image = self.composited();
+                let (image, options) = (self.composited(), session::ocr_options(cx));
                 cx.spawn(async move |this, cx| {
-                    let result = cx.background_spawn(async move { session::copy_text_blocking(&image) }).await;
+                    let result = cx.background_spawn(async move { session::copy_text_blocking(&image, &options) }).await;
                     let _ = this.update(cx, |this, cx| this.apply(session::copy_text_done(result), cx));
                 })
                 .detach();
@@ -591,16 +599,17 @@ impl Editor {
                 self.session.leave_ocr_mode();
                 self.ocr_hover = None;
             }
-            SessionCommand::StickerLibrary => self.library = Some(Library::open_for(&self.drawing.sticker_name)),
+            SessionCommand::StickerLibrary => self.library = Some(Library::open_for(&self.drawing.sticker_name, unisic_kit::settings::int(cx, "stickerTone") as usize)),
         }
         self.settle();
         cx.notify();
     }
 
     fn recognise(&mut self, job: session::OcrJob, cx: &mut Context<Self>) {
+        let options = session::ocr_options(cx);
         cx.spawn(async move |this, cx| {
             let seq = job.seq;
-            let result = cx.background_spawn(async move { session::recognise(&job.image) }).await;
+            let result = cx.background_spawn(async move { session::recognise(&job.image, &options) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.session.finish_ocr_pick(seq, result);
                 cx.notify();
@@ -645,6 +654,9 @@ impl Editor {
         let Some(library) = &mut self.library else { return };
         if event == StickerEvent::Close {
             return self.library = None;
+        }
+        if let StickerEvent::Tone(t) = event {
+            unisic_kit::settings::set(cx, "stickerTone", t as i64);
         }
         if let Some(sticker) = library.handle(&event) {
             unisic_tools::presets::use_sticker(&sticker);
@@ -723,6 +735,11 @@ impl Editor {
                 }
                 self.saved = Some(to);
             }
+            // overwriteImageFile: the file keeps its name, so it cannot become a PNG here.
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                self.apply(session::gif_needs_ffmpeg(true), cx);
+                self.say("Save failed");
+            }
             Err(_) => self.say("Save failed"),
         }
     }
@@ -749,6 +766,17 @@ impl Editor {
         let image = self.composited();
         match ops::save(&image, &to) {
             Ok(()) => self.saved_to(to, image, cx),
+            // saveImageExact: a PNG of that name instead, beside any file already there.
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), to.file_stem().unwrap_or_default().to_string_lossy());
+                match unisic_after::save::save_named(&image, dir, &stem, "png", 90) {
+                    Ok(saved) => {
+                        self.apply(session::gif_needs_ffmpeg(false), cx);
+                        self.saved_to(saved.path, image, cx);
+                    }
+                    Err(_) => self.say("Save failed"),
+                }
+            }
             Err(_) => self.say("Save failed"),
         }
         cx.notify();
@@ -846,9 +874,27 @@ impl Editor {
         }
         // A text being typed takes every key first.
         if self.drawing.has_pending() && !self.drawing.dragging() {
-            if let Some(key) = keys::text_key(key) {
+            if let Some(clip) = keys::text_clip(key) {
+                let selected = self.drawing.edit_selection().map(|(_, s)| s.to_owned());
+                match (clip, selected) {
+                    (keys::Clip::Paste, _) => {
+                        if let Some(s) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                            self.drawing.edit_type(&s.replace("\r\n", "\n"));
+                        }
+                    }
+                    (_, Some(s)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(s));
+                        if clip == keys::Clip::Cut {
+                            self.drawing.edit_type("");
+                        }
+                    }
+                    _ => {}
+                }
+            } else if let Some(key) = keys::text_key(key) {
                 self.drawing.edit_key(&key, &mut self.marks, bounds);
             }
+            // Typed here: the platform must not hand the same letter to the input handler.
+            cx.stop_propagation();
             return;
         }
         if let Some(command) = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty()) {

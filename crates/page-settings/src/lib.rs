@@ -19,7 +19,7 @@ use gpui::{
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -29,6 +29,7 @@ use unisic_kit::{
     settings::{self, nearest, number, set, word_at},
     theme::*,
 };
+use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 
@@ -64,6 +65,9 @@ enum Ctl {
     Cap(&'static str),
     Smoke,
     DevActions,
+    // App.backgroundRemover: the runtime and model lines, the last error, and the
+    // download, cancel and delete buttons.
+    Background,
     // Wartosc tylko do odczytu, klikalna (wersja programu).
     Value(&'static str),
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
@@ -242,14 +246,17 @@ fn holds(cond: &str, s: &Settings) -> bool {
 fn probe(what: &str, s: &Settings) -> bool {
     static INPUT: OnceLock<bool> = OnceLock::new();
     static PACKS: OnceLock<bool> = OnceLock::new();
+    static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
+        "ocr-tesseract" => ocr_engine(s) == "tesseract",
         // A test sees the page as on a computer that can do everything.
         _ if cfg!(test) => true,
         "input" => *INPUT.get_or_init(input_readable),
-        "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
+        "tesseract" => *TESSERACT.get_or_init(unisic_ocr::tesseract::installed),
+        "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
         _ => false,
@@ -269,19 +276,9 @@ fn input_readable() -> bool {
 
 // OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
 // folders, where osd and equ are not languages.
-fn has_tesseract_packs() -> bool {
-    let dirs: Vec<PathBuf> = match std::env::var_os("TESSDATA_PREFIX").filter(|p| !p.is_empty()) {
-        Some(prefix) => vec![PathBuf::from(&prefix), Path::new(&prefix).join("tessdata")],
-        None => ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata"]
-            .into_iter()
-            .map(PathBuf::from)
-            .chain(std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share/tessdata"))))
-            .collect(),
-    };
-    dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten()).any(|e| {
-        let path = e.path();
-        path.extension().is_some_and(|x| x == "traineddata") && path.file_stem().is_some_and(|stem| stem != "osd" && stem != "equ")
-    })
+// App.ocrEffectiveEngine: what the OCR rows show and steer, not just what was picked.
+fn ocr_engine(s: &Settings) -> &'static str {
+    unisic_ocr::effective_engine(&s.ocr_engine())
 }
 
 // AudioCapture::monitorArgs: the microphone to the default output, with small buffers
@@ -294,6 +291,7 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
         .to_vec()
 }
 
+const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 // InputPermission::fixHint.
@@ -404,6 +402,10 @@ pub struct SettingsPage {
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
+    // bgDeleteConfirm is open.
+    bg_delete: bool,
+    // A redraw is due while the background removal download runs.
+    bg_tick: std::cell::Cell<bool>,
     // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
     dev_record: bool,
     // The two watermark previews as last painted, with the settings they were painted from.
@@ -582,6 +584,8 @@ impl SettingsPage {
             found: None,
             notice: None,
             help: None,
+            bg_delete: false,
+            bg_tick: Default::default(),
             picker: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
             notif_drag: None,
@@ -1158,6 +1162,7 @@ impl SettingsPage {
             }
             Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
             Ctl::Smoke => return smoke_test(key).into_any_element(),
+            Ctl::Background => return mark(self.background_removal(cx), "backgroundRemoval".to_owned()).into_any_element(),
             Ctl::DevActions => {
                 return div()
                     .flex()
@@ -1291,6 +1296,7 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
             _ if warn => r.hint.into(),
+            (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
             _ => r.help.into(),
         };
@@ -1623,14 +1629,23 @@ impl SettingsPage {
         .into_any_element()
     }
 
-    // UConfirmDialog with showCancel off: the "?" of a row, closed by its button or a
-    // press beside it. shortcut: Escape does not close it, the page holds no key focus.
-    fn help_dialog(&self, title: SharedString, text: SharedString, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    // UConfirmDialog: with showCancel off the "?" of a row, closed by its button or a press
+    // beside it; `delete` makes it bgDeleteConfirm, Cancel and a destructive Delete.
+    // shortcut: Escape does not close it, the page holds no key focus.
+    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
         fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
-            this.help = None;
+            (this.help, this.bg_delete) = (None, false);
             cx.notify();
         }
+        let confirm = if delete {
+            button("help-close", "Delete", "", Variant::Danger, true).on_click(cx.listener(|this, e, w, cx| {
+                close(this, e, w, cx);
+                background::delete_downloads();
+            }))
+        } else {
+            button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))
+        };
         // A Popup on the window overlay in QML, so it dims the header and rail too.
         deferred(
             anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
@@ -1676,7 +1691,9 @@ impl SettingsPage {
                                     .flex()
                                     .flex_none()
                                     .justify_end()
-                                    .child(mark(div().child(button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))), "help.close".to_owned())),
+                                    .gap(px(SPACING_S))
+                                    .when(delete, |d| d.child(mark(div().child(button("help-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close))), "help.cancel".to_owned())))
+                                    .child(mark(div().child(confirm), "help.close".to_owned())),
                             ),
                     ),
             ),
@@ -1843,6 +1860,7 @@ impl SettingsPage {
             _ => options,
         };
         let at = match bind {
+            Bind::Ids("ocrEngine", ids) => word_at(ids, ocr_engine(s)),
             Bind::Ids(n, ids) => word_at(ids, &text(s, n)),
             Bind::Num(n) => nearest(options, int(s, n)),
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
@@ -2288,7 +2306,11 @@ impl Render for SettingsPage {
                     .child(self.rail(cx))
                     .map(|d| if self.query.is_empty() { d.child(self.pane(window, cx)) } else { d.child(self.results(cx)) }),
             )
-            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, window, cx)))
+            .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, false, window, cx)))
+            .when(self.bg_delete, |d| {
+                let text = "The model and any ONNX Runtime that Unisic downloaded are removed. Remove background needs them downloaded again.";
+                d.child(self.help_dialog("Delete the background removal files?".into(), text.into(), true, window, cx))
+            })
             .children(self.picker.as_ref().map(|p| self.color_popup(p, window, cx)))
     }
 }
@@ -2329,8 +2351,10 @@ const PAIR_SECOND: usize = 500;
 
 // Ostatnia grupa panelu Hotkeys jest tylko tam, gdzie pulpit nie da zwiazac skrotu.
 fn shown(g: &Group, cx: &gpui::App) -> bool {
-    g.title != NO_HOTKEYS || binder::unavailable(cx)
+    (g.title != NO_HOTKEYS || binder::unavailable(cx)) && (g.title != BG_REMOVAL || background::available())
 }
+
+const BG_REMOVAL: &str = "Background removal";
 
 const NO_HOTKEYS: &str = "Global hotkeys unavailable on this desktop";
 
@@ -2555,15 +2579,16 @@ const CAPTURE: &[Group] = &[
                 "Detects the script and recognizes with the matching language pack.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("ocrAutoLanguage")).needs("ocrEngine=tesseract"),
+            .more().set(Bind::Flag("ocrAutoLanguage")).needs("?ocr-tesseract"),
             row(
                 "line-text",
                 "OCR languages",
                 "Tesseract language spec used when recognizing text.",
                 Ctl::Field("eng", "eng", 150.),
             )
-            .more().set(Bind::Text("ocrLanguages")).needs("ocrEngine=tesseract,!ocrAutoLanguage"),
-            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "ocrEngine=tesseract,!?tesseract-packs"),
+            .more().set(Bind::Text("ocrLanguages")).needs("?ocr-tesseract,!ocrAutoLanguage"),
+            warning(unisic_ocr::tesseract::NOT_INSTALLED, "?ocr-tesseract,!?tesseract"),
+            warning("No Tesseract language pack is installed, so OCR can't recognize anything yet. Install one, e.g. “tesseract-langpack-eng”.", "?ocr-tesseract,?tesseract,!?tesseract-packs"),
         ],
     },
 ];
@@ -3026,8 +3051,13 @@ const EDITOR: &[Group] = &[
             tool("sticker", "Sticker", "sticker"),
         ],
     },
-    // No "Background removal" group: it shows only where App.backgroundRemover.available,
-    // and this build has no remover.
+    Group {
+        title: BG_REMOVAL,
+        rows: &[
+            note("\"Remove background\" in the editor's More menu cuts the subject out with the BiRefNet lite model. It runs on this computer and nothing is uploaded. One run takes a few seconds and about 2 GB of memory."),
+            row("", "", "", Ctl::Background),
+        ],
+    },
     Group {
         title: "Editor tool icons",
         rows: &[
@@ -3449,6 +3479,55 @@ const DEVELOPER: &[Group] = &[
 ];
 
 // The smoke test's button, "Copy log" once there is one, and the log itself.
+impl SettingsPage {
+    fn background_removal(&self, cx: &mut Context<Self>) -> Div {
+        let state = background::download_state();
+        // The download runs on a thread of its own: look again while it lasts and the page is drawn.
+        if state.running && !self.bg_tick.replace(true) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.bg_tick.set(false);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        let download = if state.running {
+            disabled(button("bg-download", format!("Downloading… {}%", (state.progress * 100.).round()), "folder-cloud", Variant::Tonal, true), 0.4).into_any_element()
+        } else {
+            let label = format!("Download ({})", background::download_size_text());
+            button("bg-download", label, "folder-cloud", Variant::Tonal, true)
+                .on_click(cx.listener(|_, _, _, cx| {
+                    background::start_download();
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_S))
+            .child(small_text(background::status_text(), TEXT_SECONDARY.rgba()))
+            .when(!state.error.is_empty(), |d| d.child(small_text(state.error.clone(), rgb(DANGER))))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(SPACING_M))
+                    .when(state.running || background::wants_download(), |d| d.child(download))
+                    .when(state.running, |d| {
+                        d.child(button("bg-cancel", "Cancel", "", Variant::Tonal, true).on_click(|_, _, _| background::cancel_download()))
+                    })
+                    .when(background::has_downloads() && !state.running, |d| {
+                        d.child(button("bg-delete", "Delete downloaded files", "edit-delete", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
+                            this.bg_delete = true;
+                            cx.notify();
+                        })))
+                    }),
+            )
+    }
+}
+
 fn smoke_test(key: usize) -> Div {
     let log = dev::smoke_log();
     let copy = log.clone();
@@ -3974,6 +4053,36 @@ mod tests {
         assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
         click("help.close", cx);
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    #[gpui::test]
+    fn background_removal_shows_on_linux_and_its_delete_asks_first(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("background", cx);
+        show(&view, "Editor", cx);
+        assert_eq!(cx.debug_bounds("backgroundRemoval").is_some(), background::available());
+        view.update(cx, |v, cx| {
+            v.bg_delete = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // Cancel only closes: the files the user downloaded stay.
+        click("help.cancel", cx);
+        assert!(!view.read_with(cx, |v, _| v.bg_delete));
+    }
+
+    #[test]
+    fn the_ocr_rows_follow_the_engine_that_runs() {
+        let mut s = Settings::defaults();
+        let paddle = unisic_ocr::paddle_usable().is_ok();
+        assert_eq!(ocr_engine(&s), if paddle { "paddle" } else { "tesseract" });
+        assert_eq!(holds("?ocr-tesseract", &s), !paddle);
+        s.set_ocr_engine("tesseract");
+        assert!(holds("?ocr-tesseract", &s) && !holds("?ocr-tesseract,!ocrAutoLanguage", &s));
+        s.set_ocr_auto_language(false);
+        assert!(holds("?ocr-tesseract,!ocrAutoLanguage", &s));
+        // Settings from another computer: an engine this build has not reads as Tesseract.
+        s.set_ocr_engine("easyocr");
+        assert_eq!(ocr_engine(&s), "tesseract");
     }
 
     #[test]

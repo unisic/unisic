@@ -9,7 +9,7 @@
 //! is the caller of all of it.
 
 use super::ops::{self, Marks};
-use gpui::{App, ClipboardItem};
+use gpui::{App, AppContext as _, ClipboardItem};
 use image::RgbaImage;
 use std::{
     path::{Path, PathBuf},
@@ -35,11 +35,13 @@ pub struct After {
     /// Text for the clipboard.
     pub copy: Option<String>,
     pub toast: Option<String>,
+    /// The toast is an error.
+    pub important: bool,
 }
 
 impl After {
     fn toast(text: impl Into<String>) -> After {
-        After { copy: None, toast: Some(text.into()) }
+        After { toast: Some(text.into()), ..After::default() }
     }
 }
 
@@ -48,7 +50,7 @@ pub fn apply(after: After, cx: &mut App) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
     if let Some(text) = after.toast {
-        crate::open::show_toast(text, cx);
+        unisic_kit::feedback::show_toast(cx, text, after.important);
     }
 }
 
@@ -179,7 +181,7 @@ impl Session {
                 } else {
                     format!("Uploaded: {}", links.link())
                 };
-                After { copy: links.copy.then(|| links.link().to_owned()), toast: Some(toast) }
+                After { copy: links.copy.then(|| links.link().to_owned()), toast: Some(toast), important: false }
             }
             Err(e) => {
                 self.set_status(format!("Upload failed: {e}"), false);
@@ -261,7 +263,7 @@ impl Session {
             return After::default();
         }
         self.set_status("Copied selected text", true);
-        After { copy: Some(text), toast: None }
+        After { copy: Some(text), ..After::default() }
     }
 
     /// Marker bands over the selected text, one undo step. `color` is `ocr_highlight_color`'s.
@@ -349,12 +351,6 @@ impl Session {
             self.glyphs = result.ok().map(|glyphs| (job.image, glyphs));
         }
     }
-
-    // shortcut: says so on the status line, where the original's print dialog is its own
-    // feedback; drop the success line once there is a dialog.
-    pub fn finish_print(&mut self, result: Result<(), String>) {
-        self.set_status(result.map_or_else(|e| e, |()| "Sent to the printer".into()), false);
-    }
 }
 
 /// highlightOcrSelection's colour: marker yellow until the user picked a stroke colour.
@@ -362,14 +358,20 @@ pub fn ocr_highlight_color(stroke: Color, stroke_auto: bool, touched: bool) -> C
     if stroke_auto || !touched { [255, 234, 112, 255] } else { stroke }
 }
 
-/// The glyphs of `image` in reading order. Blocking: seconds on a large picture. A missing
-/// ONNX Runtime or model is the Err, in words for the user.
-pub fn recognise(image: &RgbaImage) -> Result<Vec<Glyph>, String> {
+/// The OCR settings a recognition runs with, read where the job starts.
+pub fn ocr_options(cx: &App) -> unisic_ocr::Options {
+    let s = unisic_kit::settings::get(cx);
+    unisic_ocr::Options { engine: s.ocr_engine(), auto_language: s.ocr_auto_language(), languages: s.ocr_languages() }
+}
+
+/// The glyphs of `image` in reading order. Blocking: seconds on a large picture. An engine that
+/// cannot run is the Err, in words for the user.
+pub fn recognise(image: &RgbaImage, options: &unisic_ocr::Options) -> Result<Vec<Glyph>, String> {
     let glyph = |w: unisic_ocr::OcrWord| {
         let [l, t, width, height] = w.rect.map(|v| v as f32);
         Glyph { rect: [l, t, l + width, t + height], text: w.text, line: w.line, space_before: w.space_before }
     };
-    Ok(unisic_ocr::recognize_boxes(image)?.into_iter().map(glyph).collect())
+    Ok(unisic_ocr::recognize_boxes(image, options)?.into_iter().map(glyph).collect())
 }
 
 /// What the detectors find in the recognised text, as byte ranges of `ocr.all_text()`.
@@ -404,16 +406,39 @@ pub fn copy_text_started() -> After {
 }
 
 /// The text of the whole picture, a barcode's payload first. Blocking.
-pub fn copy_text_blocking(image: &RgbaImage) -> Result<String, String> {
-    unisic_ocr::recognize(image)
+pub fn copy_text_blocking(image: &RgbaImage, options: &unisic_ocr::Options) -> Result<String, String> {
+    unisic_ocr::recognize(image, options)
 }
 
 pub fn copy_text_done(result: Result<String, String>) -> After {
     match result {
-        Err(e) => After::toast(e),
+        Err(e) => After { important: true, ..After::toast(e) },
         Ok(text) if text.is_empty() => After::toast("No text found"),
-        Ok(text) => After { copy: Some(text), toast: Some("Text copied".into()) },
+        Ok(text) => After { copy: Some(text), toast: Some("Text copied".into()), important: false },
     }
+}
+
+/// A GIF without ffmpeg: over the file it came from it fails (overwriteImageFile), elsewhere a
+/// PNG goes instead (saveImageExact).
+pub fn gif_needs_ffmpeg(over_its_file: bool) -> After {
+    if over_its_file {
+        After { important: true, ..After::toast("GIF needs ffmpeg. Use Save as to write another format") }
+    } else {
+        After::toast("GIF needs ffmpeg. Saved as PNG")
+    }
+}
+
+/// App.ocrFile: the text of a picture on disk, as Copy text has it.
+pub fn ocr_file(path: &Path, cx: &mut App) {
+    let Ok(image) = image::open(path) else { return apply(After::toast("Nothing to recognize"), cx) };
+    apply(copy_text_started(), cx);
+    let (image, options) = (image.to_rgba8(), ocr_options(cx));
+    let done = cx.background_spawn(async move { copy_text_blocking(&image, &options) });
+    cx.spawn(async move |cx| {
+        let result = done.await;
+        cx.update(|cx| apply(copy_text_done(result), cx));
+    })
+    .detach();
 }
 
 /// Insert picture: the file at `path` as a mark centred on `centre`.
@@ -424,43 +449,20 @@ pub fn insert_image_file(marks: &mut Marks, path: &Path, centre: Point) -> After
     After::toast(format!("Could not open {} as a picture", path.file_name().unwrap_or_default().to_string_lossy()))
 }
 
-/// The remover is a separate model the original downloads; this port has none, and the
-/// window hides the control as the original does without it.
-pub fn background_remover_available() -> bool {
-    false
+
+/// removeBackground's answer: the status line, and the picture to put in when nothing was
+/// changed while it ran (`edits` when it started, and now).
+pub fn background_removed(started: u64, now: u64, result: Result<RgbaImage, String>) -> (String, Option<RgbaImage>) {
+    match result {
+        Err(why) => (why, None),
+        Ok(_) if started != now => ("The picture changed while the background was being removed - run it again".into(), None),
+        Ok(cut) => ("Background removed".into(), Some(cut)),
+    }
 }
 
 /// The print job's name: the edited file's, or the app's for a fresh capture.
 pub fn print_title(file_name: Option<&str>) -> String {
     file_name.unwrap_or("Unisic").to_owned()
-}
-
-fn print_command(title: &str, file: &Path) -> (&'static str, Vec<std::ffi::OsString>) {
-    ("lp", vec!["-t".into(), title.into(), "--".into(), file.into()])
-}
-
-// shortcut: straight to the default printer through CUPS, no dialog to pick a printer or
-// a page setup (gpui has none, the original uses Qt's), and nothing on Windows; go
-// through the print portal and ShellExecute "print" when that matters.
-/// Prints `image`. Blocking, for the time `lp` takes to queue the file.
-pub fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
-    if cfg!(windows) {
-        return Err("Printing is not part of this build yet".into());
-    }
-    let dir = unisic_upload::data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("print-{}.png", std::process::id()));
-    ops::save(image, &file).map_err(|e| format!("Printing failed: {e}"))?;
-    let (program, args) = print_command(title, &file);
-    // lp copies the file into the spool before it returns.
-    let output = std::process::Command::new(program).args(args).output();
-    let _ = std::fs::remove_file(&file);
-    match output {
-        Ok(o) if o.status.success() => Ok(()),
-        Ok(o) => Err(format!("Printing failed: {}", String::from_utf8_lossy(&o.stderr).trim())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("Printing needs CUPS (the lp command was not found)".into()),
-        Err(e) => Err(format!("Printing failed: {e}")),
-    }
 }
 
 #[cfg(test)]
@@ -506,7 +508,7 @@ mod tests {
         assert_eq!((said(&s), s.uploading()), (("Uploading…".into(), false), true));
         let after = s.finish_upload(job.edits, Ok(links("https://h.test/a.png")));
         assert_eq!(said(&s), ("Uploaded, link copied: https://h.test/a.png".into(), true));
-        assert_eq!(after, After { copy: Some("https://h.test/a.png".into()), toast: Some("Uploaded, link copied".into()) });
+        assert_eq!(after, After { copy: Some("https://h.test/a.png".into()), toast: Some("Uploaded, link copied".into()), important: false });
         assert!(!s.uploading());
         let job = s.begin_upload((**marks.base()).clone(), None);
         assert_eq!(s.finish_upload(job.edits, Err("no server".into())), After::default());
@@ -524,7 +526,7 @@ mod tests {
         assert_eq!((said(&s), marks.items().len()), (("No text selected".into(), false), 0));
 
         s.ocr.select_all();
-        assert_eq!(s.copy_ocr_selection(), After { copy: Some("mail bob@example.com now".into()), toast: None });
+        assert_eq!(s.copy_ocr_selection(), After { copy: Some("mail bob@example.com now".into()), toast: None, important: false });
         assert_eq!(said(&s), ("Copied selected text".into(), true));
         s.highlight_ocr_selection(&mut marks, [255, 234, 112, 255], 4.);
         assert_eq!(said(&s), ("Highlighted selected text".into(), false));
@@ -541,10 +543,14 @@ mod tests {
         let job = s.start_ocr_pick(marks.base()).expect("no words to use again");
         s.finish_ocr_pick(job.seq, Err("ONNX Runtime or the model is missing".into()));
         assert_eq!((said(&s), s.ocr_busy), (("ONNX Runtime or the model is missing".into(), false), false));
+    }
 
-        s.finish_print(Err("Printing needs CUPS (the lp command was not found)".into()));
-        assert_eq!(said(&s), ("Printing needs CUPS (the lp command was not found)".into(), false));
-        assert!(!background_remover_available());
+    #[test]
+    fn a_cut_out_goes_in_only_onto_the_picture_it_was_made_from() {
+        let cut = RgbaImage::new(2, 2);
+        assert_eq!(background_removed(3, 3, Ok(cut.clone())), ("Background removed".into(), Some(cut.clone())));
+        assert_eq!(background_removed(3, 4, Ok(cut)), ("The picture changed while the background was being removed - run it again".into(), None));
+        assert_eq!(background_removed(3, 3, Err("Background removal is already running".into())), ("Background removal is already running".into(), None));
     }
 
     #[test]
@@ -573,10 +579,10 @@ mod tests {
         let mut s = Session::default();
         let toast = |s: &mut Session, links| s.finish_upload(0, Ok(links));
         let quiet = unisic_upload::Links { url: "https://h.test/a".into(), ..Default::default() };
-        assert_eq!(toast(&mut s, quiet), After { copy: None, toast: Some("Uploaded: https://h.test/a".into()) });
-        assert_eq!(toast(&mut s, unisic_upload::Links::default()), After { copy: None, toast: Some("Uploaded".into()) });
+        assert_eq!(toast(&mut s, quiet), After { copy: None, toast: Some("Uploaded: https://h.test/a".into()), important: false });
+        assert_eq!(toast(&mut s, unisic_upload::Links::default()), After { copy: None, toast: Some("Uploaded".into()), important: false });
         let short = unisic_upload::Links { short_url: "https://s.test/x".into(), note: "imgur failed, uploaded to ftp. timeout".into(), ..links("https://h.test/a") };
-        assert_eq!(toast(&mut s, short), After { copy: Some("https://s.test/x".into()), toast: Some("imgur failed, uploaded to ftp. timeout".into()) });
+        assert_eq!(toast(&mut s, short), After { copy: Some("https://s.test/x".into()), toast: Some("imgur failed, uploaded to ftp. timeout".into()), important: false });
         assert_eq!(s.status, "Uploaded, link copied: https://s.test/x");
     }
 
@@ -674,9 +680,11 @@ mod tests {
     fn copy_text_insert_and_print_say_what_the_original_says() {
         assert_eq!(copy_text_started(), After::toast("Recognizing text…"));
         assert_eq!(copy_text_done(Ok(String::new())), After::toast("No text found"));
-        assert_eq!(copy_text_done(Ok("hello".into())), After { copy: Some("hello".into()), toast: Some("Text copied".into()) });
-        assert_eq!(copy_text_done(Err("Text recognition failed".into())), After::toast("Text recognition failed"));
-        assert_eq!(copy_text_blocking(&RgbaImage::new(0, 0)), Err("No image to recognize".into()));
+        assert_eq!(copy_text_done(Ok("hello".into())), After { copy: Some("hello".into()), toast: Some("Text copied".into()), important: false });
+        assert_eq!(copy_text_done(Err("Text recognition failed".into())), After { important: true, ..After::toast("Text recognition failed") });
+        assert_eq!(copy_text_blocking(&RgbaImage::new(0, 0), &Default::default()), Err("No image to recognize".into()));
+        assert_eq!(gif_needs_ffmpeg(true), After { important: true, ..After::toast("GIF needs ffmpeg. Use Save as to write another format") });
+        assert_eq!(gif_needs_ffmpeg(false), After::toast("GIF needs ffmpeg. Saved as PNG"));
 
         let mut marks = Marks::on(base());
         let dir = std::env::temp_dir().join(format!("unisic-session-test-{}", std::process::id()));
@@ -692,8 +700,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!((print_title(None), print_title(Some("shot.png"))), ("Unisic".to_owned(), "shot.png".to_owned()));
-        let (program, args) = print_command("my shot.png", Path::new("/tmp/data dir/print-1.png"));
-        assert_eq!((program, args), ("lp", ["-t", "my shot.png", "--", "/tmp/data dir/print-1.png"].map(Into::into).to_vec()));
         assert_eq!(ocr_highlight_color([1, 2, 3, 255], false, true), [1, 2, 3, 255]);
         assert_eq!(ocr_highlight_color([1, 2, 3, 255], true, true), [255, 234, 112, 255]);
         assert_eq!(ocr_highlight_color([1, 2, 3, 255], false, false), [255, 234, 112, 255]);
@@ -715,7 +721,7 @@ mod tests {
         let mut s = Session::default();
 
         let job = s.scan_sensitive(marks.base()).expect("recognition is needed");
-        let result = recognise(&job.image);
+        let result = recognise(&job.image, &Default::default());
         s.finish_ocr_pick(job.seq, result);
         let read = s.ocr.all_text().0;
         assert_eq!(s.status, "Found 1 item to cover", "recognised: {read:?}");

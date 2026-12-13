@@ -82,7 +82,7 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
         if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
             history.update(cx, |list, cx| {
                 list.insert(0, entry);
-                list.truncate(unisic_history::LIMIT);
+                unisic_history::cap(list);
                 cx.notify();
             });
         }

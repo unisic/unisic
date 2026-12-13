@@ -17,6 +17,9 @@ jiff = "0.2"
 serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 
+# The Editor pane's Background removal group: its status, download and delete.
+unisic-ocr = { path = "../unisic-ocr" }
+
 # The Developer pane's smoke test writes a line and reads it back.
 unisic-log = { path = "../unisic-log" }
 

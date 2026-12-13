@@ -49,6 +49,12 @@ pub fn outputs() -> Result<Vec<(String, [i32; 4])>, String> {
     Ok(state.outputs.iter().map(|o| (o.name.clone().unwrap_or_default(), o.rect())).collect())
 }
 
+/// `outputs`, each with its device pixels per logical pixel.
+pub fn layout() -> Result<Vec<(String, [i32; 4], f32)>, String> {
+    let (_conn, _globals, _queue, state, _) = connect()?;
+    Ok(state.outputs.iter().map(|o| (o.name.clone().unwrap_or_default(), o.rect(), o.scale())).collect())
+}
+
 /// One picture per output, or of the one named, with its name and logical rect.
 pub fn capture_outputs(only: Option<&str>, cursor: bool) -> Result<Vec<(String, Image, [i32; 4])>, String> {
     let (_conn, globals, mut queue, mut state, wl_outputs) = connect()?;
@@ -132,6 +138,12 @@ impl Output {
             (w / self.scale.max(1), h / self.scale.max(1))
         });
         [x, y, w, h]
+    }
+
+    /// The turned mode over the logical width, in the 120ths fractional scaling counts in.
+    fn scale(&self) -> f32 {
+        let wide = if self.transform % 2 == 1 { self.mode.1 } else { self.mode.0 };
+        (wide as f32 / self.rect()[2].max(1) as f32 * 120.).round() / 120.
     }
 }
 
@@ -369,6 +381,13 @@ mod tests {
 
     fn image(w: u32, h: u32, pixels: &[[u8; 4]]) -> Image {
         Image::from_raw(w, h, pixels.concat()).unwrap()
+    }
+
+    #[test]
+    fn a_scale_is_the_mode_over_the_logical_width() {
+        let at = |mode, transform, logical| Output { mode, transform, scale: 2, logical_size: logical, ..Default::default() }.scale();
+        // 1.5 under KWin, which says 2 to an integer-scale client; turned; without xdg-output.
+        assert_eq!([at((2560, 1440), 0, Some((1707, 960))), at((2560, 1440), 1, Some((960, 1707))), at((3840, 2160), 0, None)], [1.5, 1.5, 2.]);
     }
 
     #[test]

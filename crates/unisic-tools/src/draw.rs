@@ -4,12 +4,13 @@
 use crate::{Action, Tool, Tools};
 use gpui::{Keystroke, RenderImage, Window};
 use std::{
+    ops::Range,
     sync::Arc,
     time::{Duration, Instant},
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unisic_annotate::{
-    Annotations, Arrange, Color, DEFAULT_COLOR, DEFAULT_WIDTH, FILL_COLOR, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Mods, Picture, Point, SIZE, Shape, TextStyle,
+    Annotations, Arrange, Color, DEFAULT_COLOR, DEFAULT_WIDTH, FILL_COLOR, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Layout, Mods, Picture, Point, SIZE, Shape, TextStyle,
     ocr::{Glyph, text_highlight},
 };
 
@@ -204,6 +205,13 @@ pub struct Drawing {
     /// The text or callout being typed into, and the caret as a byte offset into its words.
     /// Not a mark until committed.
     editing: Option<(Item, usize)>,
+    /// The input method's preedit inside `editing`'s words: shown as typed, replaced by
+    /// whatever comes next.
+    marked: Option<Range<usize>>,
+    /// The selection's other end in `editing`'s words, the caret being the end that moves.
+    anchor: Option<usize>,
+    /// A press in the words being typed drags the caret out into a selection.
+    text_drag: bool,
     /// The placed mark `editing` was taken from, to put back or replace.
     reedit: Option<(usize, Item)>,
     /// The selected marks, the last one the primary.
@@ -249,6 +257,9 @@ impl Default for Drawing {
             armed: None,
             straight: None,
             editing: None,
+            marked: None,
+            anchor: None,
+            text_drag: false,
             reedit: None,
             selected: Vec::new(),
             drawn: false,
@@ -270,6 +281,28 @@ const DRAG: f32 = 4.;
 
 fn dist(a: Point, b: Point) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+fn words(item: &Item) -> &str {
+    match &item.shape {
+        Shape::Text { text, .. } | Shape::Callout { text, .. } => text,
+        _ => "",
+    }
+}
+
+/// The grapheme boundary in `line` of the laid out words nearest to `x`.
+fn nearest(layout: &Layout, text: &str, line: Range<usize>, x: f32) -> usize {
+    let off = |at: usize| (layout.caret(at)[0] - x).abs();
+    let ends = text.get(line.clone()).unwrap_or_default().grapheme_indices(true).map(|(i, _)| line.start + i).chain([line.end]);
+    ends.min_by(|&a, &b| off(a).total_cmp(&off(b))).unwrap_or(line.start)
+}
+
+/// Up or Down from `caret`: the place on the next line nearest under it, if there is one.
+fn line_step(item: &Item, caret: usize, down: bool) -> Option<usize> {
+    let layout = Layout::of(item)?;
+    let line = layout.line_of(caret);
+    let to = if down { line + 1 } else { line.checked_sub(1)? };
+    Some(nearest(&layout, words(item), layout.lines().get(to)?.clone(), layout.caret(caret)[0]))
 }
 
 /// A digit typed with a tool that has a width: it goes on the number being typed while
@@ -343,11 +376,19 @@ impl Drawing {
     /// What goes over the marks: the one being dragged out, and the text being typed with
     /// its caret (a typed bar: drawn like the text, never committed).
     pub fn pending(&self) -> impl Iterator<Item = Item> {
-        let editing = self.editing.clone().map(|(mut item, caret)| {
-            item.shape.text_mut().map(|t| t.insert(caret, '|'));
-            item
-        });
-        self.current.as_ref().map(|(_, item)| item.clone()).into_iter().chain(editing)
+        self.current.as_ref().map(|(_, item)| item.clone()).into_iter().chain(self.shown())
+    }
+
+    /// The text being typed as it is drawn, with its caret bar.
+    fn shown(&self) -> Option<Item> {
+        let (mut item, caret) = self.editing.clone()?;
+        item.shape.text_mut().map(|t| t.insert(caret, '|'));
+        Some(item)
+    }
+
+    /// A byte of the typed words in the drawn ones, which have the caret bar.
+    fn to_shown(&self, at: usize) -> usize {
+        at + self.editing.as_ref().is_some_and(|e| at > e.1) as usize
     }
 
     pub fn has_pending(&self) -> bool {
@@ -806,18 +847,19 @@ impl Drawing {
     /// A key while a text is typed: Ctrl+Enter commits (Enter breaks the line), Escape
     /// drops what was typed, the arrows, Home and End move the caret, Backspace and Delete
     /// take a whole grapheme (an emoji with its modifiers, a letter with its accents),
-    /// anything printable goes in at the caret. Every key is taken then, so a letter never
-    /// switches the tool mid-word.
-    // shortcut: plain key events, so no IME composition or dead keys and no selection;
-    // give the canvas an input handler (unisic-kit's TextInput has one) when that is needed.
+    /// anything printable goes in at the caret. With Shift the caret keys select, Ctrl+A
+    /// selects all, and what is typed replaces the selection. Every key is taken then, so a
+    /// letter never switches the tool mid-word.
     pub fn edit_key<B: Clone>(&mut self, key: &Keystroke, marks: &mut Annotations<B>, bounds: [f32; 4]) -> bool {
+        let selected = self.edit_selection().map(|(r, _)| r);
         let Some((item, caret)) = &mut self.editing else { return false };
+        let vertical = matches!(key.key.as_str(), "up" | "down").then(|| line_step(item, *caret, key.key == "down")).flatten();
         let Some(text) = item.shape.text_mut() else { return false };
         let m = &key.modifiers;
         // The grapheme boundaries before and after the caret.
         let before = text[..*caret].grapheme_indices(true).next_back().map_or(0, |(i, _)| i);
         let after = text[*caret..].graphemes(true).next().map_or(*caret, |g| *caret + g.len());
-        let (mut typed, mut commit) = (None, false);
+        let (mut typed, mut commit, mut to) = (None, false, None);
         match key.key.as_str() {
             "escape" => {
                 // cancelTextEdit: a placed mark goes back as it was, with no undo step.
@@ -833,17 +875,25 @@ impl Drawing {
             }
             "enter" if m.control => commit = true,
             "enter" => typed = Some("\n"),
+            "backspace" | "delete" if selected.is_some() => typed = Some(""),
             "backspace" => {
                 text.replace_range(before..*caret, "");
                 *caret = before;
             }
             "delete" => _ = text.replace_range(*caret..after, ""),
-            "left" => *caret = before,
-            "right" => *caret = after,
-            "home" => *caret = text[..*caret].rfind('\n').map_or(0, |i| i + 1),
-            "end" => *caret = text[*caret..].find('\n').map_or(text.len(), |i| *caret + i),
+            "a" if m.control => (self.anchor, *caret) = (Some(0), text.len()),
+            // Without Shift a selection's arrow goes to its edge.
+            "left" => to = Some(selected.filter(|_| !m.shift).map_or(before, |r| r.start)),
+            "right" => to = Some(selected.filter(|_| !m.shift).map_or(after, |r| r.end)),
+            "home" => to = Some(text[..*caret].rfind('\n').map_or(0, |i| i + 1)),
+            "end" => to = Some(text[*caret..].find('\n').map_or(text.len(), |i| *caret + i)),
+            "up" | "down" => to = vertical,
             _ if !m.control && !m.platform => typed = key.key_char.as_deref(),
             _ => {}
+        }
+        if let Some(to) = to {
+            self.anchor = if m.shift { Some(self.anchor.unwrap_or(*caret)) } else { None };
+            *caret = to;
         }
         if let Some(typed) = typed {
             self.edit_type(typed);
@@ -856,13 +906,94 @@ impl Drawing {
     }
 
     pub fn edit_type(&mut self, typed: &str) {
-        if let Some((item, caret)) = &mut self.editing
-            && let Some(text) = item.shape.text_mut()
-        {
-            text.insert_str(*caret, typed);
-            *caret += typed.len();
-            self.rev += 1;
+        self.edit_replace(typed);
+        self.marked = None;
+    }
+
+    /// The input method's preedit: in place of the last one, or at the caret.
+    pub fn edit_mark(&mut self, preedit: &str) {
+        self.marked = self.edit_replace(preedit).filter(|r| !r.is_empty());
+    }
+
+    /// The preedit, now plain text.
+    pub fn edit_unmark(&mut self) {
+        self.marked = None;
+    }
+
+    /// The text or callout being typed, the caret in its words and the preedit there.
+    pub fn typing(&self) -> Option<(&Item, usize, Option<Range<usize>>)> {
+        self.editing.as_ref().map(|(item, caret)| (item, *caret, self.marked.clone()))
+    }
+
+    /// What is selected in the words being typed, and where.
+    pub fn edit_selection(&self) -> Option<(Range<usize>, &str)> {
+        let (item, caret) = self.editing.as_ref()?;
+        let r = self.anchor.filter(|a| a != caret).map(|a| a.min(*caret)..a.max(*caret))?;
+        Some((r.clone(), words(item).get(r)?))
+    }
+
+    /// Where a stretch of the typed words is drawn, a box per line; an empty stretch is the
+    /// caret's place, a line high.
+    pub fn edit_boxes(&self, range: Range<usize>) -> Vec<[f32; 4]> {
+        let Some(layout) = self.shown().and_then(|i| Layout::of(&i)) else { return Vec::new() };
+        let (a, b) = (self.to_shown(range.start), self.to_shown(range.end));
+        if a >= b {
+            let [x, t, btm] = layout.caret(a);
+            return vec![[x, t, x, btm]];
         }
+        let line = |r: Range<usize>| {
+            let (s, e) = (a.max(r.start), b.min(r.end));
+            (s < e).then(|| [layout.caret(s)[0], layout.caret(s)[1], layout.caret(e)[0], layout.caret(s)[2]])
+        };
+        layout.lines().into_iter().filter_map(line).collect()
+    }
+
+    /// The byte of the typed words a click at `p` puts the caret before.
+    pub fn edit_index_at(&self, p: Point) -> Option<usize> {
+        let (item, caret) = (self.shown()?, self.editing.as_ref()?.1);
+        let layout = Layout::of(&item)?;
+        let at = nearest(&layout, words(&item), layout.lines().get(layout.line_at(p[1]))?.clone(), p[0]);
+        Some(if at > caret { at - 1 } else { at })
+    }
+
+    /// A press on the words being typed puts the caret there: with Shift the selection goes
+    /// to it, a double click selects the word, and a drag selects from it. Whether it was on
+    /// them.
+    pub fn edit_press(&mut self, p: Point, shift: bool, clicks: usize) -> bool {
+        let reach = self.px(6.);
+        let on = |[l, t, r, b]: [f32; 4]| p[0] >= l - reach && p[0] <= r + reach && p[1] >= t - reach && p[1] <= b + reach;
+        let Some(at) = self.edit_index_at(p).filter(|_| self.shown().is_some_and(|i| on(i.bounds()))) else { return false };
+        let Some((item, caret)) = &mut self.editing else { return false };
+        if clicks == 2 {
+            let text = words(item);
+            let word = text.split_word_bound_indices().find(|(i, w)| at < i + w.len()).or_else(|| text.split_word_bound_indices().last());
+            (self.anchor, *caret) = word.map_or((None, at), |(i, w)| (Some(i), i + w.len()));
+        } else {
+            self.anchor = Some(if shift { self.anchor.unwrap_or(*caret) } else { at });
+            *caret = at;
+            self.text_drag = true;
+        }
+        self.rev += 1;
+        true
+    }
+
+    /// `typed` in place of the preedit, or of the selection, or at the caret, which goes
+    /// after it; the range it took.
+    fn edit_replace(&mut self, typed: &str) -> Option<Range<usize>> {
+        let selected = self.edit_selection().map(|(r, _)| r);
+        self.anchor = None;
+        let (item, caret) = self.editing.as_mut()?;
+        let text = item.shape.text_mut()?;
+        let at = self.marked.take().filter(|r| text.get(r.clone()).is_some()).or(selected).unwrap_or(*caret..*caret);
+        text.replace_range(at.clone(), typed);
+        *caret = at.start + typed.len();
+        self.rev += 1;
+        Some(at.start..*caret)
+    }
+
+    fn start_typing(&mut self, item: Item, caret: usize) {
+        self.editing = Some((item, caret));
+        (self.marked, self.anchor, self.text_drag) = (None, None, false);
     }
 
     /// Turns what was typed into a mark: a callout grown around its words (kept even when
@@ -908,7 +1039,9 @@ impl Drawing {
         let item = marks.edit_all(false).remove(i);
         let caret = item.shape.clone().text_mut().map_or(0, |t| t.len());
         self.reedit = Some((i, item.clone()));
-        self.editing = Some((item, caret));
+        self.start_typing(item, caret);
+        // Reopened words come back selected, so typing replaces them.
+        self.anchor = Some(0);
         self.rev += 1;
         true
     }
@@ -988,7 +1121,7 @@ impl Drawing {
             Tool::Text => {
                 let mut item = Item::new(Shape::Text { at: p, text: String::new() }, color, self.width);
                 (item.size, item.style) = (self.font_size, self.text_style.clone());
-                self.editing = Some((item, 0));
+                self.start_typing(item, 0);
                 self.rev += 1;
                 return true;
             }
@@ -1082,6 +1215,14 @@ impl Drawing {
     /// Drags the mark being drawn to `p`; with the button up, the release was missed
     /// (outside the window) and this is it. Whether a mark was being drawn.
     pub fn move_to<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, held: bool, mods: Mods) -> bool {
+        if self.text_drag {
+            self.text_drag = held;
+            if let (Some(at), true) = (self.edit_index_at(p), held) {
+                self.editing.as_mut().map(|e| e.1 = at);
+                self.rev += 1;
+            }
+            return held;
+        }
         if !held && (self.grab.is_some() || self.marquee.is_some() || self.armed.is_some() || self.current.is_some()) {
             return self.release(marks, bounds, p, mods);
         }
@@ -1145,6 +1286,9 @@ impl Drawing {
     }
 
     pub fn release<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, mods: Mods) -> bool {
+        if std::mem::take(&mut self.text_drag) {
+            return true;
+        }
         let hit = |d: &Drawing, marks: &Annotations<B>, p: Point| marks.hit_within(p, d.px(6.));
         if let Some(grab) = self.grab.take() {
             // Pressed and let go without a move: Shift's click takes the mark out, a plain
@@ -1193,7 +1337,7 @@ impl Drawing {
                         (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
                     }
                     self.select(marks, None);
-                    self.editing = Some((item, 0));
+                    self.start_typing(item, 0);
                     self.rev += 1;
                 }
                 (None, Tool::Sticker) => self.stamp(marks, bounds, start),
@@ -1240,7 +1384,7 @@ impl Drawing {
                     None => _ = marks.add(item),
                 }
             }
-            Shape::Callout { .. } if !item.is_tiny() => self.editing = Some((item, 0)),
+            Shape::Callout { .. } if !item.is_tiny() => self.start_typing(item, 0),
             _ => {
                 if marks.add(item) {
                     self.select_drawn(marks);
@@ -1548,6 +1692,8 @@ mod tests {
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "ab".into() });
         assert!(marks.undo() && marks.is_empty() && marks.redo(), "the cancel left no undo step of its own");
         d.double_click(&mut marks, b, [15., 20.]);
+        assert_eq!(d.edit_selection().map(|(r, _)| r), Some(0..2), "reopened words come back selected");
+        d.edit_key(&key("end"), &mut marks, b);
         d.edit_type("c");
         d.edit_commit(&mut marks, b);
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "abc".into() });
@@ -1643,7 +1789,79 @@ mod tests {
     }
 
     #[test]
+    fn typed_words_select_with_shift_ctrl_a_and_the_mouse() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        let with = |k: &str, shift: bool, control: bool| Keystroke { modifiers: gpui::Modifiers { shift, control, ..Default::default() }, ..key(k) };
+        let selected = |d: &Drawing| d.edit_selection().map(|(r, s)| (r, s.to_owned()));
+        d.act(Action::Pick(Tool::Text), &mut marks, b);
+        d.press(&mut marks, b, [10., 10.], Mods::default(), |_| None);
+        d.edit_type("hello world");
+        (0..5).for_each(|_| _ = d.edit_key(&with("left", true, false), &mut marks, b));
+        assert_eq!(selected(&d), Some((6..11, "world".into())));
+        let boxes = d.edit_boxes(6..11);
+        assert!(boxes.len() == 1 && boxes[0][2] - boxes[0][0] > 20. && boxes[0][0] > 10., "one box over the word: {boxes:?}");
+        d.edit_type("there");
+        assert_eq!(d.typing().map(|(i, c, _)| (words(i).to_owned(), c)), Some(("hello there".into(), 11)));
+        // Ctrl+A, the plain left arrow to the selection's start, then Shift+End to the line's end.
+        d.edit_key(&with("a", false, true), &mut marks, b);
+        assert_eq!(selected(&d).map(|s| s.0), Some(0..11));
+        d.edit_key(&key("left"), &mut marks, b);
+        assert!(selected(&d).is_none() && d.typing().unwrap().1 == 0);
+        d.edit_key(&with("end", true, false), &mut marks, b);
+        d.edit_key(&key("backspace"), &mut marks, b);
+        d.edit_type("one\ntwo");
+        // A press before the second line's word and a drag past its end select it; Down
+        // from the first line lands under the caret.
+        let at = |d: &Drawing, i: usize| d.edit_boxes(i..i)[0];
+        let [x, t, _, bt] = at(&d, 4);
+        assert!(d.edit_press([x, (t + bt) / 2.], false, 1));
+        assert!(d.move_to(&mut marks, b, [x + 300., (t + bt) / 2.], true, Mods::default()));
+        d.release(&mut marks, b, [x + 300., (t + bt) / 2.], Mods::default());
+        assert_eq!(selected(&d), Some((4..7, "two".into())));
+        // A double click takes the word under it, Shift with a click takes the selection on.
+        let [x, t, _, bt] = at(&d, 1);
+        assert!(d.edit_press([x, (t + bt) / 2.], false, 2));
+        assert_eq!(selected(&d), Some((0..3, "one".into())));
+        let [x, t, _, bt] = at(&d, 5);
+        d.edit_press([x, (t + bt) / 2.], true, 1);
+        d.release(&mut marks, b, [x, (t + bt) / 2.], Mods::default());
+        assert_eq!(selected(&d).map(|s| s.0), Some(0..5));
+        assert_eq!(d.edit_boxes(0..5).len(), 2, "a box on each line");
+        d.edit_key(&key("home"), &mut marks, b);
+        d.edit_key(&key("up"), &mut marks, b);
+        d.edit_key(&with("down", true, false), &mut marks, b);
+        assert_eq!(selected(&d).map(|s| s.0), Some(0..4));
+        assert!(!d.edit_press([390., 390.], false, 1), "a press away from the words is not theirs");
+        d.edit_type("x");
+        d.edit_key(&key("enter"), &mut marks, b);
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "xtwo".into() });
+    }
+
+    #[test]
+    fn a_preedit_shows_until_what_is_committed_takes_its_place() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        d.act(Action::Pick(Tool::Text), &mut marks, b);
+        d.press(&mut marks, b, [10., 10.], Mods::default(), |_| None);
+        d.edit_type("ab");
+        d.edit_key(&key("left"), &mut marks, b);
+        // A dead key, then the letter it composed (the platform sends that as a key).
+        d.edit_mark("\u{b4}");
+        assert_eq!(d.typing().map(|(_, caret, marked)| (caret, marked)), Some((3, Some(1..3))));
+        d.edit_type("\u{e9}");
+        // An input method's preedit growing, then committed as a word.
+        d.edit_mark("ni");
+        d.edit_mark("\u{4f60}");
+        d.edit_type("\u{4f60}\u{597d}");
+        d.edit_mark("x");
+        d.edit_mark("");
+        assert_eq!(d.typing().map(|(_, caret, marked)| (caret, marked)), Some((9, None)));
+        d.edit_key(&key("enter"), &mut marks, b);
+        assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "a\u{e9}\u{4f60}\u{597d}b".into() });
+    }
+
+    #[test]
     fn the_popup_types_a_hex_and_its_colour_becomes_recent() {
+        let _lists = crate::shared_lists();
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
         d.act(Action::Pick(Tool::Rect), &mut marks, b);
         d.act(Action::MoreColors, &mut marks, b);
@@ -1659,6 +1877,7 @@ mod tests {
 
     #[test]
     fn a_fill_popup_switches_the_fill_on_keeps_its_opacity_and_is_not_recent() {
+        let _lists = crate::shared_lists();
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
         d.act(Action::Colors(Target::Fill), &mut marks, b);
         let alpha = d.picker().unwrap().alpha;

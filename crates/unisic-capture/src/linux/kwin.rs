@@ -35,6 +35,13 @@ pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image,
     })
 }
 
+/// The output KWin puts a new window on: the one under the pointer unless the user made
+/// the active screen follow the focus.
+pub fn active_output() -> Option<String> {
+    let bus = Connection::session().ok()?;
+    bus.call_method(DEST, "/KWin", Some("org.kde.KWin"), "activeOutputName", &()).ok()?.body().deserialize().ok()
+}
+
 /// KWin's id of the topmost window of another process, when the active window is ours
 /// (the Window tile was just clicked); None when the active one is the one to take.
 fn window_to_capture() -> Result<Option<String>, String> {

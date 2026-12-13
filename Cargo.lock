@@ -4014,6 +4014,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "page-edit",
+ "page-servers",
  "serde_json",
  "unisic-after",
  "unisic-annotate",
@@ -4048,14 +4049,15 @@ dependencies = [
  "image",
  "resvg",
  "serde_json",
+ "unisic-after",
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
  "unisic-ocr",
- "unisic-record",
  "unisic-tools",
  "unisic-upload",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -4112,6 +4114,7 @@ dependencies = [
  "serde_json",
  "unisic-kit",
  "unisic-log",
+ "unisic-ocr",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",
@@ -6052,8 +6055,10 @@ name = "unisic-ocr"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "dirs",
  "fancy-regex",
  "image",
+ "libloading 0.9.1",
  "ort",
  "rxing",
 ]
@@ -6112,6 +6117,7 @@ dependencies = [
  "unicode-segmentation",
  "unisic-annotate",
  "unisic-kit",
+ "unisic-settings",
 ]
 
 [[package]]

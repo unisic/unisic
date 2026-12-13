@@ -34,11 +34,11 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Trim | Trim window | 82 | 76 | 5 | 0 | 1 | 34 | 6 |
 | History | History page, store and floating preview | 112 | 94 | 10 | 6 | 2 | 48 | 11 |
 | Uploads | Uploads and Servers | 121 | 114 | 3 | 1 | 3 | 79 | 21 |
-| Hotkeys | Global hotkeys | 82 | 67 | 7 | 5 | 3 | 38 | 24 |
+| Hotkeys | Global hotkeys | 82 | 70 | 5 | 4 | 3 | 41 | 24 |
 | Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 32 | 25 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 7 | 16 | 2 | 56 | 25 |
 | Developer | Developer pane and smoke tests | 200 | 62 | 124 | 11 | 3 | 111 | 28 |
-| **All parts** | | **1779** | **1427** | **236** | **64** | **52** | **1009** | **302** |
+| **All parts** | | **1779** | **1430** | **234** | **63** | **52** | **1012** | **302** |
 
 Of 1779 rows, 80% are done, 13% partial, 4% missing and 3% not applicable. 57% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 110 of its rows are buttons drawn disabled.
 
@@ -2276,8 +2276,8 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | capture-fullscreen | src/AppContext.cpp:607-615 | src/main.rs:567-580, crates/page-capture/src/lib.rs:79-89 | done | `a_hotkey_task_replaces_the_four_switches` (crates/unisic-after/src/options.rs:194) |
-| capture-region | src/AppContext.cpp:616-620 | src/main.rs:567-580, crates/page-capture/src/lib.rs:395-434 | partial (no in-flight guard when the Capture page is not up) | none |
-| capture-scroll | src/AppContext.cpp:621-623 | src/main.rs:567-580, crates/page-capture/src/lib.rs:234-238, crates/page-capture/src/lib.rs:395-434 | partial (no in-flight guard when the Capture page is not up) | none |
+| capture-region | src/AppContext.cpp:616-620 | src/main.rs:880-893, crates/page-capture/src/lib.rs:501-515 (a second press while one is in flight is dropped, wherever the first started) | done | `a_capture_asked_for_while_one_is_in_flight_is_dropped` (crates/page-capture/src/lib.rs:1358) |
+| capture-scroll | src/AppContext.cpp:621-623 | src/main.rs:880-893, crates/page-capture/src/lib.rs:303-308, crates/page-capture/src/lib.rs:501-515 (the in-flight guard on the page and without it) | done | `a_capture_asked_for_while_one_is_in_flight_is_dropped` (crates/page-capture/src/lib.rs:1358) |
 | capture-window | src/AppContext.cpp:624-629 | src/main.rs:567-580, crates/page-capture/src/lib.rs:79-89 | done | `a_hotkey_task_replaces_the_four_switches` (crates/unisic-after/src/options.rs:194) |
 | ocr-region | src/AppContext.cpp:630 | crates/page-capture/src/lib.rs:397, src/main.rs:565 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153) |
 | record-gif (start or stop) | src/AppContext.cpp:631-633 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
@@ -2289,7 +2289,7 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 | record-window | src/AppContext.cpp:650-652 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
 | pause-recording | src/AppContext.cpp:653-654 | src/main.rs:587-591, crates/page-record/src/lib.rs:130-168 | done | `hotkeys_toggle_and_the_tray_only_starts` (crates/page-record/src/lib.rs:641) |
 | measure | src/AppContext.cpp:655-658 | crates/page-capture/src/lib.rs:396, src/main.rs:565 | done | none |
-| copy-last | src/AppContext.cpp:606 | missing (src/main.rs:585) | missing | none |
+| copy-last | src/AppContext.cpp:606 | src/main.rs:879, crates/page-capture/src/after.rs:236 | done | `copy_last_before_any_capture_says_so` (crates/page-capture/src/after.rs:452) |
 | edit-image | src/AppContext.cpp:659, src/AppContext.cpp:4411-4430 | src/main.rs:583, crates/page-edit/src/open.rs:186-196 | partial (the picker has no file filter or start folder) | none |
 | trim-video | src/AppContext.cpp:660, src/AppContext.cpp:4411-4430 | src/main.rs:583, crates/page-edit/src/open.rs:186-196 | partial (the picker has no file filter or start folder) | none |
 | upload-file | src/AppContext.cpp:661 | src/main.rs:584, crates/page-servers/src/sources.rs:206 | done | none |
@@ -2336,17 +2336,15 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 
 - **Hotkey actions with no handler (done):** copy-last goes to `page_capture::after::copy_last` (`src/main.rs:747`), the recording verbs to `page_record::run`, OCR and measure to the capture overlay.
 - **Emergency stop (done):** Ctrl+Escape is bound on every start by both backends, passes a listening recorder and stops every recording and the replay ring. On a desktop that also runs the original, one of the two holds it and the other shows the conflict line; the port-only hidden key `hotkeyEmergencyStop` set to `""` binds none (and releases one an earlier run bound).
-- **Per-hotkey task presets and the in-flight guard (partial, S):** `dispatch` carries no origin, so a hotkey capture cannot tell itself apart from a tile click. Also, `crates/page-capture/src/lib.rs:395-434` has no guard against a second press.
+- **Per-hotkey task presets and the in-flight guard (done):** a hotkey capture carries its task to `options_for` (`a_hotkey_task_replaces_the_four_switches`), and a second press while one is in flight is dropped on the page and without it (`a_capture_asked_for_while_one_is_in_flight_is_dropped`).
 - **Default chords (done):** the original's, in `crates/unisic-settings/src/defs.rs`. An action the user clears is stored as `""`, which stays unbound across restarts; an absent key is the default.
 - **X11 XGrabKey backend (missing, M):** the app links gpui with only the `wayland` feature (`Cargo.toml:40`), so it does not start on an X11 session and there is nothing to grab for. It needs the `x11` feature of `gpui_platform` switched on in `Cargo.toml` (no fork change: the feature exists; it adds `x11rb` and 124 lines to `Cargo.lock`, and links `libxkbcommon-x11`, so the build machine needs its development package: tried here, the link fails with `unable to find library -lxkbcommon-x11`), then an XGrabKey thread on its own `x11rb` connection, testable under Xvfb. Left for the X11 port, since without the feature nothing of the app starts on X11. Releasing the grabs while the recorder listens comes with it. **Windows RegisterHotKey and the Print Screen relay (missing, M):** they belong with the Windows port.
 - **Portal robustness (done):** a failed bind is retried once through a fresh session, a portal restart or our session's Closed binds again (re-registering the app id after a restart), and Portal counts as the backend while the first bind runs.
-- **KGlobalAccel details (partial, S):** both change signals are heard, pure reorders dropped, "Apply hotkeys" unbinds cleared actions and the conflict line names the release or dev build. Left: the conflict line in the row's accessible name.
-- **Recorder (missing or partial, S):** the idle add button needs focus and a Space or Return start. Checking the physical key for Shift+symbol waits until the gpui fork exposes scan codes.
-- **Smaller UI gaps (partial, S):** the "set one" link needs a handler. The edit-image and trim-video picker needs a filter, which depends on the gpui fork: `PathPromptOptions` has no filter. Hotkey groups are hidden where nothing can bind, as in the original.
-- **Stale README:** line 114 says the bindings live in `hotkeys.json`. The code keeps them in the settings file and takes `hotkeys.json` over once (`crates/unisic-shell/src/store.rs:81-110`).
+- **KGlobalAccel details (done):** both change signals are heard, pure reorders dropped, "Apply hotkeys" unbinds cleared actions, the conflict line names the release or dev build and joins the row's accessible description.
+- **Recorder (partial, needs gpui):** the idle add button is a tab stop with a Space or Return start; checking the physical key for Shift+symbol waits until the gpui fork exposes scan codes.
+- **Smaller UI gaps (partial, needs gpui):** the edit-image and trim-video picker needs a filter, which depends on the gpui fork: `PathPromptOptions` has no filter. The "set one" link opens Settings at the row; hotkey groups are hidden where nothing can bind, as in the original.
 - **Undetermined:**
   - which of its two change signals kglobalacceld 6.8.4 emits for a KCM edit (both are exported; the port hears both);
-  - whether a click on "set one" falls through to the tile and starts a capture;
   - whether a portal `Activated` from a closed session can reach the port (no session-handle check, `crates/unisic-shell/src/hotkeys.rs:467-471`).
   - No backend or store was exercised on a real desktop, because the brief allows no app runs.
 

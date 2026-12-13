@@ -9,6 +9,7 @@ use gpui::{
     prelude::*, px, relative, size,
 };
 use gpui_platform::application;
+use page_capture::region::Purpose;
 use pages::Page;
 use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
 use unisic_capture::Target;
@@ -345,14 +346,14 @@ impl Render for Unisic {
     }
 }
 
-const USAGE: &str = "usage: unisic-gpui [--fullscreen | --monitor | --screen <name> | --window | --region | --scroll] --output <path> [--format png|jpg|webp]
+const USAGE: &str = "usage: unisic-gpui [--fullscreen | --monitor | --screen <name> | --window | --region | --measure | --scroll] --output <path> [--format png|jpg|webp]
   --monitor takes the screen under the pointer, --screen the monitor of that name
   the file is written in the format its suffix names; --format is for a path without one
        unisic-gpui --export-settings <file> | --import-settings <file>
        unisic-gpui --upload <file>
   exits 0 when saved or uploaded, 1 when the capture, the save or the upload failed,
   2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled
-usage: unisic-gpui [--fullscreen | --window | --region | --scroll | --hotkey <id> | --tray-only]
+usage: unisic-gpui [--fullscreen | --window | --region | --measure | --scroll | --hotkey <id> | --tray-only]
   no --output: the running instance does it, or this one starts and stays";
 
 /// `--upload <file>`: to the active server, the link on stdout. No clipboard: there is
@@ -384,14 +385,14 @@ fn cli_upload(file: &Path) -> i32 {
     }
 }
 
-/// Exit code of `--region` and `--scroll` when cancelled (Escape).
+/// Exit code of `--region`, `--measure` and `--scroll` when cancelled (Escape).
 const CANCELLED: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Shot {
     Now(Target),
-    Region,
-    Scroll,
+    /// The overlays, named for a shot, a measure or a scrolling capture.
+    Region(Purpose),
 }
 
 /// No arguments opens the window; a capture flag takes one shot to --output and exits.
@@ -407,8 +408,9 @@ fn parse_cli(args: &[String]) -> Result<Option<(Shot, PathBuf, String)>, String>
             "--window" => Shot::Now(Target::ActiveWindow),
             "--monitor" => Shot::Now(Target::ActiveScreen),
             "--screen" => Shot::Now(Target::Screen(args.next().ok_or("--screen needs a monitor's name")?.clone())),
-            "--region" => Shot::Region,
-            "--scroll" => Shot::Scroll,
+            "--region" => Shot::Region(Purpose::Shot),
+            "--measure" => Shot::Region(Purpose::Measure),
+            "--scroll" => Shot::Region(Purpose::Scroll),
             "--output" => {
                 output = Some(args.next().ok_or("--output needs a path")?.into());
                 continue;
@@ -420,19 +422,19 @@ fn parse_cli(args: &[String]) -> Result<Option<(Shot, PathBuf, String)>, String>
             other => return Err(format!("unknown argument {other:?}")),
         };
         if target.replace(t).is_some() {
-            return Err("pick one of --fullscreen, --monitor, --screen, --window, --region and --scroll".into());
+            return Err("pick one of --fullscreen, --monitor, --screen, --window, --region, --measure and --scroll".into());
         }
     }
     match (target, output) {
         (Some(target), Some(output)) => Ok(Some((target, output, format))),
         (Some(_), None) => Err("--output <path> is required".into()),
-        (None, _) => Err("--output needs --fullscreen, --monitor, --screen, --window, --region or --scroll".into()),
+        (None, _) => Err("--output needs --fullscreen, --monitor, --screen, --window, --region, --measure or --scroll".into()),
     }
 }
 
 /// Overlays only, no main window: freeze, select, save the crop (or the scrolling
 /// capture of it) to `output`.
-fn cli_region(output: PathBuf, format: String, scroll: bool) -> i32 {
+fn cli_region(output: PathBuf, format: String, purpose: Purpose) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
@@ -458,11 +460,7 @@ fn cli_region(output: PathBuf, format: String, scroll: bool) -> i32 {
                     }));
                     cx.quit();
                 };
-                if scroll {
-                    page_capture::scroll::open(monitors, None, cx, done)
-                } else {
-                    page_capture::region::open(monitors, None, cx, done)
-                }
+                page_capture::region::open(purpose, monitors, None, cx, done)
             });
         })
         .detach();
@@ -626,8 +624,7 @@ fn main() {
         install_desktop_file();
         std::process::exit(match shot {
             Shot::Now(target) => cli_capture(target, &output, &format),
-            Shot::Region => cli_region(output, format, false),
-            Shot::Scroll => cli_region(output, format, true),
+            Shot::Region(purpose) => cli_region(output, format, purpose),
         });
     }
     // UNISIC_GPUI_SCROLL_PAGE: only the self-scrolling test page, see page_capture::scroll::page.
@@ -768,9 +765,11 @@ mod tests {
         assert_eq!(parse(&["--screen", "DP-1", "--output", "c.png"]), Ok(Some((Shot::Now(Target::Screen("DP-1".into())), "c.png".into(), "png".into()))));
         assert_eq!(parse(&["--monitor", "--output", "c.png"]), Ok(Some((Shot::Now(Target::ActiveScreen), "c.png".into(), "png".into()))));
         assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Shot::Now(Target::ActiveWindow), "b.png".into(), "png".into()))));
-        assert_eq!(parse(&["--region", "--output", "c.png"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--output", "c.png", "--region"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--scroll", "--output", "d.png"]), Ok(Some((Shot::Scroll, "d.png".into(), "png".into()))));
+        assert_eq!(parse(&["--region", "--output", "c.png"]), Ok(Some((Shot::Region(Purpose::Shot), "c.png".into(), "png".into()))));
+        assert_eq!(parse(&["--output", "c.png", "--region"]), Ok(Some((Shot::Region(Purpose::Shot), "c.png".into(), "png".into()))));
+        assert_eq!(parse(&["--scroll", "--output", "d.png"]), Ok(Some((Shot::Region(Purpose::Scroll), "d.png".into(), "png".into()))));
+        assert_eq!(parse(&["--measure", "--output", "m.png"]), Ok(Some((Shot::Region(Purpose::Measure), "m.png".into(), "png".into()))));
+        assert!(parse(&["--measure", "--region", "--output", "m.png"]).is_err());
         assert!(parse(&["--scroll", "--region", "--output", "d.png"]).is_err());
         assert!(parse(&["--fullscreen"]).is_err());
         assert!(parse(&["--region"]).is_err());
@@ -780,7 +779,7 @@ mod tests {
         assert!(parse(&["--region", "--fullscreen", "--output", "a.png"]).is_err());
         assert!(parse(&["--region", "--region", "--output", "a.png"]).is_err());
         assert!(parse(&["--area", "--output", "a.png"]).is_err());
-        assert_eq!(parse(&["--region", "--format", "jpg", "--output", "e"]), Ok(Some((Shot::Region, "e".into(), "jpg".into()))));
+        assert_eq!(parse(&["--region", "--format", "jpg", "--output", "e"]), Ok(Some((Shot::Region(Purpose::Shot), "e".into(), "jpg".into()))));
         assert!(parse(&["--region", "--format", "gif", "--output", "e"]).is_err());
         assert!(parse(&["--region", "--output", "e", "--format"]).is_err());
     }

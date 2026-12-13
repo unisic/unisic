@@ -35,12 +35,13 @@ still as GIF.
 unisic-gpui --fullscreen --output shot.png
 unisic-gpui --window     --output shot.png
 unisic-gpui --region     --output shot.png
+unisic-gpui --measure    --output shot.png   # the region overlay with the ruler on
 unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
 unisic-gpui --monitor    --output shot.png   # the screen under the pointer
 unisic-gpui --screen DP-1 --output shot      --format webp
 ```
 
-Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
+Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, measure, scroll).
 
 ```sh
 unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
@@ -98,7 +99,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten |
 | Windows capture | GDI BitBlt | GDI BitBlt (compiles; never run) |
 | X11 session | supported | the window is built for Wayland only; capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one |
-| Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo, pixel loupe (wheel zoom, C copies the colour), W for the active window (KWin). Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
+| Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, colour picker, smart eraser, select/move/resize, undo/redo, pixel loupe (wheel zoom, C copies the colour), W for the active window (KWin). Measure (`--measure`, the tile, tray and hotkey) opens it with the ruler on the whole screen; Read text (the tile, tray and hotkey) copies the text or barcode found in the region. Missing: custom colour dialog, recent colours, rotation, multi-select, window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
 | Scrolling capture | PipeWire frames, any desktop with ScreenCast | repeated KWin area captures at 30 fps, the same stitcher ported with its tests; KWin on Wayland only, manual and vertical only |
 | After capture | editor, clipboard, save, upload, notification card, each independent | clipboard (kept after exit, no focus needed), save with the filename template in PNG, JPEG, WebP (lossless only) or GIF (needs `ffmpeg` at run time, else PNG), the capture card in five styles with floating preview and drag-out, delay, pointer in the shot, repeat last region, one-monitor scope. Editor and upload are hooks with nothing behind them; the card's link, QR, OCR, trim and upload progress wait for those |
@@ -107,7 +108,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Recording, GIF | PipeWire frames into an ffmpeg child; audio, cursor effects, keystroke badge, trim | the same pipeline (raw frames with our timestamps into an ffmpeg child, lossless intermediate, two-pass GIF palette): screen, region with the frame and its pause/stop badge, window; pause, duration limit, cursor; sound (system, microphone, chosen applications, as separate tracks); pointer halo, click ripples, keystroke badge and countdown, all read from the settings file like every recording option (the command line starts from the defaults and takes flags); recordings in the history; the trim window (selection, split and drop parts, aspect crop, size, track volumes, lossless cut, undo); the `videoEncoder` setting (NVENC, VAAPI, AV1 NVENC for WebM, each probed by a real encode and falling back to software; AMF and Quick Sync for the replay ring); instant replay (a ring of 2 s segments on disk, a clip saved from it without re-encoding the picture) with the Clips page's start, stop, save and clip list; the watermark (the Settings preview's own drawing, blended into every frame), the whole session kept as one file, the on-screen pill and the corner dot (layer-shell surfaces); game detection on Linux (Steam, Proton outside Steam, cloud clients and their app windows, GameMode) that names clips and sessions, fills Recently played, starts the ring while a game runs and picks the game's window as its source. Not there: game detection on Windows, game pictures other than Steam's own art on disk (Heroic, Lutris, the desktop icon, SteamGridDB, Wikipedia: no network request is made for a game), the pill on GNOME (the original's X11 helper), sound in the trim preview, a recording's capture card |
 | Clips (instant replay) | yes | start, stop and save from the Clips and Record pages, the tray told what runs, clips listed from the history; a recording opened from History, a drop or Open lands in the trim window. The rest is in the Recording row's "Not there" |
 | Editor | yes | the editor window: four layouts, every tool with its options, style presets, crop, turn, resize, insert, shape list, zoom and pan, save in PNG/JPEG/WebP/GIF, copy, upload to the default server, print through `lp`. Text recognition: Copy text, the text selection mode (copy, highlight, redact), Auto-redact with its review list, the highlighter's Text mode. Stickers: Twemoji library with search and skin tones, quick row. Differences: style presets, recent colours, quick stickers and skin tone last for the run only; Save as GIF is greyed out without ffmpeg as in the original although this build would not need it; the window opens on the primary display, not the one under the pointer; no print dialog |
-| OCR | Tesseract or PaddleOCR | PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time from the system (`libonnxruntime.so.1`); without it the editor says so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
+| OCR | Tesseract or PaddleOCR | PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time from the system (`libonnxruntime.so.1`); without it the editor and Read text say so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
 | Background removal | yes | no |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload), `--upload <file>`, "Upload a file…", "Upload clipboard" (file, image or text), the watched folder and a QR code of the copied text, every transfer through the `curl` program; the upload settings are read from the settings file; not yet called after a capture or from History (`page_servers::sources::upload_path` is the entry point); the "upload format" re-encode is missing, a copied image gets no History entry, the QR code opens in a plain window, not the preview window; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
 | Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
@@ -194,7 +195,7 @@ dropping) and `UNISIC_GPUI_PASTE=1` (a Ctrl+V there),
 missing file shows what the editor does without one),
 `UNISIC_GPUI_OPTIONS="key=value;..."` (the
 after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region`, ...),
-`UNISIC_GPUI_SHOOT=fullscreen|window|region|last|monitor` (take that shot at start),
+`UNISIC_GPUI_SHOOT=fullscreen|window|region|measure|ocr|last|monitor` (take that shot at start),
 `UNISIC_GPUI_CARD=window|<action>` (the capture card in an ordinary window, or one of
 its actions run by itself), `UNISIC_GPUI_HISTORY="select=0,2;star;menu=1;..."` (what a
 pointer or the keyboard would do on the History page, one step every half second),

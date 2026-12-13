@@ -36,6 +36,28 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
     page_edit::editor::open_in_editor((*capture.image).clone(), None, cx);
 }
 
+/// AppContext::ocrImage: the text in `image`, a barcode's payload first, to the clipboard,
+/// with the toasts the editor's Copy text shows.
+pub fn read_text(image: Image, cx: &mut gpui::App) {
+    use page_edit::editor::session::{copy_text_blocking, copy_text_done, copy_text_started};
+    let toast = |after: page_edit::editor::session::After, important: bool, cx: &mut gpui::App| {
+        if let Some(text) = after.copy {
+            crate::files::copy_text(text, cx);
+        }
+        if let Some(text) = after.toast {
+            unisic_kit::feedback::show_toast(cx, text, important);
+        }
+    };
+    toast(copy_text_started(), false, cx);
+    let read = cx.background_spawn(async move { copy_text_blocking(&image) });
+    cx.spawn(async move |cx| {
+        let result = read.await;
+        let failed = result.is_err();
+        cx.update(|cx| toast(copy_text_done(result), failed, cx));
+    })
+    .detach();
+}
+
 impl Capture {
     /// The capture as a file: its own when it was saved (true), else a scratch PNG,
     /// as CaptureNotification::dragUri writes.

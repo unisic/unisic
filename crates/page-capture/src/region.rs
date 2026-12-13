@@ -75,12 +75,6 @@ fn ask_active_window() {
     }
 }
 
-/// Opens one overlay per frozen monitor and calls `done` once with what was picked.
-/// Closing `owner` (the window that asked) or any overlay cancels.
-pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
-    open_for(Purpose::Shot, monitors, owner, cx, done)
-}
-
 /// A rectangle picked for something that is not a shot (a recording).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
@@ -121,7 +115,9 @@ pub fn pick(
     })
 }
 
-pub(crate) fn open_for(
+/// Opens one overlay per frozen monitor, named for `purpose`, and calls `done` once with
+/// what was picked. Closing `owner` (the window that asked) or any overlay cancels.
+pub fn open(
     purpose: Purpose,
     monitors: Vec<Monitor>,
     owner: Option<WindowId>,

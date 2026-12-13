@@ -50,7 +50,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
-| 1 | Recording and instant replay from hotkeys, tray and the command line: `record-video`, `record-gif`, `record-screen`, `gif-screen`, `record-window`, `pause-recording`, `stop-recording`, `instant-replay`, `replay-toggle` reach `src/main.rs:587` and print "not ported yet". A plain `--gif` is taken by `page_record::cli` (`src/main.rs:604`) instead of starting a GIF. | S to M | Nothing new: `crates/page-record/src/session.rs` and `crates/page-record/src/replay.rs` already record; the actions need routing in `src/main.rs:556-588` and the supported list for the tray. | CLI, Hotkeys, Recording, Developer |
+| 1 | Recording and instant replay from hotkeys, tray and the command line: `record-video`, `record-gif`, `record-screen`, `gif-screen`, `record-window`, `pause-recording`, `stop-recording`, `instant-replay`, `replay-toggle` reach `src/main.rs:585` and print "not ported yet". A plain `--gif` is taken by `page_record::cli` (`src/main.rs:604`) instead of starting a GIF. | S to M | Nothing new: `crates/page-record/src/session.rs` and `crates/page-record/src/replay.rs` already record; the actions need routing in `src/main.rs:556-588` and the supported list for the tray. | CLI, Hotkeys, Recording, Developer |
 | 2 | Instant replay Start and Save clip in Settings are drawn disabled. | S | A hook registered from `src/main.rs`, because page-record depends on page-settings (`crates/page-record/Cargo.toml:17`). | Settings A |
 | 3 | `captureDelayMs` is read as whole seconds (`crates/page-capture/src/lib.rs:54`), so the 200 ms default gives no delay. | S | None | Settings A, Capture |
 | 4 | Pinned (starred) History entries are dropped at the 500 entry cap like any other. | S | None | History |
@@ -147,16 +147,16 @@ Every command-line flag, batch mode, exit code and second-launch forwarding rule
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | No arguments: open the main window | src/main.cpp:311, qml/Main.qml:18 | src/main.rs:665, src/main.rs:732 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
-| `--fullscreen` | src/main.cpp:56, src/main.cpp:273, src/main.cpp:390, src/main.cpp:1083 | crates/unisic-shell/src/instance.rs:31, src/main.rs:567-581 | done | none |
-| `--region` | src/main.cpp:57, src/main.cpp:274, src/main.cpp:391, src/main.cpp:1084 | crates/unisic-shell/src/instance.rs:32, src/main.rs:567-581 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
-| `--scroll` | src/main.cpp:58, src/main.cpp:275, src/main.cpp:392, src/main.cpp:1085 | crates/unisic-shell/src/instance.rs:34, src/main.rs:567-581 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
-| `--window` | src/main.cpp:59, src/main.cpp:276, src/main.cpp:393, src/main.cpp:1086 | crates/unisic-shell/src/instance.rs:33, src/main.rs:567-581 | done | none |
+| `--fullscreen` | src/main.cpp:56, src/main.cpp:273, src/main.cpp:390, src/main.cpp:1083 | crates/unisic-shell/src/instance.rs:31, src/main.rs:565-579 | done | none |
+| `--region` | src/main.cpp:57, src/main.cpp:274, src/main.cpp:391, src/main.cpp:1084 | crates/unisic-shell/src/instance.rs:32, src/main.rs:565-579 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
+| `--scroll` | src/main.cpp:58, src/main.cpp:275, src/main.cpp:392, src/main.cpp:1085 | crates/unisic-shell/src/instance.rs:34, src/main.rs:565-579 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
+| `--window` | src/main.cpp:59, src/main.cpp:276, src/main.cpp:393, src/main.cpp:1086 | crates/unisic-shell/src/instance.rs:33, src/main.rs:565-579 | done | none |
 | `--monitor` (screen under the pointer) | src/main.cpp:60, src/main.cpp:278, src/main.cpp:395, src/main.cpp:1088, src/AppContext.cpp:1680-1688 | crates/unisic-shell/src/instance.rs:36, crates/page-capture/src/lib.rs:381 | done | none |
 | `--screen NAME` (one monitor by name) | src/main.cpp:61, src/main.cpp:280-282, src/main.cpp:396, src/main.cpp:1090-1091 | only with --output (src/main.rs:409); without it src/main.rs:428 asks for --output | partial (a bare `--screen NAME` exits 2 and is never forwarded) | none |
 | `--screen`: a wrong name lists the connected monitors | src/AppContext.cpp:1695-1700 | crates/unisic-capture/src/linux/mod.rs:104-111, crates/unisic-capture/src/linux/mod.rs:130-134, crates/unisic-capture/src/windows.rs:114-121 | done | `one_screen_is_cut_from_the_workspace` (crates/unisic-capture/src/linux/mod.rs:304) |
 | `--recapture` (last region again) | src/main.cpp:62, src/main.cpp:279, src/main.cpp:397, src/main.cpp:1089 | crates/unisic-shell/src/instance.rs:37, crates/page-capture/src/lib.rs:388 | partial (no --output form: `--recapture --output` exits 2, src/main.rs:420) | none |
-| `--measure` | src/main.cpp:63, src/main.cpp:277, src/main.cpp:394, src/main.cpp:1087 | parsed at crates/unisic-shell/src/instance.rs:38, then src/main.rs:587 prints "not ported yet" | missing | none |
-| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | crates/page-record/src/cli.rs:21-25 takes it first (src/main.rs:604) and exits 2 without --output (crates/page-record/src/cli.rs:104), so the `--gif` arm at crates/unisic-shell/src/instance.rs:39 is never reached; record-gif itself has no handler (src/main.rs:587) | missing | none |
+| `--measure` | src/main.cpp:63, src/main.cpp:277, src/main.cpp:394, src/main.cpp:1087 | crates/unisic-shell/src/instance.rs:38, crates/page-capture/src/lib.rs:396; with --output src/main.rs:412, src/main.rs:437 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227), `cli` (src/main.rs:762) |
+| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | crates/page-record/src/cli.rs:21-25 takes it first (src/main.rs:604) and exits 2 without --output (crates/page-record/src/cli.rs:104), so the `--gif` arm at crates/unisic-shell/src/instance.rs:39 is never reached; record-gif itself has no handler (src/main.rs:585) | missing | none |
 | `--tray-only`: start in the tray, no window | src/main.cpp:75, src/main.cpp:310, src/main.cpp:991-993 | crates/unisic-shell/src/instance.rs:40, src/main.rs:734-750 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
 | `--tray-only` with no tray host: window revealed after 30 s unless a tray appears | src/main.cpp:1104-1120 | src/main.rs:741-749 | done | manual: needs a tray host |
 | Fresh launch with a capture flag or --hotkey: the window opens too, the action runs, the app stays as the instance | src/main.cpp:991-993, src/main.cpp:1074-1095, qml/Main.qml:18 | src/main.rs:734-750 | partial (the port stays in the tray; the main window does not open) | none |
@@ -169,22 +169,22 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Ids are the original's, so desktop shortcuts written for it work | src/AppContext.cpp:592-667 | crates/unisic-shell/src/lib.rs:163-183, crates/unisic-shell/src/lib.rs:185-187 | done | `action_ids_round_trip` (crates/unisic-shell/src/lib.rs:462) |
-| `capture-fullscreen` (with the fullScreenTask preset and its server) | src/AppContext.cpp:607-615 | src/main.rs:567-581 | partial (the task preset and its upload server are not applied; nothing reads fullScreenTask) | none |
-| `capture-region` (with the regionTask preset) | src/AppContext.cpp:616-620 | src/main.rs:567-581 | partial (regionTask preset not applied) | none |
-| `capture-scroll` | src/AppContext.cpp:621-623 | src/main.rs:567-581 | done | none |
-| `capture-window` (with the windowTask preset) | src/AppContext.cpp:624-629 | src/main.rs:567-581 | partial (windowTask preset not applied) | none |
-| `ocr-region` | src/AppContext.cpp:630 | src/main.rs:587 ("not ported yet") | missing | none |
-| `copy-last` | src/AppContext.cpp:606 | src/main.rs:587 ("not ported yet") | missing | none |
-| `measure` | src/AppContext.cpp:655-657 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-video` | src/AppContext.cpp:634-636 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-gif` | src/AppContext.cpp:631-633 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-screen` | src/AppContext.cpp:644-646 | src/main.rs:587 ("not ported yet") | missing | none |
-| `gif-screen` | src/AppContext.cpp:647-649 | src/main.rs:587 ("not ported yet") | missing | none |
-| `record-window` | src/AppContext.cpp:650-652 | src/main.rs:587 ("not ported yet") | missing | none |
-| `pause-recording` | src/AppContext.cpp:653-654 | src/main.rs:587 ("not ported yet") | missing | none |
-| `stop-recording` (emergency stop, recordings and replay ring) | src/AppContext.cpp:596-603 | accepted at crates/unisic-shell/src/instance.rs:43, then src/main.rs:587 ("not ported yet") | missing | none |
-| `instant-replay` | src/AppContext.cpp:637-639 | src/main.rs:587 ("not ported yet") | missing | none |
-| `replay-toggle` | src/AppContext.cpp:640-643 | src/main.rs:587 ("not ported yet") | missing | none |
+| `capture-fullscreen` (with the fullScreenTask preset and its server) | src/AppContext.cpp:607-615 | src/main.rs:565-579 | partial (the task preset and its upload server are not applied; nothing reads fullScreenTask) | none |
+| `capture-region` (with the regionTask preset) | src/AppContext.cpp:616-620 | src/main.rs:565-579 | partial (regionTask preset not applied) | none |
+| `capture-scroll` | src/AppContext.cpp:621-623 | src/main.rs:565-579 | done | none |
+| `capture-window` (with the windowTask preset) | src/AppContext.cpp:624-629 | src/main.rs:565-579 | partial (windowTask preset not applied) | none |
+| `ocr-region` | src/AppContext.cpp:630 | crates/page-capture/src/lib.rs:397, crates/page-capture/src/lib.rs:449, crates/page-capture/src/after.rs:41 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153) |
+| `copy-last` | src/AppContext.cpp:606 | src/main.rs:585 ("not ported yet") | missing | none |
+| `measure` | src/AppContext.cpp:655-657 | crates/page-capture/src/lib.rs:396, src/main.rs:565 | done | none |
+| `record-video` | src/AppContext.cpp:634-636 | src/main.rs:585 ("not ported yet") | missing | none |
+| `record-gif` | src/AppContext.cpp:631-633 | src/main.rs:585 ("not ported yet") | missing | none |
+| `record-screen` | src/AppContext.cpp:644-646 | src/main.rs:585 ("not ported yet") | missing | none |
+| `gif-screen` | src/AppContext.cpp:647-649 | src/main.rs:585 ("not ported yet") | missing | none |
+| `record-window` | src/AppContext.cpp:650-652 | src/main.rs:585 ("not ported yet") | missing | none |
+| `pause-recording` | src/AppContext.cpp:653-654 | src/main.rs:585 ("not ported yet") | missing | none |
+| `stop-recording` (emergency stop, recordings and replay ring) | src/AppContext.cpp:596-603 | accepted at crates/unisic-shell/src/instance.rs:43, then src/main.rs:585 ("not ported yet") | missing | none |
+| `instant-replay` | src/AppContext.cpp:637-639 | src/main.rs:585 ("not ported yet") | missing | none |
+| `replay-toggle` | src/AppContext.cpp:640-643 | src/main.rs:585 ("not ported yet") | missing | none |
 | `edit-image` | src/AppContext.cpp:659 | src/main.rs:583 (one Open dialog for images and videos) | done | none |
 | `trim-video` | src/AppContext.cpp:660 | src/main.rs:583 (one Open dialog for images and videos) | done | none |
 | `upload-file` | src/AppContext.cpp:661 | src/main.rs:584 | done | none |
@@ -272,8 +272,8 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | A forwarding launch leaves the running instance's log file alone | src/main.cpp:920-924 | crates/unisic-shell/src/lib.rs:345-346 (log installed only in the window process) | done | none |
 | No flags: the running instance raises its window ("show") | src/main.cpp:311, src/main.cpp:401 | crates/unisic-shell/src/instance.rs:57, crates/unisic-shell/src/instance.rs:74, src/main.rs:561-566 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
 | `--tray-only`: the running instance does nothing ("tray") | src/main.cpp:310, src/main.cpp:400 | crates/unisic-shell/src/instance.rs:58, crates/unisic-shell/src/instance.rs:76 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
-| Capture flags forwarded: the running instance captures (fullscreen, region, scroll, window, monitor, recapture) | src/main.cpp:270-297, src/main.cpp:390-397, src/main.cpp:996-1016 | crates/unisic-shell/src/instance.rs:59, crates/unisic-shell/src/instance.rs:167-179, src/main.rs:567-581 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
-| `--measure` forwarded | src/main.cpp:394 | crates/unisic-shell/src/instance.rs:38, then src/main.rs:587 ("not ported yet") | missing | none |
+| Capture flags forwarded: the running instance captures (fullscreen, region, scroll, window, monitor, recapture) | src/main.cpp:270-297, src/main.cpp:390-397, src/main.cpp:996-1016 | crates/unisic-shell/src/instance.rs:59, crates/unisic-shell/src/instance.rs:167-179, src/main.rs:565-579 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
+| `--measure` forwarded | src/main.cpp:394 | crates/unisic-shell/src/instance.rs:38, crates/page-capture/src/lib.rs:396 | done | `commands_parse_and_cross_the_wire` (crates/unisic-shell/src/instance.rs:227) |
 | `--gif` forwarded | src/main.cpp:398 | missing (exits 2 before the handshake, src/main.rs:604-611) | missing | none |
 | `--screen NAME` forwarded (name in base64 on the wire) | src/main.cpp:280-282, src/main.cpp:340-342, src/main.cpp:396 | missing | missing | none |
 | `--delay` forwarded (delay in ms, bounded) | src/main.cpp:283-286, src/main.cpp:328-332, src/main.cpp:367-368 | missing | missing | none |
@@ -302,11 +302,11 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 
 - **`--help`, `--version`, help text (missing, S):** two early checks before the settings batch mode in `src/main.rs:594`, and a help text in the original's layout (option, value name in capitals, description), which the completions need.
 - **Shell completions and man page (missing, S):** copy `unisic.bash` and `_unisic` once `--help` exists (they parse it), plus a man page; packaging decides where they install. The port has no install step yet, so a user decision is needed on shipping.
-- **Hotkey and forwarded actions without a handler (missing, M to L):** `src/main.rs:587` drops measure, OCR, copy-last, every recording action, pause, stop and instant replay; the recording session exists in `crates/page-record/src/session.rs:139`, so recording verbs are M; measure and OCR depend on their own overlays (L if not ported elsewhere).
+- **Hotkey and forwarded actions without a handler (missing, M to L):** `src/main.rs:585` drops copy-last, every recording action, pause, stop and instant replay; the recording session exists in `crates/page-record/src/session.rs:139`, so recording verbs are M.
 - **Per-hotkey task presets (partial, S):** `fullScreenTask`, `regionTask`, `windowTask` and their `*TaskDestination` are shown in Settings but nothing reads them on `--hotkey capture-*`.
 - **`--delay` and its forwarding (missing, S):** parse 0..60 s, a one-shot override in `page_capture::headless` and the Capture page, carried on the wire as `run <id> delay=<ms>`.
 - **`--screen NAME` without --output and its forwarding (missing, S):** `Command` needs a variant with the name; `Shell::picked_monitor` and `Action::CaptureMonitor` already capture a named screen.
-- **`--recapture` / `--measure` with --output, `--format gif`, `--option=value` (missing or partial, S each):** parser additions in `parse_cli`; GIF needs a still GIF encoder in `crates/unisic-after/src/save.rs`.
+- **`--recapture` with --output, `--format gif`, `--option=value` (missing or partial, S each):** parser additions in `parse_cli`; GIF needs a still GIF encoder in `crates/unisic-after/src/save.rs`.
 - **`--output -` (missing, S):** encode and write to stdout in the in-process one-shot; no socket protocol needed while --output stays in-process.
 - **`--output` side effects (partial, S):** drop `unisic_history::record` from `save_cli` and apply `captureDelayMs` to match the original, or keep them and decide it is intended.
 - **Cancelled --output exits 3 (partial, S):** a user decision: the port's 3 is more useful than the original's 1, but scripts written for the original expect 1 and a message.
@@ -353,12 +353,12 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 | Title and one-line subtitle | qml/pages/CapturePage.qml:95-100 | crates/page-capture/src/lib.rs:522-529 | done | none |
 | Open image button (file dialog, then the editor) | qml/pages/CapturePage.qml:113-126, src/AppContext.cpp:4411 | crates/page-capture/src/lib.rs:535 | partial (drawn, no click) | none |
 | Paste button (Ctrl V cap) | qml/pages/CapturePage.qml:115-126, src/AppContext.cpp:4555 | crates/page-capture/src/lib.rs:536 | partial (drawn, no click; window Ctrl+V works) | none |
-| Screenshot tiles: Full screen, Region, Window, Scrolling | qml/pages/CapturePage.qml:213-233 | crates/page-capture/src/lib.rs:544-565, src/main.rs:567-581 | done | manual: needs the compositor |
+| Screenshot tiles: Full screen, Region, Window, Scrolling | qml/pages/CapturePage.qml:213-233 | crates/page-capture/src/lib.rs:544-565, src/main.rs:565-579 | done | manual: needs the compositor |
 | Full screen subtitle follows fullscreenScope | qml/pages/CapturePage.qml:213 | crates/page-capture/src/lib.rs:539-543 | done | none |
 | Scrolling tile greyed until the desktop is known to scroll-capture | none (always enabled) | crates/page-capture/src/lib.rs:551-552 | not applicable (port-only addition) | none |
 | Hotkey caps on the tiles | qml/components/SourceTile.qml:117, qml/components/ActionTile.qml:81 | crates/unisic-kit/src/kit.rs:1244-1245, crates/unisic-kit/src/kit.rs:1166-1172 | done | `a_tile_shows_the_first_binding_key_by_key` (crates/unisic-kit/src/settings.rs:196) |
 | "No hotkey yet, set one" opens Settings at Hotkeys | qml/pages/CapturePage.qml:227, qml/components/SourceTile.qml:128 | crates/unisic-kit/src/kit.rs:1246-1249 | partial (link drawn, no click) | none |
-| More ways: Copy text, Measure, Record GIF, Record video, live subtitles | qml/pages/CapturePage.qml:259-285, src/AppContext.cpp:1785, src/AppContext.cpp:1497, src/AppContext.cpp:1841, src/AppContext.cpp:1880 | crates/page-capture/src/lib.rs:564-581 | partial (drawn, no click; these actions also fall to "not ported yet", src/main.rs:587) | none |
+| More ways: Copy text, Measure, Record GIF, Record video, live subtitles | qml/pages/CapturePage.qml:259-285, src/AppContext.cpp:1785, src/AppContext.cpp:1497, src/AppContext.cpp:1841, src/AppContext.cpp:1880 | crates/page-capture/src/lib.rs:587-602 | partial (Copy text and Measure open their overlays; Record GIF and Record video have no click and their actions fall to "not ported yet", src/main.rs:585) | none |
 | Recent strip of real captures, grid fit to the room left | qml/pages/CapturePage.qml:291-299 | crates/page-capture/src/lib.rs:599-616 | done | `recent_grid_follows_gridview` (crates/unisic-kit/src/kit.rs:1651) |
 | Recent empty text "Your captures will show up here." | qml/pages/CapturePage.qml:298 | crates/page-capture/src/lib.rs:5, crates/page-capture/src/lib.rs:473-478, crates/page-capture/src/lib.rs:584-596 | partial (four made-up sample captures fill it until the first real one) | none |
 | Recent tile click: still to the preview window, recording to the system player | qml/components/RecentStrip.qml:156-160, src/AppContext.cpp:5117, src/AppContext.cpp:6360 | crates/unisic-kit/src/kit.rs:1408-1411, crates/page-record/src/lib.rs:33 | partial (opens in the editor or the trim window instead) | none |
@@ -401,9 +401,9 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| captureFullScreen, captureRegion, captureWindow, captureScroll | src/AppContext.cpp:1446, src/AppContext.cpp:1492, src/AppContext.cpp:1806, src/AppContext.cpp:1502 | crates/page-capture/src/lib.rs:224-230, crates/page-capture/src/lib.rs:365-373, src/main.rs:567-581 | done | none |
+| captureFullScreen, captureRegion, captureWindow, captureScroll | src/AppContext.cpp:1446, src/AppContext.cpp:1492, src/AppContext.cpp:1806, src/AppContext.cpp:1502 | crates/page-capture/src/lib.rs:224-230, crates/page-capture/src/lib.rs:365-373, src/main.rs:565-579 | done | none |
 | recaptureLastRegion | src/AppContext.cpp:1706 | crates/page-capture/src/lib.rs:762 | done | none |
-| captureRegionOcr, captureMeasure | src/AppContext.cpp:1785, src/AppContext.cpp:1497 | missing (fall to "not ported yet", src/main.rs:587) | missing | none |
+| captureRegionOcr, captureMeasure | src/AppContext.cpp:1785, src/AppContext.cpp:1497 | crates/page-capture/src/lib.rs:394-397, crates/page-capture/src/lib.rs:449, crates/page-capture/src/after.rs:41 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153) |
 | startGifRegion, startVideoRegion from the Capture tiles | src/AppContext.cpp:1841, src/AppContext.cpp:1880 | missing (no click, crates/page-capture/src/lib.rs:579-581; see Record part) | missing | none |
 | openFileForEditing | src/AppContext.cpp:4411 | crates/page-edit/src/open.rs:186, src/main.rs:583 | partial (one bare dialog for both kinds) | none |
 | pasteFromClipboard | src/AppContext.cpp:4555 | crates/page-edit/src/open.rs:155 | done | none |
@@ -414,10 +414,9 @@ The main window (`qml/Main.qml`, `qml/components/HeaderSearch.qml`), the Capture
 
 ### Notes
 
-- **Dead controls (partial, S):** drawn with no click: Capture's Open image and Paste buttons (`crates/page-capture/src/lib.rs:535-536`), the four More ways tiles (`:579-581`), "Manage" (`:782`), the kit's "set one" link (`crates/unisic-kit/src/kit.rs:1249`), Capture's "Open History" (`recent_strip` passes a no-op, `crates/unisic-kit/src/kit.rs:1369`) and the Edit page's three Share tiles (`crates/page-edit/src/lib.rs:178-181`). Each needs one `on_click` to code that already exists (`open::open_dialog`, `open::paste`, `unisic_shell::dispatch`, the shell's page switch).
+- **Dead controls (partial, S):** drawn with no click: Capture's Open image and Paste buttons (`crates/page-capture/src/lib.rs:535-536`), the Record GIF and Record video tiles (`:587-602`, where only Copy text and Measure get a click), "Manage" (`:782`), the kit's "set one" link (`crates/unisic-kit/src/kit.rs:1249`), Capture's "Open History" (`recent_strip` passes a no-op, `crates/unisic-kit/src/kit.rs:1369`) and the Edit page's three Share tiles (`crates/page-edit/src/lib.rs:178-181`). Each needs one `on_click` to code that already exists (`open::open_dialog`, `open::paste`, `unisic_shell::dispatch`, the shell's page switch).
 - **Header search results (missing, M):** the field focuses and clears but shows nothing; needs the match list (actions, pages, Settings tabs, a Settings search row, four captures) with arrow keys and Enter, and a way to open Settings at a tab with a query.
 - **Header pills (missing, S to M):** the recording pill never shows (`src/main.rs:534`), and there is no Saving/Uploading or Instant Replay pill. Needs recording, conversion and upload state published by page-record and unisic-upload.
-- **OCR and Measure (missing, M to L):** the actions are not ported at all; see the Capture part.
 - **Capture page placeholders (partial, S each):** sample Recent captures before the first real one, a fixed server list, a fixed status line, always-compact geometry, the cursor switch never greyed out.
 - **Recent strip (partial, S):** Capture's tiles open to edit instead of the preview window or system player; no "Uploaded" badge on either page.
 - **Open dialog (partial, S, blocked on gpui):** `PathPromptOptions` takes no title, filter or start folder, so Edit an image and Trim a video share one bare dialog.
@@ -1340,8 +1339,8 @@ Each row: the tool is on the overlay bar with its letter. What it does is in the
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Region screenshot | src/AppContext.cpp:1492-1495, src/AppContext.cpp:1597-1638 | crates/page-capture/src/lib.rs:345, crates/page-capture/src/lib.rs:426 | done | manual: needs the compositor |
-| Measure: whole screen pre-selected, ruler active | src/AppContext.cpp:1497-1500, src/overlay/OverlayController.cpp:160-165 | missing (Action::Measure ends in src/main.rs:587, "not ported yet") | missing | none |
-| Read text (OCR region) | src/AppContext.cpp:1785-1803 | missing (Action::OcrRegion ends in src/main.rs:587) | missing | none |
+| Measure: whole screen pre-selected, ruler active | src/AppContext.cpp:1497-1500, src/overlay/OverlayController.cpp:160-165 | crates/page-capture/src/lib.rs:396, crates/page-capture/src/region.rs:160, crates/page-capture/src/region.rs:183 | done | none |
+| Read text (OCR region) | src/AppContext.cpp:1785-1803 | crates/page-capture/src/lib.rs:397, crates/page-capture/src/lib.rs:449, crates/page-capture/src/after.rs:41 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153), `copy_text_insert_and_print_say_what_the_original_says` (crates/page-edit/src/editor/session.rs:674) |
 | GIF and video region pick | src/AppContext.cpp:1841-1852, src/AppContext.cpp:1880-1891 | crates/page-record/src/session.rs:216, crates/page-capture/src/region.rs:98-122, crates/page-capture/src/region/mode.rs | done | `each_purpose_names_its_badge_button_and_colour` (crates/page-capture/src/region/mode.rs:105) |
 | Scrolling screenshot pick (no tools) | src/AppContext.cpp:1502-1539 | crates/page-capture/src/scroll.rs:48-50, crates/page-capture/src/region.rs:107-129, crates/page-capture/src/region/drawing.rs:40 | done | none |
 | Selection below the stitcher's minimum refused | src/AppContext.cpp:1545-1550 | crates/page-capture/src/scroll.rs:59-62 | done | none |
@@ -1362,7 +1361,6 @@ Each row: the tool is on the overlay bar with its letter. What it does is in the
 ### Notes
 
 - **Settings shown but not read (partial, S each):** selectionGuides, overlayToolbarPosition, overlayIconSize, hiddenTools on the overlay. All have rows in `crates/page-settings/src/lib.rs`; the overlay (`crates/page-capture/src/region.rs`, `crates/page-capture/src/region/toolbar.rs`) reads none of them. Toolbar position and icon size are a few lines each.
-- **Measure and Read text modes (missing, M each):** both actions end in "not ported yet". Measure needs a whole-screen pre-selection plus a mode parameter for the badge, colour and hint; Read text depends on the OCR part (unisic-ocr) for the overlay text selection.
 - **W selects the active window (partial, S):** asked from KWin before the overlay maps; the Win32 foreground window is not asked yet, and other Linux desktops have no such query in the original either.
 - **Tool options carried between sessions (missing, S to M):** the overlay starts from `Drawing::default()` each time and writes nothing back; the editor part decides how the shared drawing reads editor defaults.
 - **Overlay focus on pointer entry and monitor unplug cancel (missing, S each):** the first matters on Mutter and sway where the overlay is a fullscreen window, the second on hot-unplug.
@@ -1412,9 +1410,9 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | Screen under the pointer | src/AppContext.cpp:1640-1643, src/AppContext.cpp:1684-1687, src/capture/CaptureManager.cpp:357-381 | crates/page-capture/src/lib.rs:381, crates/unisic-capture/src/linux/mod.rs:99-101, crates/unisic-capture/src/windows.rs:124 | partial (KWin and Windows only; other Wayland desktops take the first output, X11 without KWin the whole desktop) | none |
 | Monitor by name (tray submenu, `--screen`), wrong name lists the connected ones | src/AppContext.cpp:1645-1648, src/AppContext.cpp:1692-1702 | crates/page-capture/src/lib.rs:383-386, crates/unisic-capture/src/linux/mod.rs:105-120 | done | `one_screen_is_cut_from_the_workspace` (crates/unisic-capture/src/linux/mod.rs:304) |
 | Repeat last region (stored as `screen|x,y,w,h`) | src/AppContext.cpp:1706-1783, src/Settings.h:490 | crates/page-capture/src/lib.rs:117-124, crates/page-capture/src/lib.rs:139-143, crates/page-capture/src/lib.rs:279-286 | done | `a_region_is_cropped_in_the_screens_logical_pixels` (crates/page-capture/src/lib.rs:1133) |
-| OCR region (pick, recognize QR then text, copy) | src/AppContext.cpp:630, src/AppContext.cpp:1785-1804, src/AppContext.cpp:982 | missing: `Action::OcrRegion` is not in crates/page-capture/src/lib.rs:365-373 and falls to "not ported yet" at src/main.rs:587 | missing | none |
-| Measure (region overlay with the Measure tool) | src/AppContext.cpp:655-658, src/AppContext.cpp:1497-1500 | missing: `Action::Measure` falls to "not ported yet" at src/main.rs:587 | missing | none |
-| Copy last capture (hotkey, tray), "No capture to copy yet" | src/AppContext.cpp:606, src/AppContext.cpp:4195-4198, src/AppContext.cpp:4216-4225 | missing: action defined at crates/unisic-shell/src/lib.rs:41, no handler (src/main.rs:587) | missing | none |
+| OCR region (pick, recognize QR then text, copy) | src/AppContext.cpp:630, src/AppContext.cpp:1785-1804, src/AppContext.cpp:982 | crates/page-capture/src/lib.rs:379, crates/page-capture/src/lib.rs:397, crates/page-capture/src/lib.rs:449, crates/page-capture/src/after.rs:41 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153) |
+| Measure (region overlay with the Measure tool) | src/AppContext.cpp:655-658, src/AppContext.cpp:1497-1500 | crates/page-capture/src/lib.rs:378, crates/page-capture/src/lib.rs:396, crates/page-capture/src/region.rs:183 | done | none |
+| Copy last capture (hotkey, tray), "No capture to copy yet" | src/AppContext.cpp:606, src/AppContext.cpp:4195-4198, src/AppContext.cpp:4216-4225 | missing: action defined at crates/unisic-shell/src/lib.rs:41, no handler (src/main.rs:585) | missing | none |
 | One capture at a time ("Another capture is already active") | src/AppContext.cpp:612, src/AppContext.cpp:1459-1462 | crates/page-capture/src/lib.rs:275 | partial (guarded on the Capture page only; captures run with the window closed or on another page are not) | none |
 
 ### Delay and window hiding
@@ -1505,7 +1503,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 - **Unwired after-capture settings (partial, S each):** task presets with their server, capture sound, ask where to save, open after save, auto-convert large and do not disturb are persisted and shown but nothing in `crates/page-capture/src/after.rs:101` reads them. Capture sound needs a player (the help text names pw-play/paplay/aplay); do not disturb needs a notification inhibitor port (M).
 - **Watermark on captures (partial, S):** `crates/page-settings/src/watermark.rs` already renders the stamp for the preview; `finish` must call it before save and copy.
 - **External action (partial, M):** needs a runner with the original's timeout bounds, four at a time, temp PNG for unsaved shots, and the guard that keeps trash-after-upload off a file the action still reads.
-- **OCR region, Measure, Copy last capture (missing, S to M each):** OCR has `unisic-ocr` already (used by the editor); Measure needs the overlay to open with the Measure tool; Copy last needs the last encoded capture kept in memory.
+- **Copy last capture (missing, S to M):** needs the last encoded capture kept in memory.
 - **Scrolling capture beyond KWin Wayland (missing, L):** X11 shared-memory, ScreenCast portal and Windows DXGI grabbers. The original's grabbers live in `unisic-kit/src/record/` and are shared with recording, so this depends on the record part's grabber port.
 - **Force-blur warning (missing, S):** read kwinrc as `src/capture/KWinForceBlur.cpp:81` does and toast once after a scrolling capture.
 - **Portal PermissionStore pre-grant (missing, S):** without it GNOME may show the screenshot dialog where the original is silent.
@@ -1545,7 +1543,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | Countdown disc in the middle of the screen (screen, window) | src/AppContext.cpp:2410-2438 | crates/page-record/src/session.rs:268-288, crates/page-record/src/border.rs:180 | partial (the disc does not scale to the recorded window's size) | manual: needs the compositor |
 | Countdown as toasts when no overlay opens | src/AppContext.cpp:2440-2461 | missing | missing | none |
 | Duration limit ends the recording (gifMaxDurationSec, videoMaxDurationSec) | src/record/GifRecorder.cpp:1463-1464 | crates/page-record/src/lib.rs:128, crates/page-record/src/lib.rs:132, crates/unisic-record/src/lib.rs:168, crates/unisic-record/src/lib.rs:762 | done | `records_pauses_limits_aborts_and_cleans_up` (crates/unisic-record/src/lib.rs:976) |
-| Hotkeys: record GIF, record video, record screen, GIF screen, record window (a second press stops), pause | src/AppContext.cpp:631-654 | crates/unisic-shell/src/binder.rs:730-745, src/main.rs:587 | partial (keys can be set and are bound, but src/main.rs:587 answers "not ported yet") | manual: needs the compositor |
+| Hotkeys: record GIF, record video, record screen, GIF screen, record window (a second press stops), pause | src/AppContext.cpp:631-654 | crates/unisic-shell/src/binder.rs:730-745, src/main.rs:585 | partial (keys can be set and are bound, but src/main.rs:585 answers "not ported yet") | manual: needs the compositor |
 | Tray entries: record video (region, full screen, window), record GIF (region, full screen), stop | src/AppContext.cpp:7204-7215 | crates/unisic-shell/src/tray.rs:18-25, src/main.rs:727 | partial (drawn disabled: not in page_capture::ACTIONS) | manual: needs a tray host |
 | `--gif`: record a picked region as a GIF | src/main.cpp:64, src/main.cpp:1092 | crates/page-record/src/cli.rs:20-117, src/main.rs:604-611 | partial (needs `--output`, without `--region` it records the first screen) | `cli` (crates/page-record/src/cli.rs:182) |
 | Recording CLI: `--record`, `--area`, `--duration`, `--audio`, `--source`, `--countdown` | none (port-only) | crates/page-record/src/cli.rs:7-17, crates/page-record/src/cli.rs:120-170 | not applicable (port-only addition) | `cli` (crates/page-record/src/cli.rs:182) |
@@ -1683,7 +1681,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 | Open the saved clip in the trim window (clipOpenReplay) | src/AppContext.cpp:3959-3960 | crates/page-record/src/replay.rs:316-317 | done | none |
 | Upload the saved clip (clipUpload) | src/AppContext.cpp:3973-3993 | crates/page-settings/src/lib.rs:2896 | partial (setting shown, nothing uploads) | none |
 | Indicator texts: on, off, saving, saved, not saved, session saved | src/AppContext.cpp:319-322, src/AppContext.cpp:340, src/AppContext.cpp:397, src/AppContext.cpp:2035, src/AppContext.cpp:3958, src/AppContext.cpp:3962 | crates/page-record/src/replay.rs:221-229, crates/page-record/src/replay.rs:238, crates/page-record/src/replay.rs:259, crates/page-record/src/replay.rs:295, crates/page-record/src/replay.rs:315, crates/page-record/src/replay.rs:321 | done | none |
-| Hotkeys: save clip (or start), replay on/off | src/AppContext.cpp:637-643 | crates/unisic-shell/src/binder.rs:734, crates/unisic-shell/src/binder.rs:745, src/main.rs:587 | partial (bound, but src/main.rs:587 answers "not ported yet") | manual: needs the compositor |
+| Hotkeys: save clip (or start), replay on/off | src/AppContext.cpp:637-643 | crates/unisic-shell/src/binder.rs:734, crates/unisic-shell/src/binder.rs:745, src/main.rs:585 | partial (bound, but src/main.rs:585 answers "not ported yet") | manual: needs the compositor |
 | Tray entries: start instant replay, save instant replay | src/AppContext.cpp:7209-7210 | crates/unisic-shell/src/tray.rs:23-24, src/main.rs:727 | partial (drawn disabled: not in page_capture::ACTIONS) | manual: needs a tray host |
 
 ### Game detection and game pictures
@@ -2303,23 +2301,23 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 | capture-region | src/AppContext.cpp:616-620 | src/main.rs:567-580, crates/page-capture/src/lib.rs:395-434 | partial (task preset not applied; no in-flight guard when the Capture page is not up) | none |
 | capture-scroll | src/AppContext.cpp:621-623 | src/main.rs:567-580, crates/page-capture/src/lib.rs:234-238, crates/page-capture/src/lib.rs:395-434 | partial (no in-flight guard when the Capture page is not up) | none |
 | capture-window | src/AppContext.cpp:624-629 | src/main.rs:567-580, crates/page-capture/src/lib.rs:376-381 | partial (the per-hotkey task preset `windowTask` is not applied) | none |
-| ocr-region | src/AppContext.cpp:630 | missing (src/main.rs:587) | missing | none |
-| record-gif (start or stop) | src/AppContext.cpp:631-633 | missing (src/main.rs:587) | missing | none |
-| record-video (start or stop) | src/AppContext.cpp:634-636 | missing (src/main.rs:587) | missing | none |
-| instant-replay (save, or start) | src/AppContext.cpp:637-639 | missing (src/main.rs:587) | missing | none |
-| replay-toggle | src/AppContext.cpp:640-643 | missing (src/main.rs:587) | missing | none |
-| record-screen | src/AppContext.cpp:644-646 | missing (src/main.rs:587) | missing | none |
-| gif-screen | src/AppContext.cpp:647-649 | missing (src/main.rs:587) | missing | none |
-| record-window | src/AppContext.cpp:650-652 | missing (src/main.rs:587) | missing | none |
-| pause-recording | src/AppContext.cpp:653-654 | missing (src/main.rs:587) | missing | none |
-| measure | src/AppContext.cpp:655-658 | missing (src/main.rs:587) | missing | none |
-| copy-last | src/AppContext.cpp:606 | missing (src/main.rs:587) | missing | none |
+| ocr-region | src/AppContext.cpp:630 | crates/page-capture/src/lib.rs:397, src/main.rs:565 | done | `read_text_takes_its_crop_and_the_others_go_on` (crates/page-capture/src/lib.rs:1153) |
+| record-gif (start or stop) | src/AppContext.cpp:631-633 | missing (src/main.rs:585) | missing | none |
+| record-video (start or stop) | src/AppContext.cpp:634-636 | missing (src/main.rs:585) | missing | none |
+| instant-replay (save, or start) | src/AppContext.cpp:637-639 | missing (src/main.rs:585) | missing | none |
+| replay-toggle | src/AppContext.cpp:640-643 | missing (src/main.rs:585) | missing | none |
+| record-screen | src/AppContext.cpp:644-646 | missing (src/main.rs:585) | missing | none |
+| gif-screen | src/AppContext.cpp:647-649 | missing (src/main.rs:585) | missing | none |
+| record-window | src/AppContext.cpp:650-652 | missing (src/main.rs:585) | missing | none |
+| pause-recording | src/AppContext.cpp:653-654 | missing (src/main.rs:585) | missing | none |
+| measure | src/AppContext.cpp:655-658 | crates/page-capture/src/lib.rs:396, src/main.rs:565 | done | none |
+| copy-last | src/AppContext.cpp:606 | missing (src/main.rs:585) | missing | none |
 | edit-image | src/AppContext.cpp:659, src/AppContext.cpp:4411-4430 | src/main.rs:583, crates/page-edit/src/open.rs:186-196 | partial (the picker has no file filter or start folder) | none |
 | trim-video | src/AppContext.cpp:660, src/AppContext.cpp:4411-4430 | src/main.rs:583, crates/page-edit/src/open.rs:186-196 | partial (the picker has no file filter or start folder) | none |
 | upload-file | src/AppContext.cpp:661 | src/main.rs:584, crates/page-servers/src/sources.rs:172 | done | none |
 | upload-clipboard | src/AppContext.cpp:662 | src/main.rs:585, crates/page-servers/src/sources.rs:243 | done | none |
 | qr-clipboard | src/AppContext.cpp:663 | src/main.rs:586, crates/page-servers/src/sources.rs:263 | done | none |
-| stop-recording (emergency stop: every recording and the replay ring) | src/AppContext.cpp:596-603 | missing (never bound, crates/unisic-shell/src/lib.rs:112-114; `--hotkey stop-recording` parses, crates/unisic-shell/src/instance.rs:43, then ends in src/main.rs:587) | missing | none |
+| stop-recording (emergency stop: every recording and the replay ring) | src/AppContext.cpp:596-603 | missing (never bound, crates/unisic-shell/src/lib.rs:112-114; `--hotkey stop-recording` parses, crates/unisic-shell/src/instance.rs:43, then ends in src/main.rs:585) | missing | none |
 
 ### Recorder and conflicts
 
@@ -2358,7 +2356,7 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 
 ### Notes
 
-- **Hotkey actions with no handler (missing, M to L):** OCR, every recording verb, pause, instant replay, replay toggle, measure and copy-last reach `src/main.rs:587` and only print "not ported yet". Recording is M, because `crates/page-record/src/session.rs:123-139` and `crates/page-record/src/replay.rs:105`, `crates/page-record/src/replay.rs:272` already exist. Copy-last is S. OCR and measure are L if their overlays are not ported elsewhere. This is the same gap the CLI part lists.
+- **Hotkey actions with no handler (missing, M to L):** Every recording verb, pause, instant replay, replay toggle and copy-last reach `src/main.rs:585` and only print "not ported yet". Recording is M, because `crates/page-record/src/session.rs:123-139` and `crates/page-record/src/replay.rs:105`, `crates/page-record/src/replay.rs:272` already exist. Copy-last is S. This is the same gap the CLI part lists.
 - **Emergency stop (missing, S once recording works):** needs a user decision. `crates/unisic-shell/src/lib.rs:112-114` leaves Ctrl+Escape to the real Unisic, so binding it under `unisic-gpui` would clash on a shared desktop. The pane's conflict line and the recorder bypass come with it.
 - **Per-hotkey task presets and the in-flight guard (partial, S):** `dispatch` carries no origin, so a hotkey capture cannot tell itself apart from a tile click. Also, `crates/page-capture/src/lib.rs:395-434` has no guard against a second press.
 - **Default chords (partial, S, user decision):** the port ships none, on purpose. `Action::default_keys` (`crates/unisic-shell/src/lib.rs:66-82`) is unused and lacks Meta+Shift+I for instant-replay.

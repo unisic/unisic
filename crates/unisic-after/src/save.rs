@@ -130,7 +130,7 @@ pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quali
 pub fn save_exact(image: &RgbaImage, path: &Path, format: &str) -> io::Result<PathBuf> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut path = path.to_path_buf();
-    let want = if ["png", "jpg", "jpeg", "webp"].contains(&suffix.as_str()) {
+    let want = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) {
         template::extension_for(&suffix)
     } else {
         let want = template::extension_for(format);
@@ -245,6 +245,13 @@ mod tests {
         let mut clear = opaque();
         clear.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
         let refused = save_exact(&clear, &dir.join("e.jpg"), "png");
+        // A .gif path is a still GIF, or nothing without ffmpeg; never a PNG beside it.
+        let gif = save_exact(&opaque(), &dir.join("f.gif"), "png");
+        assert_eq!(gif.is_ok(), ffmpeg_available());
+        assert!(!dir.join("f.gif.png").exists());
+        if gif.is_ok() {
+            assert_eq!(format_of(&dir.join("f.gif")), image::ImageFormat::Gif);
+        }
         let got = (format_of(&a), format_of(&b), format_of(&c), format_of(&d), dir.join("e.jpg").exists(), dir.join("e.png").exists());
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!((a, b, c), (dir.join("a.webp"), dir.join("b.jpg"), dir.join("c.txt.png")));

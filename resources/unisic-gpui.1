@@ -1,0 +1,283 @@
+.\" Manual page for unisic-gpui, after unisic/resources/unisic.1.in. The version in
+.\" the header is checked against Cargo.toml by a test in src/cli.rs.
+.TH UNISIC-GPUI 1 "2026-12-13" "unisic-gpui 0.1.0" "User Commands"
+.SH NAME
+unisic-gpui \- capture, annotate, record and upload your screen on Wayland
+.SH SYNOPSIS
+.B unisic-gpui
+.RI [ MODE ]
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B unisic-gpui
+is a rewrite of Unisic in Rust on GPUI. Unisic is a screenshot and
+screen\-recording tool for Wayland, built on xdg\-desktop\-portal, PipeWire and,
+on KDE Plasma, KWin's own interfaces: annotate on the selection overlay before
+the shot is taken, keep editing afterwards, record the same region as GIF, MP4
+or WebM, and push the result to the clipboard, to disk or to an upload
+destination of your own.
+.PP
+Run without arguments,
+.B unisic-gpui
+opens its window. Run with a mode it takes that capture and, if an instance is
+already running, hands the request to it rather than starting a second one.
+There is exactly one instance per user.
+.SH CAPTURE MODES
+When several modes are given, the first of this list wins.
+.TP
+.B \-\-fullscreen
+Capture every monitor as one image.
+.TP
+.B \-\-region
+Open the selection overlay and capture the region you drag out. The overlay has
+its own keys: a tool letter annotates, Space or Enter confirms, Escape cancels.
+.TP
+.B \-\-scroll
+Pick a region, then capture it while you scroll it, into one long image.
+.TP
+.B \-\-window
+Capture the active window.
+.TP
+.B \-\-measure
+Open the overlay in measuring mode, which reports distances instead of taking a
+shot.
+.TP
+.B \-\-monitor
+Capture the monitor the pointer is on.
+.TP
+.B \-\-recapture
+Repeat the last region capture: the same rectangle on the same monitor, without
+opening the overlay again.
+.TP
+.BI \-\-screen " NAME"
+Capture the monitor named
+.IR NAME ,
+for example DP\-1. The tray menu's Capture monitor entry lists the names, and a
+name that matches no monitor fails with a list of the connected ones. Accepts
+.BI \-\-screen= NAME
+as well.
+.TP
+.B \-\-gif
+Start a GIF recording of a region.
+.SH OPTIONS
+.TP
+.BI \-\-delay " SECONDS"
+Wait before capturing, so a menu or a hover state can be opened first. Accepts
+.BI \-\-delay= SECONDS
+as well. Only valid together with a screenshot mode.
+.TP
+.BI \-\-output " PATH"
+Write the capture to
+.IR PATH
+instead of following the configured save rules. A single
+.B \-
+writes the image to standard output, which is what makes
+.B unisic-gpui
+usable in a pipeline. Only valid together with a screenshot mode. Either form is
+a one\-shot:
+.B unisic-gpui
+exits once the capture has been written, with status 1 if it could not be
+written or the selection was cancelled.
+.TP
+.BI \-\-format " FORMAT"
+Image format for
+.BR \-\-output :
+.BR png " (default), " jpg ,
+.B webp
+or
+.BR gif .
+A
+.I PATH
+that ends in one of these takes that format instead.
+.TP
+.B \-\-help
+Print a concise list of capture, settings and startup options, then exit
+without starting the application. An unrecognised option or argument prints
+this guide as well and exits with status 2.
+.TP
+.B \-\-version
+Print the version and exit without starting the application.
+.TP
+.B \-\-tray\-only
+Start hidden in the system tray, with no window. This is what the autostart
+entry uses, so the global shortcuts work right after login.
+.TP
+.BI \-\-hotkey " ID"
+Run one hotkey action by its id, such as
+.BR capture\-region .
+This exists for desktops with no global\-shortcut service of their own, where
+the bindings are written into the desktop's own custom\-shortcut store and
+spawn this command.
+.TP
+.BI \-\-export\-settings " PATH"
+Write every setting to
+.IR PATH
+as JSON, then exit. Runs headless: no window, no tray, and it never disturbs a
+running instance.
+.TP
+.BI \-\-import\-settings " PATH"
+Read settings back from a file written by
+.BR \-\-export\-settings ,
+then exit.
+.TP
+.BI \-\-upload " PATH"
+Upload the file to the active server and print its link, then exit.
+.SH RECORDING TO A FILE
+.B \-\-gif
+or
+.B \-\-record
+together with
+.BI \-\-output " PATH"
+record to that file and exit: a GIF, or a video whose
+.I PATH
+ends in .mp4 or .webm. The recording ends after
+.BR \-\-duration ,
+at the duration limit, or on Ctrl+C or SIGTERM, and the file is finished either
+way. The target is
+.BR \-\-fullscreen " (default), " \-\-window ,
+.BR \-\-region ,
+.BI \-\-area " x,y,w,h"
+or
+.BI \-\-screen " NAME" .
+.TP
+.BI \-\-duration " SECONDS"
+Stop after that many seconds.
+.TP
+.BI \-\-fps " N"
+Frames per second.
+.TP
+.BI \-\-quality " N"
+0 to 2 for a GIF (its palette), 0 to 100 for a video.
+.TP
+.B \-\-cursor
+Show the pointer.
+.TP
+.B \-\-highlight
+Draw a halo around the pointer and a ripple at each click.
+.TP
+.B \-\-keys
+Show the keys pressed. The ripples and the keys need read access to /dev/input.
+.TP
+.BI \-\-countdown " SECONDS"
+Count down before recording.
+.TP
+.BI \-\-audio " SOURCES"
+For a video: any of
+.BR system ,
+.BR mic ,
+.BI app= BINARY
+and
+.BR tracks ,
+comma\-separated; each source goes on a track of its own with
+.BR tracks .
+.TP
+.BI \-\-source " SOURCE"
+Where the frames come from:
+.B kwin\-cast
+(KWin's own screencast, no dialog),
+.B kwin\-shot
+(repeated KWin stills),
+.B portal
+(the ScreenCast portal, which asks first) or
+.BR auto ,
+which tries them in that order.
+.SH EXAMPLES
+.TP
+Take a region shot and write it to a file:
+.EX
+unisic\-gpui \-\-region \-\-output ~/shot.png
+.EE
+.TP
+Pipe a full\-screen capture into another program:
+.EX
+unisic\-gpui \-\-fullscreen \-\-output \- \-\-format jpg | xdg\-open /dev/stdin
+.EE
+.TP
+Open a menu, then capture it three seconds later:
+.EX
+unisic\-gpui \-\-region \-\-delay 3
+.EE
+.TP
+Record ten seconds of a region as WebM:
+.EX
+unisic\-gpui \-\-record \-\-region \-\-output clip.webm \-\-duration 10
+.EE
+.TP
+Move a configuration to another machine:
+.EX
+unisic\-gpui \-\-export\-settings unisic\-settings.json
+.EE
+.SH FILES
+.TP
+.I ~/.config/unisic-gpui/settings.json
+All settings, hotkey bindings included. The application rewrites it, so edit it
+while unisic\-gpui is not running.
+.TP
+.I ~/.config/unisic-gpui/themes/
+Custom colour themes. Any
+.I .json
+file dropped here appears in Settings.
+.TP
+.I ~/.local/share/app.unisic.UnisicGpui/destinations.json
+Upload destinations, in a ShareX\-like format. Files with the
+.I .sxcu
+extension can be imported from the Servers page.
+.TP
+.I ~/.local/share/app.unisic.UnisicGpui/history.json
+The capture history, with its thumbnails in
+.IR thumbs/ .
+.TP
+.I ~/.local/share/app.unisic.UnisicGpui/logs/unisic.log
+The activity log of the current run, with the two runs before kept alongside it
+as
+.I unisic.log.1
+and
+.IR unisic.log.2 .
+Passwords, upload tokens and the home directory path are removed before anything
+is written. Nothing is ever sent anywhere.
+.SH ENVIRONMENT
+.TP
+.B UNISIC_GPUI_CONFIG
+The folder that holds
+.I settings.json
+and
+.IR themes/ .
+.TP
+.B UNISIC_GPUI_LOG
+Set to
+.B 0
+to keep the activity log in memory only and write no file.
+.TP
+.B UNISIC_GPUI_HOTKEYS
+Set to
+.B portal
+to force the xdg\-desktop\-portal GlobalShortcuts backend, or
+.B none
+to play a desktop with no backend. For testing.
+.SH EXIT STATUS
+.TP
+.B 0
+The capture was taken, the help or the version was printed, or the request was
+handed to the running instance.
+.TP
+.B 1
+A one\-shot capture, a recording, an upload or a settings batch mode failed or
+was cancelled; the reason is on standard error.
+.TP
+.B 2
+The command line was wrong, for example
+.B \-\-delay
+without a capture mode, or an unsupported
+.BR \-\-format .
+.TP
+.B 3
+A recording to a file was cancelled.
+.SH NOTES
+On KDE Plasma, captures go through KWin directly, with no portal dialog. That
+path is authorised by the desktop entry the application installs.
+.SH SEE ALSO
+.BR ffmpeg (1),
+.BR wl\-copy (1)
+.PP
+Full documentation and issue tracker:
+.UR https://github.com/unisic/unisic
+.UE

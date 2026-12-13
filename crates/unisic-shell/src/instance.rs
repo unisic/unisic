@@ -6,66 +6,82 @@
 use crate::{APP_ID, Action, Event};
 use std::path::PathBuf;
 
-/// What a launch asks for, and the one line it crosses the socket as.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What a launch asks for, and the one line it crosses the socket as. main.rs reads it
+/// off the command line.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// No arguments: show the window.
     Show,
     /// `--tray-only`: start in the tray; a running instance does nothing.
     Tray,
-    /// A capture flag or `--hotkey <id>`.
-    Run(Action),
+    /// A capture flag, `--gif` or `--hotkey <id>`.
+    Run(Run),
 }
 
-impl Command {
-    /// Reads the arguments the shell owns. `Ok(None)` is not ours: a one-shot
-    /// `--output` capture or something `main` parses itself.
-    pub fn parse(args: &[String]) -> Result<Option<Command>, String> {
-        if args.iter().any(|a| a == "--output") {
-            return Ok(None);
-        }
-        let mut command = None;
-        let mut args = args.iter();
-        while let Some(arg) = args.next() {
-            let next = match arg.as_str() {
-                "--fullscreen" => Command::Run(Action::CaptureFullscreen),
-                "--region" => Command::Run(Action::CaptureRegion),
-                "--window" => Command::Run(Action::CaptureWindow),
-                "--scroll" => Command::Run(Action::CaptureScroll),
-                // The original's name for the screen under the cursor.
-                "--monitor" => Command::Run(Action::CaptureScreen),
-                "--recapture" => Command::Run(Action::Recapture),
-                "--measure" => Command::Run(Action::Measure),
-                "--gif" => Command::Run(Action::RecordGif),
-                "--tray-only" => Command::Tray,
-                "--hotkey" => {
-                    let id = args.next().ok_or("--hotkey needs an action id")?;
-                    let action = Action::from_id(id).filter(|a| Action::HOTKEYS.contains(a) || *a == Action::StopRecording);
-                    Command::Run(action.ok_or_else(|| format!("--hotkey: no action {id:?}"))?)
-                }
-                _ => return Ok(None),
-            };
-            if command.replace(next).is_some() {
-                return Err("one action per launch".into());
-            }
-        }
-        Ok(Some(command.unwrap_or(Command::Show)))
-    }
+/// An action a launch runs, with what came along on the command line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub action: Action,
+    /// From `--hotkey`: runs as a key press would.
+    pub hotkey: bool,
+    /// `--screen NAME`, for `Action::CaptureMonitor`.
+    pub screen: Option<String>,
+    /// `--delay` for this one capture, 0 to 60 000 ms.
+    pub delay_ms: Option<u32>,
+}
 
-    fn wire(self) -> String {
+impl Run {
+    pub fn new(action: Action) -> Run {
+        Run { action, hotkey: false, screen: None, delay_ms: None }
+    }
+}
+
+/// The longest `--delay`, as setNextCaptureDelayMs bounds it.
+pub const MAX_DELAY_MS: u32 = 60_000;
+
+impl Command {
+    fn wire(&self) -> String {
         match self {
             Command::Show => "show".into(),
             Command::Tray => "tray".into(),
-            Command::Run(action) => format!("run {}", action.id()),
+            Command::Run(run) => {
+                let mut line = format!("{} {}", if run.hotkey { "hotkey" } else { "run" }, run.action.id());
+                if let Some(ms) = run.delay_ms {
+                    line += &format!(" delay={ms}");
+                }
+                // Last, so a name with spaces in it arrives whole.
+                if let Some(name) = &run.screen {
+                    line += &format!(" name={name}");
+                }
+                line
+            }
         }
     }
 
     fn from_wire(line: &str) -> Option<Command> {
-        match line.trim() {
-            "show" => Some(Command::Show),
-            "tray" => Some(Command::Tray),
-            other => other.strip_prefix("run ").and_then(Action::from_id).map(Command::Run),
+        let line = line.trim_end_matches(['\r', '\n']);
+        match line {
+            "show" => return Some(Command::Show),
+            "tray" => return Some(Command::Tray),
+            _ => {}
         }
+        let (verb, rest) = line.split_once(' ')?;
+        let hotkey = match verb {
+            "run" => false,
+            "hotkey" => true,
+            _ => return None,
+        };
+        let (rest, screen) = match rest.split_once(" name=") {
+            Some((rest, name)) if !name.is_empty() => (rest, Some(name.to_string())),
+            Some(_) => return None,
+            None => (rest, None),
+        };
+        let mut parts = rest.split(' ');
+        let mut run = Run { screen, hotkey, ..Run::new(Action::from_id(parts.next()?)?) };
+        for part in parts {
+            run.delay_ms = Some(part.strip_prefix("delay=")?.parse().ok().filter(|ms| *ms <= MAX_DELAY_MS)?);
+        }
+        Some(Command::Run(run))
     }
 
     /// What the running instance does with it.
@@ -74,7 +90,7 @@ impl Command {
             Command::Show => Some(Event::Action(Action::Show)),
             // Autostart found us running: never raise the window for it.
             Command::Tray => None,
-            Command::Run(action) => Some(Event::Action(action)),
+            Command::Run(run) => Some(Event::Run(run)),
         }
     }
 }
@@ -114,7 +130,7 @@ impl Drop for Guard {
 }
 
 #[cfg(unix)]
-pub fn start(command: Command) -> Start {
+pub fn start(command: &Command) -> Start {
     use std::{
         io::{BufRead, BufReader, Write},
         os::{fd::AsRawFd, unix::net::{UnixListener, UnixStream}},
@@ -171,10 +187,11 @@ pub fn start(command: Command) -> Start {
             let mut line = String::new();
             let _ = BufReader::new(&peer).read_line(&mut line);
             let command = Command::from_wire(&line);
+            let known = command.is_some();
             if let Some(event) = command.and_then(Command::event) {
                 crate::send(event);
             }
-            let _ = writeln!(&peer, "{}", if command.is_some() { "ok" } else { "unknown" });
+            let _ = writeln!(&peer, "{}", if known { "ok" } else { "unknown" });
         }
     });
     Start::Primary(Guard(Some(path)))
@@ -183,7 +200,7 @@ pub fn start(command: Command) -> Start {
 // shortcut: no single instance on Windows (it needs a named pipe and a mutex), so a
 // second launch opens a second window there; port it with the Windows hotkey backend.
 #[cfg(not(unix))]
-pub fn start(_command: Command) -> Start {
+pub fn start(_command: &Command) -> Start {
     Start::Primary(Guard(None))
 }
 
@@ -219,24 +236,17 @@ pub fn quit_on_signals() {}
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Option<Command>, String> {
-        Command::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
-    }
-
     #[test]
-    fn commands_parse_and_cross_the_wire() {
-        assert_eq!(parse(&[]), Ok(Some(Command::Show)));
-        assert_eq!(parse(&["--tray-only"]), Ok(Some(Command::Tray)));
-        assert_eq!(parse(&["--region"]), Ok(Some(Command::Run(Action::CaptureRegion))));
-        assert_eq!(parse(&["--hotkey", "copy-last"]), Ok(Some(Command::Run(Action::CopyLast))));
-        // The one-shot capture and unknown flags stay with main.
-        assert_eq!(parse(&["--region", "--output", "a.png"]), Ok(None));
-        assert_eq!(parse(&["--area"]), Ok(None));
-        assert!(parse(&["--hotkey"]).is_err());
-        assert!(parse(&["--hotkey", "quit"]).is_err());
-        assert!(parse(&["--region", "--window"]).is_err());
-        for c in [Command::Show, Command::Tray, Command::Run(Action::CaptureScroll)] {
+    fn commands_cross_the_wire() {
+        let screen = Run { screen: Some("HDMI A 1".into()), delay_ms: Some(3000), ..Run::new(Action::CaptureMonitor) };
+        let hotkey = Run { hotkey: true, ..Run::new(Action::CaptureRegion) };
+        for c in [Command::Show, Command::Tray, Command::Run(Run::new(Action::CaptureScroll)), Command::Run(screen), Command::Run(hotkey)] {
             assert_eq!(Command::from_wire(&c.wire()), Some(c));
+        }
+        assert_eq!(Command::from_wire("run recapture delay=500\n"), Some(Command::Run(Run { delay_ms: Some(500), ..Run::new(Action::Recapture) })));
+        // A delay past the bound or not a number, an empty name, an unknown verb: refused.
+        for bad in ["run recapture delay=60001", "run recapture delay=x", "run capture-monitor name=", "go capture-region", "run"] {
+            assert_eq!(Command::from_wire(bad), None, "{bad}");
         }
         assert_eq!(Command::from_wire("run bogus"), None);
         assert_eq!(Command::from_wire(""), None);

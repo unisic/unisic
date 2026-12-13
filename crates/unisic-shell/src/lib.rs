@@ -224,6 +224,8 @@ impl Action {
 #[derive(Debug)]
 pub enum Event {
     Action(Action),
+    /// A second launch's action, with its `--screen`, `--delay` and `--hotkey`.
+    Run(instance::Run),
     Hotkeys(hotkeys::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
@@ -286,6 +288,8 @@ pub struct Shell {
     dialog_focus: gpui::FocusHandle,
     /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
     pub picked_monitor: Option<String>,
+    /// A `--delay` for the next capture only (setNextCaptureDelayMs); the capture takes it.
+    pub next_delay_ms: Option<u32>,
     /// Settings.h desktopShortcutsInstalled: the user pressed "Add shortcuts" and has
     /// not removed them since.
     shortcuts_installed: bool,
@@ -365,6 +369,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         step,
         dialog_focus: cx.focus_handle(),
         picked_monitor: None,
+        next_delay_ms: None,
         shortcuts_installed,
         manual_open: false,
         toast: None,
@@ -383,6 +388,9 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 // A press while a recorder listens is that recorder's chord, not a command.
                 Event::Action(action) if action != Action::Quit && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Action(action) => dispatch(action, cx),
+                // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
+                Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
+                Event::Run(run) => launch(run, cx),
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);
                     cx.refresh_windows();
@@ -405,6 +413,16 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// A launch's action, this process's own or a second launch's.
+pub fn launch(run: instance::Run, cx: &mut App) {
+    let shell = cx.global_mut::<Shell>();
+    shell.next_delay_ms = run.delay_ms;
+    if run.screen.is_some() {
+        shell.picked_monitor = run.screen;
+    }
+    dispatch(run.action, cx);
 }
 
 /// Whether the handler given to `run` can do `action`.

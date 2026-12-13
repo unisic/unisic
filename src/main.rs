@@ -1,5 +1,6 @@
 // The Unisic window in gpui: chrome after unisic/qml/Main.qml (44 px header, 76 px
 // rail, frameless with its own window buttons and resize edges), pages in src/pages.
+mod cli;
 mod pages;
 
 use gpui::{
@@ -11,7 +12,6 @@ use gpui::{
 use gpui_platform::application;
 use pages::Page;
 use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
-use unisic_capture::Target;
 use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_shell::{Action, instance::{Command, Start}};
 
@@ -126,7 +126,11 @@ impl Unisic {
                     .font_family(FONT_MONO)
                     .text_size(px(11.))
                     .text_color(TEXT_SECONDARY)
-                    .child("0.8.10"),
+                    .on_click(|_, _, cx| {
+                        unisic_shell::dialogs::show(unisic_shell::dialogs::Dialog::Notes, cx);
+                        unisic_kit::settings::update(cx, |s| s.set_last_seen_version(env!("CARGO_PKG_VERSION").into()));
+                    })
+                    .child(env!("CARGO_PKG_VERSION")),
             );
 
         // HeaderSearch is 440 px at every width the 880 px minimum allows.
@@ -345,16 +349,6 @@ impl Render for Unisic {
     }
 }
 
-const USAGE: &str = "usage: unisic-gpui [--fullscreen | --monitor | --screen <name> | --window | --region | --scroll] --output <path> [--format png|jpg|webp]
-  --monitor takes the screen under the pointer, --screen the monitor of that name
-  the file is written in the format its suffix names; --format is for a path without one
-       unisic-gpui --export-settings <file> | --import-settings <file>
-       unisic-gpui --upload <file>
-  exits 0 when saved or uploaded, 1 when the capture, the save or the upload failed,
-  2 on bad arguments, 3 when the region selection or the scrolling capture was cancelled
-usage: unisic-gpui [--fullscreen | --window | --region | --scroll | --hotkey <id> | --tray-only]
-  no --output: the running instance does it, or this one starts and stays";
-
 /// `--upload <file>`: to the active server, the link on stdout. No clipboard: there is
 /// no window to own it once this process exits.
 fn cli_upload(file: &Path) -> i32 {
@@ -384,103 +378,27 @@ fn cli_upload(file: &Path) -> i32 {
     }
 }
 
-/// Exit code of `--region` and `--scroll` when cancelled (Escape).
-const CANCELLED: i32 = 3;
-
-#[derive(Clone, Debug, PartialEq)]
-enum Shot {
-    Now(Target),
-    Region,
-    Scroll,
-}
-
-/// No arguments opens the window; a capture flag takes one shot to --output and exits.
-fn parse_cli(args: &[String]) -> Result<Option<(Shot, PathBuf, String)>, String> {
-    if args.is_empty() {
-        return Ok(None);
-    }
-    let (mut target, mut output, mut format) = (None, None, "png".to_string());
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        let t = match arg.as_str() {
-            "--fullscreen" => Shot::Now(Target::FullScreen),
-            "--window" => Shot::Now(Target::ActiveWindow),
-            "--monitor" => Shot::Now(Target::ActiveScreen),
-            "--screen" => Shot::Now(Target::Screen(args.next().ok_or("--screen needs a monitor's name")?.clone())),
-            "--region" => Shot::Region,
-            "--scroll" => Shot::Scroll,
-            "--output" => {
-                output = Some(args.next().ok_or("--output needs a path")?.into());
-                continue;
-            }
-            "--format" => {
-                format = args.next().filter(|f| ["png", "jpg", "jpeg", "webp"].contains(&f.as_str())).ok_or("--format needs png, jpg or webp")?.clone();
-                continue;
-            }
-            other => return Err(format!("unknown argument {other:?}")),
-        };
-        if target.replace(t).is_some() {
-            return Err("pick one of --fullscreen, --monitor, --screen, --window, --region and --scroll".into());
-        }
-    }
-    match (target, output) {
-        (Some(target), Some(output)) => Ok(Some((target, output, format))),
-        (Some(_), None) => Err("--output <path> is required".into()),
-        (None, _) => Err("--output needs --fullscreen, --monitor, --screen, --window, --region or --scroll".into()),
-    }
-}
-
-/// Overlays only, no main window: freeze, select, save the crop (or the scrolling
-/// capture of it) to `output`.
-fn cli_region(output: PathBuf, format: String, scroll: bool) -> i32 {
+/// `--output`: one shot, written to the path or stdout, no window. 0 written, 1 failed
+/// or cancelled, with the reason on stderr (cliCaptureFinished).
+fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         unisic_kit::settings::init(cx);
-        cx.spawn(async move |cx| {
-            let frozen = cx.background_spawn(async { page_capture::region::freeze() }).await;
-            cx.update(|cx| {
-                let monitors = match frozen {
-                    Ok(monitors) => monitors,
-                    Err(e) => {
-                        eprintln!("unisic-gpui: {e}");
-                        return cx.quit();
-                    }
-                };
-                let done = move |picked: page_capture::region::Picked, cx: &mut App| {
-                    let saved = picked.and_then(|image| match image {
-                        Some(image) => page_capture::after::save_cli(&image, &output, &format).map(|_| 0),
-                        None => Ok(CANCELLED),
-                    });
-                    code.set(saved.unwrap_or_else(|e| {
-                        eprintln!("unisic-gpui: {e}");
-                        1
-                    }));
-                    cx.quit();
-                };
-                if scroll {
-                    page_capture::scroll::open(monitors, None, cx, done)
-                } else {
-                    page_capture::region::open(monitors, None, cx, done)
-                }
-            });
-        })
-        .detach();
+        page_capture::cli_shot(run, cx, move |picked, cx| {
+            let saved = match picked {
+                Ok(Some(image)) => page_capture::after::save_cli(&image, &output, &format),
+                Ok(None) => Err("Capture canceled".into()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = &saved {
+                eprintln!("{e}");
+            }
+            code.set(if saved.is_ok() { 0 } else { 1 });
+            cx.quit();
+        });
     });
     result.get()
-}
-
-fn cli_capture(target: Target, output: &Path, format: &str) -> i32 {
-    let saved = unisic_capture::capture(target)
-        .map_err(|e| e.to_string())
-        .and_then(|image| page_capture::after::save_cli(&image, output, format));
-    match saved {
-        Ok(_) => 0,
-        Err(e) => {
-            eprintln!("unisic-gpui: {e}");
-            1
-        }
-    }
 }
 
 fn install_desktop_file() {
@@ -590,46 +508,42 @@ fn run_action(action: Action, cx: &mut App) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Answered before anything else starts, as the original's are.
+    match args.iter().find(|a| *a == "--help" || *a == "--version").map(String::as_str) {
+        Some("--help") => return print!("{}", cli::HELP),
+        Some(_) => return println!("{}", env!("CARGO_PKG_VERSION")),
+        None => {}
+    }
+    let bad = |e: String| -> ! {
+        eprintln!("{e}\n\n{}", cli::HELP);
+        std::process::exit(2)
+    };
+    if cli::records(&args) {
+        let request = page_record::cli::parse(&args).expect("cli::records saw a recording").unwrap_or_else(|e| bad(e));
+        install_desktop_file();
+        std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
+    }
+    let cli = cli::parse(&args).unwrap_or_else(|e| bad(e));
     // --export-settings and --import-settings: batch modes, no window.
     if let Some(code) = unisic_settings::cli(&args) {
         std::process::exit(code);
     }
-    if args.first().is_some_and(|a| a == "--upload") {
-        let [_, file] = args.as_slice() else {
-            eprintln!("unisic-gpui: --upload needs one file\n{USAGE}");
-            std::process::exit(2)
-        };
+    if args.iter().any(|a| a == "--upload") {
+        let [_, file] = args.as_slice() else { bad("--upload takes one file and nothing else".into()) };
         std::process::exit(cli_upload(Path::new(file)));
-    }
-    if let Some(request) = page_record::cli::parse(&args) {
-        let request = request.unwrap_or_else(|e| {
-            eprintln!("unisic-gpui: {e}\n{USAGE}\n{}", page_record::cli::USAGE);
-            std::process::exit(2)
-        });
-        install_desktop_file();
-        std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
     }
     // Before any thread starts: they inherit the signal mask this sets. After the
     // recording CLI, which handles the signals itself.
     unisic_shell::instance::quit_on_signals();
-    // The shell's own launches: the window, --tray-only, a capture flag with no
-    // --output, --hotkey <id>. A running instance takes those over, see below.
-    let command = Command::parse(&args).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: {e}\n{USAGE}\n{}", page_record::cli::USAGE);
-        std::process::exit(2)
-    });
-    let cli = if command.is_some() { None } else { parse_cli(&args).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: {e}\n{USAGE}");
-        std::process::exit(2)
-    }) };
-    if let Some((shot, output, format)) = cli {
-        install_desktop_file();
-        std::process::exit(match shot {
-            Shot::Now(target) => cli_capture(target, &output, &format),
-            Shot::Region => cli_region(output, format, false),
-            Shot::Scroll => cli_region(output, format, true),
-        });
-    }
+    let command = match cli {
+        cli::Cli::Output { run, path, format } => {
+            install_desktop_file();
+            std::process::exit(cli_output(run, path, format));
+        }
+        // The window, --tray-only, a capture flag, --gif, --hotkey <id>. A running
+        // instance takes those over, see below.
+        cli::Cli::Launch(command) => command,
+    };
     // UNISIC_GPUI_SCROLL_PAGE: only the self-scrolling test page, see page_capture::scroll::page.
     if let Ok(spec) = std::env::var("UNISIC_GPUI_SCROLL_PAGE") {
         application().with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
@@ -662,9 +576,8 @@ fn main() {
         });
         return;
     }
-    let command = command.unwrap_or(Command::Show);
     // Held until exit: dropping it removes the instance socket.
-    let _instance = match unisic_shell::instance::start(command) {
+    let _instance = match unisic_shell::instance::start(&command) {
         Start::Forwarded(code) => std::process::exit(code),
         Start::Primary(guard) => guard,
     };
@@ -730,11 +643,17 @@ fn main() {
         page_capture::dev_options(cx);
         match command {
             Command::Show => open_window(start, cx),
-            // In the tray, or straight into the capture a flag asked for.
-            Command::Tray | Command::Run(_) => {
-                if let Command::Run(action) = command {
-                    unisic_shell::dispatch(action, cx);
-                }
+            // The original shows its window for these too, and runs the action 300 ms in,
+            // once the window is up for the capture to take it out of the shot.
+            Command::Run(run) => {
+                open_window(start, cx);
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(Duration::from_millis(300)).await;
+                    cx.update(|cx| unisic_shell::launch(run, cx));
+                })
+                .detach();
+            }
+            Command::Tray => {
                 // A desktop with no tray host would leave this start unreachable, so the
                 // window comes up after all. Late, because at login the panel can take
                 // many seconds to register its host.
@@ -751,37 +670,4 @@ fn main() {
         }
         page_edit::open::dev(cx);
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(args: &[&str]) -> Result<Option<(Shot, PathBuf, String)>, String> {
-        parse_cli(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
-    }
-
-    #[test]
-    fn cli() {
-        assert_eq!(parse(&[]), Ok(None));
-        assert_eq!(parse(&["--fullscreen", "--output", "/tmp/a.png"]), Ok(Some((Shot::Now(Target::FullScreen), "/tmp/a.png".into(), "png".into()))));
-        assert_eq!(parse(&["--screen", "DP-1", "--output", "c.png"]), Ok(Some((Shot::Now(Target::Screen("DP-1".into())), "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--monitor", "--output", "c.png"]), Ok(Some((Shot::Now(Target::ActiveScreen), "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--output", "b.png", "--window"]), Ok(Some((Shot::Now(Target::ActiveWindow), "b.png".into(), "png".into()))));
-        assert_eq!(parse(&["--region", "--output", "c.png"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--output", "c.png", "--region"]), Ok(Some((Shot::Region, "c.png".into(), "png".into()))));
-        assert_eq!(parse(&["--scroll", "--output", "d.png"]), Ok(Some((Shot::Scroll, "d.png".into(), "png".into()))));
-        assert!(parse(&["--scroll", "--region", "--output", "d.png"]).is_err());
-        assert!(parse(&["--fullscreen"]).is_err());
-        assert!(parse(&["--region"]).is_err());
-        assert!(parse(&["--output", "a.png"]).is_err());
-        assert!(parse(&["--fullscreen", "--output"]).is_err());
-        assert!(parse(&["--fullscreen", "--window", "--output", "a.png"]).is_err());
-        assert!(parse(&["--region", "--fullscreen", "--output", "a.png"]).is_err());
-        assert!(parse(&["--region", "--region", "--output", "a.png"]).is_err());
-        assert!(parse(&["--area", "--output", "a.png"]).is_err());
-        assert_eq!(parse(&["--region", "--format", "jpg", "--output", "e"]), Ok(Some((Shot::Region, "e".into(), "jpg".into()))));
-        assert!(parse(&["--region", "--format", "gif", "--output", "e"]).is_err());
-        assert!(parse(&["--region", "--output", "e", "--format"]).is_err());
-    }
 }

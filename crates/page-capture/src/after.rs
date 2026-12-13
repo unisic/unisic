@@ -5,6 +5,7 @@
 use crate::options;
 use gpui::{AppContext, ClipboardItem, Entity};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -154,9 +155,17 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
     (!problems.is_empty()).then(|| problems.join("; "))
 }
 
-/// `--output` on the command line: exactly that file (see save_exact), and the history.
-pub fn save_cli(image: &Image, output: &Path, format: &str) -> Result<PathBuf, String> {
-    let path = save::save_exact(image, output, format).map_err(|e| e.to_string())?;
-    unisic_history::record(&path, image);
-    Ok(path)
+/// `--output` on the command line: exactly that file (see save_exact), or the bytes on
+/// stdout for `-`. Nothing else: setNextCaptureOutput keeps a CLI shot out of the history.
+pub fn save_cli(image: &Image, output: &Path, format: &str) -> Result<(), String> {
+    if output != Path::new("-") {
+        return save::save_exact(image, output, format).map(|_| ()).map_err(|e| e.to_string());
+    }
+    let want = unisic_after::template::extension_for(format);
+    let encoded = save::encode(image, want, Options::default().quality).map_err(|e| e.to_string())?;
+    if encoded.ext != want {
+        return Err(format!("Could not encode the capture as {want}: {}", encoded.note.unwrap_or_default()));
+    }
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(&encoded.bytes).and_then(|()| stdout.flush()).map_err(|e| e.to_string())
 }

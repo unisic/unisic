@@ -226,19 +226,26 @@ impl CapturePage {
     /// stays down and lets clicks through until the capture ends, as the original's
     /// scroll isolation keeps it.
     fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let delay = delay_now(cx);
         if self.busy {
             return;
         }
         self.busy = true;
-        let hide = window.is_window_active();
         let owner = window.window_handle();
         let history = self.history.clone();
-        if hide {
-            cx.set_global(HiddenForCapture(true));
-            window.set_input_region(Some(&[]));
-            window.refresh();
-        }
         cx.spawn_in(window, async move |this, cx| {
+            wait(delay, cx).await;
+            let hide = cx
+                .update(|window, cx| {
+                    let hide = window.is_window_active();
+                    if hide {
+                        cx.set_global(HiddenForCapture(true));
+                        window.set_input_region(Some(&[]));
+                        window.refresh();
+                    }
+                    hide
+                })
+                .unwrap_or(false);
             if hide {
                 cx.background_executor().timer(Duration::from_millis(180)).await;
             }
@@ -265,6 +272,7 @@ impl CapturePage {
 
     /// A region is every monitor frozen, then picked from on the overlays.
     fn shoot(&mut self, shot: Shot, window: &mut Window, cx: &mut Context<Self>) {
+        let delay = delay_now(cx);
         if self.busy {
             return;
         }
@@ -283,7 +291,7 @@ impl CapturePage {
         let owner = window.window_handle().window_id();
         let history = self.history.clone();
         cx.spawn_in(window, async move |this, cx| {
-            wait(options.delay_ms, cx).await;
+            wait(delay, cx).await;
             // AppContext::hideOwnWindowForCapture: hide for a full screen shot, and only while
             // this window has focus, which says it is on screen and not minimized.
             // gpui has no hide on Wayland, so the transparent client-decorated window draws
@@ -371,6 +379,13 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
     })
 }
 
+/// The wait before the capture starting now: a `--delay` given for it, else
+/// captureDelayMs. A refused capture takes it too, so it never carries over.
+fn delay_now(cx: &mut App) -> u32 {
+    let once = if cx.has_global::<unisic_shell::Shell>() { cx.global_mut::<unisic_shell::Shell>().next_delay_ms.take() } else { None };
+    once.unwrap_or_else(|| options(cx).delay_ms)
+}
+
 /// AppContext::withDelay: under a second waits quietly; from a second up the toast counts
 /// down once a second, so the wait is rounded up to whole seconds.
 async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
@@ -389,13 +404,31 @@ async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
 pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
     let page = WeakEntity::new_invalid();
     let shot = shot_of(action, cx);
-    let options = options(cx);
+    let delay = delay_now(cx);
     card::dismiss(cx);
+    alone(action, shot, delay, cx, move |picked, cx| {
+        let picked = picked.inspect_err(|e| unisic_kit::feedback::show_toast(cx, e.clone(), true));
+        cx.spawn(async move |cx| keep(page, history, picked, cx).await).detach()
+    });
+}
+
+/// `--output`: the shot `run` names, after its `--delay` or captureDelayMs, with no
+/// window and none of the after-capture steps; `done` gets it.
+pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnce(region::Picked, &mut App) + 'static) {
+    let shot = match run.screen {
+        Some(name) => Some(Shot::Now(Target::Screen(name))),
+        None => shot_of(run.action, cx),
+    };
+    let delay = run.delay_ms.unwrap_or_else(|| options(cx).delay_ms);
+    alone(run.action, shot, delay, cx, done)
+}
+
+/// The wait, then the shot, or the overlay it is picked on (a region, or a scrolling
+/// capture for `Action::CaptureScroll`).
+fn alone(action: Action, shot: Option<Shot>, delay: u32, cx: &mut App, done: impl FnOnce(region::Picked, &mut App) + 'static) {
+    let options = options(cx);
     cx.spawn(async move |cx| {
-        let log = |shot: Result<Option<Image>, String>, cx: &mut gpui::AsyncApp| {
-            shot.inspect_err(|e| cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)))
-        };
-        wait(options.delay_ms, cx).await;
+        wait(delay, cx).await;
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
             (Some(Shot::Now(target)), _) => {
@@ -405,23 +438,14 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
             (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
             _ => {
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
-                let monitors = match frozen {
-                    Ok(monitors) => monitors,
-                    Err(e) => return keep(page, history, log(Err(e.to_string()), cx), cx).await,
-                };
-                return cx.update(|cx| {
-                    let done = move |picked, cx: &mut App| {
-                        cx.spawn(async move |cx| keep(page, history, log(picked, cx), cx).await).detach()
-                    };
-                    if action == Action::CaptureScroll {
-                        scroll::open(monitors, None, cx, done)
-                    } else {
-                        region::open(monitors, None, cx, done)
-                    }
+                return cx.update(|cx| match frozen {
+                    Ok(monitors) if action == Action::CaptureScroll => scroll::open(monitors, None, cx, done),
+                    Ok(monitors) => region::open(monitors, None, cx, done),
+                    Err(e) => done(Err(e.to_string()), cx),
                 });
             }
         };
-        keep(page, history, log(shot.map(Some), cx), cx).await;
+        cx.update(|cx| done(shot.map(Some), cx));
     })
     .detach();
 }

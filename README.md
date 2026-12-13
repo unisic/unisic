@@ -38,9 +38,27 @@ unisic-gpui --region     --output shot.png
 unisic-gpui --scroll     --output shot.png   # KWin on Wayland only
 unisic-gpui --monitor    --output shot.png   # the screen under the pointer
 unisic-gpui --screen DP-1 --output shot      --format webp
+unisic-gpui --region --delay 3 --output - | wl-copy   # the image on stdout
+unisic-gpui --region                                 # the running instance captures
 ```
 
-Exit codes: 0 saved, 1 failed, 2 bad arguments, 3 cancelled (region, scroll).
+`unisic-gpui --help` lists every option, as the original's does; `--option=value` works
+for `--screen`, `--delay`, `--output` and `--format`. Exit codes of a one-shot capture:
+0 saved, 1 failed or cancelled (the reason on stderr), 2 bad arguments. Without
+`--output` a capture flag hands the capture to the running instance, or starts one with
+the window open, as the original does.
+
+Shell completions and the man page are installed by hand (no package does it yet):
+
+```sh
+install -Dm644 resources/completions/unisic-gpui.bash ~/.local/share/bash-completion/completions/unisic-gpui
+install -Dm644 resources/completions/_unisic-gpui     ~/.local/share/zsh/site-functions/_unisic-gpui
+install -Dm644 resources/unisic-gpui.1               ~/.local/share/man/man1/unisic-gpui.1
+```
+
+For zsh, `~/.local/share/zsh/site-functions` must be on `fpath`. A system install uses
+`/usr/share/bash-completion/completions`, `/usr/share/zsh/site-functions` and
+`/usr/share/man/man1`, as the original's CMake install does.
 
 ```sh
 unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
@@ -110,7 +128,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | OCR | Tesseract or PaddleOCR | PP-OCRv6 tiny on ONNX Runtime 1.20 or newer, loaded at run time from the system (`libonnxruntime.so.1`); without it the editor says so and everything else works. The two models (6 MB, Apache-2.0) are in `crates/unisic-ocr/models` and are looked for beside the binary |
 | Background removal | yes | no |
 | Uploads, link shortener | yes, over Qt Network plus `curl` for FTP/SFTP/S3 | Servers page (add, edit, delete, default, .sxcu import, test upload), `--upload <file>`, "Upload a file…", "Upload clipboard" (file, image or text), the watched folder and a QR code of the copied text, every transfer through the `curl` program; the upload settings are read from the settings file; not yet called after a capture or from History (`page_servers::sources::upload_path` is the entry point); the "upload format" re-encode is missing, a copied image gets no History entry, the QR code opens in a plain window, not the preview window; no floating chip bar for template variables in the edit sheet (the variables are drawn as pills and named in the hints); no Imgur Client-ID is shipped |
-| Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`; Linux only |
+| Single instance | local socket, CLI flags forwarded | the same, on its own socket `app.unisic.UnisicGpui.<uid>`, `--screen` and `--delay` included; `--output` is not handed over, the launch takes the shot itself; Linux only |
 | Global hotkeys | KGlobalAccel, portal, XGrabKey, RegisterHotKey, desktop shortcut stores (COSMIC, GNOME, Cinnamon, Xfce, labwc) | KGlobalAccel (component `unisic-gpui`) and the portal (written, never run). Without either, the desktop shortcut stores: COSMIC and labwc files, gsettings for GNOME and Cinnamon, xfconf for Xfce, pasted commands elsewhere (the gsettings and xfconf calls are pinned by tests, never run on a real desktop). Entries carry `unisic-gpui`, so the C++ app's stay untouched; the C++ app, matching on `unisic`, removes ours when it installs its own. No X11 or Windows grabs. The original's default chords are in the code but never registered by themselves: the C++ app owns them on a shared desktop. Bindings live in `hotkeys.json` |
 | Tray, autostart | Qt tray, autostart file or Background portal | StatusNotifierItem and dbusmenu over D-Bus, the same menu and the same rules for what shows (recording, replay, last region, a submenu of screens once something reports them); no menu icons, icon choice or recording badge. Autostart file `app.unisic.UnisicGpui.desktop`. Linux only. Stored in `shell.json` |
 | Welcome, System check | yes | both, on first run and from Settings, with the same latches. Welcome: all seven steps; the tray, autostart and shortcut controls act, the rest is written to the settings (theme, language, capture and popup choices); no live card preview. System check finds OCR packs by looking in the tessdata folders |

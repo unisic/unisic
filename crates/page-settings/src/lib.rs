@@ -239,6 +239,13 @@ fn holds(cond: &str, s: &Settings) -> bool {
     })
 }
 
+// Whether a greyed row shows its hint: one that needs a capability and a setting tells
+// only why the capability is missing.
+fn warns(needs: &str, hint: &str, s: &Settings) -> bool {
+    let cap_off = needs.split(',').any(|c| c.contains('?') && !holds(c, s));
+    !hint.is_empty() && (cap_off || !needs.contains('?'))
+}
+
 // What the computer can do, for a condition word that starts with "?". Asked once:
 // the answers do not change while the app runs, and two of them open devices or the bus.
 fn probe(what: &str, s: &Settings) -> bool {
@@ -254,6 +261,10 @@ fn probe(what: &str, s: &Settings) -> bool {
         "tesseract-packs" => *PACKS.get_or_init(has_tesseract_packs),
         "mic-monitor" => audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::recording_available),
+        // App.capCustomNotification: layer shell, or an X server for the card's window.
+        "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
+        // App.capDoNotDisturb.
+        "dnd" => unisic_shell::notify::can_hold(),
         _ => false,
     }
 }
@@ -1304,7 +1315,7 @@ impl SettingsPage {
         let s = settings::get(cx);
         let on = !r.dim && holds(r.needs, s);
         let live = on && holds(r.live, s) && !(matches!(r.bind, Bind::Mic) && !audio::input_list_available());
-        let warn = !on && !r.hint.is_empty();
+        let warn = !on && warns(r.needs, r.hint, s);
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
             _ => r.label.into(),
@@ -2483,7 +2494,7 @@ const CAPTURE: &[Group] = &[
                 "Temporarily pauses desktop notifications during captures and recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("doNotDisturbWhileCapturing")),
+            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd").hint("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor."),
             row(
                 "line-click",
                 "Capture on release",
@@ -3358,21 +3369,21 @@ const NOTIFICATIONS: &[Group] = &[
                 "Draws capture notifications as Unisic's own themed card.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("showCapturePopup")),
+            .more().set(Bind::Flag("showCapturePopup")).needs("showNotifications,?custom-card").hint("This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead."),
             row(
                 "line-palette",
                 "Notification style",
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup"),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup").needs("?custom-card").hint("The style only applies to the card Unisic draws itself; a native notification is drawn by the system server."),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup"),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system notification server decides the position here, because this compositor has no card for Unisic to place."),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
@@ -4063,6 +4074,16 @@ mod tests {
         assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
         assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
         assert_eq!(monitor_failure("  \n"), "The microphone stopped");
+    }
+
+    #[test]
+    fn a_greyed_row_names_a_missing_capability_not_a_switched_off_setting() {
+        let mut s = Settings::defaults();
+        s.set_show_notifications(false);
+        assert!(!warns("showNotifications,?watch-folder", "no card", &s));
+        assert!(warns("clipSystemAudio", "Turn on Record system audio first.", &s) && !warns("clipSystemAudio", "", &s));
+        s.set_watch_folder("/no/such/folder");
+        assert!(warns("showNotifications,?watch-folder", "no card", &s));
     }
 
     #[gpui::test]

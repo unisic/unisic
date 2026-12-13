@@ -4012,6 +4012,7 @@ dependencies = [
 name = "page-capture"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "gpui",
  "page-edit",
  "serde_json",

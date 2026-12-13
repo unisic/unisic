@@ -93,6 +93,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // "Upload to the server" has sent the saved file already: the card follows that one.
     let sent = capture.file.clone().filter(|f| upload::status(f, cx).is_some());
     let can_pick = upload::servers().len() > 1;
+    let native = (capture.clone(), history.clone(), options.clone());
     let build = move |window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
@@ -126,7 +127,6 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         ..Default::default()
     };
     let position = options.popup_position.as_str();
-    let (top, left, right) = (position.starts_with("top"), position.ends_with("left"), position.ends_with("right"));
     let edge = options.popup_margin as f32;
     let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
     let layer = cfg!(target_os = "linux") && cx.compositor_name() == "Wayland" && !plain;
@@ -140,6 +140,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     #[cfg(target_os = "linux")]
     let layered = {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+        let (top, left, right) = (position.starts_with("top"), position.ends_with("left"), position.ends_with("right"));
         let kind = WindowKind::LayerShell(LayerShellOptions {
             namespace: "unisic-notification".into(),
             layer: Layer::Overlay,
@@ -166,6 +167,12 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
             if let Some(e) = e {
                 eprintln!("unisic-gpui: no layer shell for the capture card ({e}), it opens as a window");
             }
+            // capNotificationHelper: without layer shell the card needs an X server, as the
+            // original's helper does; with none the desktop's own notification shows it.
+            if layer && std::env::var_os("DISPLAY").is_none() {
+                let (capture, history, options) = native;
+                return cx.update(|cx| notify(capture, history, &options, cx));
+            }
             opened = cx.update(|cx| cx.open_window(fallback, build)).await.map_err(Some);
         }
         match opened {
@@ -178,6 +185,69 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         }
     })
     .detach();
+}
+
+/// The capture as the desktop's own notification (DesktopNotifier), when the card is
+/// off or has nowhere to go: Open, Copy, Upload and Delete, and a click on it opens.
+pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
+    dismiss(cx);
+    let thumb = thumb_file(&capture);
+    let note = unisic_shell::notify::Capture {
+        thumb: thumb.as_deref().map(unisic_after::clipboard::file_uri),
+        file: capture.file.as_deref().map(unisic_after::clipboard::file_uri),
+        name: capture.file.as_deref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        secs: options.popup_secs,
+    };
+    let act = move |key: &str, cx: &mut App| match key {
+        "open" | "default" => {
+            if capture.save(&history, cx)
+                && let Some(file) = &capture.file
+            {
+                cx.open_with_system(file);
+            }
+        }
+        "copy" => {
+            let image = capture.image.clone();
+            let copy = cx.background_spawn(async move { after::copy_step(&image) });
+            cx.spawn(async move |cx| match copy.await {
+                Ok(png) => cx.update(|cx| {
+                    after::copy_fallback(png, cx);
+                    unisic_kit::feedback::show_toast(cx, "Copied to clipboard", false);
+                }),
+                Err(e) => eprintln!("unisic-gpui: {e}"),
+            })
+            .detach();
+        }
+        "upload" => after::upload(&capture, None, cx),
+        "delete" => {
+            capture.delete(&history, cx);
+        }
+        _ => {}
+    };
+    let closed = move || {
+        if let Some(thumb) = thumb {
+            let _ = std::fs::remove_file(thumb);
+        }
+    };
+    unisic_shell::notify::show_capture(note, act, closed, cx);
+}
+
+/// CaptureNotification's thumbnail: 320 by 200 at most, as a file the server can read.
+/// Leftovers of a run that did not end well go when the first one is made.
+fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = dirs::cache_dir()?.join("unisic-gpui");
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n == 0 {
+        let stale = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("notif-"));
+        stale.for_each(|e| drop(std::fs::remove_file(e.path())));
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let (w, h) = (capture.image.width().max(1), capture.image.height().max(1));
+    let scale = (320. / w as f32).min(200. / h as f32);
+    let small = imageops::thumbnail(&*capture.image, ((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1));
+    let file = dir.join(format!("notif-{}-{n}.png", std::process::id()));
+    small.save(&file).ok().map(|_| file)
 }
 
 /// Where a window holding the card goes: the window sits `edge` from the screen's edge
@@ -235,7 +305,9 @@ impl Card {
             "edit" | "copy" => true,
             "upload" => self.url(cx).is_none() && !matches!(self.upload_status(cx), Some(Status::Uploading(_))),
             "link" => self.url(cx).is_some(),
-            "folder" | "delete" => self.capture.file.is_some(),
+            // Show in folder saves an unsaved image first.
+            "folder" => true,
+            "delete" => self.capture.file.is_some(),
             // qr waits for the QR window, ocr for the OCR port, trim for recordings.
             _ => false,
         }
@@ -276,20 +348,27 @@ impl Card {
                 })
                 .detach();
             }
-            "folder" => cx.reveal_path(self.capture.file.as_deref().unwrap_or("".as_ref())),
+            "folder" => {
+                if self.capture.save(&self.history, cx)
+                    && let Some(file) = &self.capture.file
+                {
+                    cx.reveal_path(file);
+                }
+                cx.notify();
+            }
             "upload" => self.upload(None, cx),
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);
+                    unisic_kit::feedback::show_toast(cx, "Link copied", false);
                     self.linked = 9;
                     cx.notify();
                 }
             }
             "delete" => {
-                if let Some(entry) = &self.capture.entry {
-                    crate::delete(vec![entry.clone()], self.history.clone(), cx);
+                if self.capture.delete(&self.history, cx) {
+                    self.close(window, cx);
                 }
-                self.close(window, cx);
             }
             _ => {}
         }

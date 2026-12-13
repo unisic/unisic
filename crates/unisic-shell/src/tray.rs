@@ -144,6 +144,8 @@ mod linux {
         bus: Connection,
         state: Arc<Mutex<State>>,
         icons: Arc<Mutex<Vec<Pixmap>>>,
+        /// The picture's path, the scheme and the red dot, to draw it again with a change.
+        look: Mutex<(String, bool, bool)>,
     }
 
     struct Item_ {
@@ -337,7 +339,7 @@ mod linux {
     /// as StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
     /// is a file that does not load. One of the app's own monochrome icons is tinted to
     /// stand out on the panel; a file of the user's is shown as it is.
-    fn icons(path: &str, dark: bool) -> Vec<Pixmap> {
+    fn icons(path: &str, dark: bool, badged: bool) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let bundled = match path.strip_prefix(":/resources/icons/tray/") {
             Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
@@ -390,25 +392,66 @@ mod linux {
                     }
                     argb
                 };
+                let mut argb = argb;
+                if badged {
+                    badge(side, &mut argb);
+                }
                 Some((side as i32, side as i32, argb))
             })
             .collect()
     }
 
+    /// trayIconBadged: a red dot in the bottom right corner, 44% of the side, in a dark ring.
+    fn badge(side: u32, argb: &mut [u8]) {
+        use resvg::tiny_skia as sk;
+        let Some(mut dot) = sk::Pixmap::new(side, side) else { return };
+        let s = side as f32;
+        let (d, m) = ((s * 0.44).round(), (s * 0.04).round());
+        let (centre, ring) = (s - m - d / 2., 2. * s / 64.);
+        for (r, [red, green, blue]) in [(d / 2. + ring, [0x17, 0x15, 0x3B]), (d / 2., [0xE7, 0x4C, 0x3C])] {
+            let mut paint = sk::Paint::default();
+            paint.set_color_rgba8(red, green, blue, 255);
+            if let Some(circle) = sk::PathBuilder::from_circle(centre, centre, r) {
+                dot.fill_path(&circle, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
+            }
+        }
+        // Source over the straight-alpha ARGB under it.
+        for (p, src) in argb.chunks_exact_mut(4).zip(dot.pixels()) {
+            let sa = src.alpha() as f32 / 255.;
+            let da = p[0] as f32 / 255. * (1. - sa);
+            let a = sa + da;
+            if a > 0. {
+                let mix = |s: u8, d: u8| ((s as f32 + d as f32 * da) / a).round().min(255.) as u8;
+                let out = [(a * 255.).round() as u8, mix(src.red(), p[1]), mix(src.green(), p[2]), mix(src.blue(), p[3])];
+                p.copy_from_slice(&out);
+            }
+        }
+    }
+
+    #[test]
+    fn the_recording_dot_sits_in_the_bottom_right_corner() {
+        let plain = icons("", true, false);
+        let dotted = icons("", true, true);
+        let px = |icons: &[Pixmap], x: usize, y: usize| icons[3].2[(y * 64 + x) * 4..][..4].to_vec();
+        // The dot's centre at 64 px: 64 - 3 - 14.
+        assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
+        assert_eq!(px(&dotted, 4, 4), px(&plain, 4, 4));
+    }
+
     #[test]
     fn the_tray_picture_follows_the_path_and_the_scheme() {
-        let logo = icons("", true);
+        let logo = icons("", true, false);
         assert_eq!(logo.iter().map(|p| (p.0, p.2.len())).collect::<Vec<_>>(), [(22, 22 * 22 * 4), (32, 32 * 32 * 4), (48, 48 * 48 * 4), (64, 64 * 64 * 4)]);
         // A file that is not there, or not a picture, leaves the logo.
-        assert_eq!(icons("/nowhere/at/all.png", true), logo);
+        assert_eq!(icons("/nowhere/at/all.png", true, false), logo);
         let own = ":/resources/icons/tray/logo-lens.svg";
         let inked = |icons: &[Pixmap]| icons[3].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
-        let (dark, light) = (inked(&icons(own, true)), inked(&icons(own, false)));
+        let (dark, light) = (inked(&icons(own, true, false)), inked(&icons(own, false, false)));
         assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
 
         let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
         std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();
-        let wide = icons(&file.to_string_lossy(), true);
+        let wide = icons(&file.to_string_lossy(), true, false);
         let _ = std::fs::remove_file(&file);
         // Its own colour, fitted and centred: the top rows of the square stay clear.
         let px = |x: usize, y: usize| wide[3].2[(y * 64 + x) * 4..][..4].to_vec();
@@ -441,7 +484,7 @@ mod linux {
     impl Tray {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
-            let shown = Arc::new(Mutex::new(icons("", true)));
+            let shown = Arc::new(Mutex::new(icons("", true, false)));
             let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1 }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
@@ -476,7 +519,7 @@ mod linux {
             });
             let first = bus.clone();
             std::thread::spawn(move || register(&first));
-            Some(Self { bus, state, icons: shown })
+            Some(Self { bus, state, icons: shown, look: Mutex::new((String::new(), true, false)) })
         }
 
         pub(crate) fn set_hidden(&self, hidden: &[Action]) {
@@ -484,14 +527,22 @@ mod linux {
         }
 
         pub(crate) fn set_dynamic(&self, now: Dynamic) {
+            // applyTrayIcon: the red dot while recording or while the replay ring runs.
+            let badged = now.recording || now.replay;
             self.update(|state| state.now = now);
+            let (path, dark, _) = self.look.lock().unwrap().clone();
+            self.set_look(path, dark, badged);
         }
 
         /// Shows the picture the trayIconPath setting names; `dark` is the system's scheme.
-        // shortcut: no red dot while recording (the original's trayIconBadged); add it
-        // with the recorder's tray state.
         pub(crate) fn set_icon(&self, path: &str, dark: bool) {
-            let now = icons(path, dark);
+            let badged = self.look.lock().unwrap().2;
+            self.set_look(path.into(), dark, badged);
+        }
+
+        fn set_look(&self, path: String, dark: bool, badged: bool) {
+            let now = icons(&path, dark, badged);
+            *self.look.lock().unwrap() = (path, dark, badged);
             let mut shown = self.icons.lock().unwrap();
             if *shown != now {
                 *shown = now;

@@ -238,6 +238,7 @@ impl CapturePage {
             return;
         }
         self.busy = true;
+        let inhibited = unisic_shell::notify::capture_begins(cx);
         let hide = window.is_window_active();
         let owner = window.window_handle();
         let history = self.history.clone();
@@ -260,7 +261,7 @@ impl CapturePage {
                             window.refresh();
                         });
                     }
-                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                    cx.spawn(async move |cx| keep(this, history, picked, inhibited, cx).await).detach()
                 };
                 match frozen {
                     Ok(monitors) => scroll::open(monitors, Some(owner.window_id()), cx, done),
@@ -286,6 +287,7 @@ impl CapturePage {
             _ => None,
         };
         self.busy = true;
+        let inhibited = unisic_shell::notify::capture_begins(cx);
         // The last capture's card would be in this one.
         card::dismiss(cx);
         let owner = window.window_handle().window_id();
@@ -340,11 +342,11 @@ impl CapturePage {
                         unhide(cx);
                     }
                     match frozen {
-                        Err(e) => keep(this, history, Err(e.to_string()), cx).await,
+                        Err(e) => keep(this, history, Err(e.to_string()), inhibited, cx).await,
                         Ok(monitors) => {
                             let _ = cx.update(|_, cx| {
                                 region::open(monitors, Some(owner), cx, move |picked, cx| {
-                                    cx.spawn(async move |cx| keep(this, history, picked, cx).await).detach()
+                                    cx.spawn(async move |cx| keep(this, history, picked, inhibited, cx).await).detach()
                                 })
                             });
                         }
@@ -356,7 +358,7 @@ impl CapturePage {
             if hide {
                 unhide(cx);
             }
-            keep(this, history, shot.map(Some), cx).await;
+            keep(this, history, shot.map(Some), inhibited, cx).await;
         })
         .detach();
     }
@@ -398,6 +400,7 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
     let shot = shot_of(action, cx);
     let options = options(cx);
     card::dismiss(cx);
+    let inhibited = unisic_shell::notify::capture_begins(cx);
     cx.spawn(async move |cx| {
         let log = |shot: Result<Option<Image>, String>, cx: &mut gpui::AsyncApp| {
             shot.inspect_err(|e| cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)))
@@ -415,11 +418,11 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
                 let frozen = cx.background_spawn(async { region::freeze() }).await;
                 let monitors = match frozen {
                     Ok(monitors) => monitors,
-                    Err(e) => return keep(page, history, log(Err(e.to_string()), cx), cx).await,
+                    Err(e) => return keep(page, history, log(Err(e.to_string()), cx), inhibited, cx).await,
                 };
                 return cx.update(|cx| {
                     let done = move |picked, cx: &mut App| {
-                        cx.spawn(async move |cx| keep(page, history, log(picked, cx), cx).await).detach()
+                        cx.spawn(async move |cx| keep(page, history, log(picked, cx), inhibited, cx).await).detach()
                     };
                     if action == Action::CaptureScroll {
                         scroll::open(monitors, None, cx, done)
@@ -429,7 +432,7 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, cx: &mut App) {
                 });
             }
         };
-        keep(page, history, log(shot.map(Some), cx), cx).await;
+        keep(page, history, log(shot.map(Some), cx), inhibited, cx).await;
     })
     .detach();
 }
@@ -440,10 +443,12 @@ async fn keep(
     this: WeakEntity<CapturePage>,
     history: Entity<Vec<Entry>>,
     shot: Result<Option<Image>, String>,
+    inhibited: bool,
     cx: &mut impl AppContext,
 ) {
+    unisic_shell::notify::capture_ends();
     let problem = match shot {
-        Ok(Some(image)) => Some(after::finish(image, &history, cx).await),
+        Ok(Some(image)) => Some(after::finish(image, &history, inhibited, cx).await),
         Ok(None) => None,
         Err(e) => Some(Some(e)),
     };

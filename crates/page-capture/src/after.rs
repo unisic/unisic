@@ -51,6 +51,52 @@ impl Capture {
         }
         Some((file, false))
     }
+
+    /// CaptureNotification::save: one that was not saved gets its file now (Open and Show
+    /// in folder need it). False when that failed, which a toast says.
+    pub fn save(&mut self, history: &Entity<Vec<Entry>>, cx: &mut gpui::App) -> bool {
+        if self.file.is_some() {
+            return true;
+        }
+        let options = options(cx);
+        match save_step(&self.image, &options) {
+            Ok((entry, _)) => {
+                unisic_kit::feedback::show_toast(cx, format!("Saved {}", entry.file.display()), false);
+                history.update(cx, |list, cx| remember(&entry, &options, list, cx));
+                self.file = Some(entry.file.clone());
+                self.entry = Some(entry);
+                true
+            }
+            Err(e) => {
+                eprintln!("unisic-gpui: {e}");
+                unisic_kit::feedback::show_toast(cx, "Could not save the capture. Check the save folder in Settings", true);
+                false
+            }
+        }
+    }
+
+    /// CaptureNotification::deleteCapture: to the trash, unless History has it starred,
+    /// which a toast says (false).
+    pub fn delete(&self, history: &Entity<Vec<Entry>>, cx: &mut gpui::App) -> bool {
+        let Some(entry) = &self.entry else { return true };
+        if history.read(cx).iter().any(|e| e.id() == entry.id() && e.favorite) {
+            unisic_kit::feedback::show_toast(cx, "Not deleted: this capture is starred in History (unstar it first)", true);
+            return false;
+        }
+        crate::delete(vec![entry.clone()], history.clone(), cx);
+        true
+    }
+}
+
+/// A saved capture joins the history list.
+fn remember(entry: &Entry, options: &Options, list: &mut Vec<Entry>, cx: &mut gpui::Context<Vec<Entry>>) {
+    list.insert(0, entry.clone());
+    list.truncate(unisic_history::LIMIT);
+    cx.notify();
+    // %i% counts the captures saved under it.
+    if options.template.contains("%i%") {
+        unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
+    }
 }
 
 /// A HOOK for a capture already on disk (History, the card): None until its session
@@ -97,8 +143,9 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
 }
 
 /// Runs the steps that are switched on and returns what went wrong, if anything.
-/// The capture joins `history` as soon as it is saved.
-pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl AppContext) -> Option<String> {
+/// The capture joins `history` as soon as it is saved. `inhibited`: the desktop held
+/// notifications back when the capture began.
+pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, inhibited: bool, cx: &mut impl AppContext) -> Option<String> {
     // The shutter the moment it lands: a full screen shot shows nothing else.
     let options = history.read_with(cx, |_, cx| {
         unisic_shell::sound::capture(cx);
@@ -136,13 +183,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
     };
     history.update(cx, |list, cx| {
         if let Some(entry) = &capture.entry {
-            list.insert(0, entry.clone());
-            list.truncate(unisic_history::LIMIT);
-            cx.notify();
-            // %i% counts the captures saved under it.
-            if options.template.contains("%i%") {
-                unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
-            }
+            remember(entry, &options, list, cx);
         }
         copy_fallback(png, cx);
         if options.upload {
@@ -151,11 +192,28 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, cx: &mut impl Ap
         if options.open_editor {
             open_in_editor(&capture, cx);
         }
-        if options.popup {
-            crate::card::show(capture, cx.entity(), &options, cx);
+        let flag = |name| unisic_kit::settings::flag(cx, name);
+        match shown_as(flag("showNotifications"), options.popup, inhibited && flag("muteOnFullscreen")) {
+            Some(true) => crate::card::show(capture, cx.entity(), &options, cx),
+            Some(false) => crate::card::notify(capture, cx.entity(), &options, cx),
+            None => {}
         }
     });
     (!problems.is_empty()).then(|| problems.join("; "))
+}
+
+/// AppContext::showCaptureNotification's choice: Some(true) the card, Some(false) the
+/// desktop's notification, None nothing. The master switch silences both; only the
+/// card keeps off a fullscreen app (`muted`), the server judges its own.
+fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<bool> {
+    (notifications && !(card && muted)).then_some(card)
+}
+
+#[test]
+fn the_master_switch_silences_both_and_a_fullscreen_app_only_the_card() {
+    assert_eq!([shown_as(false, true, false), shown_as(false, false, false)], [None, None]);
+    assert_eq!([shown_as(true, true, false), shown_as(true, false, false)], [Some(true), Some(false)]);
+    assert_eq!([shown_as(true, true, true), shown_as(true, false, true)], [None, Some(false)]);
 }
 
 /// `--output` on the command line: exactly that file (see save_exact), and the history.

@@ -17,6 +17,7 @@ pub mod instance;
 pub mod keys;
 pub mod logview;
 pub mod notes;
+pub mod notify;
 pub mod sound;
 mod store;
 pub mod tray;
@@ -356,6 +357,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     });
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
+    notify::start(cx);
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
@@ -427,7 +429,8 @@ pub fn set_options(options: Options, cx: &mut App) {
 
 /// What the tray menu shows differently right now: recording, instant replay, the last
 /// region, the screens. Called by whoever owns those facts whenever they change.
-pub fn set_tray_state(now: tray::Dynamic, cx: &App) {
+pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
+    notify::set_busy(now.recording || now.replay, cx);
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }

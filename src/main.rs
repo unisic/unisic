@@ -729,6 +729,13 @@ fn main() {
             },
             cx,
         );
+        // Before the shell: a problem it meets at the start waits for the tray.
+        unisic_kit::feedback::on_important(cx, |text, cx| {
+            let main = cx.global::<Main>();
+            if main.window.is_none() && !main.opening {
+                unisic_shell::notify::problem(text.into(), cx);
+            }
+        });
         unisic_shell::run(cx, page_capture::ACTIONS, run_action);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.

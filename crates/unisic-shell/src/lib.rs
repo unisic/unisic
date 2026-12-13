@@ -222,7 +222,7 @@ fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<E
 }
 
 /// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
-/// (the registrations) or "tray" (the icon). A dev run (UNISIC_GPUI_DATA or
+/// (the registrations), "tray" (the icon) or "autostart" (a stale entry rewritten). A dev run (UNISIC_GPUI_DATA or
 /// UNISIC_GPUI_PAGE set) does not, so test runs neither reach the instance the user has
 /// open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
 /// outright: on, off, or the parts to turn on ("instance,tray").
@@ -333,6 +333,14 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.on_app_quit(|_| async { unisic_log::mark_clean_exit() }).detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
+    // A run on another settings file is not the one login starts.
+    #[cfg(target_os = "linux")]
+    if desktop_enabled("autostart")
+        && std::env::var_os("UNISIC_GPUI_CONFIG").is_none()
+        && let Err(e) = autostart::refresh_if_stale()
+    {
+        eprintln!("unisic-gpui: autostart: {e}");
+    }
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"), cx);
     let (dialog, step) = dialogs::from_env();

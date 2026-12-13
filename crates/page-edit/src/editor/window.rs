@@ -735,6 +735,11 @@ impl Editor {
                 }
                 self.saved = Some(to);
             }
+            // overwriteImageFile: the file keeps its name, so it cannot become a PNG here.
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                self.apply(session::gif_needs_ffmpeg(true), cx);
+                self.say("Save failed");
+            }
             Err(_) => self.say("Save failed"),
         }
     }
@@ -761,6 +766,17 @@ impl Editor {
         let image = self.composited();
         match ops::save(&image, &to) {
             Ok(()) => self.saved_to(to, image, cx),
+            // saveImageExact: a PNG of that name instead, beside any file already there.
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), to.file_stem().unwrap_or_default().to_string_lossy());
+                match unisic_after::save::save_named(&image, dir, &stem, "png", 90) {
+                    Ok(saved) => {
+                        self.apply(session::gif_needs_ffmpeg(false), cx);
+                        self.saved_to(saved.path, image, cx);
+                    }
+                    Err(_) => self.say("Save failed"),
+                }
+            }
             Err(_) => self.say("Save failed"),
         }
         cx.notify();

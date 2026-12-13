@@ -418,6 +418,16 @@ pub fn copy_text_done(result: Result<String, String>) -> After {
     }
 }
 
+/// A GIF without ffmpeg: over the file it came from it fails (overwriteImageFile), elsewhere a
+/// PNG goes instead (saveImageExact).
+pub fn gif_needs_ffmpeg(over_its_file: bool) -> After {
+    if over_its_file {
+        After { important: true, ..After::toast("GIF needs ffmpeg. Use Save as to write another format") }
+    } else {
+        After::toast("GIF needs ffmpeg. Saved as PNG")
+    }
+}
+
 /// App.ocrFile: the text of a picture on disk, as Copy text has it.
 pub fn ocr_file(path: &Path, cx: &mut App) {
     let Ok(image) = image::open(path) else { return apply(After::toast("Nothing to recognize"), cx) };
@@ -673,6 +683,8 @@ mod tests {
         assert_eq!(copy_text_done(Ok("hello".into())), After { copy: Some("hello".into()), toast: Some("Text copied".into()), important: false });
         assert_eq!(copy_text_done(Err("Text recognition failed".into())), After { important: true, ..After::toast("Text recognition failed") });
         assert_eq!(copy_text_blocking(&RgbaImage::new(0, 0), &Default::default()), Err("No image to recognize".into()));
+        assert_eq!(gif_needs_ffmpeg(true), After { important: true, ..After::toast("GIF needs ffmpeg. Use Save as to write another format") });
+        assert_eq!(gif_needs_ffmpeg(false), After::toast("GIF needs ffmpeg. Saved as PNG"));
 
         let mut marks = Marks::on(base());
         let dir = std::env::temp_dir().join(format!("unisic-session-test-{}", std::process::id()));

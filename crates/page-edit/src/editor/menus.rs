@@ -50,8 +50,7 @@ const ARRANGE: [(&str, &str, Arrange); 4] = [
 ];
 
 /// saveActions. This port writes PNG unless told otherwise, so that row is the default.
-/// The original writes a GIF with ffmpeg and greys the row out without it. This port's GIF
-/// needs none, and keeps the row as the original shows it.
+/// A GIF is written by ffmpeg, so without it the row is greyed out.
 fn save_items(ffmpeg: bool) -> Vec<Item> {
     let save = "document-save";
     vec![
@@ -75,7 +74,7 @@ pub fn items(kind: MenuKind, floating: bool, selected: usize) -> Vec<Item> {
 /// Looked for once: the menu is built on every frame it is open.
 fn ffmpeg() -> bool {
     static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FOUND.get_or_init(|| unisic_record::ffmpeg::find().is_ok())
+    *FOUND.get_or_init(unisic_after::save::ffmpeg_available)
 }
 
 fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> Vec<Item> {

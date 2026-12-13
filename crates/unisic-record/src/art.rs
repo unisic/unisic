@@ -519,7 +519,7 @@ mod tests {
         let apps = scratch("apps");
         fs::write(apps.join("a.desktop"), "[Desktop Entry]\nName=Other\nIcon=other\n").unwrap();
         fs::write(apps.join("b.desktop"), "[Desktop Entry]\nName=Hades II\nIcon=steam_icon_1145350\n").unwrap();
-        assert_eq!(desktop_icon("HadesII", &[apps.clone()]), "steam_icon_1145350");
+        assert_eq!(desktop_icon("HadesII", std::slice::from_ref(&apps)), "steam_icon_1145350");
         assert_eq!(desktop_icon("Celeste", &[apps]), "");
 
         let svg = scratch("icon").join("i.svg");

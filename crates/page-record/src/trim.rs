@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use unisic_capture::image::{self, Frame, RgbaImage};
 use unisic_kit::{
+    anim::AnimateExt,
     combo::combo_box,
     input::text_field,
     kit::{self, Variant},
@@ -242,6 +243,7 @@ impl Trim {
                         if this.edit == this.history[this.index] {
                             (this.seen, this.unsettled) = (this.edit.clone(), None);
                         }
+                        this.player.set_gains(&this.edit.live_gains(), tracks.iter().position(|t| t.mix));
                     }
                     this.tracks = tracks.map_or(Loaded::Failed, Loaded::Ready);
                     cx.notify();
@@ -249,6 +251,19 @@ impl Trim {
             })
             .detach();
         }
+        // onActiveChanged: leaving the window pauses. Paused, no decoder runs, so the
+        // original's release after 4 s and reload on return have nothing to do here.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                // Not through pause(): a seek's frame still being decoded is let land.
+                this.pause_asked = true;
+                if this.player.playing() {
+                    this.player.pause();
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         if let Ok(script) = std::env::var("UNISIC_GPUI_TRIM_DO") {
             cx.spawn_in(window, async move |this, cx| {
                 for step in script.split(',') {
@@ -577,6 +592,11 @@ impl Trim {
         }
         if self.edit != self.seen {
             (self.seen, self.unsettled) = (self.edit.clone(), Some(Instant::now()));
+            // VideoPreview's trackGains: heard live, through a new start when other tracks sound.
+            let mix = if let Loaded::Ready(tracks) = &self.tracks { tracks.iter().position(|t| t.mix) } else { None };
+            if self.player.set_gains(&self.edit.live_gains(), mix) && self.player.playing() {
+                self.player.play(self.playhead, SPEEDS[self.speed]);
+            }
         }
         if self.drag.is_none() && self.unsettled.is_some_and(|at| at.elapsed() >= Duration::from_millis(400)) {
             self.record_history();
@@ -816,13 +836,12 @@ type Act = fn(&mut Trim, &mut Window, &mut Context<Trim>);
 
 impl Trim {
     /// An icon button that stays where it is when it does not apply, dimmed and inert.
-    fn tool(&self, icon: &'static str, icon_size: f32, (w, h): (f32, f32), enabled: bool, active: bool, cx: &mut Context<Self>, act: Act) -> gpui::AnyElement {
+    #[allow(clippy::too_many_arguments)]
+    fn tool(&self, icon: &'static str, icon_size: f32, (w, h): (f32, f32), tip: &'static str, enabled: bool, active: bool, cx: &mut Context<Self>, act: Act) -> gpui::AnyElement {
         if !enabled {
-            return kit::icon_button_inert(icon, icon, icon_size).w(px(w)).h(px(h)).into_any_element();
+            return kit::icon_button_inert(icon, icon, icon_size).w(px(w)).h(px(h)).aria_label(tip).into_any_element();
         }
-        kit::icon_button(icon, icon, icon_size, active)
-            .w(px(w))
-            .h(px(h))
+        kit::icon_button_tip(icon, icon, icon_size, active, tip, (w, h))
             .on_click(cx.listener(move |this, _, window, cx| {
                 act(this, window, cx);
                 cx.notify();
@@ -852,17 +871,26 @@ impl Trim {
             .child(img("unisic.svg").size(px(20.)).flex_none())
             .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child("Trim recording"))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
-            .child(kit::txt(12.).font_family(FONT_MONO).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(file))
+            .child(div().flex_1().min_w_0().flex().child({
+                let tip: gpui::SharedString = self.path.to_string_lossy().into_owned().into();
+                let line = (12. * LINE_HEIGHT).ceil();
+                div().id("file").min_w_0().child(kit::txt(12.).font_family(FONT_MONO).overflow_hidden().whitespace_nowrap().text_ellipsis().child(file)).fade(
+                    "file",
+                    0.,
+                    ANIM_FAST,
+                    move |d, _, t| d.when(t > 0., |d| d.child(kit::hover_tip_over(tip.clone(), t, line))),
+                )
+            }))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
                     .gap(px(8.))
-                    .child(self.tool("line-undo", 16., (34., 30.), can_undo, false, cx, |t, _, _| t.undo()))
-                    .child(self.tool("line-redo", 16., (34., 30.), self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
-                    .child(self.tool("line-keyboard", 16., (34., 30.), true, false, cx, |t, _, _| t.help = true))
-                    .child(self.tool("line-camera", 16., (34., 30.), true, false, cx, |t, _, cx| t.grab_frame(cx)))
+                    .child(self.tool("line-undo", 16., (34., 30.), "Undo (Ctrl+Z)", can_undo, false, cx, |t, _, _| t.undo()))
+                    .child(self.tool("line-redo", 16., (34., 30.), "Redo (Ctrl+Shift+Z)", self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
+                    .child(self.tool("line-keyboard", 16., (34., 30.), "Keyboard shortcuts (?)", true, false, cx, |t, _, _| t.help = true))
+                    .child(self.tool("line-camera", 16., (34., 30.), "Open this frame in the editor (F)", true, false, cx, |t, _, cx| t.grab_frame(cx)))
                     .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() }),
             )
     }
@@ -956,8 +984,8 @@ impl Trim {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(self.tool(if self.player.playing() { "pause" } else { "play" }, 18., (34., 32.), true, false, cx, |t, _, _| t.play_pause()))
-                    .child(self.tool("media-repeat", 18., (34., 32.), true, self.loop_selection, cx, |t, _, _| t.loop_selection = !t.loop_selection))
+                    .child(self.tool(if self.player.playing() { "pause" } else { "play" }, 18., (34., 32.), "Play the selection (Space, K)", true, false, cx, |t, _, _| t.play_pause()))
+                    .child(self.tool("media-repeat", 18., (34., 32.), "Loop the selection (R)", true, self.loop_selection, cx, |t, _, _| t.loop_selection = !t.loop_selection))
                     .child(div().w(px(8.)))
                     .child(kit::txt(12.).font_family(FONT_MONO).child(format!("{} / {}", fmt(at), fmt(self.duration()))))
                     .child(div().w(px(4.)))
@@ -968,12 +996,12 @@ impl Trim {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(self.tool("line-minus", 16., (30., 30.), self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
-                    .child(self.tool("line-plus", 16., (30., 30.), self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
-                    .child(self.tool("line-cut", 16., (30., 30.), can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
-                    .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
-                    .child(self.tool("line-mark-in", 16., (30., 30.), true, false, cx, |t, _, _| t.set_start(t.playhead)))
-                    .child(self.tool("line-mark-out", 16., (30., 30.), true, false, cx, |t, _, _| t.set_end(t.playhead))),
+                    .child(self.tool("line-minus", 16., (30., 30.), "Zoom out (-)", self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
+                    .child(self.tool("line-plus", 16., (30., 30.), "Zoom in on the timeline (+, mouse wheel)", self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
+                    .child(self.tool("line-cut", 16., (30., 30.), "Split at the playhead (S)", can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
+                    .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), if restores { "Restore this part (Del)" } else { "Remove this part (Del)" }, can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
+                    .child(self.tool("line-mark-in", 16., (30., 30.), "Set start (I)", true, false, cx, |t, _, _| t.set_start(t.playhead)))
+                    .child(self.tool("line-mark-out", 16., (30., 30.), "Set end (O)", true, false, cx, |t, _, _| t.set_end(t.playhead))),
             )
     }
 
@@ -1372,5 +1400,24 @@ impl Render for Trim {
             .child(div().relative().flex_1().w_full().child(stage).child(self.inspector(cx)))
             .children(confirm)
             .children(help)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn leaving_the_window_pauses_the_preview(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-none-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        view.update(cx, |t, _| t.play_pause());
+        assert!(!view.read_with(cx, |t, _| t.pause_asked));
+        cx.deactivate_window();
+        // The preview may have ended on its own (there is no file); it must not be playing.
+        assert!(view.read_with(cx, |t, _| t.pause_asked && !t.player.playing()));
     }
 }

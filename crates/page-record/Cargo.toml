@@ -22,3 +22,6 @@ unisic-after = { path = "../unisic-after" }
 unisic-shell = { path = "../unisic-shell" }
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 jiff = "0.2"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

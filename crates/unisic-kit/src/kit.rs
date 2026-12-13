@@ -310,11 +310,29 @@ pub fn icon_button(
     icon_size: f32,
     active: bool,
 ) -> Animated<Stateful<Div>> {
-    let id = id.into();
+    icon_button_tip(id, icon_name, icon_size, active, "", (38., 38.))
+}
+
+/// UIconButton `w` by `h` with its `tooltip`, shown on hover and spoken as its name.
+pub fn icon_button_tip(
+    id: impl Into<ElementId>,
+    icon_name: &'static str,
+    icon_size: f32,
+    active: bool,
+    tooltip: impl Into<SharedString>,
+    (w, h): (f32, f32),
+) -> Animated<Stateful<Div>> {
+    let (id, tip) = (id.into(), tooltip.into());
     let hover = alpha(ACCENT, 0.16);
     icon_button_face(id.clone(), icon_name, icon_size, active)
+        .w(px(w))
+        .h(px(h))
+        .when(!tip.is_empty(), |d| d.aria_label(tip.clone()))
         .cursor_pointer()
-        .fade(id, 0., ANIM_FAST, move |d, _, h| if active { d } else { d.bg(mix(clear(hover), hover, h)) })
+        .fade(id, 0., ANIM_FAST, move |d, _, t| {
+            let d = if active { d } else { d.bg(mix(clear(hover), hover, t)) };
+            d.when(t > 0. && !tip.is_empty(), |d| d.child(hover_tip_over(tip, t, h)))
+        })
         .pressed(0.08)
 }
 
@@ -347,9 +365,18 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
 /// anchor's child; it takes no input.
 // shortcut: no 320 ms arming delay; add it if tips start flashing while the pointer crosses a toolbar.
 pub fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
-    // Anchored at the chip's centre and padded by half a chip plus the gap on both sides,
-    // so switching the anchor at the window edge lands the tip the same distance below.
-    let tip = div().py(px(24. + 4. * h)).opacity(h).child(
+    tip_at(text, h, px(20.).into(), 40.)
+}
+
+/// `hover_tip` centred on its parent, an anchor `anchor_h` tall, 8 px above or below it.
+pub fn hover_tip_over(text: SharedString, h: f32, anchor_h: f32) -> impl IntoElement {
+    tip_at(text, h, gpui::relative(0.5).into(), anchor_h)
+}
+
+fn tip_at(text: SharedString, h: f32, left: gpui::Length, ht: f32) -> impl IntoElement {
+    // Anchored at the anchor's centre and padded by half its height plus the gap on both
+    // sides, so switching the anchor at the window edge lands the tip the same distance below.
+    let tip = div().py(px(ht / 2. + 4. + 4. * h)).opacity(h).child(
         div()
             .px(px(10.))
             .py(px(6.))
@@ -360,7 +387,7 @@ pub fn hover_tip(text: SharedString, h: f32) -> impl IntoElement {
             .shadow(drop_shadow(SHADOW, 2., 8.))
             .child(txt(FONT_S).whitespace_nowrap().text_color(rgb(TOOLTIP_TEXT)).child(text)),
     );
-    gpui::deferred(div().absolute().top(px(20.)).left(px(20.)).size_0().child(gpui::anchored().anchor(gpui::Anchor::BottomCenter).child(tip)))
+    gpui::deferred(div().absolute().top(px(ht / 2.)).left(left).size_0().child(gpui::anchored().anchor(gpui::Anchor::BottomCenter).child(tip)))
 }
 
 /// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name and

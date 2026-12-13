@@ -75,7 +75,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 18 | Native desktop notifications (`org.freedesktop.Notifications`). The tray red dot while recording is done. | M | zbus is already a dependency. | Notify, Shell |
 | 19 | Header search shows no results. The recording, upload and replay pills are done. | M | none | Pages A |
 | 20 | Done: Clips page "Playing now", game card filter, recordings strip, unavailable state; game pictures from Heroic, Lutris, the desktop icon, SteamGridDB and Wikipedia; the API key field is masked. | M | none | Pages B, Recording, Settings A |
-| 21 | Trim window: preview has no sound, icon buttons have no tooltips, no pause on focus loss. | M, S, S | Audio sink choice for the sound. | Trim |
+| 21 | Done: the trim preview plays the tracks at their gains, the icon buttons and the file name have hover tips, the preview pauses when the window loses focus. | M, S, S | none | Trim |
 | 22 | Capture statistics (`unisic.stats`) and the Settings row. | M | The signing scheme of the original's `src/history/CaptureStats.cpp`. | History, Settings A, Shell |
 | 23 | Crash notice for the previous run (`crashNoticeSeen` stored, unread). | M | `crates/unisic-log` already writes the clean-exit line. | Shell |
 | 24 | Editor background removal. | L | A model, its download and a runner (decision). | Editor, Settings B |
@@ -1759,28 +1759,28 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 | Window 1100x720, minimum 960x600, title "Trim recording" | qml/TrimWindow.qml:9-12 | crates/page-record/src/trim.rs:77-83 | done | none |
 | Frameless header: own minimize, maximize, close, drag to move, double-click maximize, resize edges, outline | qml/TrimWindow.qml:16-17, qml/TrimWindow.qml:711-728, qml/TrimWindow.qml:840-858, qml/TrimWindow.qml:1742-1743 | crates/page-record/src/trim.rs:80-82 | partial (always the system title bar, `shortcut:` comment; useSystemDecoration is not read) | none |
 | Header: logo, "Trim recording", file name | qml/TrimWindow.qml:741-768 | crates/page-record/src/trim.rs:855-858 | done | none |
-| Full path as a hover tip on the file name | qml/TrimWindow.qml:774 | missing | missing | none |
+| Full path as a hover tip on the file name | qml/TrimWindow.qml:774 | crates/page-record/src/trim.rs:874-883, crates/unisic-kit/src/kit.rs:372 | done | manual: hover the file name; the full path shows below it |
 | Undo and Redo buttons, enabled only when they apply | qml/TrimWindow.qml:788-802 | crates/page-record/src/trim.rs:843, crates/page-record/src/trim.rs:866-867 | done | none |
 | Shortcuts button and the shortcut list | qml/TrimWindow.qml:806-810, qml/TrimWindow.qml:575-648 | crates/page-record/src/trim.rs:868, crates/page-record/src/trim.rs:37-64, crates/page-record/src/trim.rs:1341-1359 | done | none |
 | Camera button and F: the frame on screen into the editor | qml/TrimWindow.qml:814-819, qml/TrimWindow.qml:221-223, qml/TrimWindow.qml:457-460, src/record/TrimController.cpp:50 | crates/page-record/src/trim.rs:869, crates/page-record/src/trim.rs:526-544, crates/unisic-record/src/trim.rs:196-207 | done | `a_recording_is_probed_cut_cropped_and_joined` (crates/unisic-record/src/trim.rs:589) |
 | "Save trimmed copy" button, disabled while saving, under 0.1 s, or joining before the tracks are read | qml/TrimWindow.qml:825-832 | crates/page-record/src/trim.rs:839-842, crates/page-record/src/trim.rs:447-449, crates/page-record/src/trim.rs:870 | done | none |
-| Tooltips on the icon buttons ("Undo (Ctrl+Z)", "Split at the playhead (S)", ...) | qml/TrimWindow.qml:792, qml/TrimWindow.qml:1020-1117 | crates/page-record/src/trim.rs:822-834 (icon buttons carry no tooltip and no label) | missing | none |
+| Tooltips on the icon buttons ("Undo (Ctrl+Z)", "Split at the playhead (S)", ...) | qml/TrimWindow.qml:792, qml/TrimWindow.qml:1020-1117 | crates/page-record/src/trim.rs:840-850, crates/unisic-kit/src/kit.rs:317-337 (the tip is also the button's spoken name) | done | manual: hover each trim tool; its tip shows as in the original, "Remove this part (Del)" turning into "Restore this part (Del)" on a dropped part |
 | Errors as toasts ("Trim failed: ...", "Could not read this frame", "Can't join the parts ...") | src/AppContext.cpp:4926-4932, qml/TrimWindow.qml:294-297, qml/TrimWindow.qml:457-461 | crates/page-record/src/trim.rs:455, crates/page-record/src/trim.rs:482, crates/page-record/src/trim.rs:507, crates/page-record/src/trim.rs:537 | done | manual: a failed export, a frame that cannot be read and a join without the track list each show an important toast |
 
 ### Preview and playback
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Video picture fitted into the stage | qml/TrimWindow.qml:884-898, unisic-kit/qml/components/VideoPreview.qml:97 | crates/unisic-record/src/preview.rs:44, crates/page-record/src/trim.rs:552-556, crates/page-record/src/trim.rs:714-720, crates/page-record/src/trim.rs:928 | done | `frames_fit_the_box_and_stay_even` (crates/unisic-record/src/preview.rs:139) |
-| Sound while previewing: stems voiced at the track gains, the mix muted | qml/TrimWindow.qml:890-891, unisic-kit/qml/components/VideoPreview.qml:31-32, unisic-kit/qml/components/VideoPreview.qml:97 | crates/unisic-record/src/preview.rs:1-4 (the preview is silent, `shortcut:` comment) | missing | manual: needs real audio |
-| Play / pause (button, Space, K), play lands inside the selection | qml/TrimWindow.qml:390-407, qml/TrimWindow.qml:1018-1020, qml/TrimWindow.qml:677-678 | crates/page-record/src/trim.rs:351-360, crates/page-record/src/trim.rs:963, crates/page-record/src/trim.rs:646 | done | `seek_gives_one_frame_and_play_runs_to_the_end` (crates/unisic-record/src/preview.rs:147) |
+| Video picture fitted into the stage | qml/TrimWindow.qml:884-898, unisic-kit/qml/components/VideoPreview.qml:97 | crates/unisic-record/src/preview.rs:44, crates/page-record/src/trim.rs:552-556, crates/page-record/src/trim.rs:714-720, crates/page-record/src/trim.rs:928 | done | `frames_fit_the_box_and_stay_even` (crates/unisic-record/src/preview.rs:265) |
+| Sound while previewing: stems voiced at the track gains, the mix muted | qml/TrimWindow.qml:890-891, unisic-kit/qml/components/VideoPreview.qml:31-32, unisic-kit/qml/components/VideoPreview.qml:97 | crates/unisic-record/src/preview.rs:37-95, crates/unisic-record/src/preview.rs:153-213, crates/page-record/src/trim.rs:246, crates/page-record/src/trim.rs:594-599 (ffmpeg mixes the voiced tracks into pw-play, or paplay; a gain change ramps over one chunk, a boost previews at full volume as AudioOutput caps at 1) | done | `the_stems_are_voiced_once_the_mix_is_known_or_a_track_edited`, `pairs_mix_to_stereo_and_a_gain_change_ramps`, `the_tracks_decode_side_by_side_at_the_speed` (crates/unisic-record/src/preview.rs:273-304); manual: play a recording with a microphone track, mute and lower tracks while it plays |
+| Play / pause (button, Space, K), play lands inside the selection | qml/TrimWindow.qml:390-407, qml/TrimWindow.qml:1018-1020, qml/TrimWindow.qml:677-678 | crates/page-record/src/trim.rs:351-360, crates/page-record/src/trim.rs:963, crates/page-record/src/trim.rs:646 | done | `seek_gives_one_frame_and_play_runs_to_the_end` (crates/unisic-record/src/preview.rs:334) |
 | Loop the selection (button, R), on by default, also at the file's end | qml/TrimWindow.qml:50, qml/TrimWindow.qml:1027-1031, qml/TrimWindow.qml:687, qml/TrimWindow.qml:494-507 | crates/page-record/src/trim.rs:199, crates/page-record/src/trim.rs:964, crates/page-record/src/trim.rs:655, crates/page-record/src/trim.rs:566-572 | done | none |
 | Playback skips dropped parts, stops at the out-point on the last kept frame | qml/TrimWindow.qml:509-541 | crates/page-record/src/trim.rs:598-619 | done | none |
-| Speed 0.25x to 2x (combo, < and >) | qml/TrimWindow.qml:214-216, qml/TrimWindow.qml:1043-1049, qml/TrimWindow.qml:692-693 | crates/page-record/src/trim.rs:33-34, crates/page-record/src/trim.rs:369-374, crates/page-record/src/trim.rs:948, crates/page-record/src/trim.rs:659-660 | done | `seek_gives_one_frame_and_play_runs_to_the_end` (crates/unisic-record/src/preview.rs:147) |
+| Speed 0.25x to 2x (combo, < and >) | qml/TrimWindow.qml:214-216, qml/TrimWindow.qml:1043-1049, qml/TrimWindow.qml:692-693 | crates/page-record/src/trim.rs:33-34, crates/page-record/src/trim.rs:369-374, crates/page-record/src/trim.rs:948, crates/page-record/src/trim.rs:659-660 | done | `seek_gives_one_frame_and_play_runs_to_the_end` (crates/unisic-record/src/preview.rs:334) |
 | Time readout "m:ss.cc / m:ss.cc" | qml/TrimWindow.qml:70-76, qml/TrimWindow.qml:1037 | crates/page-record/src/trim.rs:811-817, crates/page-record/src/trim.rs:966 | done | none |
 | "First frame" / "Last frame" badge while a handle or the selection is dragged | qml/TrimWindow.qml:964-974 | crates/page-record/src/trim.rs:914-939 | done | none |
 | Crop overlay: shaded bars, drag the frame along its free axis | qml/TrimWindow.qml:900-953 | crates/page-record/src/trim.rs:879-912, crates/page-record/src/trim.rs:768-779 | done | none |
-| Pause when the window loses focus, release the decoder after 4 s, resume on return | qml/TrimWindow.qml:543-561, unisic-kit/qml/components/VideoPreview.qml:79-90 | missing | missing | none |
+| Pause when the window loses focus, release the decoder after 4 s, resume on return | qml/TrimWindow.qml:543-561, unisic-kit/qml/components/VideoPreview.qml:79-90 | crates/page-record/src/trim.rs:256-266 (paused, the port holds no decoder: the ffmpeg child ends with the frame on screen, so there is nothing to release or reload) | done | `leaving_the_window_pauses_the_preview` (crates/page-record/src/trim.rs:1411) |
 | No-preview fallback ("No video preview available.", Start/End sliders) | qml/TrimWindow.qml:27, qml/TrimWindow.qml:981-985, qml/TrimWindow.qml:1622-1645 | the preview is an ffmpeg child (crates/unisic-record/src/preview.rs:81) | not applicable (shown only without Qt Multimedia; the port's preview needs only the ffmpeg trimming needs anyway) | none |
 
 ### Keys
@@ -1861,13 +1861,13 @@ The trim window (`qml/TrimWindow.qml`, its `TrimController`, `AppContext` open a
 
 ### Notes
 
-- **Preview sound (missing, M):** voice the stems at the live gains with the mix muted, kept in step with the frame player; `crates/unisic-record/src/preview.rs:3-4` names ffmpeg into pw-play. Needs an audio sink choice.
+- **Preview sound (done):** ffmpeg decodes the voiced tracks from the playhead at the speed, the player mixes them at the live gains into pw-play (paplay as the fallback), dropping what is already due so it starts in step with the frames.
 - **After-save actions (partial, S):** the trimmed copy goes through `session::finished` with origin "clip" for a replay or session source; the sound and the external action are missing there as after a recording.
-- **Focus loss (missing, S):** pause on deactivation and stop the decoder child after 4 s.
+- **Focus loss (done):** pause on deactivation; a paused preview holds no decoder.
 - **Save progress on the main window (partial, S):** depends on the main window activity pill.
 - **Capture card Trim (done):** `offered` and `act` in `crates/page-capture/src/card.rs`.
 - **Frameless chrome (partial, M):** shared with the main window's frameless header and useSystemDecoration.
-- **Tooltips, path tip, screen-reader names (missing, S to M):** `tool` (`crates/page-record/src/trim.rs:822`) passes no tooltip; the kit's `icon_button` takes none, and sliders carry no label.
+- **Tooltips and path tip (done):** the kit's `icon_button_tip` and `hover_tip_over`. **Screen-reader names (missing, S):** the playhead, the handles and the inspector controls carry no name.
 - **Small ones (partial, S):** `?` toggle; errors as header text instead of toasts; Clips "Open" should call `page_edit::open::open_path`; Developer pane trim button and the stale "Video preview" row.
 - **Undetermined:** whether the original's player-length clamp (`qml/TrimWindow.qml:41-47`) matters next to the port's end-of-file loop check (`crates/page-record/src/trim.rs:566-572`); the drop path for recordings was read, not run.
 

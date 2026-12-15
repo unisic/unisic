@@ -267,6 +267,9 @@ struct Shared {
     problems: Mutex<Vec<String>>,
     /// The recording encoder's process id while frames are written to it; 0 otherwise.
     encoder: AtomicU32,
+    /// Whether the open source leaves the app's own windows out of its frames: 0 before
+    /// it is open, then 1 for no and 2 for yes.
+    hides_own_windows: AtomicU8,
 }
 
 impl Shared {
@@ -286,6 +289,7 @@ impl Shared {
             own_frame: Mutex::new(None),
             problems: Mutex::default(),
             encoder: AtomicU32::new(0),
+            hides_own_windows: AtomicU8::new(0),
         }
     }
 
@@ -349,6 +353,16 @@ impl Recorder {
     /// painted in when the source leaves the app's windows out; None when it closes.
     pub fn set_own_frame(&self, frame: Option<overlay::OwnFrame>) {
         *self.shared.own_frame.lock().unwrap() = frame;
+    }
+
+    /// Whether the frames leave the app's own windows out (KWin's screencast), so a badge
+    /// the app shows over the recorded screen is not filmed: GifRecorder::screenWithoutOwnWindows.
+    /// None until the source is open.
+    pub fn hides_own_windows(&self) -> Option<bool> {
+        match self.shared.hides_own_windows.load(Relaxed) {
+            0 => None,
+            v => Some(v == 2),
+        }
     }
 
     /// Recorded time so far, pauses left out.
@@ -763,6 +777,7 @@ fn run(
 
     let mut source = open()?;
     let hides_own_windows = source.hides_own_windows();
+    shared.hides_own_windows.store(1 + u8::from(hides_own_windows), Relaxed);
     let mut frame = Frame::default();
     let waiting = Instant::now();
     while !source.latest(&mut frame)? {

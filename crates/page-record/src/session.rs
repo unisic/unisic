@@ -2,7 +2,7 @@
 // frame around a region and reports the end. The Record page, the CLI and (later) the
 // global hotkeys and the tray all go through start, stop and toggle_pause here.
 
-use crate::border;
+use crate::border::{self, Mode};
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Global};
 use page_capture::{HiddenForCapture, after::Capture, region};
 use page_settings::previews::Tone;
@@ -380,10 +380,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();
     });
-    let open = async |place: region::Place, only, reference, cx: &mut AsyncApp| {
-        let frame = border::open(place.clone(), only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+    let open = async |place: region::Place, mode, reference, cx: &mut AsyncApp| {
+        let frame = border::open(place.clone(), mode, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
         // A helper's frame is no window of ours: KWin's frames hold it already.
-        if frame.as_ref().is_some_and(border::Frame::own) && !only {
+        if frame.as_ref().is_some_and(border::Frame::own) && mode == Mode::Frame {
             cx.update(|cx| crate::replay::set_frame(Some(place), cx));
         }
         frame
@@ -405,11 +405,11 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             set(countdown, cx);
             // A region counts down inside its frame; a screen or window has none, so the
             // number alone shows in the middle of the screen and goes before the first frame.
-            let (over, shown) = match (&place, whole) {
+            let (over, shown) = match (&place, whole.clone()) {
                 // Only the start cue to wait for: no number to show anywhere.
                 _ if countdown == 0 => (None, true),
                 (Some(place), _) => {
-                    frame = open(place.clone(), false, None, cx).await;
+                    frame = open(place.clone(), Mode::Frame, None, cx).await;
                     (None, frame.is_some())
                 }
                 (None, whole) => {
@@ -429,7 +429,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                         }
                     };
                     let over = match whole {
-                        Some(whole) => open(whole, true, reference, cx).await,
+                        Some(whole) => open(whole, Mode::Countdown, reference, cx).await,
                         None => None,
                     };
                     let shown = over.is_some();
@@ -469,8 +469,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     // Not at the trigger: the countdown may show as a toast inside that window.
     hide(owner, true, cx);
     if let (None, Some(place)) = (&frame, place) {
-        frame = open(place, false, None, cx).await;
+        frame = open(place, Mode::Frame, None, cx).await;
     }
+    // A whole screen gets the badge alone, once the source says its frames leave the badge out.
+    let mut badge = whole;
     // `save` keeps the header's Saving pill up until `finish` below has written the file.
     let (mut seen, mut save) = (None, None);
     loop {
@@ -478,6 +480,12 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         let now = cx.update(|cx| status(cx));
         if now.is_none_or(|s| s.phase == Phase::Done) {
             break;
+        }
+        if badge.is_some() && now.is_some_and(|s| matches!(s.phase, Phase::Recording | Phase::Paused)) {
+            let hides = session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::hides_own_windows));
+            if let (Some(whole), Some(true)) = (badge.take(), hides) {
+                frame = open(whole, Mode::Badge, None, cx).await;
+            }
         }
         let problems = session.update(cx, |s, _| s.recorder.as_ref().map(Recorder::take_problems));
         problems.into_iter().flatten().for_each(|text| cx.update(|cx| unisic_kit::feedback::show_toast(cx, text, true)));

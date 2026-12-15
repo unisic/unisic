@@ -277,7 +277,7 @@ pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<border
     let [x, y, w, h] = geometry;
     let place = page_capture::region::Place { screen: String::new(), geometry, rect: [x + w * 3 / 10, y + h * 3 / 10, w * 2 / 5, h * 2 / 5], scale: 1. };
     let session = session::session(cx);
-    cx.spawn(async move |cx| border::open(place, false, None, session, cx).await)
+    cx.spawn(async move |cx| border::open(place, border::Mode::Frame, None, session, cx).await)
 }
 
 pub use session::freeze_encoder as dev_freeze_encoder;
@@ -296,7 +296,7 @@ pub fn dev_countdown(whole: bool, secs: u32, geometry: [i32; 4], cx: &mut App) -
     let session = session::session(cx);
     session::set_countdown(secs, cx);
     cx.spawn(async move |cx| {
-        let frame = border::open(place, whole, None, session, cx).await.ok();
+        let frame = border::open(place, if whole { border::Mode::Countdown } else { border::Mode::Frame }, None, session, cx).await.ok();
         for left in (0..secs).rev() {
             cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
             // A recording that began meanwhile counts for itself.

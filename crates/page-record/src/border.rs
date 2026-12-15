@@ -24,11 +24,31 @@ use unisic_i18n::{tr, trc};
 use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_record::Phase;
 
-pub struct Border {
-    place: Place,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The frame around a region, its badge beside it.
+    Frame,
     /// Only the countdown number, in the middle of the screen: for a screen or window
     /// recording, which has no frame. Closed before the first frame, since it covers what is recorded.
-    only: bool,
+    Countdown,
+    /// Only the badge, at the top center: a whole screen has no outside for a frame, and
+    /// the badge is shown only where the frames leave the app's windows out (RecordBorder.qml's badgeOnly).
+    Badge,
+}
+
+impl Mode {
+    fn arg(self) -> &'static str {
+        match self {
+            Mode::Frame => "frame",
+            Mode::Countdown => "only",
+            Mode::Badge => "badge",
+        }
+    }
+}
+
+pub struct Border {
+    place: Place,
+    mode: Mode,
     /// The recorded window's logical size, for the countdown disc: RecordBorder.qml's countdownRef.
     reference: Option<[f32; 2]>,
     /// The badge's bounds, as last given to the compositor as the input region.
@@ -117,16 +137,16 @@ fn region_on(fractions: [f64; 4], w: f64, h: f64) -> [i32; 4] {
     [fx * w, fy * h, fw * w, fh * h].map(|v| v.round() as i32)
 }
 
-/// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|only
+/// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|only|badge
 /// <reference w> <reference h>`, then the session's countdown, pause and clock as lines;
 /// its badge answers `pause` and `stop`.
 #[cfg(target_os = "linux")]
-fn in_helper(place: &Place, only: bool, reference: Option<[f32; 2]>, cx: &mut AsyncApp) -> Result<Frame, String> {
+fn in_helper(place: &Place, mode: Mode, reference: Option<[f32; 2]>, cx: &mut AsyncApp) -> Result<Frame, String> {
     let [rw, rh] = reference.unwrap_or_default();
     let args = std::iter::once(HELPER.to_string())
         .chain(helper::screen_args(Some((&place.screen, place.geometry))))
         .chain(fractions(place).map(|f| f.to_string()))
-        .chain([if only { "only" } else { "frame" }.to_string(), rw.to_string(), rh.to_string()]);
+        .chain([mode.arg().to_string(), rw.to_string(), rh.to_string()]);
     let mut helper = Helper::spawn(args)?;
     let feed = cx.spawn(async move |cx| {
         let mut sent = None;
@@ -172,7 +192,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
             return cx.quit();
         }
     };
-    let only = args.get(9).is_some_and(|a| a == "only");
+    let mode = [Mode::Countdown, Mode::Badge].into_iter().find(|m| args.get(9).is_some_and(|a| a == m.arg())).unwrap_or(Mode::Frame);
     let reference = number(10).zip(number(11)).map(|(w, h)| [w as f32, h as f32]).filter(|[w, h]| *w > 0. && *h > 0.);
     let opened = helper::open(
         cx,
@@ -182,7 +202,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
             let k = f64::from(window.scale_factor());
             let (w, h) = (f64::from(w) / k, f64::from(h) / k);
             let place = Place { screen: String::new(), geometry: [0, 0, w.round() as i32, h.round() as i32], rect: region_on(fractions, w, h), scale: k };
-            cx.new(|_| Border { place, only, reference, input: Default::default(), remote: Some(Remote::default()), shape: Some(shape), shown: Default::default() })
+            cx.new(|_| Border { place, mode, reference, input: Default::default(), remote: Some(Remote::default()), shape: Some(shape), shown: Default::default() })
         },
     );
     cx.spawn(async move |cx| {
@@ -201,12 +221,12 @@ pub fn run_helper(args: &[String], cx: &mut App) {
     .detach();
 }
 
-pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<Frame, String> {
+pub async fn open(place: Place, mode: Mode, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<Frame, String> {
     unisic_shell::forceblur::note();
     #[cfg(target_os = "linux")]
     // A test binary is no helper.
     if !cfg!(test) && helper::wanted(cx.update(|cx| cx.compositor_name())) {
-        return in_helper(&place, only, reference, cx);
+        return in_helper(&place, mode, reference, cx);
     }
     let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
@@ -249,7 +269,7 @@ pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
                 Border {
                     place,
-                    only,
+                    mode,
                     reference,
                     input: Default::default(),
                     remote: None,
@@ -270,6 +290,18 @@ fn disc(w: f32, h: f32, only: bool, reference: Option<[f32; 2]>) -> f32 {
         (true, Some([rw, rh])) if rw > 0. && rh > 0. => (0.42 * rw.min(rh)).max(40.),
         (true, _) => (0.42 * w.min(h)).min(220.),
         (false, _) => (0.42 * w.min(h)).max(40.),
+    }
+}
+
+/// The badge's top edge: above the region, else below it; with room in neither it stays
+/// away, as in the original. A badge alone sits 32 px down, below a top panel's shadow.
+fn badge_top(mode: Mode, y: f32, h: f32, screen_h: f32) -> Option<f32> {
+    match mode {
+        Mode::Countdown => None,
+        Mode::Badge => Some(32.),
+        Mode::Frame if y - 34. >= 0. => Some(y - 34.),
+        Mode::Frame if y + h + 34. <= screen_h => Some(y + h + 6.),
+        Mode::Frame => None,
     }
 }
 
@@ -384,19 +416,16 @@ impl Render for Border {
                 .absolute()
                 .inset_0(),
             );
-        // Above the region, else below; with room in neither the badge stays away, as in the original.
-        let badge_y = if y - 34. >= 0. {
-            Some(y - 34.)
-        } else if y + h + 34. <= gh as f32 {
-            Some(y + h + 6.)
-        } else {
-            None
-        };
-        let badge_row = badge_y.map(|top| {
-            // x = clamp(region x): the spacer gives way at the right edge.
-            div().absolute().top(px(top)).left_0().right_0().flex().child(div().min_w_0().w(px(x.max(0.)))).child(badge)
+        let mode = self.mode;
+        let badge_row = badge_top(mode, y, h, gh as f32).map(|top| {
+            let row = div().absolute().top(px(top)).left_0().right_0().flex();
+            match mode {
+                Mode::Badge => row.justify_center().child(badge),
+                // x = clamp(region x): the spacer gives way at the right edge.
+                _ => row.child(div().min_w_0().w(px(x.max(0.)))).child(badge),
+            }
         });
-        let disc = disc(w, h, self.only, self.reference);
+        let disc = disc(w, h, mode == Mode::Countdown, self.reference);
         let size = (disc * 0.62).max(24.);
         let number = (counting > 0).then(|| {
             div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).flex().items_center().justify_center().child(
@@ -410,14 +439,14 @@ impl Render for Border {
                 ),
             )
         });
-        let badged = badge_row.is_some() && counting == 0 && !self.only;
+        let badged = badge_row.is_some() && counting == 0;
         // In a helper the window shows only what is drawn and takes clicks only on the
         // badge. Last, so the badge is laid out by now.
         #[cfg(target_os = "linux")]
         let shaped = self.shape.clone().map(|shape| {
             let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h)));
             let bars = [rect(x - 4., y - 4., w + 8., 4.), rect(x - 4., y + h, w + 8., 4.), rect(x - 4., y, 4., h), rect(x + w, y, 4., h)];
-            let mut drawn: Vec<_> = bars.into_iter().filter(|_| !self.only).collect();
+            let mut drawn: Vec<_> = bars.into_iter().filter(|_| mode == Mode::Frame).collect();
             if counting > 0 {
                 drawn.push(rect(x + (w - disc) / 2., y + (h - disc) / 2., disc, disc));
             }
@@ -439,7 +468,7 @@ impl Render for Border {
         let shaped = None::<gpui::Empty>;
         div()
             .size_full()
-            .children((!self.only).then_some(frame))
+            .children((mode == Mode::Frame).then_some(frame))
             // The badge only once the recording runs: during the countdown nothing here takes a click.
             .children(badge_row.filter(|_| badged))
             .children(number)
@@ -483,6 +512,16 @@ mod tests {
         assert_eq!(f, [0.25, 0.25, 0.5, 0.5]);
         assert_eq!(region_on(f, 1280., 720.), [320, 180, 640, 360]);
         assert_eq!(region_on(f, 2560., 1440.), [640, 360, 1280, 720], "an X server at twice the pixels");
+    }
+
+    #[test]
+    fn the_badge_sits_beside_the_region_or_alone_at_the_top() {
+        use super::{Mode, badge_top};
+        assert_eq!(badge_top(Mode::Frame, 100., 200., 1440.), Some(66.));
+        assert_eq!(badge_top(Mode::Frame, 10., 200., 1440.), Some(216.), "no room above: below");
+        assert_eq!(badge_top(Mode::Frame, 10., 1420., 1440.), None, "room in neither");
+        assert_eq!(badge_top(Mode::Badge, 0., 1440., 1440.), Some(32.), "a whole screen: top center");
+        assert_eq!(badge_top(Mode::Countdown, 0., 1440., 1440.), None);
     }
 
     #[test]

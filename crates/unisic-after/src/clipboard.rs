@@ -10,20 +10,30 @@ use std::path::Path;
 
 /// A PNG as the image on the clipboard. Says which backend took it.
 pub fn copy_image(png: Vec<u8>) -> Result<&'static str, String> {
+    put(image_offers(png))
+}
+
+/// What `copy_image` offers.
+pub fn image_offers(png: Vec<u8>) -> Offers {
     // Klipper skips images unless told otherwise, and then nothing holds the picture
     // once this process is gone.
-    put(vec![("image/png", png), ("x-kde-force-image-copy", Vec::new())])
+    vec![("image/png", png), ("x-kde-force-image-copy", Vec::new())]
 }
 
 /// A file as a file manager copies one, for a recording.
 pub fn copy_file(path: &Path) -> Result<&'static str, String> {
+    put(file_offers(path))
+}
+
+/// What `copy_file` offers.
+pub fn file_offers(path: &Path) -> Offers {
     let uri = file_uri(path);
-    put(vec![
+    vec![
         ("text/uri-list", format!("{uri}\r\n").into_bytes()),
         // What GTK file managers (Nautilus, Nemo) offer for a copied file.
         ("x-special/gnome-copied-files", format!("copy\n{uri}").into_bytes()),
         ("text/plain;charset=utf-8", path.to_string_lossy().into_owned().into_bytes()),
-    ])
+    ]
 }
 
 pub fn copy_text(text: &str) -> Result<&'static str, String> {
@@ -47,7 +57,8 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
-type Offers = Vec<(&'static str, Vec<u8>)>;
+/// One clipboard copy: each mime type with its bytes.
+pub type Offers = Vec<(&'static str, Vec<u8>)>;
 
 #[cfg(not(target_os = "linux"))]
 fn put(_: Offers) -> Result<&'static str, String> {

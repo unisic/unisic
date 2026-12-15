@@ -275,6 +275,8 @@ pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{PORTAL, PORTAL_PATH, request};
+#[cfg(target_os = "linux")]
+pub use linux::alternates_check;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -360,6 +362,29 @@ mod linux {
     // A Vec: an array would go out as a struct (ssss), the daemon wants a list (as).
     fn id(action: Action) -> Vec<&'static str> {
         vec![COMPONENT, action.id(), COMPONENT_FRIENDLY, action.label()]
+    }
+
+    /// AppContext::altHotkeysCheck: "F9, Meta+F9" pushed to a scratch action of the real
+    /// daemon and read back, then the action released and dropped from the daemon.
+    pub fn alternates_check() -> String {
+        let bus = match connection::Builder::session().and_then(|b| b.method_timeout(Duration::from_secs(2)).build()) {
+            Ok(bus) => bus,
+            Err(_) => return "SKIP (no KGlobalAccel)".into(),
+        };
+        let scratch = vec![COMPONENT, "alt-hotkey-test", COMPONENT_FRIENDLY, "Alternate hotkey test"];
+        let wanted = keys::parse("F9, Meta+F9");
+        let _ = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(&scratch,));
+        let set = kga_keys(&bus, "setShortcut", &(&scratch, &wanted, SET_PRESENT_NO_AUTOLOADING));
+        let result = match (set.is_ok_and(|kept| keys::same(&kept, &wanted)), kga_keys(&bus, "shortcut", &(&scratch,))) {
+            (false, _) => "FAIL (daemon refused the multi-binding - keys taken?)".into(),
+            (true, Err(_)) => "FAIL (readback query failed)".into(),
+            (true, Ok(active)) if !keys::same(&active, &wanted) => format!("FAIL (round-trip returned '{}')", keys::format(&active)),
+            (true, Ok(_)) => "PASS (both alternates live)".into(),
+        };
+        let _ = kga_keys(&bus, "setShortcut", &(&scratch, Vec::<i32>::new(), SET_PRESENT_NO_AUTOLOADING));
+        // All four elements: the daemon matches an id by its length first.
+        let _ = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "unRegister", &(vec![COMPONENT, "alt-hotkey-test", "", ""],));
+        result
     }
 
     fn kga_keys(bus: &Connection, method: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Result<Vec<i32>, String> {

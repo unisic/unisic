@@ -161,7 +161,8 @@ pub struct PointerStyle {
 
 const HALO_RADIUS: f32 = 26.;
 const RIPPLE_RADIUS: f32 = 46.;
-const RIPPLE_MS: i64 = 450;
+/// How long a click's ripple lives.
+pub const RIPPLE_MS: i64 = 450;
 
 pub struct Pointer {
     pub style: PointerStyle,
@@ -398,8 +399,8 @@ pub fn key_name(code: u32) -> Option<&'static str> {
 }
 
 /// How long a chord shows in full, and its fade after that.
-const BADGE_MS: i64 = 1400;
-const FADE_MS: i64 = 300;
+pub const BADGE_MS: i64 = 1400;
+pub const FADE_MS: i64 = 300;
 
 /// The keystroke badge: the last chord for a moment ("Ctrl+Shift+T", "V ×3"), else the
 /// modifiers held right now. What shows is worked out when painting, so a lost event

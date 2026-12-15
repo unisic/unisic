@@ -158,6 +158,11 @@ fn tessdata_dir_with(code: &str) -> Option<PathBuf> {
     tessdata_dirs().into_iter().find(|d| d.join(format!("{code}.traineddata")).is_file())
 }
 
+/// OcrEngine::scriptDetectionAvailable: the osd pack is installed.
+pub fn script_detection_available() -> bool {
+    tessdata_dir_with("osd").is_some()
+}
+
 /// Every installed language pack, joined with "+" and English first (Tesseract weights the first
 /// most), from the first tessdata dir that has any. "" when there is none. osd (script detection)
 /// and equ (maths) are not text languages.

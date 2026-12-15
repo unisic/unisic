@@ -321,6 +321,11 @@ impl Store {
         Ok(Self::new(std::path::absolute(dir)?))
     }
 
+    /// The folder of the list, its thumbnails and the captures kept with it.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn json(&self) -> PathBuf {
         self.dir.join("history.json")
     }

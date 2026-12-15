@@ -256,6 +256,8 @@ struct Shared {
     kept: Mutex<Option<PathBuf>>,
     /// The first frame's width and height, packed; 0 before it.
     size: AtomicU64,
+    /// GifRecorder::setOwnFrame.
+    own_frame: Mutex<Option<overlay::OwnFrame>>,
 }
 
 impl Shared {
@@ -272,6 +274,7 @@ impl Shared {
             game: Mutex::default(),
             kept: Mutex::default(),
             size: AtomicU64::new(0),
+            own_frame: Mutex::new(None),
         }
     }
 
@@ -324,6 +327,12 @@ impl Recorder {
     pub fn size(&self) -> Option<(u32, u32)> {
         let size = self.shared.size.load(Relaxed);
         (size != 0).then_some(((size >> 32) as u32, size as u32))
+    }
+
+    /// GifRecorder::setOwnFrame: the region frame the app shows on the recorded screen,
+    /// painted in when the source leaves the app's windows out; None when it closes.
+    pub fn set_own_frame(&self, frame: Option<overlay::OwnFrame>) {
+        *self.shared.own_frame.lock().unwrap() = frame;
     }
 
     /// Recorded time so far, pauses left out.
@@ -649,6 +658,7 @@ fn run(
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
 
     let mut source = open()?;
+    let hides_own_windows = source.hides_own_windows();
     let mut frame = Frame::default();
     let waiting = Instant::now();
     while !source.latest(&mut frame)? {
@@ -833,11 +843,16 @@ fn run(
             }
         }
         let mark_sprite = mark.as_ref().and_then(|m| m.2.as_ref());
-        let draw = mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        let own_frame = if hides_own_windows { *shared.own_frame.lock().unwrap() } else { None };
+        let draw = own_frame.is_some() || mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
         if draw {
             // On a copy: the frame is held and written again while the source has nothing newer.
             painted.clone_from(&frame.data);
             std::mem::swap(&mut painted, &mut frame.data);
+            // Under the mark, the pointer and the badge, as compositeCursorOverlay paints it first.
+            if let Some(own_frame) = &own_frame {
+                own_frame.paint(&mut frame);
+            }
             // Under the pointer and the badge, as the original paints it first.
             if let Some((sprite, at)) = mark_sprite {
                 overlay::blit(&mut frame, sprite, at[0], at[1], 1.);
@@ -974,6 +989,23 @@ mod tests {
         }
     }
 
+    /// Bars from a source that leaves the app's own windows out, as KWin's screencast.
+    struct Hiding(Bars);
+
+    impl FrameSource for Hiding {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            self.0.latest(frame)
+        }
+
+        fn name(&self) -> &'static str {
+            "hiding"
+        }
+
+        fn hides_own_windows(&self) -> bool {
+            true
+        }
+    }
+
     /// A source that says when it was asked for its second frame and takes 1.5 s over each from then on.
     struct Slow(Bars, Arc<AtomicBool>);
 
@@ -1059,6 +1091,22 @@ mod tests {
         let (in_mark, beside) = (picture.get_pixel(48, 32).0, picture.get_pixel(20, 32).0);
         assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
         assert_eq!(poster(&dir.join("missing.mp4")), None);
+
+        // The app's own region frame is painted in only where the source leaves it out.
+        let own = overlay::OwnFrame { rect: [16., 12., 32., 24.], screen_width: 64., accent: [0, 255, 0, 255], contrast: [0, 0, 0, 255] };
+        let framed = |hiding: bool| {
+            let gif = dir.join(format!("own-{hiding}.gif"));
+            let rec = Recorder::start(move || Ok(if hiding { Box::new(Hiding(Bars(0))) as Box<dyn FrameSource> } else { Box::new(Bars(0)) }), Output::Gif, gif.clone(), Options { hold: true, ..options.clone() });
+            // Held until the commit: every frame recorded has it.
+            rec.set_own_frame(Some(own));
+            rec.commit();
+            rec.finish().unwrap().unwrap();
+            let picture = poster(&gif).unwrap();
+            (picture.get_pixel(14, 24).0, picture.get_pixel(24, 24).0)
+        };
+        let ((band, inside), (bare, _)) = (framed(true), framed(false));
+        assert!(band[1] > 200 && band[0] < 60, "{band:?} in the accent band");
+        assert!(inside[1] < 120 && bare[1] < 120, "{inside:?} inside the region, {bare:?} where the source shows the real frame");
 
         // Paused time is not recorded.
         let mp4 = dir.join("b.mp4");

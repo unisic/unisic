@@ -50,7 +50,10 @@ pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::
         queue.blocking_dispatch(&mut state).map_err(|e| format!("Wayland: {e}"))?;
     }
     let node = state.0.take().expect("set by the loop above")?;
-    Ok(pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream))))
+    let mut stream = pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream)));
+    // AppContext::showRecordBorder: KWin leaves the requesting app's windows out of the cast.
+    stream.hides_own_windows = true;
+    Ok(stream)
 }
 
 impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {

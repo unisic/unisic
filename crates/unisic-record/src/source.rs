@@ -56,6 +56,12 @@ pub trait FrameSource {
     fn pointer_apart(&self) -> bool {
         false
     }
+
+    /// The app's own windows are left out of the frames (KWin's screencast), so a frame
+    /// the app shows around a region has to be painted in: GifRecorder::m_nativeStream.
+    fn hides_own_windows(&self) -> bool {
+        false
+    }
 }
 
 /// How the pointer gets into a recording.

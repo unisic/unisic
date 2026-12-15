@@ -281,7 +281,7 @@ fn rgb_of(hex: &str) -> Option<[u8; 3]> {
 }
 
 /// A theme colour as the recorder paints it: straight RGBA bytes.
-fn rgba8(c: gpui::Rgba) -> [u8; 4] {
+pub(crate) fn rgba8(c: gpui::Rgba) -> [u8; 4] {
     [c.r, c.g, c.b, c.a].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
 }
 

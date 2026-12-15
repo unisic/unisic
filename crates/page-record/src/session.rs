@@ -349,7 +349,13 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();
     });
-    let open = async |place, only, reference, cx: &mut AsyncApp| border::open(place, only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+    let open = async |place: region::Place, only, reference, cx: &mut AsyncApp| {
+        let frame = border::open(place.clone(), only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+        if frame.is_some() && !only {
+            cx.update(|cx| crate::replay::set_frame(Some(place), cx));
+        }
+        frame
+    };
     let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
     let mut frame = None;
     if countdown > 0 || cue {
@@ -452,6 +458,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     }
     if let Some(frame) = frame {
         let _ = frame.update(cx, |_, window, _| window.remove_window());
+        cx.update(|cx| crate::replay::set_frame(None, cx));
     }
     let recorder = session.update(cx, |s, _| s.recorder.take());
     match recorder {

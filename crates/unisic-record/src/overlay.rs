@@ -243,6 +243,48 @@ impl Pointer {
     }
 }
 
+/// GifRecorder::setOwnFrame: the frame the app draws around a recorded region, for a
+/// replay ring of the same screen whose source leaves the app's windows out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnFrame {
+    /// x, y, width, height in logical pixels from the recorded screen's top-left.
+    pub rect: [f64; 4],
+    /// The recorded screen's logical width: a frame pixel per logical one follows from it.
+    pub screen_width: f64,
+    pub accent: [u8; 4],
+    pub contrast: [u8; 4],
+}
+
+impl OwnFrame {
+    /// compositeCursorOverlay's bands outside the region, in logical pixels scaled to the
+    /// frame: 1 of contrast, 2 of accent, 1 of contrast.
+    pub(crate) fn paint(&self, frame: &mut Frame) {
+        if self.screen_width <= 0. {
+            return;
+        }
+        let unit = frame.width as f64 / self.screen_width;
+        let [x, y, w, h] = self.rect.map(|v| v * unit);
+        for (out, width, color) in [(4., 1., self.contrast), (3., 3., self.accent), (1., 1., self.contrast)] {
+            let (out, width) = (out * unit, width * unit);
+            let outer = [x - out, y - out, x + w + out, y + h + out];
+            let inner = [outer[0] + width, outer[1] + width, outer[2] - width, outer[3] - width];
+            let ([ox0, oy0, ox1, oy1], [ix0, iy0, ix1, iy1]) = (outer.map(|v| v.round() as i32), inner.map(|v| v.round() as i32));
+            for [x0, y0, x1, y1] in [[ox0, oy0, ox1, iy0], [ox0, iy1, ox1, oy1], [ox0, iy0, ix0, iy1], [ix1, iy0, ox1, iy1]] {
+                fill(frame, [x0, y0, x1, y1], color);
+            }
+        }
+    }
+}
+
+/// `rgba` (straight alpha) over the pixels from x0, y0 up to x1, y1, clipped to the frame.
+fn fill(frame: &mut Frame, [x0, y0, x1, y1]: [i32; 4], [r, g, b, a]: [u8; 4]) {
+    for y in y0.max(0)..y1.min(frame.height as i32) {
+        for x in x0.max(0)..x1.min(frame.width as i32) {
+            put(frame, x, y, [r, g, b], a as f32 / 255.);
+        }
+    }
+}
+
 /// Calls `shade` with the distance from `center` for every pixel within `radius` and blends what it returns.
 fn disc(frame: &mut Frame, center: [f32; 2], radius: f32, shade: impl Fn(f32) -> ([u8; 3], f32)) {
     let (x0, x1) = ((center[0] - radius).floor() as i32, (center[0] + radius).ceil() as i32);
@@ -621,5 +663,30 @@ mod tests {
         k.key(KEY_LEFTCTRL, false, 2 * MS);
         k.paint(&mut late, 1699 * MS);
         assert!(late.data.iter().all(|b| b.abs_diff(200) <= 2));
+    }
+
+    #[test]
+    fn the_own_frame_is_painted_outside_the_region_in_logical_pixels() {
+        let (accent, contrast) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+        let own = |screen_width| OwnFrame { rect: [50., 30., 100., 60.], screen_width, accent, contrast };
+        let mut f = frame(PixelFormat::Bgrx);
+        own(200.).paint(&mut f);
+        let row = |f: &Frame, xs: std::ops::RangeInclusive<u32>, y| xs.map(|x| pixel(f, x, y)).collect::<Vec<_>>();
+        let (a, c, none) = ([255, 0, 0], [0, 0, 255], [0, 0, 0]);
+        // From outside in up to the region's left and right edges, and its top.
+        assert_eq!(row(&f, 45..=50, 60), [none, c, a, a, c, none]);
+        assert_eq!(row(&f, 149..=154, 60), [none, c, a, a, c, none]);
+        assert_eq!((25..=30).map(|y| pixel(&f, 100, y)).collect::<Vec<_>>(), [none, c, a, a, c, none]);
+        // The corners are closed.
+        assert_eq!(pixel(&f, 46, 26), c);
+        // A screen half as wide in logical pixels: twice the frame pixels per logical one.
+        let mut f = frame(PixelFormat::Rgbx);
+        own(100.).paint(&mut f);
+        assert_eq!(row(&f, 91..=100, 70), [none, c, c, a, a, a, a, c, c, none]);
+        // A transparent contrast shows what is under it: the outer line the picture, the
+        // inner one the accent band, which reaches the region.
+        let mut f = frame(PixelFormat::Bgrx);
+        OwnFrame { contrast: [9, 9, 9, 0], ..own(200.) }.paint(&mut f);
+        assert_eq!(row(&f, 45..=50, 60), [none, none, a, a, a, none]);
     }
 }

@@ -44,6 +44,8 @@ pub struct Stream {
     taken: u64,
     /// What keeps the node alive (the compositor connection, the portal session).
     _session: Box<dyn Send>,
+    /// Set by the opener of a KWin screencast: see FrameSource::hides_own_windows.
+    pub(crate) hides_own_windows: bool,
 }
 
 impl Stream {
@@ -59,7 +61,7 @@ impl Stream {
                 theirs.lock().unwrap().error = Some(e);
             }
         });
-        Self { latest, quit, thread: Some(thread), taken: 0, _session: session }
+        Self { latest, quit, thread: Some(thread), taken: 0, _session: session, hides_own_windows: false }
     }
 
     /// Frames PipeWire delivered so far, for the rate measurement.
@@ -95,6 +97,10 @@ impl FrameSource for Stream {
 
     fn name(&self) -> &'static str {
         "PipeWire stream"
+    }
+
+    fn hides_own_windows(&self) -> bool {
+        self.hides_own_windows
     }
 
     fn pointer(&mut self) -> Vec<PointerSample> {

@@ -32,6 +32,7 @@ use unisic_kit::{
 use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
+use unisic_update::{Updater, stage::{Install, Kind as InstallKind}};
 
 /// The panes' names and glyphs. The last one, Developer, only exists in a dev build: see `tabs`.
 pub const TABS: [(&str, &str); 10] = [
@@ -68,6 +69,9 @@ enum Ctl {
     // App.backgroundRemover: the runtime and model lines, the last error, and the
     // download, cancel and delete buttons.
     Background,
+    // App.updater under "Check now": its status line, and for a found version its line,
+    // the buttons this install can use and the note on who updates it.
+    Updates,
     // The version and build, a button that opens the release notes.
     Version,
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
@@ -80,8 +84,6 @@ enum Ctl {
     Field(&'static str, &'static str, f32),
     // Dwie kontrolki obok siebie, odstep 6 px.
     Pair(&'static Ctl, &'static Ctl),
-    // Kontrolka z enabled: false, ktora QML przygasza (UButton: 0.4).
-    Off(&'static Ctl),
     // Bez karty: baner wsparcia (przycisk, ikona).
     Banner(&'static str, &'static str),
     // Bez karty: pole sciezki na cala szerokosc i przycisk 110 px (tekst, podpowiedz, przycisk).
@@ -279,6 +281,9 @@ fn probe(what: &str, s: &Settings) -> bool {
         // App.capCursorMetadata, asked once as the original's CONSTANT property.
         "cursor-metadata" => *CURSOR_DATA.get_or_init(unisic_record::portal::cursor_metadata),
         "dev" => dev::BUILD,
+        // App.buildNumber !== "dev", and !App.updater.updatesManagedExternally.
+        "release" => !install().dev,
+        "own-updates" => !install().external(),
         // App.capCustomNotification: layer shell, or an X server for the card's window.
         "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
         // App.capNativeNotification || App.capCustomNotification.
@@ -287,6 +292,59 @@ fn probe(what: &str, s: &Settings) -> bool {
         "dnd" => unisic_shell::notify::can_hold(),
         _ => false,
     }
+}
+
+// What this copy is and who updates it; it does not change while the app runs.
+fn install() -> &'static Install {
+    static INSTALL: OnceLock<Install> = OnceLock::new();
+    INSTALL.get_or_init(Install::detect)
+}
+
+// A greyed row's reason. SettingsPage.qml's externalUpdateHint goes before the row's own
+// on every row an outside updater turns off.
+fn hint(r: &Row, install: &Install) -> &'static str {
+    if !r.needs.contains("?own-updates") || !install.external() {
+        r.hint
+    } else if install.kind == InstallKind::Aur {
+        "This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own."
+    } else {
+        "Flatpak installs are updated by Flatpak - Unisic does not check on its own."
+    }
+}
+
+// Under a found version: who updates this install, where it cannot replace itself.
+fn update_note(install: &Install) -> &'static str {
+    if install.can_self_update() {
+        ""
+    } else if install.dev {
+        "Self-update is disabled in dev builds."
+    } else {
+        match install.kind {
+            InstallKind::Flatpak => "Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it.",
+            InstallKind::Aur => "Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use.",
+            InstallKind::AppImage => "The AppImage location is read-only - it can't update itself from here.",
+            InstallKind::System if install.can_install_via_script() => {
+                "\"Install now\" opens a terminal and asks for your password to install the new package. Your package manager will also update it in time."
+            }
+            InstallKind::System => "This install updates natively through your package manager (the package set up its repository).",
+        }
+    }
+}
+
+// The buttons under a found version, by their text, each with whether it can be pressed.
+fn update_buttons(up: &Updater) -> Vec<(String, bool)> {
+    if up.restart_pending {
+        return vec![("Restart now".into(), true)];
+    }
+    let mut out = vec![];
+    if up.install.can_self_update() {
+        let text = if up.downloading { format!("Downloading… {}%", (up.progress * 100.).round()) } else { "Update now".into() };
+        out.push((text, !up.busy()));
+    }
+    if up.install.can_install_via_script() {
+        out.push(("Install now".into(), !up.busy()));
+    }
+    out
 }
 
 // OcrEngine::detectedLanguages is not empty: a language pack in one of the tessdata
@@ -1270,7 +1328,8 @@ impl SettingsPage {
 
     fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
-        let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty());
+        let quiet = !cx.try_global::<Updater>().is_some_and(|up| !up.status.is_empty() || up.available);
+        let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty()) && !(matches!(r.ctl, Ctl::Updates) && quiet);
         let rows: Vec<_> = group_rows(grp, keys_shown(cx)).filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
@@ -1328,6 +1387,7 @@ impl SettingsPage {
                     .into_any_element();
             }
             Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
+            Ctl::Updates => return mark(self.updates(cx), "updates".into()).into_any_element(),
             Ctl::Rejected => return mark(small_text(self.rejected.join("\n"), rgb(DANGER)), "theme-errors".into()).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
                 return div()
@@ -1431,7 +1491,8 @@ impl SettingsPage {
         let s = settings::get(cx);
         let on = !r.dim && holds(r.needs, s);
         let live = on && holds(r.live, s) && !(matches!(r.bind, Bind::Mic) && !audio::input_list_available());
-        let warn = !on && warns(r.needs, r.hint, s);
+        let hint = hint(r, install());
+        let warn = !on && warns(r.needs, hint, s);
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
             _ => r.label.into(),
@@ -1443,7 +1504,7 @@ impl SettingsPage {
             .into_iter()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
-            .chain(warn.then(|| format!("⚠ Grayed out: {}", r.hint)))
+            .chain(warn.then(|| format!("⚠ Grayed out: {hint}")))
             .collect::<Vec<_>>()
             .join("\n\n")
             .into();
@@ -1453,7 +1514,7 @@ impl SettingsPage {
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
-            _ if warn => r.hint.into(),
+            _ if warn => hint.into(),
             _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
                 "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
             }
@@ -2171,6 +2232,31 @@ impl SettingsPage {
         ))
     }
 
+    fn updates(&self, cx: &App) -> Div {
+        let Some(up) = cx.try_global::<Updater>() else { return div() };
+        let buttons = update_buttons(up).into_iter().enumerate().map(|(i, (text, on))| {
+            let run: fn(&mut App) = match text.as_str() {
+                "Restart now" => |cx| unisic_update::restart_now(false, cx),
+                "Install now" => unisic_update::install_via_script,
+                _ => unisic_update::download_and_install,
+            };
+            let b = button(("update", i), text, "", Variant::Filled, false);
+            if on { b.on_click(move |_, _, cx| run(cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
+        });
+        let note = update_note(&up.install);
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_S))
+            .when(!up.status.is_empty(), |d| d.child(small_text(up.status.clone(), TEXT_TERTIARY.rgba())))
+            .when(up.available, |d| {
+                d.child(div().w_full().text_size(px(FONT_M)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ACCENT)).child(format!("Version {} is available", up.latest)))
+                    .child(div().flex().gap(px(SPACING_M)).children(buttons))
+                    .when(!note.is_empty(), |d| d.child(small_text(note, TEXT_TERTIARY.rgba())))
+            })
+    }
+
     fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
@@ -2251,6 +2337,12 @@ impl SettingsPage {
                 mark(div().child(b), "replay-save".into()).into_any_element()
             }
             Ctl::Button("Save clip", ..) => disabled(button(("button", key), "Save clip", "", Variant::Filled, true).min_w(px(110.)), 0.4).into_any_element(),
+            Ctl::Button("Check now", ..) => {
+                let up = cx.try_global::<Updater>();
+                let text = if up.is_some_and(|up| up.busy() && !up.downloading) { "Checking…" } else { "Check now" };
+                let b = button(("button", key), text, "", Variant::Tonal, true);
+                if live && up.is_some_and(|up| !up.busy()) { b.on_click(|_, _, cx| unisic_update::check(true, |_, _| {}, cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
+            }
             Ctl::Button("Listen", ..) => {
                 let running = self.monitor.is_some();
                 let (text, icon_name, variant) = if running { ("Stop", "stop", Variant::Filled) } else { ("Listen", "play", Variant::Tonal) };
@@ -2375,7 +2467,6 @@ impl SettingsPage {
                     .child(if uploads && live { to } else { disabled(to, 0.5) })
                     .into_any_element()
             }
-            Ctl::Off(c) => disabled(div().children(self.control(key, *c, bind, false, window, cx)), 0.4).into_any_element(),
             Ctl::Dots(colors, active) => {
                 let chosen = match bind {
                     Bind::Color(n) => text(s, n),
@@ -2674,7 +2765,6 @@ fn ctl_width(ctl: Ctl) -> f32 {
         Ctl::Switch(_) | Ctl::Shell(_) => 50.,
         Ctl::Combo(_, _, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
-        Ctl::Off(c) => ctl_width(*c),
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
         // The halo's row has "More colors" after the dots; the width is only compared with half a card.
         Ctl::Dots(c, _) => c.len() as f32 * 32. - 6. + 36.,
@@ -2915,21 +3005,22 @@ const GENERAL: &[Group] = &[
                 "Checks for a new release shortly after startup and once a day, then installs it in the background.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("autoCheckUpdates")),
+            .more().set(Bind::Flag("autoCheckUpdates")).needs("?release,?own-updates").hint("Automatic checks are disabled in dev builds."),
             row(
                 "line-branch",
                 "Update channel",
                 "Which releases to offer: stable only, or the newest including pre-releases.",
                 Ctl::Combo(CHANNEL, 0, 160.),
             )
-            .more().set(Bind::Ids("updateChannel", &["stable", "beta"])),
+            .more().set(Bind::Ids("updateChannel", &["stable", "beta"])).needs("?release,?own-updates"),
             row(
                 "line-search",
                 "Check now",
                 "Ask GitHub for the latest release immediately.",
-                // No updater in this build yet.
-                Ctl::Off(&Ctl::Button("Check now", "", Variant::Tonal, 0.)),
-            ),
+                Ctl::Button("Check now", "", Variant::Tonal, 0.),
+            )
+            .needs("?own-updates"),
+            row("", "", "", Ctl::Updates),
         ],
     },
     // No "Statistics" group: nothing counts screenshots into unisic.stats in this build yet.
@@ -4115,6 +4206,62 @@ mod tests {
                 assert!(DEFS.iter().any(|d| d.name == name), "{}: {c}", r.label);
             }
         }
+    }
+
+    fn copy(kind: InstallKind, exe: &str, dev: bool) -> Install {
+        Install { kind, exe: exe.into(), appimage: None, dev, staging: Default::default() }
+    }
+
+    #[test]
+    fn an_update_row_says_who_updates_this_copy() {
+        let auto = rows().into_iter().find(|r| r.label == "Automatic updates").unwrap();
+        let channel = rows().into_iter().find(|r| r.label == "Update channel").unwrap();
+        let theme = rows().into_iter().find(|r| r.needs.is_empty()).unwrap();
+        let (own, aur, flatpak) = (copy(InstallKind::System, "/usr/bin/unisic-gpui", true), copy(InstallKind::Aur, "/usr/bin/unisic-gpui", false), copy(InstallKind::Flatpak, "/app/bin/unisic-gpui", false));
+        assert_eq!(hint(auto, &own), "Automatic checks are disabled in dev builds.");
+        assert_eq!(hint(channel, &own), "");
+        assert!(hint(auto, &aur).starts_with("This copy came from the AUR") && hint(channel, &aur) == hint(auto, &aur));
+        assert!(hint(channel, &flatpak).starts_with("Flatpak installs are updated by Flatpak"));
+        assert_eq!(hint(theme, &aur), theme.hint);
+
+        assert_eq!(update_note(&own), "Self-update is disabled in dev builds.");
+        assert!(update_note(&aur).contains("paru -Syu") && update_note(&flatpak).contains("flatpak update"));
+        assert!(update_note(&copy(InstallKind::AppImage, "/tmp/x", false)).starts_with("The AppImage location is read-only"));
+        assert!(update_note(&copy(InstallKind::System, "/usr/bin/unisic-gpui", false)).starts_with("\"Install now\" opens a terminal"));
+        // A copy outside /usr stages its own update: no note.
+        assert_eq!(update_note(&copy(InstallKind::System, "/opt/unisic-gpui/unisic-gpui", false)), "");
+    }
+
+    #[gpui::test]
+    fn the_updates_group_shows_a_found_version_with_the_buttons_this_copy_can_use(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("updates", cx);
+        cx.update(|_, cx| unisic_update::init(copy(InstallKind::System, "/usr/bin/unisic-gpui", true), |_, _| {}, cx));
+        let buttons = |cx: &mut VisualTestContext| cx.update(|_, cx| update_buttons(cx.global::<Updater>()));
+        let set = |change: fn(&mut Updater), view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
+            cx.update(|_, cx| cx.update_global::<Updater, _>(|up, _| change(up)));
+            view.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+        };
+        show(&view, "General", cx);
+        assert!(cx.debug_bounds("Check now").is_some() && cx.debug_bounds("updates").is_none());
+
+        cx.update(|_, cx| unisic_update::simulate_available("99.0", cx));
+        set(|_| {}, &view, cx);
+        assert!(cx.debug_bounds("updates").is_some());
+        // A dev build can do nothing about it.
+        assert_eq!(buttons(cx), []);
+
+        set(|up| up.install.dev = false, &view, cx);
+        assert_eq!(buttons(cx), [("Install now".to_owned(), true)]);
+        set(|up| up.install.exe = "/opt/unisic-gpui/unisic-gpui".into(), &view, cx);
+        assert_eq!(buttons(cx), [("Update now".to_owned(), true)]);
+        set(|up| (up.downloading, up.progress) = (true, 0.416), &view, cx);
+        assert_eq!(buttons(cx), [("Downloading… 42%".to_owned(), false)]);
+        set(|up| (up.downloading, up.restart_pending) = (false, true), &view, cx);
+        assert_eq!(buttons(cx), [("Restart now".to_owned(), true)]);
+
+        set(|up| (up.available, up.status) = (false, String::new()), &view, cx);
+        assert!(cx.debug_bounds("updates").is_none());
     }
 
     #[test]

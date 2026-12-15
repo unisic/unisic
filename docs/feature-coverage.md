@@ -1998,8 +1998,8 @@ The History page, its store (`HistoryStore`), filter model (`HistoryFilterModel`
 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
-| Drag a tile out to another app as a file | qml/pages/HistoryPage.qml:716-745, src/AppContext.cpp:6365-6372 | crates/page-history/src/lib.rs:744-750, crates/page-history/src/lib.rs:143-151 | partial (the gpui fork starts a system drag on Wayland and macOS only, none on X11 or Windows) | manual: needs a real pointer and the compositor |
-| Window drop target stands down during the own drag-out | qml/pages/HistoryPage.qml:23-29, qml/pages/HistoryPage.qml:738-739, qml/Main.qml:119-120, qml/Main.qml:903 | src/main.rs:583-589 (no own-drag guard) | partial (inside the window the drag is internal and ignored; dragged out and back, the drop router takes it) | none |
+| Drag a tile out to another app as a file | qml/pages/HistoryPage.qml:716-745, src/AppContext.cpp:6365-6372 | crates/page-history/src/lib.rs:744-750, crates/page-history/src/lib.rs:143-151 | done (a gpui fork change: the drag past the window's edge is a system file drag on Wayland, macOS, X11 as an XDND source, and Windows through the shell's drag loop; no XdndProxy targets on X11) | manual: X11 run in a nested Xwayland with a fork example and a GTK drop target under XTEST (the target got the file's uri; a drop on nothing ends the drag and the next one works); Windows checked only, not run |
+| Window drop target stands down during the own drag-out | qml/pages/HistoryPage.qml:23-29, qml/pages/HistoryPage.qml:738-739, qml/Main.qml:119-120, qml/Main.qml:903 | src/main.rs:583-594, crates/page-history/src/lib.rs:748-749 | done (inside the window the drag is internal and no drop handler takes a `PathBuf`; dragged out and back, the gpui fork gives the window its own drag back in place of an `ExternalPaths` drop) | manual: X11 run in a nested Xwayland with a fork example (out and back in, the drop arrived as the internal drag); Windows not run |
 
 ### Floating preview
 

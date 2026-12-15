@@ -117,9 +117,9 @@ pub fn menu_check(screens: usize) -> String {
     let monitor = rows.iter().find(|r| r.label == "Capture monitor");
     let (entries, shown) = (monitor.map_or(0, |m| m.children.len()), monitor.is_some());
     let monitors = shown == (screens > 1) && (!shown || entries == screens);
-    #[cfg(target_os = "linux")]
-    let no_glyph: Vec<&str> = MENU.iter().map(|e| e.0).filter(|name| linux::menu_svg(name).is_empty()).collect();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "linux", windows))]
+    let no_glyph: Vec<&str> = MENU.iter().map(|e| e.0).filter(|name| draw::menu_svg(name).is_empty()).collect();
+    #[cfg(not(any(target_os = "linux", windows)))]
     let no_glyph: Vec<&str> = Vec::new();
     let hidden = !labels.contains(&"Capture region") && !labels.contains(&"Select text…");
     let kept = ["Capture full screen", "Open Unisic", "Quit"].iter().all(|l| labels.contains(l));
@@ -135,12 +135,16 @@ pub fn menu_check(screens: usize) -> String {
 #[cfg(target_os = "linux")]
 pub use linux::Tray;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::Tray;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub struct Tray;
 
-// shortcut: no tray icon off Linux (Windows wants Shell_NotifyIcon); closing the
-// window quits there.
-#[cfg(not(target_os = "linux"))]
+// shortcut: no tray icon off Linux and Windows; closing the window quits there.
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Tray {
     pub(crate) fn start(_hidden: &[Action], _supported: &'static [Action]) -> Option<Self> {
         None
@@ -150,9 +154,183 @@ impl Tray {
     pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
+/// The enabled row a native menu reports by `id`, a submenu's rows included; 0 is no choice.
+#[cfg(any(windows, test))]
+fn picked(rows: &[Item], id: i32) -> Option<&Item> {
+    rows.iter().flat_map(|row| std::iter::once(row).chain(&row.children)).find(|row| row.id == id && id != 0 && row.enabled)
+}
+
+/// What a click on `item` starts; `screens` are the ones its menu listed.
+#[cfg(any(target_os = "linux", windows))]
+fn chosen(item: &Item, screens: &[(String, u32, u32)]) {
+    use crate::{Event, send};
+    if item.id >= SCREEN_ID {
+        if let Some(screen) = screens.get((item.id - SCREEN_ID) as usize) {
+            send(Event::Monitor(screen.0.clone()));
+        }
+    } else {
+        let action = MENU[item.id as usize - 1].1;
+        if action == Action::Quit {
+            unisic_log::set_quit_reason("tray menu Quit");
+        }
+        send(Event::Menu(action));
+    }
+}
+
+// What both trays draw: the icon and the menu glyphs.
+#[cfg(any(target_os = "linux", windows))]
+mod draw {
+    pub(super) type Pixmap = (i32, i32, Vec<u8>);
+
+    /// The tray picture at `path` (the trayIconPath setting) at each of `sides`, as
+    /// StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
+    /// is a file that does not load. One of the app's own monochrome icons is tinted to
+    /// stand out on the panel; a file of the user's is shown as it is.
+    pub(super) fn icons(path: &str, dark: bool, badged: bool, sides: &[u32]) -> Vec<Pixmap> {
+        use resvg::{tiny_skia as sk, usvg};
+        let bundled = match path.strip_prefix(":/resources/icons/tray/") {
+            Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
+            Some("logo-mark.svg") => Some(include_str!("../../../assets/icons/tray/logo-mark.svg")),
+            Some("recording-screen.svg") => Some(include_str!("../../../assets/icons/tray/recording-screen.svg")),
+            Some("recording.svg") => Some(include_str!("../../../assets/icons/tray/recording.svg")),
+            _ => None,
+        };
+        let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
+        let is_svg = path.to_lowercase().ends_with(".svg") || path.to_lowercase().ends_with(".svgz");
+        let file = || (!path.is_empty() && bundled.is_none()).then(|| std::fs::read(path).ok()).flatten();
+        let tree = match bundled {
+            Some(svg) => vector(svg.as_bytes()),
+            None if is_svg => file().and_then(|bytes| vector(&bytes)),
+            None => None,
+        };
+        let raster = (tree.is_none() && !is_svg).then(file).flatten().and_then(|bytes| image::load_from_memory(&bytes).ok());
+        let tree = match (&tree, &raster) {
+            (None, None) => vector(include_bytes!("../../../assets/unisic.svg")),
+            _ => tree,
+        };
+        // Near-white on a dark panel, near-black on a light one.
+        let tint: Option<[u8; 3]> = bundled.map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
+        sides
+            .iter()
+            .filter_map(|&side| {
+                let argb: Vec<u8> = if let Some(tree) = &tree {
+                    let mut pixmap = sk::Pixmap::new(side, side)?;
+                    // Fitted inside the square and centred, whatever the picture's shape.
+                    let (w, h) = (tree.size().width(), tree.size().height());
+                    let scale = side as f32 / w.max(h);
+                    let at = sk::Transform::from_scale(scale, scale).post_translate((side as f32 - w * scale) / 2., (side as f32 - h * scale) / 2.);
+                    resvg::render(tree, at, &mut pixmap.as_mut());
+                    pixmap
+                        .pixels()
+                        .iter()
+                        .flat_map(|p| {
+                            let c = p.demultiply();
+                            let [r, g, b] = tint.unwrap_or([c.red(), c.green(), c.blue()]);
+                            [c.alpha(), r, g, b]
+                        })
+                        .collect()
+                } else {
+                    let fitted = raster.as_ref()?.resize(side, side, image::imageops::FilterType::Triangle).into_rgba8();
+                    let (left, top) = ((side - fitted.width()) / 2, (side - fitted.height()) / 2);
+                    let mut argb = vec![0u8; (side * side * 4) as usize];
+                    for (x, y, p) in fitted.enumerate_pixels() {
+                        let at = (((y + top) * side + x + left) * 4) as usize;
+                        argb[at..at + 4].copy_from_slice(&[p.0[3], p.0[0], p.0[1], p.0[2]]);
+                    }
+                    argb
+                };
+                let mut argb = argb;
+                if badged {
+                    badge(side, &mut argb);
+                }
+                Some((side as i32, side as i32, argb))
+            })
+            .collect()
+    }
+
+    pub(super) fn menu_svg(name: &str) -> &'static str {
+        match name {
+            "region" => include_str!("../../../assets/icons/region.svg"),
+            "monitor" => include_str!("../../../assets/icons/monitor.svg"),
+            "window" => include_str!("../../../assets/icons/window.svg"),
+            "chevron-down" => include_str!("../../../assets/icons/chevron-down.svg"),
+            "measure" => include_str!("../../../assets/icons/measure.svg"),
+            "ocr" => include_str!("../../../assets/icons/ocr.svg"),
+            "media-record" => include_str!("../../../assets/icons/media-record.svg"),
+            "gif" => include_str!("../../../assets/icons/gif.svg"),
+            "document-save" => include_str!("../../../assets/icons/document-save.svg"),
+            "stop" => include_str!("../../../assets/icons/stop.svg"),
+            "content-copy" => include_str!("../../../assets/icons/content-copy.svg"),
+            "upload-cloud" => include_str!("../../../assets/icons/upload-cloud.svg"),
+            "document-send" => include_str!("../../../assets/icons/document-send.svg"),
+            "view-preview" => include_str!("../../../assets/icons/view-preview.svg"),
+            "close" => include_str!("../../../assets/icons/close.svg"),
+            _ => "",
+        }
+    }
+
+    /// trayMenuIcon: one entry's monochrome icon in `ink`, straight RGBA, `side` px square.
+    pub(super) fn glyph(name: &str, ink: [u8; 3], side: u32, options: &resvg::usvg::Options) -> Option<Vec<u8>> {
+        use resvg::{tiny_skia as sk, usvg};
+        let tree = usvg::Tree::from_str(menu_svg(name), options).ok()?;
+        let mut pixmap = sk::Pixmap::new(side, side)?;
+        let scale = side as f32 / tree.size().width().max(tree.size().height());
+        resvg::render(&tree, sk::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+        Some(pixmap.pixels().iter().flat_map(|p| [ink[0], ink[1], ink[2], p.demultiply().alpha()]).collect())
+    }
+
+    /// The menu glyphs' font database: the GIF icon is drawn with text.
+    pub(super) fn fonts() -> resvg::usvg::Options<'static> {
+        let mut options = resvg::usvg::Options::default();
+        options.fontdb_mut().load_system_fonts();
+        options
+    }
+
+    /// CreateIcon's colour bits from StatusNotifierItem's: blue first, alpha straight.
+    #[cfg(any(windows, test))]
+    pub(super) fn bgra(argb: &[u8]) -> Vec<u8> {
+        argb.chunks_exact(4).flat_map(|p| [p[3], p[2], p[1], p[0]]).collect()
+    }
+
+    /// A menu bitmap's bits from straight RGBA: blue first, colour scaled by alpha.
+    #[cfg(any(windows, test))]
+    pub(super) fn premultiplied(rgba: &[u8]) -> Vec<u8> {
+        let scaled = |c: u8, a: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+        rgba.chunks_exact(4).flat_map(|p| [scaled(p[2], p[3]), scaled(p[1], p[3]), scaled(p[0], p[3]), p[3]]).collect()
+    }
+
+    /// trayIconBadged: a red dot in the bottom right corner, 44% of the side, in a dark ring.
+    fn badge(side: u32, argb: &mut [u8]) {
+        use resvg::tiny_skia as sk;
+        let Some(mut dot) = sk::Pixmap::new(side, side) else { return };
+        let s = side as f32;
+        let (d, m) = ((s * 0.44).round(), (s * 0.04).round());
+        let (centre, ring) = (s - m - d / 2., 2. * s / 64.);
+        for (r, [red, green, blue]) in [(d / 2. + ring, [0x17, 0x15, 0x3B]), (d / 2., [0xE7, 0x4C, 0x3C])] {
+            let mut paint = sk::Paint::default();
+            paint.set_color_rgba8(red, green, blue, 255);
+            if let Some(circle) = sk::PathBuilder::from_circle(centre, centre, r) {
+                dot.fill_path(&circle, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
+            }
+        }
+        // Source over the straight-alpha ARGB under it.
+        for (p, src) in argb.chunks_exact_mut(4).zip(dot.pixels()) {
+            let sa = src.alpha() as f32 / 255.;
+            let da = p[0] as f32 / 255. * (1. - sa);
+            let a = sa + da;
+            if a > 0. {
+                let mix = |s: u8, d: u8| ((s as f32 + d as f32 * da) / a).round().min(255.) as u8;
+                let out = [(a * 255.).round() as u8, mix(src.red(), p[1]), mix(src.green(), p[2]), mix(src.blue(), p[3])];
+                p.copy_from_slice(&out);
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Dynamic, Item, MENU, SCREEN_ID, layout};
+    use super::draw::{self, Pixmap};
+    use super::{Dynamic, Item, MENU, chosen, layout};
     use crate::{APP_ID, Action, Event, send};
     use std::{
         collections::HashMap,
@@ -170,7 +348,10 @@ mod linux {
     const WATCHER_PATH: &str = "/StatusNotifierWatcher";
     const MENU_PATH: &str = "/MenuBar";
 
-    type Pixmap = (i32, i32, Vec<u8>);
+    /// The sizes panels ask for.
+    fn icons(path: &str, dark: bool, badged: bool) -> Vec<Pixmap> {
+        draw::icons(path, dark, badged, &[22, 32, 48, 64])
+    }
 
     struct State {
         hidden: Vec<Action>,
@@ -307,18 +488,8 @@ mod linux {
 
         fn clicked(&self, id: i32) {
             let Some((_, item)) = self.flat().into_iter().find(|(row, item)| *row == id && item.id != 0 && item.enabled) else { return };
-            if item.id >= SCREEN_ID {
-                let name = self.0.lock().unwrap().now.screens.get((item.id - SCREEN_ID) as usize).map(|s| s.0.clone());
-                if let Some(name) = name {
-                    send(Event::Monitor(name));
-                }
-            } else {
-                let action = MENU[item.id as usize - 1].1;
-                if action == Action::Quit {
-                    unisic_log::set_quit_reason("tray menu Quit");
-                }
-                send(Event::Menu(action));
-            }
+            let screens = self.0.lock().unwrap().now.screens.clone();
+            chosen(&item, &screens);
         }
     }
 
@@ -393,72 +564,6 @@ mod linux {
         }
     }
 
-    /// The tray picture at `path` (the trayIconPath setting) at the sizes panels ask for,
-    /// as StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
-    /// is a file that does not load. One of the app's own monochrome icons is tinted to
-    /// stand out on the panel; a file of the user's is shown as it is.
-    fn icons(path: &str, dark: bool, badged: bool) -> Vec<Pixmap> {
-        use resvg::{tiny_skia as sk, usvg};
-        let bundled = match path.strip_prefix(":/resources/icons/tray/") {
-            Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
-            Some("logo-mark.svg") => Some(include_str!("../../../assets/icons/tray/logo-mark.svg")),
-            Some("recording-screen.svg") => Some(include_str!("../../../assets/icons/tray/recording-screen.svg")),
-            Some("recording.svg") => Some(include_str!("../../../assets/icons/tray/recording.svg")),
-            _ => None,
-        };
-        let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
-        let is_svg = path.to_lowercase().ends_with(".svg") || path.to_lowercase().ends_with(".svgz");
-        let file = || (!path.is_empty() && bundled.is_none()).then(|| std::fs::read(path).ok()).flatten();
-        let tree = match bundled {
-            Some(svg) => vector(svg.as_bytes()),
-            None if is_svg => file().and_then(|bytes| vector(&bytes)),
-            None => None,
-        };
-        let raster = (tree.is_none() && !is_svg).then(file).flatten().and_then(|bytes| image::load_from_memory(&bytes).ok());
-        let tree = match (&tree, &raster) {
-            (None, None) => vector(include_bytes!("../../../assets/unisic.svg")),
-            _ => tree,
-        };
-        // Near-white on a dark panel, near-black on a light one.
-        let tint: Option<[u8; 3]> = bundled.map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
-        [22u32, 32, 48, 64]
-            .into_iter()
-            .filter_map(|side| {
-                let argb: Vec<u8> = if let Some(tree) = &tree {
-                    let mut pixmap = sk::Pixmap::new(side, side)?;
-                    // Fitted inside the square and centred, whatever the picture's shape.
-                    let (w, h) = (tree.size().width(), tree.size().height());
-                    let scale = side as f32 / w.max(h);
-                    let at = sk::Transform::from_scale(scale, scale).post_translate((side as f32 - w * scale) / 2., (side as f32 - h * scale) / 2.);
-                    resvg::render(tree, at, &mut pixmap.as_mut());
-                    pixmap
-                        .pixels()
-                        .iter()
-                        .flat_map(|p| {
-                            let c = p.demultiply();
-                            let [r, g, b] = tint.unwrap_or([c.red(), c.green(), c.blue()]);
-                            [c.alpha(), r, g, b]
-                        })
-                        .collect()
-                } else {
-                    let fitted = raster.as_ref()?.resize(side, side, image::imageops::FilterType::Triangle).into_rgba8();
-                    let (left, top) = ((side - fitted.width()) / 2, (side - fitted.height()) / 2);
-                    let mut argb = vec![0u8; (side * side * 4) as usize];
-                    for (x, y, p) in fitted.enumerate_pixels() {
-                        let at = (((y + top) * side + x + left) * 4) as usize;
-                        argb[at..at + 4].copy_from_slice(&[p.0[3], p.0[0], p.0[1], p.0[2]]);
-                    }
-                    argb
-                };
-                let mut argb = argb;
-                if badged {
-                    badge(side, &mut argb);
-                }
-                Some((side as i32, side as i32, argb))
-            })
-            .collect()
-    }
-
     /// The palette's window text, which Qt takes from kdeglobals on Plasma.
     fn menu_ink(dark: bool) -> [u8; 3] {
         use unisic_settings::themes::{System, Token};
@@ -468,20 +573,14 @@ mod linux {
 
     /// trayMenuIcon: each entry's monochrome icon in the menu text's colour.
     // shortcut: 16 px as QIcon::pixmap(16) at scale 1; a HiDPI panel scales it up.
-    pub(super) fn menu_icons(ink: [u8; 3]) -> Pngs {
-        use resvg::{tiny_skia as sk, usvg};
-        let mut options = usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
+    fn menu_icons(ink: [u8; 3]) -> Pngs {
+        let options = draw::fonts();
         let mut pngs = Pngs::new();
         for &(name, ..) in MENU {
             if pngs.contains_key(name) {
                 continue;
             }
-            let Some(tree) = usvg::Tree::from_str(menu_svg(name), &options).ok() else { continue };
-            let Some(mut pixmap) = sk::Pixmap::new(16, 16) else { continue };
-            let scale = 16. / tree.size().width().max(tree.size().height());
-            resvg::render(&tree, sk::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-            let rgba: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [ink[0], ink[1], ink[2], p.demultiply().alpha()]).collect();
+            let Some(rgba) = draw::glyph(name, ink, 16, &options) else { continue };
             let mut png = std::io::Cursor::new(Vec::new());
             let image = image::RgbaImage::from_raw(16, 16, rgba);
             if image.is_some_and(|i| i.write_to(&mut png, image::ImageFormat::Png).is_ok()) {
@@ -489,54 +588,6 @@ mod linux {
             }
         }
         pngs
-    }
-
-    pub(super) fn menu_svg(name: &str) -> &'static str {
-        match name {
-            "region" => include_str!("../../../assets/icons/region.svg"),
-            "monitor" => include_str!("../../../assets/icons/monitor.svg"),
-            "window" => include_str!("../../../assets/icons/window.svg"),
-            "chevron-down" => include_str!("../../../assets/icons/chevron-down.svg"),
-            "measure" => include_str!("../../../assets/icons/measure.svg"),
-            "ocr" => include_str!("../../../assets/icons/ocr.svg"),
-            "media-record" => include_str!("../../../assets/icons/media-record.svg"),
-            "gif" => include_str!("../../../assets/icons/gif.svg"),
-            "document-save" => include_str!("../../../assets/icons/document-save.svg"),
-            "stop" => include_str!("../../../assets/icons/stop.svg"),
-            "content-copy" => include_str!("../../../assets/icons/content-copy.svg"),
-            "upload-cloud" => include_str!("../../../assets/icons/upload-cloud.svg"),
-            "document-send" => include_str!("../../../assets/icons/document-send.svg"),
-            "view-preview" => include_str!("../../../assets/icons/view-preview.svg"),
-            "close" => include_str!("../../../assets/icons/close.svg"),
-            _ => "",
-        }
-    }
-
-    /// trayIconBadged: a red dot in the bottom right corner, 44% of the side, in a dark ring.
-    fn badge(side: u32, argb: &mut [u8]) {
-        use resvg::tiny_skia as sk;
-        let Some(mut dot) = sk::Pixmap::new(side, side) else { return };
-        let s = side as f32;
-        let (d, m) = ((s * 0.44).round(), (s * 0.04).round());
-        let (centre, ring) = (s - m - d / 2., 2. * s / 64.);
-        for (r, [red, green, blue]) in [(d / 2. + ring, [0x17, 0x15, 0x3B]), (d / 2., [0xE7, 0x4C, 0x3C])] {
-            let mut paint = sk::Paint::default();
-            paint.set_color_rgba8(red, green, blue, 255);
-            if let Some(circle) = sk::PathBuilder::from_circle(centre, centre, r) {
-                dot.fill_path(&circle, &paint, sk::FillRule::Winding, sk::Transform::identity(), None);
-            }
-        }
-        // Source over the straight-alpha ARGB under it.
-        for (p, src) in argb.chunks_exact_mut(4).zip(dot.pixels()) {
-            let sa = src.alpha() as f32 / 255.;
-            let da = p[0] as f32 / 255. * (1. - sa);
-            let a = sa + da;
-            if a > 0. {
-                let mix = |s: u8, d: u8| ((s as f32 + d as f32 * da) / a).round().min(255.) as u8;
-                let out = [(a * 255.).round() as u8, mix(src.red(), p[1]), mix(src.green(), p[2]), mix(src.blue(), p[3])];
-                p.copy_from_slice(&out);
-            }
-        }
     }
 
     #[test]
@@ -760,5 +811,24 @@ mod tests {
         assert!(recording.badged() && stop(&recording));
         assert!(!encoding.badged() && stop(&encoding));
         assert!(Dynamic { replay: true, ..encoding }.badged());
+    }
+
+    #[test]
+    fn a_native_menu_id_finds_its_enabled_row() {
+        let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
+        let now = Dynamic { screens: vec![("DP-1".into(), 1920, 1080), ("DP-2".into(), 1280, 720)], ..Default::default() };
+        let rows = layout(&[], &all, &now);
+        assert_eq!(picked(&rows, 1).map(|r| r.label.as_str()), Some("Capture region"));
+        assert_eq!(picked(&rows, SCREEN_ID + 1).map(|r| r.label.as_str()), Some("DP-2 (1280x720)"));
+        // Nothing chosen, a separator, a greyed row (no recording to stop), an id of no row.
+        let stop = MENU.iter().position(|e| e.1 == Action::StopRecording).unwrap() as i32 + 1;
+        assert!([0, stop, SCREEN_ID + 2, 999].iter().all(|id| picked(&rows, *id).is_none()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn windows_pixels_are_blue_first() {
+        assert_eq!(draw::bgra(&[0x80, 1, 2, 3]), [3, 2, 1, 0x80]);
+        assert_eq!(draw::premultiplied(&[255, 100, 0, 0x80, 9, 9, 9, 0]), [0, 50, 128, 0x80, 0, 0, 0, 0]);
     }
 }

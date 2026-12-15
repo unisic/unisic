@@ -386,10 +386,17 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     // Only here, in the window process: a batch mode's stderr is its output.
     unisic_log::install();
     cx.on_app_quit(|_| async { unisic_log::mark_clean_exit() }).detach();
+    // Explorer keeps the icon of a process that went without taking it back.
+    #[cfg(windows)]
+    cx.on_app_quit(|cx| {
+        let tray = cx.try_global::<Shell>().is_some().then(|| cx.global_mut::<Shell>().tray.take()).flatten();
+        async move { drop(tray) }
+    })
+    .detach();
     settings::update(cx, store::migrate);
     let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
     // A run on another settings file is not the one login starts.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if desktop_enabled("autostart")
         && std::env::var_os("UNISIC_GPUI_CONFIG").is_none()
         && let Err(e) = autostart::refresh_if_stale()
@@ -547,6 +554,18 @@ fn set_autostart(on: bool, cx: &mut App) {
         return;
     }
     if let Err(e) = autostart::set(on) {
+        // setAutostartEnabled on Windows: the toast names the value, and the switch
+        // reads the registry again.
+        #[cfg(windows)]
+        {
+            toast(e.to_string(), cx);
+            cx.defer(|cx| {
+                let on = autostart::enabled(settings::get(cx));
+                cx.global_mut::<Shell>().options.autostart = on;
+                cx.refresh_windows();
+            });
+        }
+        #[cfg(not(windows))]
         eprintln!("unisic-gpui: autostart: {e}");
     }
 }

@@ -447,7 +447,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Hotkey caps per mode (hotkeyGifScreen / hotkeyRecordScreen, hotkeyGif / hotkeyRecord, hotkeyRecordWindow) | qml/pages/RecordPage.qml:165, qml/pages/RecordPage.qml:179, qml/pages/RecordPage.qml:196 | crates/page-record/src/lib.rs:309, crates/page-record/src/lib.rs:321, crates/page-record/src/lib.rs:334 | done | `a_tile_shows_the_first_binding_key_by_key` (crates/unisic-kit/src/settings.rs:196) |
 | "No hotkey yet, set one" link opens Settings at that hotkey | qml/pages/RecordPage.qml:167-168, qml/pages/RecordPage.qml:181, qml/components/SourceTile.qml:124-147 | crates/unisic-kit/src/kit.rs:1265-1280, crates/page-record/src/lib.rs:311, crates/page-record/src/lib.rs:324, crates/page-record/src/lib.rs:338 | done | `set_one_opens_settings_and_never_starts_the_tile` (crates/unisic-kit/src/kit.rs:1600) |
 | Recording tile art (TileArt with the rec dot) | qml/pages/RecordPage.qml:545-547 | crates/page-record/src/lib.rs:343 | done | none |
-| Keyboard: Tab focus, Space / Enter activate a source or action tile | qml/components/SourceTile.qml:152-155, qml/components/ActionTile.qml:92-95 | missing (no focus handling in crates/unisic-kit/src/kit.rs:1126-1135) | missing | none |
+| Keyboard: Tab focus, Space / Enter activate a source or action tile | qml/components/SourceTile.qml:152-155, qml/components/ActionTile.qml:92-95 | crates/unisic-kit/src/kit.rs:1214-1224 (`interactive` makes every enabled tile a `tab_stop`, crates/unisic-kit/src/anim.rs:208) | done | `tab_reaches_the_tiles_and_enter_or_space_presses_them` (crates/unisic-kit/src/kit.rs:1714) |
 
 ### Record page: while recording
 
@@ -518,7 +518,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Save clip tile (saveInstantReplay), enabled only while running, "The last 30 s" / "The last 2 min" | qml/pages/ClipsPage.qml:136-146 | crates/page-clips/src/lib.rs:177-191 | done | manual: needs the portal |
 | Save clip tile shows hotkeyInstantReplay | qml/pages/ClipsPage.qml:143 | crates/page-clips/src/lib.rs:184 | done | none |
 | Edit a clip tile: open dialog, then the trim window (openFileForEditing("video")), hotkeyTrimVideo | qml/pages/ClipsPage.qml:147-155, src/AppContext.cpp:4411-4443 | crates/page-clips/src/lib.rs:192-214 | partial (bare dialog: no title, filter or start folder; a picked image goes to the trim window, not the editor) | none |
-| Keyboard: Tab focus, Space / Enter on the tiles and game cards | qml/components/ActionTile.qml:92-95, qml/components/GameCard.qml:127-140 | missing (no focus handling in crates/unisic-kit/src/kit.rs:1126-1135 or crates/page-clips/src/lib.rs:342-425) | missing | none |
+| Keyboard: Tab focus, Space / Enter on the tiles and game cards | qml/components/ActionTile.qml:92-95, qml/components/GameCard.qml:127-140 | crates/unisic-kit/src/kit.rs:1214-1224 (tiles), crates/page-clips/src/lib.rs:491-493 (game cards, ring 4 px outside) | done | `tab_reaches_the_tiles_and_enter_or_space_presses_them` (crates/unisic-kit/src/kit.rs:1714), `tab_reaches_the_game_cards_and_enter_or_space_toggles` (crates/page-clips/src/lib.rs:526) |
 
 ### Clips page: recently played (GameCard)
 

@@ -1690,6 +1690,38 @@ mod tests {
         assert!(view.read_with(cx, |v, _| v.started));
     }
 
+    struct Tiles(Vec<&'static str>);
+
+    impl Render for Tiles {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let press = |name: &'static str| {
+                cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
+                    this.0.push(name);
+                    cx.notify();
+                })
+            };
+            let src = SourceTile { title: "Region", sub: "".into(), hotkey: vec![], bindable: false, hotkey_search: "", sub_lines: 2, enabled: true };
+            let act = super::Tile { icon: "", icon_color: ACCENT_FULL.into(), title: "Replay", sub: "".into(), hotkey: vec![], enabled: true };
+            div()
+                .size_full()
+                .child(source_tile("src", src, |_| div(), 220., true).on_click(press("source")))
+                .child(action_tile("act", act, 220., false, window).on_click(press("action")))
+        }
+    }
+
+    // SourceTile.qml and ActionTile.qml: activeFocusOnTab, Enter and Space press the tile.
+    #[gpui::test]
+    fn tab_reaches_the_tiles_and_enter_or_space_presses_them(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Tiles(vec![]));
+        for key in ["enter", "space"] {
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes(key);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), ["source", "action"]);
+    }
+
     #[test]
     fn slider_share_follows_the_pointer_along_the_track() {
         // A 220 px slider at x = 100: the track runs from 110 to 310.

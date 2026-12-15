@@ -388,7 +388,7 @@ fn game_card(
     width: f32,
     checked: bool,
     lh: f32,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
     // Naglowek Steama ma 460x215.
     let h = (width * 215. / 460.).round();
     let name_h = 12. * lh;
@@ -488,6 +488,9 @@ fn game_card(
                 .when(!checked, |d| d.border_1().border_color(alpha(ACCENT, 0.14)))
                 .hover_fade(move |s| if checked { s } else { s.bg(alpha(TEXT_PRIMARY, 0.06)).border_color(alpha(ACCENT, 0.40)) }),
         )
+        // GameCard: activeFocusOnTab, Space / Enter toggle, UFocusRing inset -4 on a square Item.
+        .ease_to(("game", ix), 0., ANIM_FAST, LINEAR, |d, _| d)
+        .tab_stop(-4., 4.)
 }
 
 #[cfg(test)]
@@ -503,5 +506,31 @@ mod tests {
         for kept in ["Unisic_Replay_2026-01-01_20-05-09.mp4", "Unisic_Replay_2026-01-01_20-05-09-2.mp4", "my clip.mp4", "Unisic_Replay_2026-01-01_20-05_x.mp4", "Unisic_Replay_2026-01-01_20-05-09_.mp4"] {
             assert_eq!(name(kept), kept);
         }
+    }
+
+    struct Cards(Vec<usize>);
+
+    impl Render for Cards {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().flex().children((0..2).map(|i| {
+                game_card(i, "Hades II", String::new(), "", None, 150., false, 1.3).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.0.push(i);
+                    cx.notify();
+                }))
+            }))
+        }
+    }
+
+    // GameCard.qml: Tab reaches each card, Space and Enter toggle the focused one.
+    #[gpui::test]
+    fn tab_reaches_the_game_cards_and_enter_or_space_toggles(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Cards(vec![]));
+        for key in ["enter", "space"] {
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes(key);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [0, 1]);
     }
 }

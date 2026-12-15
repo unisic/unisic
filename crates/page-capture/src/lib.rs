@@ -813,7 +813,10 @@ impl Render for CapturePage {
                 "recordGif" => Action::RecordGif,
                 _ => Action::RecordVideo,
             };
-            action_tile(id, t, card_w, compact, window).on_click(move |_: &ClickEvent, _, cx| unisic_shell::dispatch(action, cx))
+            // A record tile only starts: pressed while one records it does nothing, where
+            // the hotkey stops it.
+            let door: fn(Action, &mut App) = if id.starts_with("record") { unisic_shell::start } else { unisic_shell::dispatch };
+            action_tile(id, t, card_w, compact, window).on_click(move |_: &ClickEvent, _, cx| door(action, cx))
         });
 
         let history = self.history.read(cx);

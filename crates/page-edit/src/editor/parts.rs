@@ -18,7 +18,7 @@ use unisic_tools::{
     draw::Listed,
     presets,
     props::{self, Act, Bar},
-    tools::{EDITOR_GROUPS, context_props},
+    tools::{EDITOR_GROUPS, Icons, context_props},
 };
 
 const BOLD: FontWeight = FontWeight::BOLD;
@@ -150,7 +150,7 @@ impl Editor {
 
     /// A ToolChip of `size` wired to `command`; the label is its hover tip.
     #[allow(clippy::too_many_arguments)]
-    fn chip(&self, icon: &'static str, glyph: f32, label: impl Into<SharedString>, active: bool, enabled: bool, size: (f32, f32), radius: f32, command: Command, cx: &mut Context<Self>) -> AnyElement {
+    fn chip(&self, icon: impl Into<SharedString>, glyph: f32, label: impl Into<SharedString>, active: bool, enabled: bool, size: (f32, f32), radius: f32, command: Command, cx: &mut Context<Self>) -> AnyElement {
         let chip = tool_chip(icon, glyph, label, active, enabled).w(px(size.0)).h(px(size.1)).rounded(px(radius));
         if enabled { self.on(chip, command, cx).into_any_element() } else { chip.into_any_element() }
     }
@@ -259,10 +259,11 @@ impl Editor {
     fn tool_chips(&self, pill: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (size, radius, glyph) = if pill { ((CHIP, CHIP), 14., 20.) } else { ((RAIL_CHIP.0, self.frame.chip_h), 8., 18.) };
         let (active, enabled) = (self.drawing.tools.active, !self.session.ocr_mode);
+        let icons = Icons::read(cx);
         let entries = self.sequence().into_iter().map(|e| match e {
             Entry::Sep if pill => sep(CHIP, self.layout.floating()).into_any_element(),
             Entry::Sep => sep_rail().into_any_element(),
-            Entry::Tool(t) => self.chip(t.spec().icon, glyph, t.spec().label_with_shortcut(), active == t, enabled, size, radius, Command::Tool(t), cx),
+            Entry::Tool(t) => self.chip(icons.of(t), glyph, t.spec().label_with_shortcut(), active == t, enabled, size, radius, Command::Tool(t), cx),
             Entry::Group(group, members) => {
                 let pick = self.group_pick(group, &members).spec();
                 // A group with a glyph of its own has no letter; the others borrow their member's.
@@ -271,7 +272,9 @@ impl Editor {
                     _ => group.label.to_owned(),
                 };
                 let at = EDITOR_GROUPS.iter().position(|g| g.id == group.id).unwrap_or_default();
-                self.chip(group.icon.unwrap_or(pick.icon), glyph, label, members.contains(&active), enabled, size, radius, Command::Group(at), cx)
+                // A group's own glyph is always the bundled one.
+                let face = group.icon.map_or_else(|| icons.of(pick.tool), SharedString::new_static);
+                self.chip(face, glyph, label, members.contains(&active), enabled, size, radius, Command::Group(at), cx)
             }
         });
         entries.collect()
@@ -330,7 +333,8 @@ impl Editor {
             items.push((txt(FONT_S + 1.).h(px(CHIP)).pl(px(10.)).pr(px(4.)).flex().flex_none().items_center().whitespace_nowrap().font_weight(BOLD).child(name).into_any_element(), w, CHIP));
         }
         if let Some((_, members)) = &group {
-            let chips = members.iter().map(|&t| self.chip(t.spec().icon, 20., t.spec().label_with_shortcut(), tool == t, true, (CHIP, CHIP), 14., Command::Pick(t), cx));
+            let icons = Icons::read(cx);
+            let chips = members.iter().map(|&t| self.chip(icons.of(t), 20., t.spec().label_with_shortcut(), tool == t, true, (CHIP, CHIP), 14., Command::Pick(t), cx));
             let n = members.len() as f32;
             items.push((div().id("editorGroupMembers").flex().flex_none().gap(px(2.)).children(chips.collect::<Vec<_>>()).into_any_element(), n * CHIP + (n - 1.) * 2., CHIP));
             if bar.is_some() {

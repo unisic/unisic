@@ -49,6 +49,8 @@ pub struct State<'a> {
     pub can_scroll: bool,
     /// overlayIconSize, as `props::icon_size` reads it.
     pub icon: f32,
+    /// editorIconStyle and editorToolIcons.
+    pub icons: unisic_tools::tools::Icons,
     /// hiddenTools.
     pub hidden: &'a str,
     /// overlayToolbarPosition.
@@ -127,7 +129,7 @@ pub fn toolbar(
     // The main row's Flow: the tools, undo, redo and a divider in a chip-tall slot.
     let mut flow: Vec<AnyElement> = main_row(state.hidden)
         .map(|c| match c {
-            Chip::Tool(t) => tool_chip_for(t, state.icon, tools.active == t, &draw),
+            Chip::Tool(t) => tool_chip_for(t, &state.icons, state.icon, tools.active == t, &draw),
             Chip::Shapes => chip("shapes", "Shapes tool group".into(), tools.shapes_active(), true, Action::Draw(props::Action::Shapes)),
         })
         .collect();
@@ -155,7 +157,7 @@ pub fn toolbar(
     let mut sub: Vec<(AnyElement, f32)> = Vec::new();
     let selected = !state.drawing.selection().is_empty();
     if tools.shapes_active() && !state.scroll {
-        sub.extend(shapes(state.hidden).map(|t| (tool_chip_for(t, state.icon, tools.active == t, &draw), CHIP)));
+        sub.extend(shapes(state.hidden).map(|t| (tool_chip_for(t, &state.icons, state.icon, tools.active == t, &draw), CHIP)));
     }
     if selected && !state.scroll {
         sub.push((chip("edit-delete", "Delete shape".into(), false, true, Action::Delete), CHIP));

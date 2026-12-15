@@ -134,6 +134,7 @@ impl Overlay {
             confirm: s.purpose.confirm(),
             can_scroll: s.scroll_ok,
             icon: unisic_tools::props::icon_size(settings::int(cx, "overlayIconSize")),
+            icons: unisic_tools::tools::Icons::read(cx),
             hidden: &hidden,
             position: &position,
         };

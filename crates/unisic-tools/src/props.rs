@@ -108,15 +108,15 @@ pub fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
 }
 
-/// A tool's chip with an `icon` px glyph, its shortcut in the label.
-pub fn tool_chip_for(t: Tool, icon: f32, active: bool, act: &Act) -> AnyElement {
+/// A tool's chip with an `icon` px glyph from `icons`, its shortcut in the label.
+pub fn tool_chip_for(t: Tool, icons: &crate::tools::Icons, icon: f32, active: bool, act: &Act) -> AnyElement {
     let s = t.spec();
     let label = match s.key {
         Some(k) => format!("{} ({})", s.label, k.to_ascii_uppercase()),
         None => s.label.to_string(),
     };
     let act = act.clone();
-    tool_chip(s.icon, icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
+    tool_chip(icons.of(t), icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
 /// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.

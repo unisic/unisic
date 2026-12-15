@@ -28,6 +28,15 @@ impl Placed {
     }
 }
 
+/// How far from the stage's edge a press takes the scrollbar: its 5 px and the 2 px each side.
+const BAR_REACH: f32 = 9.;
+
+/// A scrollbar's thumb on a track `along` long, scrolled `from` of `whole`: its start and
+/// length, when the content runs past the track.
+pub fn thumb(along: f32, from: f32, whole: f32) -> Option<(f32, f32)> {
+    (whole > along + 0.5).then(|| (from / whole * along, (along / whole * along).max(24.).min(along)))
+}
+
 /// The stage: its size, the room a fitted picture keeps clear (padSide, padTop, padBottom),
 /// how far past the bottom it may still pan (bottomMargin), the image in pixels and the
 /// display's scale factor.
@@ -101,6 +110,29 @@ impl Stage {
     pub fn fits(&self, view: &View) -> bool {
         let ((canvas, _), (aw, ah)) = (self.content(self.scale_of(view)), self.avail());
         canvas.0 <= aw + 0.5 && canvas.1 <= ah + 0.5
+    }
+
+    /// A left press at `at` (from the stage's corner) on a scrollbar: the axis (0 across,
+    /// 1 down) and how far along the thumb it holds. Off the thumb it holds the middle,
+    /// so the thumb comes under the pointer (QQuickScrollBar::handlePress).
+    pub fn bar_at(&self, view: &View, at: (f32, f32)) -> Option<(usize, f32)> {
+        let scale = self.scale_of(view);
+        let (scroll, content) = (self.clamped(view, scale), self.content(scale).1);
+        let (at, size) = ([at.0, at.1], [self.size.0, self.size.1]);
+        (0..2).find_map(|axis| {
+            let (start, length) = thumb(size[axis], [scroll.0, scroll.1][axis], [content.0, content.1][axis])?;
+            let hold = at[axis] - start;
+            (at[1 - axis] >= size[1 - axis] - BAR_REACH).then(|| (axis, if (0. ..=length).contains(&hold) { hold } else { length / 2. }))
+        })
+    }
+
+    /// The thumb `bar_at` holds, dragged to the pointer at `at`.
+    pub fn bar_drag(&self, view: &mut View, (axis, hold): (usize, f32), at: (f32, f32)) {
+        let scale = self.scale_of(view);
+        let (along, whole) = if axis == 0 { (self.size.0, self.content(scale).1.0) } else { (self.size.1, self.content(scale).1.1) };
+        let to = ([at.0, at.1][axis] - hold) / along * whole;
+        if axis == 0 { view.scroll.0 = to } else { view.scroll.1 = to }
+        view.scroll = self.clamped(view, scale);
     }
 
     pub fn pan_by(&self, view: &mut View, d: (f32, f32)) {
@@ -184,6 +216,25 @@ mod tests {
         assert_eq!(v, View::default());
         s.toggle(&mut v, None);
         assert_eq!(v.zoom, 1.);
+    }
+
+    #[test]
+    fn a_scrollbar_drag_scrolls_and_a_press_off_the_thumb_holds_its_middle() {
+        let s = stage((1000, 1000));
+        let mut v = View::default();
+        assert_eq!(s.bar_at(&v, (400., 595.)), None, "a fitted picture has no bars");
+        s.zoom_to(&mut v, 2., None);
+        let (_, content) = s.content(2.);
+        let length = 800. / content.0 * 800.;
+        v.scroll = (0., 0.);
+        assert_eq!(s.bar_at(&v, (10., 595.)), Some((0, 10.)));
+        assert_eq!(s.bar_at(&v, (10., 580.)), None, "above the bar is the picture");
+        assert_eq!(s.bar_at(&v, (795., 300.)), Some((1, 600. / content.1 * 600. / 2.)));
+        s.bar_drag(&mut v, (0, 10.), (110., 595.));
+        assert_eq!(v.scroll.0, 100. / 800. * content.0);
+        s.bar_drag(&mut v, (0, 10.), (1e6, 595.));
+        assert_eq!(v.scroll.0, content.0 - 800.);
+        assert_eq!(s.bar_at(&v, (5., 595.)), Some((0, length / 2.)));
     }
 
     #[test]

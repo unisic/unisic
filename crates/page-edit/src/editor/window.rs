@@ -157,6 +157,8 @@ pub struct Editor {
     pub(super) crop_drag: bool,
     /// A pan under way: where the pointer last was.
     pub(super) pan: Option<Point<Pixels>>,
+    /// The scrollbar a left press holds: its axis and the place on the thumb.
+    pub(super) bar: Option<(usize, f32)>,
     /// Space is held: every tool is the hand.
     pub(super) space: bool,
     /// A press on a bar of the frameless window that may become a window move.
@@ -227,6 +229,7 @@ impl Editor {
             crop: None,
             crop_drag: false,
             pan: None,
+            bar: None,
             space: false,
             press: None,
             dialog: None,

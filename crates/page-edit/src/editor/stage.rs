@@ -3,6 +3,7 @@
 use super::{
     layout::Layout,
     ops,
+    view::thumb,
     window::Editor,
 };
 use gpui::{
@@ -61,6 +62,9 @@ impl Editor {
             MouseButton::Left => {}
             _ => return,
         }
+        if let Some(bar) = self.stage().bar_at(&self.view, self.local(e.position)) {
+            return self.bar = Some(bar);
+        }
         if self.session.ocr_mode && !self.space {
             let ocr = &mut self.session.ocr;
             return if e.click_count == 2 { ocr.double_click(p) } else { ocr.press(p) };
@@ -91,6 +95,15 @@ impl Editor {
 
     fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let held = e.pressed_button == Some(MouseButton::Left);
+        if let Some(bar) = self.bar {
+            if held {
+                let at = self.local(e.position);
+                self.stage().bar_drag(&mut self.view, bar, at);
+            } else {
+                self.bar = None;
+            }
+            return cx.notify();
+        }
         if let Some(last) = self.pan {
             if e.pressed_button.is_none() {
                 self.pan = None;
@@ -126,6 +139,10 @@ impl Editor {
 
     fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
         cx.notify();
+        if let Some(bar) = self.bar.take() {
+            let at = self.local(e.position);
+            return self.stage().bar_drag(&mut self.view, bar, at);
+        }
         if self.pan.take().is_some() {
             return;
         }
@@ -306,14 +323,11 @@ impl Editor {
                             draw::paint_chrome(chrome, to, window);
                         }
                         // The scrollbars, where the picture runs past the stage.
-                        // shortcut: they show the place and take no drag; the wheel, the
-                        // hand and the middle button pan.
                         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                        let bar = |along: f32, length: f32, from: f32, whole: f32| (whole > along + 0.5).then(|| (from / whole * along, (along / whole * along).max(24.).min(length)));
-                        if let Some((x, len)) = bar(w, w, scroll.0, content.0) {
+                        if let Some((x, len)) = thumb(w, scroll.0, content.0) {
                             window.paint_quad(fill(Bounds::new(o + point(px(x), px(h - 7.)), size(px(len), px(5.))), ACCENT_32).corner_radii(px(2.5)));
                         }
-                        if let Some((y, len)) = bar(h, h, scroll.1, content.1) {
+                        if let Some((y, len)) = thumb(h, scroll.1, content.1) {
                             window.paint_quad(fill(Bounds::new(o + point(px(w - 7.), px(y)), size(px(5.), px(len))), ACCENT_32).corner_radii(px(2.5)));
                         }
                         let (e, over) = (this.clone(), hitbox.clone());

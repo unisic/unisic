@@ -257,6 +257,17 @@ pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
     Ok(monitors)
 }
 
+/// The screen under the pointer, for a countdown that has no screen of its own.
+fn pointer_place() -> Option<region::Place> {
+    #[cfg(target_os = "linux")]
+    if unisic_record::x11::session() {
+        let (screen, geometry) = unisic_record::x11::monitors(None).ok()?.into_iter().next()?;
+        return Some(region::Place { screen, geometry, rect: geometry, scale: 1. });
+    }
+    let (screen, geometry, scale) = unisic_capture::pointer_screen()?;
+    Some(region::Place { screen, geometry, rect: geometry, scale: scale.into() })
+}
+
 /// The monitor named `name` to the front, the others in their order.
 fn pointer_first(monitors: &mut [Monitor], name: Option<&str>) {
     if let Some(i) = name.and_then(|name| monitors.iter().position(|m| m.name == name)) {
@@ -338,7 +349,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();
     });
-    let open = async |place, only, cx: &mut AsyncApp| border::open(place, only, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+    let open = async |place, only, reference, cx: &mut AsyncApp| border::open(place, only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
     let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
     let mut frame = None;
     if countdown > 0 || cue {
@@ -360,17 +371,27 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 // Only the start cue to wait for: no number to show anywhere.
                 _ if countdown == 0 => (None, true),
                 (Some(place), _) => {
-                    frame = open(place.clone(), false, cx).await;
+                    frame = open(place.clone(), false, None, cx).await;
                     (None, frame.is_some())
                 }
                 (None, whole) => {
-                    let whole = whole.or_else(|| {
-                        let b = cx.update(|cx| cx.primary_display().map(|d| d.bounds()))?;
-                        let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
-                        Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
-                    });
+                    // A window's place is unknown on Wayland: the disc shows on the screen under
+                    // the pointer, sized to the window's stream.
+                    let (whole, reference) = match whole {
+                        Some(whole) => (Some(whole), None),
+                        None => {
+                            let whole = cx.background_spawn(async { pointer_place() }).await.or_else(|| {
+                                let b = cx.update(|cx| cx.primary_display().map(|d| d.bounds()))?;
+                                let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
+                                Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
+                            });
+                            let size = session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::size));
+                            let reference = whole.as_ref().zip(size).map(|(whole, (w, h))| [w, h].map(|v| (v as f64 / whole.scale).round() as f32));
+                            (whole, reference)
+                        }
+                    };
                     let over = match whole {
-                        Some(whole) => open(whole, true, cx).await,
+                        Some(whole) => open(whole, true, reference, cx).await,
                         None => None,
                     };
                     let shown = over.is_some();
@@ -407,7 +428,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         }
     }
     if let (None, Some(place)) = (&frame, place) {
-        frame = open(place, false, cx).await;
+        frame = open(place, false, None, cx).await;
     }
     // `save` keeps the header's Saving pill up until `finish` below has written the file.
     let (mut seen, mut save) = (None, None);

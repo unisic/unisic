@@ -254,6 +254,8 @@ struct Shared {
     game: Mutex<String>,
     /// Where a session's segments went when its ring ended by an error.
     kept: Mutex<Option<PathBuf>>,
+    /// The first frame's width and height, packed; 0 before it.
+    size: AtomicU64,
 }
 
 impl Shared {
@@ -269,6 +271,7 @@ impl Shared {
             saving: Mutex::new(()),
             game: Mutex::default(),
             kept: Mutex::default(),
+            size: AtomicU64::new(0),
         }
     }
 
@@ -315,6 +318,12 @@ impl Recorder {
 
     pub fn phase(&self) -> Phase {
         [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done, Phase::Armed][self.shared.phase.load(Relaxed) as usize]
+    }
+
+    /// The first frame's size in pixels once the source sent it: GifRecorder::armedStreamSize.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        let size = self.shared.size.load(Relaxed);
+        (size != 0).then_some(((size >> 32) as u32, size as u32))
     }
 
     /// Recorded time so far, pauses left out.
@@ -651,6 +660,7 @@ fn run(
         }
         thread::sleep(Duration::from_millis(5));
     }
+    shared.size.store(u64::from(frame.width) << 32 | u64::from(frame.height), Relaxed);
     if options.countdown_secs > 0 || options.hold {
         shared.set(Phase::Armed);
         while !shared.commit.load(Relaxed) {
@@ -1056,6 +1066,7 @@ mod tests {
         // Measured against this thread's own clock, so a slow machine moves both sides.
         let began = std::time::Instant::now();
         thread::sleep(Duration::from_millis(400));
+        assert_eq!(rec.size(), Some((64, 48)));
         rec.set_paused(true);
         let before = began.elapsed();
         thread::sleep(Duration::from_millis(600));

@@ -17,11 +17,13 @@ pub struct Border {
     /// Only the countdown number, in the middle of the screen: for a screen or window
     /// recording, which has no frame. Closed before the first frame, since it covers what is recorded.
     only: bool,
+    /// The recorded window's logical size, for the countdown disc: RecordBorder.qml's countdownRef.
+    reference: Option<[f32; 2]>,
     /// The badge's bounds, as last given to the compositor as the input region.
     input: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
-pub async fn open(place: Place, only: bool, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
+pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
     let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
@@ -59,11 +61,21 @@ pub async fn open(place: Place, only: bool, session: Entity<Session>, cx: &mut A
             window.set_input_region(Some(&[]));
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Border { place, only, input: Default::default() }
+                Border { place, only, reference, input: Default::default() }
             })
         })
     });
     opened.await.map_err(|e| e.to_string())
+}
+
+/// RecordBorder.qml's disc: 0.42 of the target's short side. A region's, or a window's
+/// (`reference`, its stream size), is floored so a small one still reads; a whole screen's is capped.
+fn disc(w: f32, h: f32, only: bool, reference: Option<[f32; 2]>) -> f32 {
+    match (only, reference) {
+        (true, Some([rw, rh])) if rw > 0. && rh > 0. => (0.42 * rw.min(rh)).max(40.),
+        (true, _) => (0.42 * w.min(h)).min(220.),
+        (false, _) => (0.42 * w.min(h)).max(40.),
+    }
 }
 
 /// mm:ss, h:mm:ss from an hour on.
@@ -175,9 +187,7 @@ impl Render for Border {
             // x = clamp(region x): the spacer gives way at the right edge.
             div().absolute().top(px(top)).left_0().right_0().flex().child(div().min_w_0().w(px(x.max(0.)))).child(badge)
         });
-        // 0.42 of the target's short side: capped for a whole screen, floored so a small region still reads.
-        let side = 0.42 * w.min(h);
-        let disc = if self.only { side.min(220.) } else { side.max(40.) };
+        let disc = disc(w, h, self.only, self.reference);
         let size = (disc * 0.62).max(24.);
         let number = (counting > 0).then(|| {
             div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).flex().items_center().justify_center().child(
@@ -207,5 +217,15 @@ mod tests {
         assert_eq!(super::clock(0), "00:00");
         assert_eq!(super::clock(75), "01:15");
         assert_eq!(super::clock(3723), "1:02:03");
+    }
+
+    #[test]
+    fn the_countdown_disc_follows_the_recorded_target() {
+        use super::disc;
+        assert_eq!(disc(2560., 1440., true, None), 220., "a whole screen is capped");
+        assert!((disc(2560., 1440., true, Some([1000., 600.])) - 252.).abs() < 0.01, "a window is sized like a region of its size");
+        assert_eq!(disc(2560., 1440., true, Some([50., 30.])), 40.);
+        assert_eq!(disc(2560., 1440., true, Some([0., 0.])), 220.);
+        assert_eq!(disc(80., 60., false, None), 40.);
     }
 }

@@ -287,3 +287,65 @@ fn grab(area: RECT) -> Result<Image, String> {
     // GDI leaves the fourth byte undefined; the desktop is opaque.
     crate::pixels::pack(raw, w as u32, h as u32, w as usize * 4, true, false, false)
 }
+
+/// KWinWindowGeometry_win: the window a recording of "a window" takes the place of. With
+/// `of`, the largest normal window those processes own, in front or not (a game's);
+/// else the active-window rule above.
+pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
+    struct Search<'a> {
+        of: &'a [u32],
+        best: HWND,
+        area: i64,
+    }
+    unsafe extern "system" fn consider(window: HWND, search: LPARAM) -> BOOL {
+        unsafe {
+            let search = &mut *(search as *mut Search);
+            if IsWindowVisible(window) == 0
+                || IsIconic(window) != 0
+                || !GetWindow(window, GW_OWNER).is_null()
+                || GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
+                || cloaked(window)
+            {
+                return 1;
+            }
+            let (mut pid, mut r) = (0, RECT::default());
+            GetWindowThreadProcessId(window, &mut pid);
+            if !search.of.contains(&pid) || GetWindowRect(window, &mut r) == 0 {
+                return 1;
+            }
+            let area = i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+            if area > search.area {
+                (search.best, search.area) = (window, area);
+            }
+            1
+        }
+    }
+    let _dpi = DpiAware::enter();
+    let window = if of.is_empty() {
+        capture_target().ok_or("no active window")?
+    } else {
+        let mut search = Search { of, best: null_mut(), area: 0 };
+        unsafe { EnumWindows(Some(consider), &raw mut search as LPARAM) };
+        Some(search.best).filter(|w| !w.is_null()).ok_or("no window of the game yet")?
+    };
+    let mut r = RECT::default();
+    unsafe {
+        if IsIconic(window) != 0 || cloaked(window) {
+            return Err("active window is not on screen".into());
+        }
+        let size = size_of::<RECT>() as u32;
+        if DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut r).cast(), size) < 0 && GetWindowRect(window, &mut r) == 0 {
+            return Err("could not read the active window's frame".into());
+        }
+    }
+    let monitors = monitors();
+    let rects: Vec<_> = monitors.iter().map(|(_, m)| [m.left, m.top, m.right - m.left, m.bottom - m.top]).collect();
+    let (at, part) = crate::window_crop([r.left, r.top, r.right - r.left, r.bottom - r.top], &rects).ok_or("active window is off screen")?;
+    Ok((monitors[at].0.clone(), rects[at], part))
+}
+
+/// A suspended UWP app or a window on another virtual desktop, which Win32 still reports as visible.
+fn cloaked(window: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast::<c_void>(), size_of::<u32>() as u32) >= 0 && cloaked != 0 }
+}

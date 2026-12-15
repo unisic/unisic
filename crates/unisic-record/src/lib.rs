@@ -23,6 +23,8 @@ pub mod pw;
 pub mod replay;
 pub mod source;
 pub mod trim;
+#[cfg(any(windows, test))]
+pub mod win;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
@@ -405,25 +407,32 @@ fn input_capture() -> Option<InputCapture> {
     InputCapture::start()
 }
 
-// shortcut: no click or key capture on Windows, a low-level mouse and keyboard hook is the one to add.
 #[cfg(not(target_os = "linux"))]
-#[allow(dead_code)] // nothing makes an event here, the recorder's handling of them is shared
-enum InputEvent {
+#[cfg_attr(not(windows), allow(dead_code))] // nothing makes an event there, the recorder's handling of them is shared
+pub(crate) enum InputEvent {
     Button { pressed: bool, t_ns: i64 },
     Key { code: u32, pressed: bool, t_ns: i64 },
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+use win::hooks::Capture as InputCapture;
+
+#[cfg(windows)]
+fn input_capture() -> Option<InputCapture> {
+    InputCapture::start()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 struct InputCapture;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl InputCapture {
     fn take(&self) -> Vec<InputEvent> {
         Vec::new()
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn input_capture() -> Option<InputCapture> {
     None
 }

@@ -115,6 +115,29 @@ pub fn active_window() -> Option<[i32; 4]> {
     None
 }
 
+/// AppContext's windowCrop: the part of a window's rect on the monitor showing most of it
+/// (its centre may be off screen), with that monitor's index. None when it is on no
+/// monitor or under 2 px either way: nothing to record.
+pub fn window_crop(window: [i32; 4], monitors: &[[i32; 4]]) -> Option<(usize, [i32; 4])> {
+    let shared = |m: &[i32; 4]| {
+        let (x0, y0) = (window[0].max(m[0]), window[1].max(m[1]));
+        let (x1, y1) = ((window[0] + window[2]).min(m[0] + m[2]), (window[1] + window[3]).min(m[1] + m[3]));
+        (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
+    };
+    let area = |r: &[i32; 4]| i64::from(r[2]) * i64::from(r[3]);
+    // The first of equals, as the original's strict "greater than".
+    let (at, part) = monitors.iter().enumerate().filter_map(|(i, m)| Some((i, shared(m)?))).min_by_key(|(_, part)| -area(part))?;
+    (part[2] >= 2 && part[3] >= 2).then_some((at, part))
+}
+
+/// The area a window recording takes on Windows: the biggest window of the processes
+/// `of`, or with none the window the active-window screenshot aims at, as the monitor's
+/// name and rect and the window's part of it, in physical pixels.
+#[cfg(windows)]
+pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
+    windows::window_area(of)
+}
+
 /// Name and logical size of each connected screen, for a menu of them. Empty where
 /// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
 pub fn screens() -> Vec<(String, u32, u32)> {
@@ -228,6 +251,19 @@ fn file_stem(now: jiff::civil::DateTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_cropped_to_the_monitor_showing_most_of_it() {
+        let monitors = [[0, 0, 1920, 1080], [1920, 0, 2560, 1440]];
+        assert_eq!(window_crop([100, 100, 800, 600], &monitors), Some((0, [100, 100, 800, 600])));
+        // Mostly on the second monitor: only that part is recorded.
+        assert_eq!(window_crop([1800, -20, 1000, 500], &monitors), Some((1, [1920, 0, 880, 480])));
+        // Half on each: the first one listed.
+        assert_eq!(window_crop([1820, 0, 200, 100], &monitors), Some((0, [1820, 0, 100, 100])));
+        assert_eq!(window_crop([-32000, -32000, 160, 28], &monitors), None);
+        assert_eq!(window_crop([1919, 0, 1, 500], &monitors[..1]), None);
+        assert_eq!(window_crop([0, 0, 10, 10], &[]), None);
+    }
 
     #[test]
     fn file_stem_follows_the_default_template() {

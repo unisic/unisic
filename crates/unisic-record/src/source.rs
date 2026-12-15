@@ -196,9 +196,20 @@ fn auto<T>(cast: impl FnOnce() -> Result<T, String>, shot: impl FnOnce() -> Resu
     })
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Windows records an area of the desktop: a region, a monitor, or the place a window is at
+/// (AppContext::startVideoWindowArea; no window stream, so what covers it shows).
+#[cfg(windows)]
+pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
+    let rect = match target {
+        Target::Area { rect, screen, scale, .. } => crate::win::physical(*rect, *screen, *scale),
+        Target::Window { of, .. } => unisic_capture::window_area(of)?.2,
+        Target::Picked => unisic_capture::window_area(&[])?.2,
+    };
+    Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps)?))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn open(_: &Target, _: Backend, _: Pointer, _: u32) -> Result<Box<dyn FrameSource>, String> {
-    // shortcut: Windows has no frame source yet; Windows.Graphics.Capture or DXGI duplication is the one to add.
     Err("screen recording is not supported on this system yet".into())
 }
 

@@ -8,6 +8,9 @@ gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-settings = { path = "../unisic-settings" }
 unisic-shell = { path = "../unisic-shell" }
+# The Updates group and the Developer pane's updater checks; the channel carries a check's answer to the smoke test.
+unisic-update = { path = "../unisic-update" }
+async-channel = "2"
 # Read only: the destination names for the per-hotkey task presets.
 unisic-upload = { path = "../unisic-upload" }
 # Whether the screenshot backend draws the pointer, for the cursor switch.

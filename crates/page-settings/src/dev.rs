@@ -9,6 +9,7 @@ use std::sync::{
 use gpui::{AnyWindowHandle, App, AppContext, ClipboardEntry, ClipboardItem, Global, Task};
 use unisic_settings::{Settings, Value, filename, themes};
 use unisic_shell::{Action, dialogs};
+use unisic_update::Updater;
 
 /// Whether the pane exists: App.devBuild.
 pub const BUILD: bool = cfg!(debug_assertions);
@@ -34,6 +35,8 @@ pub enum Run {
     Autostart,
     /// One of page_capture::card::dev's card checks.
     Card(&'static str),
+    /// One of the updater's buttons whose toast is not its smoke line.
+    Updater(&'static str),
     /// A path this build does not have: the button stays, disabled.
     Off,
 }
@@ -84,7 +87,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Server test upload", Run::Check("server test upload")),
     ("S3 signing", Run::Check("S3 signing")),
     ("Settings round-trip", Run::Check("settings round-trip")),
-    ("Install channel", Run::Off),
+    ("Install channel", Run::Check("install channel")),
     ("Record page mode", Run::Check("record page mode")),
     ("Tray menu entries", Run::Check("tray menu entries")),
     ("Copy last capture", Run::Check("copy last capture")),
@@ -179,11 +182,11 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("OCR auto language", Run::Check("ocr auto language")),
     ("OCR engine", Run::Check("ocr engine")),
     ("Language", Run::Off),
-    ("Update check", Run::Off),
-    ("Simulate update", Run::Off),
-    ("Auto-restart gate", Run::Off),
-    ("Installer update (dry-run)", Run::Off),
-    ("Staged update (dry-run)", Run::Off),
+    ("Update check", Run::Updater("check")),
+    ("Simulate update", Run::Updater("simulate")),
+    ("Auto-restart gate", Run::Updater("gate")),
+    ("Installer update (dry-run)", Run::Updater("installer")),
+    ("Staged update (dry-run)", Run::Check("staged update")),
     ("Filename + save routing", Run::Off),
     ("Save-as dialog", Run::Off),
     ("Active window geometry", Run::Check("active window geometry")),
@@ -203,6 +206,7 @@ pub fn enabled(run: Run, cx: &App) -> bool {
         Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
         Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
         Run::Check(name) => answers(name, cx),
+        Run::Updater(_) => cx.has_global::<Updater>(),
         _ => true,
     }
 }
@@ -274,8 +278,58 @@ pub fn run(run: Run, cx: &mut App) {
             options.autostart = !options.autostart;
             unisic_shell::set_options(options, cx);
         }
+        Run::Updater("check") => unisic_update::check(true, |r, cx| unisic_kit::feedback::show_toast(cx, &format!("Dev: update check: {}", checked(r, "FAIL (")), !r.ok), cx),
+        Run::Updater("simulate") => unisic_update::simulate_available("99.0", cx),
+        Run::Updater("gate") => {
+            let gate = unisic_shell::update::gate(cx);
+            let said = if gate == "idle" { "idle - an installed update would restart now" } else { &gate };
+            unisic_shell::toast(format!("Dev: auto-restart gate: {said}"), cx);
+        }
+        Run::Updater(_) => {
+            unisic_shell::toast("Dev: installer update: checking…", cx);
+            let ready = unisic_update::verify_installer(cx);
+            cx.spawn(async move |cx| {
+                let ready = ready.await;
+                let text = match &ready {
+                    Ok(detail) => format!("Dev: installer update: PASS ({detail})"),
+                    Err(detail) => format!("Dev: installer update: FAIL ({detail})"),
+                };
+                cx.update(|cx| unisic_kit::feedback::show_toast(cx, &text, ready.is_err()));
+            })
+            .detach();
+        }
         Run::Off => {}
     }
+}
+
+/// A check's answer as the smoke test and the Update check button word it; they differ
+/// only in how a failed one starts.
+fn checked(r: &unisic_update::Checked, failed: &str) -> String {
+    if !r.ok {
+        return format!("{failed}{})", r.error);
+    }
+    let latest = if r.latest_version.is_empty() { "none" } else { &r.latest_version };
+    format!("PASS (latest {latest} - {})", if r.update_available { "update available" } else { "up to date" })
+}
+
+fn update_check(cx: &mut App) -> Task<String> {
+    if !cx.has_global::<Updater>() {
+        return Task::ready("SKIP (network: the updater is not running)".into());
+    }
+    let (said, answer) = async_channel::bounded(1);
+    unisic_update::check(true, move |r, _| _ = said.try_send(checked(r, "SKIP (network: ")), cx);
+    cx.spawn(async move |_| answer.recv().await.unwrap_or_else(|_| "FAIL (the check gave no answer)".into()))
+}
+
+fn dry_run(ready: Task<Result<String, String>>, failed: &'static str, cx: &mut App) -> Task<String> {
+    cx.spawn(async move |_| match ready.await {
+        Ok(detail) => format!("PASS ({detail})"),
+        Err(detail) => format!("{failed} ({detail})"),
+    })
+}
+
+fn install_channel(cx: &App, _: &Settings) -> String {
+    cx.try_global::<Updater>().map_or_else(|| unisic_update::stage::Install::detect().channel_check(), |up| up.install.channel_check())
 }
 
 /// One line of the smoke test: "PASS (…)", "SKIP (…)" or "FAIL (…)", or a plain fact.
@@ -285,13 +339,14 @@ type Check = fn(&App, &Settings) -> String;
 pub enum Step {
     /// Read here from the settings and the desktop.
     Here(Check),
+    /// Answered here too, after a wait or with the app's state in hand.
+    Wait(Probe),
     /// A probe the app registers in Probes: it needs a part this crate cannot reach.
     App,
     /// The original's step for a part this port does not have, and why.
     Skip(&'static str),
 }
 
-const UPDATER: Step = Step::Skip("the updater is not in this port");
 const QML: Step = Step::Skip("reads the original's QML page; the port's page has its own tests");
 
 /// The original's steps, in its order; a step's name starts its line.
@@ -424,12 +479,12 @@ pub const STEPS: &[(&str, Step)] = &[
     ("settings round-trip", Step::Here(settings_round_trip)),
     ("record page mode", Step::App),
     ("tray menu entries", Step::Here(|cx, _| unisic_shell::tray::menu_check(cx.displays().len()))),
-    ("version compare", UPDATER),
-    ("auto-restart gate", UPDATER),
-    ("update check", UPDATER),
-    ("install channel", UPDATER),
-    ("installer update", UPDATER),
-    ("staged update", UPDATER),
+    ("version compare", Step::Here(|_, _| if unisic_update::version::check() { "PASS" } else { "FAIL" }.into())),
+    ("auto-restart gate", Step::Wait(|cx| Task::ready(unisic_shell::update::gate(cx)))),
+    ("update check", Step::Wait(update_check)),
+    ("install channel", Step::Here(install_channel)),
+    ("installer update", Step::Wait(|cx| dry_run(unisic_update::verify_installer(cx), "SKIP", cx))),
+    ("staged update", Step::Wait(|cx| dry_run(unisic_update::verify_staging(cx), "FAIL", cx))),
     ("upload", Step::Here(upload)),
     ("server test upload", Step::App),
     ("S3 signing", Step::App),
@@ -457,7 +512,7 @@ fn probe(name: &str, cx: &App) -> Option<Probe> {
 /// Whether a step's button has anything to run: not a part this port lacks.
 fn answers(name: &str, cx: &App) -> bool {
     match STEPS.iter().find(|s| s.0 == name).map(|s| &s.1) {
-        Some(Step::Here(_)) => true,
+        Some(Step::Here(_) | Step::Wait(_)) => true,
         Some(Step::App) => probe(name, cx).is_some(),
         _ => false,
     }
@@ -475,6 +530,10 @@ fn answer(name: &'static str, step: &Step, cx: &mut App) -> Task<String> {
     let result = match step {
         Step::Here(check) => check(cx, unisic_kit::settings::get(cx)),
         Step::Skip(why) => format!("SKIP ({why})"),
+        Step::Wait(check) => {
+            let result = check(cx);
+            return cx.spawn(async move |_| line(name, &result.await));
+        }
         Step::App => match probe(name, cx) {
             Some(probe) => {
                 let result = probe(cx);
@@ -893,6 +952,16 @@ mod tests {
         assert_eq!(recording_in(true, true), "PASS (ScreenCast portal)");
         assert_eq!(recording_in(false, true), "PASS (direct grab (XShm/DXGI) - no portal needed)");
         assert!(recording_in(false, false).starts_with("SKIP"));
+    }
+
+    #[test]
+    fn an_update_check_reads_as_the_original_words_it() {
+        let found = unisic_update::Checked { ok: true, update_available: true, latest_version: "0.2.0".into(), error: String::new() };
+        assert_eq!(checked(&found, "FAIL ("), "PASS (latest 0.2.0 - update available)");
+        assert_eq!(checked(&unisic_update::Checked { ok: true, ..Default::default() }, "FAIL ("), "PASS (latest none - up to date)");
+        let offline = unisic_update::Checked { error: "no network".into(), ..Default::default() };
+        assert_eq!(checked(&offline, "FAIL ("), "FAIL (no network)");
+        assert_eq!(checked(&offline, "SKIP (network: "), "SKIP (network: no network)");
     }
 
     #[gpui::test]

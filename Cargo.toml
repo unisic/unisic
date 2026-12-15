@@ -44,6 +44,7 @@ unisic-history = { path = "crates/unisic-history" }
 unisic-settings = { path = "crates/unisic-settings" }
 unisic-upload = { path = "crates/unisic-upload" }
 unisic-shell = { path = "crates/unisic-shell" }
+unisic-update = { path = "crates/unisic-update" }
 unisic-log = { path = "crates/unisic-log" }
 page-capture = { path = "crates/page-capture" }
 page-record = { path = "crates/page-record" }

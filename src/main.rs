@@ -754,6 +754,22 @@ fn busy(cx: &mut App) -> bool {
     replay || page_record::session::status(cx).is_some()
 }
 
+/// autoRestartBlockers, in its order. A capture and its selection overlay are one flag
+/// here, so "selection overlay open" has no line of its own.
+fn blockers(recording: bool, capturing: bool, editors: usize, window: bool) -> Vec<&'static str> {
+    [(recording, "recording"), (capturing, "capture in progress"), (editors > 0, "editor windows open"), (window, "main window visible")]
+        .into_iter()
+        .filter_map(|(on, what)| on.then_some(what))
+        .collect()
+}
+
+fn restart_blockers(cx: &mut App) -> Vec<&'static str> {
+    let capturing = unisic_shell::instance::CAPTURING.load(std::sync::atomic::Ordering::Relaxed);
+    let main = cx.global::<Main>();
+    let window = main.opening || main.window.is_some();
+    blockers(busy(cx), capturing, editors(cx), window)
+}
+
 fn editors(cx: &App) -> usize {
     cx.windows().iter().filter(|w| w.downcast::<page_edit::editor::Editor>().is_some()).count()
 }
@@ -924,9 +940,12 @@ fn main() {
     if cli::records(&args) {
         let request = page_record::cli::parse(&args).expect("cli::records saw a recording").unwrap_or_else(|e| bad(e));
         install_desktop_file();
+        unisic_update::stage::exec_staged();
         std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
     }
     let cli = cli::parse(&args).unwrap_or_else(|e| bad(e));
+    // After the flags are known good: a staged newer build gets them as they are.
+    unisic_update::stage::exec_staged();
     // --export-settings and --import-settings: batch modes, no window.
     if let Some(code) = unisic_upload::settings_cli(&args) {
         std::process::exit(code);
@@ -1065,6 +1084,7 @@ fn main() {
             }
         });
         unisic_shell::run(cx, supported().leak(), run_action);
+        unisic_shell::update::init(restart_blockers, cx);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);
@@ -1115,6 +1135,13 @@ fn supported() -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_restart_waits_for_each_thing_in_the_way_in_the_originals_order() {
+        assert!(blockers(false, false, 0, false).is_empty());
+        assert_eq!(blockers(true, true, 2, true), ["recording", "capture in progress", "editor windows open", "main window visible"]);
+        assert_eq!(blockers(false, false, 1, false), ["editor windows open"]);
+    }
 
     #[test]
     fn every_tray_row_has_a_handler() {

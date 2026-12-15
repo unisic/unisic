@@ -4189,6 +4189,7 @@ dependencies = [
 name = "page-settings"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "image",
  "jiff 0.2.46",
@@ -4202,6 +4203,7 @@ dependencies = [
  "unisic-record",
  "unisic-settings",
  "unisic-shell",
+ "unisic-update",
  "unisic-upload",
 ]
 
@@ -6119,6 +6121,7 @@ dependencies = [
  "unisic-settings",
  "unisic-shell",
  "unisic-tools",
+ "unisic-update",
  "unisic-upload",
 ]
 

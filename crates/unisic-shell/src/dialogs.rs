@@ -327,6 +327,8 @@ pub fn capable(what: &str) -> bool {
     match what {
         "notifications" => notifications,
         "layer-shell" => layer_shell,
+        // capCustomNotification: layer shell, or an X server for the helper's card.
+        "custom-card" => layer_shell || std::env::var_os("DISPLAY").is_some(),
         "record-border" => border,
         "kwin-record" => kwin,
         "screencast-portal" => portal,

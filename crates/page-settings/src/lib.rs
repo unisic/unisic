@@ -280,7 +280,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "cursor-metadata" => *CURSOR_DATA.get_or_init(unisic_record::portal::cursor_metadata),
         "dev" => dev::BUILD,
         // App.capCustomNotification: layer shell, or an X server for the card's window.
-        "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
+        "custom-card" => dev::capable("custom-card"),
         // App.capNativeNotification || App.capCustomNotification.
         "notifier" => dev::capable("notifications") || probe("custom-card", s),
         // App.capDoNotDisturb (NotificationInhibitor::supportedDesktop).
@@ -3733,7 +3733,7 @@ const DEVELOPER: &[Group] = &[
         rows: &[
             note("Dev build. Compositor capabilities detected on this system. F8 (or the button) runs the full smoke test."),
             row("", "Native notifications", "Whether a desktop notification server is available.", Ctl::Cap("notifications")),
-            row("", "Custom card (layer-shell)", "Whether the compositor supports wlr-layer-shell surfaces.", Ctl::Cap("layer-shell")),
+            row("", "Custom card (layer-shell)", "Whether the compositor supports wlr-layer-shell surfaces.", Ctl::Cap("custom-card")),
             row("", "Recording border", "Whether a border can be drawn around the recorded region.", Ctl::Cap("record-border")),
             row("", "KWin native recording", "Whether recordings can start without the portal share dialog.", Ctl::Cap("kwin-record")),
             row("", "ScreenCast portal", "Whether this desktop has a ScreenCast portal backend.", Ctl::Cap("screencast-portal")),

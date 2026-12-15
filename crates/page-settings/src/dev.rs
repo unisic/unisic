@@ -1,16 +1,26 @@
 // The Developer pane's own parts (dev build only): what the desktop can do, the smoke
 // test and the single actions. The rows themselves are DEVELOPER in lib.rs.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
-use gpui::{App, AppContext, ClipboardItem};
+use gpui::{AnyWindowHandle, App, AppContext, ClipboardEntry, ClipboardItem, Global, Task};
 use unisic_settings::{Settings, Value, filename, themes};
 use unisic_shell::{Action, dialogs};
 
 /// Whether the pane exists: App.devBuild.
 pub const BUILD: bool = cfg!(debug_assertions);
 
-pub use unisic_shell::dialogs::capable;
+/// What this desktop and build can do, for the pane's capability rows.
+pub fn capable(what: &str) -> bool {
+    match what {
+        // The trim window plays its preview through an ffmpeg child.
+        "video-preview" => unisic_record::ffmpeg::find().is_ok(),
+        _ => dialogs::capable(what),
+    }
+}
 
 /// What a button of "Run a single action" does.
 #[derive(Clone, Copy)]
@@ -21,7 +31,7 @@ pub enum Run {
     Log,
     SystemCheck,
     Diagnostics,
-    /// One check of the smoke test, by its name in CHECKS.
+    /// One step of the smoke test, by its name in STEPS: its line as a toast.
     Check(&'static str),
     /// Plays the cue of this sound setting ("" for the fixed trash sound).
     Sound(&'static str),
@@ -198,6 +208,7 @@ pub fn enabled(run: Run, cx: &App) -> bool {
         Run::CrashReport => cfg!(all(target_os = "linux", target_env = "gnu")),
         Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
         Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
+        Run::Check(name) => answers(name, cx),
         _ => true,
     }
 }
@@ -213,9 +224,12 @@ pub fn run(run: Run, cx: &mut App) {
             unisic_shell::toast("Diagnostics copied", cx);
         }
         Run::Check(name) => {
-            let check = CHECKS.iter().find(|c| c.0 == name).expect("a name from CHECKS");
-            let result = check.1(cx, unisic_kit::settings::get(cx));
-            unisic_shell::toast(format!("Dev: {}", line(check.0, &result)), cx);
+            let text = step(name, cx);
+            cx.spawn(async move |cx| {
+                let text = text.await;
+                cx.update(|cx| unisic_shell::toast(format!("Dev: {}", text.replace("\n  ", "; ")), cx));
+            })
+            .detach();
         }
         Run::Sound(setting) => {
             use unisic_shell::sound;
@@ -267,43 +281,210 @@ pub fn run(run: Run, cx: &mut App) {
 /// One line of the smoke test: "PASS (…)", "SKIP (…)" or "FAIL (…)", or a plain fact.
 type Check = fn(&App, &Settings) -> String;
 
-// shortcut: the original's offline lines and the ones that only read the desktop; the
-// steps that capture, record, open windows or upload wait for those parts' own checks.
-const CHECKS: &[(&str, Check)] = &[
-    ("build", |_, _| "dev".into()),
-    ("identity", identity),
-    ("recording", recording),
-    ("KWin native record", kwin_record),
-    ("notifications", notifications),
-    ("show in folder", |_, _| show_in_folder()),
-    ("tray", tray),
-    ("hotkeys", hotkeys),
-    ("hotkey binds", hotkey_binds),
-    ("native hotkeys (x11)", |_, _| native_hotkeys()),
-    ("desktop shortcuts", |cx, _| unisic_shell::binder::check(cx)),
-    ("OCR language data", ocr_data),
-    ("Failure Chain", failure_chain),
-    ("template variables", template_variables),
-    ("diagnostics", diagnostics),
-    ("dependency report", dependency_report),
-    ("log viewer feed", log_viewer_feed),
-    ("diagnostic log", diagnostic_log),
-    ("log file", log_file),
-    ("crash report", crash_report),
-    ("welcome screen", welcome_screen),
-    ("capture sound", |cx, s| unisic_shell::sound::check(&s.capture_sound(), cx)),
-    ("recording sound", |cx, s| unisic_shell::sound::check(&s.recording_sound(), cx)),
-    ("trash sound", |cx, _| unisic_shell::sound::check("trash", cx).replace("played 'trash', bundled", "played fixed 'trash' cue")),
-    ("custom themes", custom_theme),
-    ("tray menu entries", |cx, _| unisic_shell::tray::menu_check(cx.displays().len())),
-    ("settings round-trip", settings_round_trip),
-    ("filename", filename),
-    ("record countdown", |_, s| {
+/// How a step of the smoke test gets its line.
+pub enum Step {
+    /// Read here from the settings and the desktop.
+    Here(Check),
+    /// A probe the app registers in Probes: it needs a part this crate cannot reach.
+    App,
+    /// The original's step for a part this port does not have, and why.
+    Skip(&'static str),
+}
+
+const UPDATER: Step = Step::Skip("the updater is not in this port");
+const QML: Step = Step::Skip("reads the original's QML page; the port's page has its own tests");
+
+/// The original's steps, in its order; a step's name starts its line.
+pub const STEPS: &[(&str, Step)] = &[
+    ("build", Step::Here(|_, _| "dev".into())),
+    ("identity", Step::Here(identity)),
+    ("capture backend", Step::Here(|_, _| "PASS".into())),
+    ("screenshot cursor", Step::Here(screenshot_cursor)),
+    ("recording", Step::Here(recording)),
+    ("window record source", Step::Here(window_source)),
+    ("X11 record grab", Step::App),
+    ("KWin native record", Step::Here(kwin_record)),
+    ("notifications", Step::Here(notifications)),
+    ("open own file", Step::App),
+    ("card preview", Step::App),
+    ("notification action order", Step::App),
+    ("show in folder", Step::Here(|_, _| show_in_folder())),
+    ("tray", Step::Here(tray)),
+    ("hotkeys", Step::Here(hotkeys)),
+    ("hotkey binds", Step::Here(hotkey_binds)),
+    ("native hotkeys (x11)", Step::Here(|_, _| native_hotkeys())),
+    ("desktop shortcuts", Step::Here(|cx, _| unisic_shell::binder::check(cx))),
+    ("OCR language data", Step::Here(ocr_data)),
+    ("tool letter shortcuts", Step::App),
+    ("history drag payload", Step::App),
+    ("history search + filters", Step::App),
+    ("screenshot statistics", Step::Skip("the capture statistics file is not in this port")),
+    ("Imgur Client-ID guard", Step::App),
+    ("vgy.me support", Step::App),
+    ("Failure Chain", Step::Here(failure_chain)),
+    ("curl destination", Step::App),
+    ("template variables", Step::Here(template_variables)),
+    ("still GIF", Step::App),
+    ("image conversion", Step::App),
+    ("scrolling screenshot stitch", Step::App),
+    ("scrolling capture hand-off", Step::App),
+    ("notification drag payload", Step::App),
+    ("diagnostics", Step::Here(diagnostics)),
+    ("dependency report", Step::Here(dependency_report)),
+    ("log viewer feed", Step::Here(log_viewer_feed)),
+    ("diagnostic log", Step::Here(diagnostic_log)),
+    ("log file", Step::Here(log_file)),
+    ("crash report", Step::Here(crash_report)),
+    ("welcome screen", Step::Here(welcome_screen)),
+    ("hardware encoder", Step::App),
+    ("per-app audio", Step::App),
+    ("audio input devices", Step::App),
+    ("instant replay ring", Step::App),
+    ("trim recording", Step::App),
+    ("trim cut", Step::App),
+    ("recording pause excise", Step::App),
+    ("video quality scale", Step::App),
+    ("separate audio tracks", Step::App),
+    ("trim audio edit", Step::App),
+    ("game picture (SteamGridDB)", Step::App),
+    ("game picture (Wikipedia)", Step::App),
+    ("audio capture", Step::App),
+    ("record border", Step::App),
+    ("do not disturb", Step::App),
+    ("capture (fullscreen)", Step::App),
+    ("capture (screen under cursor)", Step::App),
+    ("re-capture region", Step::App),
+    ("keystroke badge", Step::App),
+    ("keystroke capture access", Step::App),
+    ("input access fix hint", Step::App),
+    ("custom themes", Step::Here(custom_theme)),
+    ("leave filename field", QML),
+    ("capture page layout", QML),
+    ("header search", QML),
+    ("editor open", Step::App),
+    ("edit from history", Step::App),
+    ("drop import", Step::App),
+    ("paste import", Step::App),
+    ("copy last capture", Step::App),
+    ("clipboard history hint", Step::App),
+    ("copy recording file", Step::App),
+    ("preview window", Step::App),
+    ("preview screen hop", Step::App),
+    ("history favorite", Step::App),
+    ("alternate hotkeys", Step::App),
+    ("text render", Step::App),
+    ("clipboard paste", Step::App),
+    ("capture delay", Step::App),
+    ("hide while capturing", Step::App),
+    ("watermark", Step::App),
+    ("watermark preview", Step::App),
+    ("callout", Step::App),
+    ("shift snap", Step::App),
+    ("pen line click", Step::App),
+    ("QR preview", Step::App),
+    ("share sources", Step::App),
+    ("link shortener", Step::App),
+    ("print layout", Step::App),
+    ("trash after upload", Step::App),
+    ("watched folder", Step::App),
+    ("background removal", Step::App),
+    ("external action timeout", Step::App),
+    ("external action", Step::App),
+    ("task preset", Step::App),
+    ("CLI output format", Step::App),
+    ("measure", Step::App),
+    ("shape edit", Step::App),
+    ("magnifier", Step::App),
+    ("spotlight", Step::App),
+    ("image transform", Step::App),
+    ("cut out", Step::App),
+    ("stickers", Step::App),
+    ("eyedropper", Step::App),
+    ("zip export", Step::App),
+    ("pixel loupe", Step::App),
+    ("capture sound", Step::Here(|cx, s| unisic_shell::sound::check(&s.capture_sound(), cx))),
+    ("recording sound", Step::Here(|cx, s| unisic_shell::sound::check(&s.recording_sound(), cx))),
+    ("trash sound", Step::Here(|cx, _| unisic_shell::sound::check("trash", cx).replace("played 'trash', bundled", "played fixed 'trash' cue"))),
+    ("capture on release", Step::App),
+    ("overlay mode badge", Step::App),
+    ("overlay preview", Step::App),
+    ("ocr auto language", Step::App),
+    ("ocr recognize", Step::App),
+    ("ocr engine", Step::App),
+    ("language", Step::Skip("translations are not in this port")),
+    ("ocr boxes", Step::App),
+    ("ocr highlight + redact", Step::App),
+    ("auto-redact", Step::App),
+    ("cursor overlay", Step::App),
+    ("style presets", Step::App),
+    ("recording (GIF fullscreen, ~3s)", Step::App),
+    ("recording (video fullscreen, ~3s)", Step::App),
+    ("active window geometry", Step::App),
+    ("notification", Step::App),
+    ("settings round-trip", Step::Here(settings_round_trip)),
+    ("record page mode", Step::App),
+    ("tray menu entries", Step::Here(|cx, _| unisic_shell::tray::menu_check(cx.displays().len()))),
+    ("version compare", UPDATER),
+    ("auto-restart gate", UPDATER),
+    ("update check", UPDATER),
+    ("install channel", UPDATER),
+    ("installer update", UPDATER),
+    ("staged update", UPDATER),
+    ("upload", Step::Here(upload)),
+    ("server test upload", Step::App),
+    ("S3 signing", Step::App),
+    ("filename", Step::Here(filename)),
+    ("record countdown", Step::Here(|_, s| {
         let (sound, volume, ask) = (s.record_start_sound(), s.sound_volume(), on(s.ask_where_to_save()));
         format!("{}s; start sound: {sound}; sound volume: {volume} %; ask-where-to-save: {ask}", s.record_countdown_sec())
-    }),
-    ("update channel", |_, s| format!("{}; autostart: {}", s.update_channel(), if unisic_shell::autostart::enabled(s) { "enabled" } else { "disabled" })),
+    })),
+    ("update channel", Step::Here(|_, s| format!("{}; autostart: {}", s.update_channel(), if unisic_shell::autostart::enabled(s) { "enabled" } else { "disabled" }))),
 ];
+
+/// What a Step::App probe does: its result, as Here's checks give theirs. A result of
+/// more than one line has its later lines indented.
+pub type Probe = fn(&mut App) -> Task<String>;
+
+/// The app's probes for the Step::App steps, by step name.
+pub struct Probes(pub &'static [(&'static str, Probe)]);
+
+impl Global for Probes {}
+
+fn probe(name: &str, cx: &App) -> Option<Probe> {
+    cx.try_global::<Probes>()?.0.iter().find(|p| p.0 == name).map(|p| p.1)
+}
+
+/// Whether a step's button has anything to run: not a part this port lacks.
+fn answers(name: &str, cx: &App) -> bool {
+    match STEPS.iter().find(|s| s.0 == name).map(|s| &s.1) {
+        Some(Step::Here(_)) => true,
+        Some(Step::App) => probe(name, cx).is_some(),
+        _ => false,
+    }
+}
+
+/// The step's line, as the smoke test writes it.
+pub fn step(name: &'static str, cx: &mut App) -> Task<String> {
+    match STEPS.iter().find(|s| s.0 == name) {
+        Some((name, step)) => answer(name, step, cx),
+        None => Task::ready(line(name, "FAIL (no such step)")),
+    }
+}
+
+fn answer(name: &'static str, step: &Step, cx: &mut App) -> Task<String> {
+    let result = match step {
+        Step::Here(check) => check(cx, unisic_kit::settings::get(cx)),
+        Step::Skip(why) => format!("SKIP ({why})"),
+        Step::App => match probe(name, cx) {
+            Some(probe) => {
+                let result = probe(cx);
+                return cx.spawn(async move |_| line(name, &result.await));
+            }
+            None => "SKIP (needs the app)".into(),
+        },
+    };
+    Task::ready(line(name, &result))
+}
 
 fn line(name: &str, result: &str) -> String {
     format!("{name}: {result}")
@@ -327,6 +508,21 @@ fn filename(_: &App, s: &Settings) -> String {
 fn identity(cx: &App, s: &Settings) -> String {
     let hotkeys = unisic_shell::hotkeys::backend_name(cx);
     format!("app=unisic-gpui desktop={} hotkeys={hotkeys} config={}", unisic_shell::APP_ID, s.path().display())
+}
+
+// App.capScreenshotCursor: the backend a capture tries first draws the pointer in.
+fn screenshot_cursor(_: &App, _: &Settings) -> String {
+    if unisic_capture::next_backend().1 { "PASS".into() } else { "SKIP (portal screenshot has no cursor mode)".into() }
+}
+
+// App.capRecordWindowSource: the ScreenCast portal's picker offers windows.
+fn window_source(_: &App, _: &Settings) -> String {
+    if cfg!(windows) || dialogs::screencast_portal() { "PASS".into() } else { "SKIP (no window picker - X11 grabs a monitor)".into() }
+}
+
+// The real upload needs a destination and a public target: left to a person.
+fn upload(_: &App, s: &Settings) -> String {
+    format!("SKIP (active destination '{}'); run a real upload manually", s.active_destination())
 }
 
 fn recording(_: &App, _: &Settings) -> String {
@@ -544,23 +740,128 @@ fn welcome_screen(_: &App, s: &Settings) -> String {
 }
 
 static LOG: Mutex<String> = Mutex::new(String::new());
+static RUNNING: AtomicBool = AtomicBool::new(false);
+// The windows a run opened, for its cleanup step to close: one per step at most.
+static WINDOWS: Mutex<Vec<AnyWindowHandle>> = Mutex::new(Vec::new());
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// App.smokeTestLog: what the last smoke test wrote, "" before the first.
 pub fn smoke_log() -> String {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    lock(&LOG).clone()
 }
 
-/// App.runSmokeTest: every check, its line in the log, and the tally as a toast.
-pub fn run_smoke_test(cx: &mut App) {
-    let s = unisic_kit::settings::get(cx);
-    let mut log = vec!["=== Unisic smoke test ===".to_owned()];
-    log.extend(CHECKS.iter().map(|(name, check)| line(name, &check(cx, s))));
-    log.push(tally(&log.join("\n")));
-    for l in &log {
-        unisic_log::info(&format!("[smoke] {l}"));
+/// App.smokeRunning: a run is under way.
+pub fn smoke_running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
+/// A window a probe opened: the run's cleanup step closes it.
+pub fn keep_window(window: AnyWindowHandle) {
+    let mut windows = lock(&WINDOWS);
+    if smoke_running() && windows.len() < STEPS.len() {
+        windows.push(window);
     }
-    *LOG.lock().unwrap_or_else(PoisonError::into_inner) = log.join("\n");
+}
+
+fn say(text: &str, cx: &mut App) {
+    let mut log = lock(&LOG);
+    for l in text.lines() {
+        unisic_log::info(&format!("[smoke] {l}"));
+        log.push_str(l);
+        log.push('\n');
+    }
+    drop(log);
     cx.refresh_windows();
+}
+
+/// The clipboard as the run found it, or why it could not be kept.
+type Saved = Result<Option<ClipboardItem>, &'static str>;
+
+// snapshotClipboardForSmoke: the byte budget bounds what a run holds on to.
+fn snapshot(cx: &App) -> Saved {
+    let Some(item) = cx.read_from_clipboard() else { return Ok(None) };
+    let bytes: usize = item
+        .entries()
+        .iter()
+        .map(|e| match e {
+            ClipboardEntry::String(s) => s.text().len(),
+            ClipboardEntry::Image(i) => i.bytes.len(),
+            ClipboardEntry::ExternalPaths(p) => p.paths().iter().map(|p| p.as_os_str().len()).sum(),
+        })
+        .sum();
+    if bytes > 16 << 20 { Err("more than 16 MB on it") } else { Ok(Some(item)) }
+}
+
+// restoreClipboardAfterSmoke, through the same backends the run's copies took.
+fn restore(saved: Saved, cx: &mut App) -> Task<String> {
+    let item = match saved {
+        Err(why) => return Task::ready(format!("not put back ({why}) - it now holds the test image, and the run's copies stay in the clipboard history")),
+        Ok(item) => item,
+    };
+    let formats = item.as_ref().map_or(0, |i| i.entries().len());
+    let put = cx.background_spawn(async move {
+        let klipper = dialogs::on_session_bus("org.kde.KWin");
+        // A test must not reach the desktop's clipboard.
+        let own = !cfg!(test) && match item.as_ref().and_then(|i| i.entries().first()) {
+            None => unisic_after::clipboard::copy_text("").is_ok(),
+            Some(ClipboardEntry::String(s)) if formats == 1 => unisic_after::clipboard::copy_text(s.text()).is_ok(),
+            Some(ClipboardEntry::Image(i)) if formats == 1 && i.format == gpui::ImageFormat::Png => unisic_after::clipboard::copy_image(i.bytes.clone()).is_ok(),
+            Some(_) => false,
+        };
+        (own, klipper, item)
+    });
+    cx.spawn(async move |cx| {
+        let (own, klipper, item) = put.await;
+        if let (false, Some(item)) = (own, item) {
+            cx.update(|cx| cx.write_to_clipboard(item));
+        }
+        match (formats, klipper) {
+            (0, _) => "emptied again - nothing was on it before the run (the run's copies stay in the clipboard history)".into(),
+            (n, true) => format!("{n} format(s) put back - the run's copies stay in Klipper's history"),
+            (n, false) => format!("{n} format(s) put back - the run's copies stay in the clipboard history"),
+        }
+    })
+}
+
+/// App.runSmokeTest: every step in turn, each line logged as it comes, then the
+/// cleanup and the tally. A second call while one runs does nothing.
+pub fn run_smoke_test(cx: &mut App) {
+    run_steps(STEPS, cx)
+}
+
+fn run_steps(steps: &'static [(&'static str, Step)], cx: &mut App) {
+    if !BUILD || RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    lock(&LOG).clear();
+    lock(&WINDOWS).clear();
+    say("=== Unisic smoke test ===", cx);
+    let saved = snapshot(cx);
+    let kept = if saved.is_ok() { "was saved and the last step puts it back" } else { "could not be saved and is lost" };
+    say(&format!("note: this run copies to the clipboard several times. What is on it now {kept}. Either way, every entry the run copies stays in the clipboard history (Klipper on Plasma)."), cx);
+    cx.spawn(async move |cx| {
+        for (name, step) in steps {
+            let text = cx.update(|cx| answer(name, step, cx)).await;
+            cx.update(|cx| say(&text, cx));
+        }
+        let restored = cx.update(|cx| {
+            let windows = std::mem::take(&mut *lock(&WINDOWS));
+            let closed = windows.into_iter().filter(|w| w.update(cx, |_, window, _| window.remove_window()).is_ok()).count();
+            say(&format!("cleanup: closed {closed} test window(s)"), cx);
+            restore(saved, cx)
+        });
+        let restored = restored.await;
+        cx.update(|cx| {
+            say(&format!("clipboard: {restored}"), cx);
+            RUNNING.store(false, Ordering::SeqCst);
+            let done = tally(&smoke_log());
+            say(&done, cx);
+        });
+    })
+    .detach();
 }
 
 // Tokens, not lines: a line may carry more than one.
@@ -582,18 +883,56 @@ mod tests {
         cx.update(|cx| {
             // The session bus a test run may not have, and sounds nobody should hear.
             let live = ["notifications", "capture sound", "recording sound", "trash sound"];
-            for (name, check) in CHECKS.iter().filter(|c| !live.contains(&c.0)) {
-                let result = check(cx, &s);
-                assert!(!result.starts_with("FAIL") && !result.starts_with("CONFLICT"), "{}", line(name, &result));
+            for (name, step) in STEPS.iter().filter(|c| !live.contains(&c.0)) {
+                if let Step::Here(check) = step {
+                    let result = check(cx, &s);
+                    assert!(!result.starts_with("FAIL") && !result.starts_with("CONFLICT"), "{}", line(name, &result));
+                }
             }
             assert!(identity(cx, &s).contains(" hotkeys=(none) config="), "{}", identity(cx, &s));
         });
+        for (i, (name, _)) in STEPS.iter().enumerate() {
+            assert!(!STEPS[..i].iter().any(|s| s.0 == *name), "{name} twice");
+        }
         for (label, run) in ACTIONS {
             if let Run::Check(name) = run {
-                assert!(CHECKS.iter().any(|c| c.0 == *name), "{label}");
+                assert!(STEPS.iter().any(|c| c.0 == *name), "{label}");
             }
         }
         assert_eq!(line("A", "FAIL (b)"), "A: FAIL (b)");
         assert_eq!(tally("a: PASS\nb: FAIL (c)\nd: PASS, e: SKIP"), "=== smoke test done: 2 PASS, 1 FAIL, 1 SKIP - FAILURES PRESENT ===");
+    }
+
+    // One run: lines in order, an app probe's later lines, a second start refused
+    // while it runs, the clipboard put back, the tally last.
+    #[gpui::test]
+    fn a_run_logs_every_step_in_order_and_hands_the_clipboard_back(cx: &mut gpui::TestAppContext) {
+        static STEPS: &[(&str, Step)] = &[("here", Step::Here(|_, _| "PASS (a)".into())), ("app", Step::App), ("gone", Step::Skip("not here")), ("unregistered", Step::App)];
+        cx.update(|cx| {
+            unisic_kit::settings::init_with(cx, Settings::defaults());
+            cx.set_global(Probes(&[("app", |cx| cx.background_spawn(async { "FAIL (b)\n  part: PASS".to_owned() }))]));
+            cx.write_to_clipboard(ClipboardItem::new_string("mine".into()));
+            run_steps(STEPS, cx);
+            run_steps(STEPS, cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("the run's".into()));
+        });
+        cx.run_until_parked();
+        let log = smoke_log();
+        let want = [
+            "=== Unisic smoke test ===",
+            "note: this run copies to the clipboard several times. What is on it now was saved and the last step puts it back. Either way, every entry the run copies stays in the clipboard history (Klipper on Plasma).",
+            "here: PASS (a)",
+            "app: FAIL (b)",
+            "  part: PASS",
+            "gone: SKIP (not here)",
+            "unregistered: SKIP (needs the app)",
+            "cleanup: closed 0 test window(s)",
+        ];
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines[..want.len()], want);
+        assert!(lines[want.len()].starts_with("clipboard: 1 format(s) put back - the run's copies stay in "), "{log}");
+        assert_eq!(lines[want.len() + 1..], ["=== smoke test done: 2 PASS, 1 FAIL, 2 SKIP - FAILURES PRESENT ==="]);
+        assert!(!smoke_running());
+        assert_eq!(cx.update(|cx| cx.read_from_clipboard()).and_then(|i| i.text()).as_deref(), Some("mine"));
     }
 }

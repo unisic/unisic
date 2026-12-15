@@ -24,6 +24,10 @@ unisic-ocr = { path = "../unisic-ocr" }
 
 # The Developer pane's smoke test writes a line and reads it back.
 unisic-log = { path = "../unisic-log" }
+# The Video preview row: the trim window's preview is an ffmpeg child.
+unisic-record = { path = "../unisic-record" }
+# The smoke test hands the clipboard back through the backends a capture copies with.
+unisic-after = { path = "../unisic-after" }
 
 [dev-dependencies]
 # The headless test window, to press the page's controls in tests.

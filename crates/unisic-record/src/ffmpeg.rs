@@ -130,9 +130,13 @@ impl Child {
         }
     }
 
-    #[cfg(test)]
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// SIGKILL now; `poll` then reports it.
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
     }
 }
 

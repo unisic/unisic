@@ -34,7 +34,7 @@ use std::{
     process::Stdio,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
     },
     thread,
     time::{Duration, Instant},
@@ -258,6 +258,8 @@ struct Shared {
     size: AtomicU64,
     /// GifRecorder::setOwnFrame.
     own_frame: Mutex<Option<overlay::OwnFrame>>,
+    /// The recording encoder's process id while frames are written to it; 0 otherwise.
+    encoder: AtomicU32,
 }
 
 impl Shared {
@@ -275,6 +277,7 @@ impl Shared {
             kept: Mutex::default(),
             size: AtomicU64::new(0),
             own_frame: Mutex::new(None),
+            encoder: AtomicU32::new(0),
         }
     }
 
@@ -338,6 +341,20 @@ impl Recorder {
     /// Recorded time so far, pauses left out.
     pub fn elapsed(&self) -> Duration {
         Duration::from_millis(self.shared.elapsed_ms.load(Relaxed))
+    }
+
+    /// GifRecorder::devFreezeEncoderForTest: SIGSTOP to the live encoder, so that a stop
+    /// meets one that takes nothing more. False without a recording under way.
+    pub fn freeze_encoder(&self) -> bool {
+        let pid = self.shared.encoder.load(Relaxed);
+        if pid == 0 || !matches!(self.phase(), Phase::Recording | Phase::Paused) {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        // SAFETY: a signal to our own child, which is not reaped before the phase moves on.
+        return unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) } == 0;
+        #[cfg(not(target_os = "linux"))]
+        false
     }
 
     /// Ends the recording and lets it encode; `finish` then returns the file.
@@ -589,8 +606,62 @@ fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String>
     }
 }
 
-/// How long a stopped encoder may make no progress before it is given up on.
-const STALL: Duration = Duration::from_secs(25);
+/// How long a stopped encoder may make no progress before it is given up on:
+/// GifRecorder::stopWatchdogTick's 25 s, UNISIC_GPUI_STOP_STALL_MS to shorten.
+fn stall() -> Duration {
+    let ms = std::env::var("UNISIC_GPUI_STOP_STALL_MS").ok().and_then(|v| v.parse().ok()).filter(|&ms| ms > 0);
+    Duration::from_millis(ms.unwrap_or(25_000))
+}
+
+/// Writes all of `bytes` to the encoder. False when it took nothing for `stall` after a
+/// stop, or at all after an abort: a wedged encoder must not hold the stop for ever.
+fn feed(stdin: &mut std::process::ChildStdin, bytes: &[u8], shared: &Shared, stall: Duration) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        let (mut rest, mut since) = (bytes, Instant::now());
+        while !rest.is_empty() {
+            match stdin.write(rest) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(n) => (rest, since) = (&rest[n..], Instant::now()),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if shared.aborted() {
+                        return Ok(false);
+                    }
+                    if !shared.stopping() {
+                        since = Instant::now();
+                    } else if since.elapsed() >= stall {
+                        return Ok(false);
+                    }
+                    let mut fd = libc::pollfd { fd: stdin.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+                    // SAFETY: one valid pollfd for the length of the call.
+                    unsafe { libc::poll(&mut fd, 1, 50) };
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(true)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (shared, stall);
+        stdin.write_all(bytes).map(|()| true)
+    }
+}
+
+/// The pipe to the encoder answers a full buffer with WouldBlock, which `feed` waits out.
+fn unblock(stdin: &std::process::ChildStdin) {
+    #[cfg(unix)]
+    // SAFETY: fcntl on a descriptor this process owns; the flag is the pipe end's alone.
+    unsafe {
+        use std::os::fd::AsRawFd;
+        let flags = libc::fcntl(stdin.as_raw_fd(), libc::F_GETFL);
+        libc::fcntl(stdin.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    let _ = stdin;
+}
 
 /// Waits for the recording encoder after its input closed. ffmpeg can wedge and never see
 /// the end (a pulse input whose PipeWire link died, a FIFO nobody opened): when `temp`
@@ -752,6 +823,9 @@ fn run(
     if let Err(e) = stdin.write_all(&mkv::header(width, height, format.fourcc(), fps)) {
         return Err(died(&mut encoder, e));
     }
+    unblock(&stdin);
+    shared.encoder.store(encoder.id(), Relaxed);
+    let stall = stall();
 
     shared.set(Phase::Recording);
     let period = Duration::from_secs(1) / fps;
@@ -863,9 +937,19 @@ fn run(
         }
         // Strictly rising: two frames on one millisecond would collapse into one.
         let pts = (wall.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
-        let written = stdin.write_all(&mkv::frame_header(pts, frame_bytes)).and_then(|()| stdin.write_all(if draw { &painted } else { &frame.data }));
-        if let Err(e) = written {
-            return Err(died(&mut encoder, e));
+        let picture = if draw { &painted } else { &frame.data };
+        let written = feed(&mut stdin, &mkv::frame_header(pts, frame_bytes), shared, stall).and_then(|all| Ok(all && feed(&mut stdin, picture, shared, stall)?));
+        match written {
+            Ok(true) => {}
+            // The loop's head ends it: an abort drops the recording, a stop keeps what was encoded.
+            Ok(false) => {
+                if !shared.aborted() {
+                    eprintln!("unisic-gpui: the encoder took nothing for {} ms after the stop; killing it and converting what it wrote", stall.as_millis());
+                    encoder.kill();
+                }
+                continue;
+            }
+            Err(e) => return Err(died(&mut encoder, e)),
         }
         (frames, last_pts, recorded) = (frames + 1, Some(pts), active);
         shared.elapsed_ms.store(active.as_millis() as u64, Relaxed);
@@ -887,6 +971,7 @@ fn run(
     }
 
     shared.set(Phase::Encoding);
+    shared.encoder.store(0, Relaxed);
     drop(source);
     drop(input);
     drop(app_audio);
@@ -897,7 +982,7 @@ fn run(
         drop(shared.saving.lock());
         let (Some(ring), Some(guard)) = (ring, &mut session_guard) else { return Ok(None) };
         // The whole session: the encoder closes its last segment first.
-        if drain(encoder, &scratch.0.join("ring.txt"), STALL, shared)?.is_none() {
+        if drain(encoder, &scratch.0.join("ring.txt"), stall, shared)?.is_none() {
             return Ok(None);
         }
         let game = shared.game.lock().unwrap().clone();
@@ -908,7 +993,7 @@ fn run(
         let bytes = fs::metadata(&file).map_err(|e| format!("{}: {e}", file.display()))?.len();
         return Ok(Some(Finished { path: file, output, width, height, bytes, duration: recorded + period, frames, fresh, dropped, pointer_samples, note }));
     }
-    if drain(encoder, &intermediate, STALL, shared)?.is_none() {
+    if drain(encoder, &intermediate, stall, shared)?.is_none() {
         return Ok(None);
     }
     let mut input = path_str(&intermediate);
@@ -986,6 +1071,25 @@ mod tests {
 
         fn name(&self) -> &'static str {
             "bars"
+        }
+    }
+
+    /// Noise the lossless intermediate cannot shrink: ffmpeg writes to the file within a few frames.
+    struct Noise(u64);
+
+    impl FrameSource for Noise {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            (frame.width, frame.height, frame.format) = (320, 240, PixelFormat::Bgrx);
+            frame.data.clear();
+            for _ in 0..320 * 240 / 2 {
+                self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                frame.data.extend_from_slice(&self.0.to_le_bytes());
+            }
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "noise"
         }
     }
 
@@ -1070,7 +1174,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-record-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // SAFETY: set before any thread of this test reads it.
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        unsafe {
+            std::env::set_var("UNISIC_GPUI_DATA", &dir);
+            std::env::set_var("UNISIC_GPUI_STOP_STALL_MS", "800");
+        }
         let options = Options { gif_fps: 30, gif_max_secs: 1, video_fps: 30, ..Default::default() };
 
         // The duration limit ends a GIF by itself.
@@ -1164,6 +1271,23 @@ mod tests {
         rec.abort();
         assert_eq!(rec.finish(), Ok(None));
         assert!(!webm.exists());
+
+        // devTestFreezeRecorder: a stop that meets a frozen encoder ends after the stall with what was encoded.
+        #[cfg(target_os = "linux")]
+        {
+            let frozen = dir.join("frozen.mp4");
+            let rec = Recorder::start(|| Ok(Box::new(Noise(1))), Output::Mp4, frozen.clone(), Options { video_max_secs: 0, ..options.clone() });
+            assert!(!rec.freeze_encoder(), "no encoder yet");
+            thread::sleep(Duration::from_millis(1500));
+            assert!(rec.freeze_encoder());
+            thread::sleep(Duration::from_millis(300));
+            rec.stop();
+            let asked = Instant::now();
+            let done = rec.finish().unwrap().expect("the salvaged file");
+            assert!(asked.elapsed() >= Duration::from_millis(700), "the stall was waited out: {:?}", asked.elapsed());
+            assert!(done.path == frozen && done.bytes > 0 && trim::probe(&frozen).unwrap().duration > 0.2);
+            assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
+        }
 
         // A source that fails to open is an error, and nothing is left either.
         let failed = Recorder::start(|| Err("no source".into()), Output::Mp4, dir.join("d.mp4"), options).finish();

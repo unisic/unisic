@@ -261,6 +261,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     static CURSOR: OnceLock<bool> = OnceLock::new();
+    #[cfg(target_os = "linux")]
     static CURSOR_DATA: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
@@ -277,6 +278,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
         // App.capCursorMetadata, asked once as the original's CONSTANT property.
+        #[cfg(target_os = "linux")]
         "cursor-metadata" => *CURSOR_DATA.get_or_init(unisic_record::portal::cursor_metadata),
         "dev" => dev::BUILD,
         // App.capCustomNotification: layer shell, or an X server for the card's window.

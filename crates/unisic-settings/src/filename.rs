@@ -182,6 +182,7 @@ fn system_short_format() -> Option<String> {
 }
 
 /// A strftime time without its seconds, as Locale.ShortFormat shows it.
+#[cfg(any(target_os = "linux", test))]
 fn short_time(time: &str) -> String {
     time.replace("%r", "%I:%M %p").replace("%T", "%H:%M").replace(":%S", "")
 }

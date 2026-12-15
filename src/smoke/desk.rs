@@ -340,7 +340,10 @@ pub fn alternate_hotkeys(cx: &mut App) -> Task<String> {
     if unisic_shell::hotkeys::backend_name(cx) != "kglobalaccel" {
         return Task::ready("SKIP (no KGlobalAccel)".into());
     }
-    cx.background_spawn(async { unisic_shell::hotkeys::alternates_check() })
+    #[cfg(target_os = "linux")]
+    return cx.background_spawn(async { unisic_shell::hotkeys::alternates_check() });
+    #[cfg(not(target_os = "linux"))]
+    Task::ready("SKIP (no KGlobalAccel)".into())
 }
 
 /// The capture delay step: a one-off delay of 1100 ms holds the capture back a second.

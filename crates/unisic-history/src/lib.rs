@@ -17,6 +17,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock, PoisonError},
+    time::Duration,
 };
 
 /// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
@@ -158,47 +159,142 @@ pub fn file_is_for_game(file: &Path, tag: &str) -> bool {
     is(game) || unnumbered(game).strip_suffix("-trimmed").or_else(|| game.strip_suffix("-trimmed")).is_some_and(is)
 }
 
-/// Tells when history.json is replaced, by this process or another. Sleeps in the
-/// kernel between changes.
+/// HistoryStore's validate timer: a capture folder that changed is looked at once it has
+/// been quiet this long, since a save fires a burst of changes.
+pub const SETTLE: Duration = Duration::from_millis(250);
+
+/// What woke a `Watch`.
+#[derive(Debug, PartialEq)]
+pub enum Change {
+    /// history.json was written.
+    List,
+    /// A file came, went or was written in a capture folder: entries may point at
+    /// files that are gone.
+    Folder,
+}
+
+/// Tells when history.json is replaced, by this process or another, and when a file in
+/// a folder that holds captures comes or goes, as HistoryStore's QFileSystemWatcher.
+/// Sleeps in the kernel between changes.
 pub struct Watch {
     #[cfg(target_os = "linux")]
     inotify: std::os::fd::OwnedFd,
+    // The data folder's watch.
+    #[cfg(target_os = "linux")]
+    list: i32,
+    // One per folder that holds a capture; the kernel drops them all with the descriptor.
+    #[cfg(target_os = "linux")]
+    folders: std::collections::HashMap<PathBuf, i32>,
 }
 
+#[cfg(target_os = "linux")]
 impl Watch {
-    /// Blocks until the list on disk was written again.
-    #[cfg(target_os = "linux")]
-    pub fn wait(&self) -> io::Result<()> {
-        use std::os::fd::AsRawFd;
-        // Room for a few events; each is a 16 byte header and the file's name.
-        let mut events = [0u8; 1024];
-        loop {
-            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
-            if n < 0 {
-                let e = io::Error::last_os_error();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(e);
+    /// HistoryStore::rebuildWatches: watches the folders the files of `entries` are in and
+    /// lets go of those no entry is in any more. A folder that is not there now (an
+    /// unmounted drive) is tried again on the next call.
+    pub fn follow(&mut self, entries: &[Entry]) {
+        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+        let fd = self.inotify.as_raw_fd();
+        let wanted: HashSet<&Path> = entries.iter().filter_map(|e| e.file.parent()).filter(|d| !d.as_os_str().is_empty()).collect();
+        self.folders.retain(|dir, wd| {
+            let keep = wanted.contains(dir.as_path());
+            if !keep {
+                unsafe { libc::inotify_rm_watch(fd, *wd) };
             }
-            let mut at = 0;
-            while at + 16 <= n as usize {
-                let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
-                let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
-                // The write is a rename onto history.json; the .tmp before it is not news.
-                if name.split(|&b| b == 0).next() == Some(b"history.json") {
-                    return Ok(());
-                }
-                at += 16 + len;
+            keep
+        });
+        let events = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ONLYDIR;
+        for dir in wanted {
+            if self.folders.contains_key(dir) {
+                continue;
+            }
+            let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { continue };
+            let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), events) };
+            // The data folder holding captures too keeps the one watch it has.
+            if wd >= 0 && wd != self.list {
+                self.folders.insert(dir.to_path_buf(), wd);
             }
         }
     }
 
-    // shortcut: a one second poll off Linux; ReadDirectoryChangesW when Windows is a target that runs.
-    #[cfg(not(target_os = "linux"))]
-    pub fn wait(&self) -> io::Result<()> {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        Ok(())
+    /// Blocks until the list on disk was written again, or a capture folder changed and
+    /// has then been quiet for SETTLE.
+    pub fn wait(&self) -> io::Result<Change> {
+        let mut folder = false;
+        loop {
+            if folder && !self.ready(SETTLE)? {
+                return Ok(Change::Folder);
+            }
+            let (list, changed) = self.read()?;
+            folder |= changed;
+            // The load the list brings checks the folders too.
+            if list {
+                return Ok(if folder { Change::Folder } else { Change::List });
+            }
+        }
+    }
+
+    // Whether an event is waiting, within `timeout`.
+    fn ready(&self, timeout: Duration) -> io::Result<bool> {
+        use std::os::fd::AsRawFd;
+        let mut poll = libc::pollfd { fd: self.inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        loop {
+            let n = unsafe { libc::poll(&mut poll, 1, timeout.as_millis() as i32) };
+            if n >= 0 {
+                return Ok(n > 0);
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+    }
+
+    // One read of the events waiting: whether history.json was written, whether a
+    // capture folder changed.
+    fn read(&self) -> io::Result<(bool, bool)> {
+        use std::os::fd::AsRawFd;
+        // Room for a few events; each is a 16 byte header and the file's name.
+        let mut events = [0u8; 4096];
+        let n = loop {
+            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+            if n >= 0 {
+                break n as usize;
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        };
+        let (mut list, mut folder) = (false, false);
+        let mut at = 0;
+        while at + 16 <= n {
+            let wd = i32::from_ne_bytes(events[at..at + 4].try_into().unwrap());
+            let mask = u32::from_ne_bytes(events[at + 4..at + 8].try_into().unwrap());
+            let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
+            let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
+            if wd == self.list {
+                // The write is a rename onto history.json; the .tmp before it is not news.
+                list |= name.split(|&b| b == 0).next() == Some(b"history.json");
+            } else {
+                // A watch let go in `follow` says so once; that is not a change.
+                folder |= mask & libc::IN_IGNORED == 0;
+            }
+            at += 16 + len;
+        }
+        Ok((list, folder))
+    }
+}
+
+// shortcut: a one second poll of the list off Linux, capture folders unwatched;
+// ReadDirectoryChangesW when Windows is a target that runs.
+#[cfg(not(target_os = "linux"))]
+impl Watch {
+    pub fn follow(&mut self, _entries: &[Entry]) {}
+
+    pub fn wait(&self) -> io::Result<Change> {
+        std::thread::sleep(Duration::from_secs(1));
+        Ok(Change::List)
     }
 }
 
@@ -261,10 +357,11 @@ impl Store {
                 return Err(io::Error::last_os_error());
             }
             let inotify = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
-            if unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE) } < 0 {
+            let list = unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE) };
+            if list < 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(Watch { inotify })
+            Ok(Watch { inotify, list, folders: Default::default() })
         }
         #[cfg(not(target_os = "linux"))]
         Ok(Watch {})
@@ -593,12 +690,41 @@ mod tests {
         let store = Store::new(dir.clone());
         let watch = store.watch().unwrap();
         let (woke, heard) = std::sync::mpsc::channel();
-        std::thread::spawn(move || woke.send(watch.wait().is_ok()));
+        std::thread::spawn(move || woke.send(watch.wait().ok()));
         // Another file in the folder is not the list.
         fs::write(dir.join("other.json"), "[]").unwrap();
         assert!(heard.recv_timeout(std::time::Duration::from_millis(200)).is_err());
         store.write(&[]).unwrap();
-        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
+        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(Change::List)));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_capture_deleted_elsewhere_wakes_the_watch_once_its_folder_settles() {
+        let dir = temp("folder-watch");
+        let store = Store::new(dir.join("store"));
+        let shots = dir.join("shots");
+        fs::create_dir_all(&shots).unwrap();
+        let image = RgbaImage::new(4, 4);
+        let file = shots.join("a.png");
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        let mut watch = store.watch().unwrap();
+        let list = store.load().unwrap();
+        watch.follow(&list);
+        assert_eq!(watch.folders.len(), 1);
+        // Let go once no entry is in it, and taken again.
+        watch.follow(&[]);
+        assert!(watch.folders.is_empty());
+        watch.follow(&list);
+        let (woke, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || woke.send(watch.wait().ok()));
+        let at = std::time::Instant::now();
+        fs::remove_file(&file).unwrap();
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(Some(Change::Folder)));
+        assert!(at.elapsed() >= SETTLE);
+        assert!(store.load().unwrap().is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

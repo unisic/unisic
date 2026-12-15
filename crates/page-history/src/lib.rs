@@ -30,9 +30,10 @@ use unisic_kit::{
 type Capture = unisic_history::Entry;
 
 /// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
-/// is written, so a capture the command line took shows without a restart. Sizes are
-/// read from the files at each load. Between writes nothing runs: a thread sleeps in
-/// the store's watch. The store's problems become toasts.
+/// is written, so a capture the command line took shows without a restart, or a file in
+/// a capture folder comes or goes, so a capture deleted elsewhere leaves. Sizes are read
+/// from the files at each load. Between changes nothing runs: a thread sleeps in the
+/// store's watch. The store's problems become toasts.
 pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
     let (said, problems) = async_channel::bounded::<String>(8);
     unisic_history::on_problem(move |text| {
@@ -51,21 +52,23 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
     std::thread::spawn(move || {
         let run = || -> std::io::Result<()> {
             let store = unisic_history::Store::default_location()?;
-            let watch = store.watch()?;
+            let mut watch = store.watch()?;
             let mut seen = None;
+            let mut folder = false;
             loop {
                 // The time first: a write between the two is then picked up next round.
                 let at = store.modified();
-                if at != seen || seen.is_none() {
+                if folder || at != seen || seen.is_none() {
                     // load() tidies the file, which wakes the watch once more; the time says it is ours.
                     let mut list = store.load()?;
                     seen = store.modified();
+                    watch.follow(&list);
                     list.iter_mut().for_each(unisic_history::Entry::read_file);
                     if loaded.send_blocking(list).is_err() {
                         return Ok(());
                     }
                 }
-                watch.wait()?;
+                folder = watch.wait()? == unisic_history::Change::Folder;
             }
         };
         if let Err(e) = run() {

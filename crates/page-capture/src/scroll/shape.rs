@@ -13,7 +13,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-pub(super) struct Shape {
+pub struct Shape {
     conn: RustConnection,
     window: u32,
 }

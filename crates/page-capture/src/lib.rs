@@ -4,6 +4,8 @@ pub mod after;
 pub mod upload;
 pub mod card;
 pub mod files;
+#[cfg(target_os = "linux")]
+pub mod helper;
 pub mod preview;
 pub mod region;
 pub mod scroll;

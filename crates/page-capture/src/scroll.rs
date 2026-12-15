@@ -6,7 +6,7 @@
 
 pub mod page;
 #[cfg(target_os = "linux")]
-mod shape;
+pub(crate) mod shape;
 
 use crate::{region, selection::Rect};
 use gpui::{
@@ -74,9 +74,13 @@ pub fn supported(cx: &App) -> Task<bool> {
     })
 }
 
-/// The ScreenCast portal, with a layer shell for the overlay.
+/// The ScreenCast portal, with a layer shell for the overlay or, without one (GNOME), the
+/// helper process on XWayland.
 fn portal() -> bool {
-    cfg!(target_os = "linux") && unisic_shell::dialogs::capable("layer-shell") && unisic_shell::dialogs::capable("screencast-portal")
+    #[cfg(target_os = "linux")]
+    return (unisic_shell::dialogs::capable("layer-shell") || crate::helper::wanted("Wayland")) && unisic_shell::dialogs::capable("screencast-portal");
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
@@ -154,6 +158,96 @@ struct Status {
     frames: i32,
     width: u32,
     height: u32,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl Status {
+    /// The helper's line: `s`, the four flags, then the frames and the image's size.
+    fn line(&self) -> String {
+        let flags: String = [self.controls, self.finishing, self.lost, self.full].map(|f| if f { '1' } else { '0' }).into_iter().collect();
+        format!("s{flags} {} {} {}", self.frames, self.width, self.height)
+    }
+
+    fn parse(line: &str) -> Option<Self> {
+        let mut fields = line.strip_prefix('s')?.split(' ');
+        let flags: Vec<bool> = fields.next()?.chars().map(|c| c == '1').collect();
+        let [controls, finishing, lost, full] = flags[..] else { return None };
+        Some(Status { controls, finishing, lost, full, frames: fields.next()?.parse().ok()?, width: fields.next()?.parse().ok()?, height: fields.next()?.parse().ok()? })
+    }
+}
+
+/// What draws the frame and the badge: a window of this process, or the helper's.
+enum Host {
+    Window(WindowHandle<Overlay>),
+    #[cfg(target_os = "linux")]
+    Helper(crate::helper::Helper),
+}
+
+/// The helper's arguments after its flag: the screen, the region and the rows the badge
+/// covers as fractions of the monitor, around the word that names this mode.
+#[cfg(target_os = "linux")]
+fn helper_args(spot: &Spot, region: Region) -> Vec<String> {
+    let [_, _, gw, gh] = spot.geometry.map(|v| f64::from(v.max(1)));
+    let fractions = [region.x as f64 / gw, region.y as f64 / gh, region.w as f64 / gw, region.h as f64 / gh];
+    let mut args = crate::helper::screen_args(Some((&spot.name, spot.geometry)));
+    args.extend(fractions.map(|f| f.to_string()));
+    args.extend(["scroll".to_string(), (region.covered as f64 / gh).to_string()]);
+    args
+}
+
+/// The region those arguments give on a monitor `w` by `h` pixels.
+#[cfg(target_os = "linux")]
+fn helper_region(args: &[String], w: i32, h: i32) -> Option<Region> {
+    let f = |i: usize| args.get(i)?.parse::<f64>().ok().filter(|f| f.is_finite());
+    let on = |f: f64, side: i32| (f * f64::from(side)).round() as i32;
+    Some(Region { x: on(f(5)?, w), y: on(f(6)?, h), w: on(f(7)?, w), h: on(f(8)?, h), covered: on(f(10)?, h) })
+}
+
+/// The flag this mode shares with the recording frame's helper, as the original's.
+#[cfg(target_os = "linux")]
+const HELPER: &str = "--record-border-helper";
+
+/// The helper's process: the frame and the badge on its monitor. The status comes as
+/// lines of stdin; Finish and the cross answer `finish` and `cancel`. No preview card
+/// and no keys, as the original's.
+#[cfg(target_os = "linux")]
+pub fn run_helper(args: &[String], cx: &mut App) {
+    let parsed = crate::helper::monitor(args).and_then(|monitor| Ok((monitor, helper_region(args, monitor[2], monitor[3]).ok_or("the scrolling capture's region is missing")?)));
+    let (monitor, region) = match parsed {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("unisic-gpui: helper: {e}");
+            return cx.quit();
+        }
+    };
+    cx.spawn(async move |cx| {
+        let window = match open_window("", monitor, region, true, cx).await {
+            Ok(window) => window,
+            Err(e) => {
+                eprintln!("unisic-gpui: helper: {e}");
+                return cx.update(|cx| cx.quit());
+            }
+        };
+        cx.update(|cx| {
+            crate::helper::lifeline(cx, move |line, cx| {
+                if let Some(status) = Status::parse(line) {
+                    let _ = window.update(cx, |o, _, cx| {
+                        o.status = status;
+                        cx.notify();
+                    });
+                }
+            })
+        });
+        while let Ok(asked) = window.update(cx, |o, _, _| o.ask.take()) {
+            match asked {
+                Some(Ask::Finish) => crate::helper::say("finish"),
+                Some(Ask::Cancel) => crate::helper::say("cancel"),
+                None => {}
+            }
+            cx.background_executor().timer(crate::helper::POLL).await;
+        }
+    })
+    .detach();
 }
 
 impl Controller {
@@ -520,13 +614,41 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
     if let Some(done) = ready.done {
         return done;
     }
-    let window = open_window(&spot, region, x11, cx).await?;
+    // On a Wayland compositor with no layer shell (GNOME) the helper draws the overlay.
+    #[cfg(target_os = "linux")]
+    let helped = !x11 && crate::helper::wanted("Wayland");
+    #[cfg(not(target_os = "linux"))]
+    let helped = false;
+    let mut host = if helped {
+        #[cfg(target_os = "linux")]
+        {
+            Host::Helper(crate::helper::Helper::spawn(std::iter::once(HELPER.to_string()).chain(helper_args(&spot, region)))?)
+        }
+        #[cfg(not(target_os = "linux"))]
+        unreachable!()
+    } else {
+        Host::Window(open_window(&spot.name, spot.geometry, region, x11, cx).await?)
+    };
     let began = Instant::now();
     let mut ticks = 0u32;
+    #[cfg(target_os = "linux")]
+    let mut told = None;
     let result = loop {
         let at = Instant::now();
         // A closed overlay cancels, like its Cancel button.
-        let asked = window.update(cx, |o, _, _| o.ask.take()).unwrap_or(Some(Ask::Cancel));
+        let asked = match &host {
+            Host::Window(window) => window.update(cx, |o, _, _| o.ask.take()).unwrap_or(Some(Ask::Cancel)),
+            #[cfg(target_os = "linux")]
+            Host::Helper(helper) => {
+                let (tokens, alive) = helper.poll();
+                let asked = tokens.iter().find_map(|t| match t.as_str() {
+                    "finish" => Some(Ask::Finish),
+                    "cancel" => Some(Ask::Cancel),
+                    _ => None,
+                });
+                asked.or((!alive).then_some(Ask::Cancel))
+            }
+        };
         if asked == Some(Ask::Cancel) {
             break Ok(None);
         }
@@ -537,26 +659,41 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
         if let Some(done) = tick.done {
             break done;
         }
-        let _ = window.update(cx, |o, window, cx| {
-            if o.status != tick.status {
-                o.status = tick.status;
-                cx.notify();
+        match &mut host {
+            Host::Window(window) => {
+                let _ = window.update(cx, |o, window, cx| {
+                    if o.status != tick.status {
+                        o.status = tick.status;
+                        cx.notify();
+                    }
+                    if let Some(preview) = tick.preview {
+                        if let Some(old) = o.preview.replace(preview) {
+                            let _ = window.drop_image(old);
+                        }
+                        cx.notify();
+                    }
+                });
             }
-            if let Some(preview) = tick.preview {
-                if let Some(old) = o.preview.replace(preview) {
-                    let _ = window.drop_image(old);
+            #[cfg(target_os = "linux")]
+            Host::Helper(helper) => {
+                if told != Some(tick.status) {
+                    helper.send(&tick.status.line());
+                    told = Some(tick.status);
                 }
-                cx.notify();
             }
-        });
+        }
         cx.background_executor().timer(TICK.saturating_sub(at.elapsed())).await;
     };
-    let _ = window.update(cx, |o, window, _| {
-        if let Some(old) = o.preview.take() {
-            let _ = window.drop_image(old);
-        }
-        window.remove_window();
-    });
+    // A helper goes with its handle.
+    #[cfg_attr(not(target_os = "linux"), allow(irrefutable_let_patterns))]
+    if let Host::Window(window) = host {
+        let _ = window.update(cx, |o, window, _| {
+            if let Some(old) = o.preview.take() {
+                let _ = window.drop_image(old);
+            }
+            window.remove_window();
+        });
+    }
     result
 }
 
@@ -564,9 +701,9 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
 /// input only on the badge and the preview card. The keyboard only after a click on them,
 /// so the scrolled window keeps it otherwise. On X11 an override-redirect window, which
 /// XShape cuts down instead.
-async fn open_window(spot: &Spot, region: Region, x11: bool, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
-    let [x, y, w, h] = spot.geometry.map(|v| v as f32);
-    let display = cx.update(|cx| region::display_for(&spot.name, spot.geometry, &cx.displays()));
+async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
+    let [x, y, w, h] = geometry.map(|v| v as f32);
+    let display = cx.update(|cx| region::display_for(screen, geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
     let kind = if x11 {
         gpui::WindowKind::PopUp
@@ -599,7 +736,6 @@ async fn open_window(spot: &Spot, region: Region, x11: bool, cx: &mut AsyncApp) 
         titlebar: None,
         ..Default::default()
     };
-    let geometry = spot.geometry;
     let opened = cx.update(|cx| {
         cx.open_window(options, move |window, cx| {
             #[cfg(target_os = "linux")]
@@ -969,6 +1105,27 @@ mod tests {
         match step {
             Step::Done(image) => image,
             Step::Go(_) => panic!("still going"),
+        }
+    }
+
+    #[test]
+    fn the_helper_gets_the_status_and_the_region() {
+        let status = Status { controls: true, finishing: false, lost: true, full: false, frames: 12, width: 800, height: 4200 };
+        assert_eq!(status.line(), "s1010 12 800 4200");
+        assert_eq!(Status::parse(&status.line()), Some(status));
+        assert_eq!(Status::parse(&Status::default().line()), Some(Status::default()));
+        assert_eq!(Status::parse("s10 1 2 3"), None);
+        assert_eq!(Status::parse("c3"), None);
+        #[cfg(target_os = "linux")]
+        {
+            let spot = Spot { name: "DP-1".into(), geometry: [1920, 0, 1000, 800], size: (1000, 800), rect: Rect { left: 0, top: 0, right: 1, bottom: 1 }, monitors: Vec::new() };
+            let region = Region { x: 100, y: 200, w: 500, h: 400, covered: 58 };
+            let args = helper_args(&spot, region);
+            assert_eq!(args[..5], ["DP-1", "1920", "0", "1000", "800"]);
+            assert_eq!(args[9], "scroll");
+            assert_eq!(helper_region(&args, 1000, 800), Some(region));
+            assert_eq!(helper_region(&args, 2000, 1600), Some(Region { x: 200, y: 400, w: 1000, h: 800, covered: 116 }), "an X server at twice the pixels");
+            assert_eq!(helper_region(&args[..9], 1000, 800), None);
         }
     }
 

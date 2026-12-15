@@ -22,8 +22,21 @@ unisic-tools = { path = "../unisic-tools" }
 # Already built for gpui's displays; matching one by name needs its UUIDv5.
 uuid = { version = "1", features = ["v5"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The scrolling capture's frames on X11 and through the ScreenCast portal: the recorder's
+# grabbers. In the app already (page-record), so nothing new is compiled.
+unisic-record = { path = "../unisic-record" }
+# The scrolling capture's overlay on X11: its input and bounding shapes. In the tree with
+# these features already (gpui; unisic-record's xfixes brings shape).
+x11rb = { version = "0.13", features = ["shape"] }
+raw-window-handle = "0.6"
+
 [dev-dependencies]
 # The headless test app, and a settings file of the test's own.
 gpui = { workspace = true, features = ["test-support"] }
 unisic-settings = { path = "../unisic-settings" }
 serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The X11 frame test draws on a nested X server.
+nested-kwin = { path = "../nested-kwin" }

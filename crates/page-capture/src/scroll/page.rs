@@ -110,8 +110,11 @@ pub fn open(spec: &str, cx: &mut App) -> Result<(), String> {
     if let Some(path) = std::env::var_os("UNISIC_GPUI_SCROLL_PAGE_REF") {
         unisic_capture::save_png(&render(w as u32), path.as_ref()).map_err(|e| e.to_string())?;
     }
+    // X11: an override-redirect window, placed where asked like the layer.
     #[cfg(target_os = "linux")]
-    let kind = {
+    let kind = if cx.compositor_name() == "X11" {
+        gpui::WindowKind::PopUp
+    } else {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
         gpui::WindowKind::LayerShell(LayerShellOptions {
             namespace: "unisic-dev-page".into(),

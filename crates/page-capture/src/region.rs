@@ -316,8 +316,9 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
 }
 
 impl Screen {
-    fn spot(&self) -> crate::scroll::Spot {
-        crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect }
+    fn spot(&self, all: &[Screen]) -> crate::scroll::Spot {
+        let monitors = all.iter().map(|s| s.geometry).collect();
+        crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect, monitors }
     }
 }
 
@@ -393,7 +394,7 @@ impl Session {
         let (w, h) = crop.dimensions();
         unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], screen.marks.items());
         if !self.purpose.tools() {
-            self.spot.set(Some(screen.spot()));
+            self.spot.set(Some(screen.spot(&self.screens)));
         }
         self.finish(Ok(Some(crop)), cx);
     }
@@ -402,7 +403,7 @@ impl Session {
     /// the selection is captured while the user scrolls it.
     fn scroll_instead(&mut self, cx: &mut Context<Self>) {
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
-        self.spot.set(Some(screen.spot()));
+        self.spot.set(Some(screen.spot(&self.screens)));
         self.finish(Ok(None), cx);
     }
 

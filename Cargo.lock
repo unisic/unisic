@@ -4083,20 +4083,24 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "gpui",
+ "nested-kwin",
  "page-edit",
  "page-servers",
  "page-settings",
+ "raw-window-handle",
  "serde_json",
  "unisic-after",
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
+ "unisic-record",
  "unisic-settings",
  "unisic-shell",
  "unisic-tools",
  "unisic-upload",
  "uuid",
+ "x11rb",
 ]
 
 [[package]]

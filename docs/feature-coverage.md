@@ -28,8 +28,8 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 96 | 5 | 2 | 0 | 85 | 3 |
 | Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 152 | 4 | 0 | 0 | 112 | 16 |
 | Editor | Editor and annotation tools | 131 | 126 | 4 | 0 | 1 | 112 | 9 |
-| Overlay | Region overlay | 102 | 97 | 3 | 0 | 2 | 71 | 25 |
-| Capture | Capture backends, modes and after-capture pipeline | 81 | 74 | 2 | 5 | 0 | 54 | 15 |
+| Overlay | Region overlay | 102 | 98 | 2 | 0 | 2 | 73 | 25 |
+| Capture | Capture backends, modes and after-capture pipeline | 81 | 75 | 3 | 3 | 0 | 55 | 15 |
 | Recording | Recording, GIF and instant replay | 142 | 130 | 3 | 7 | 2 | 82 | 43 |
 | Trim | Trim window | 82 | 77 | 4 | 0 | 1 | 35 | 7 |
 | History | History page, store and floating preview | 112 | 103 | 3 | 4 | 2 | 52 | 12 |
@@ -38,9 +38,9 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 33 | 25 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 8 | 15 | 2 | 58 | 25 |
 | Developer | Developer pane and smoke tests | 200 | 64 | 123 | 11 | 2 | 113 | 29 |
-| **All parts** | | **1779** | **1497** | **180** | **51** | **51** | **1061** | **308** |
+| **All parts** | | **1779** | **1499** | **180** | **49** | **51** | **1064** | **308** |
 
-Of 1779 rows, 84% are done, 10% partial, 3% missing and 3% not applicable. 60% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 112 of its buttons are drawn disabled. Recounted on 2026-12-15 after the merges up to the Developer branch; each row was updated by the change that touched it.
+Of 1779 rows, 84% are done, 10% partial, 3% missing and 3% not applicable. 60% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 112 of its buttons are drawn disabled. Recounted on 2026-12-15 after the merges up to the Developer branch and scrolling capture on X11; each row was updated by the change that touched it.
 
 ## Prioritized gaps
 
@@ -85,7 +85,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
-| 26 | Scrolling capture works on KWin Wayland only: X11, the ScreenCast portal (GNOME, other wlroots) and Windows DXGI have no still source. | L | Shared with the recording grabbers. | Capture, Overlay, Recording |
+| 26 | Scrolling capture on GNOME and Windows. Done: X11 (`unisic_record::x11` stills, an XShape-cut override-redirect overlay, `crates/page-capture/src/scroll/shape.rs`). The ScreenCast portal path is wired but not run (its dialog needs a user) and needs a layer shell for the overlay, so GNOME has none; Windows DXGI has no still source. | M | Shared with the recording grabbers. | Capture, Overlay, Recording |
 | 27 | X11: override-redirect helper for the card, frame and pill on GNOME and X11. Done: XGrabKey hotkeys (`crates/unisic-shell/src/hotkeys.rs:740-925`), the monitor under the pointer (`crates/unisic-capture/src/linux/x11.rs`), the recording grabber (`unisic_record::x11`). | M each | None: gpui is built with X11. | Hotkeys, Notify |
 | 28 | Windows: recording (L), RegisterHotKey and Print Screen relay (M), tray and autostart (M), single instance and console signals (M), pointer in GDI captures (S). | S to L | Decision on Windows scope. | Recording, Hotkeys, Shell, CLI, Capture |
 | 29 | Updater: automatic checks, channel, Check now, AppImage and package update, restart. | L | Decision on a release channel for the port. | Shell, Settings A |
@@ -1283,7 +1283,7 @@ What the user meets on the frozen-screen overlays: opening them per monitor, the
 | Chip icon size (overlayIconSize, 16 to 26) | qml/ToolCatalog.qml:17-21, qml/OverlayWindow.qml:755 | crates/unisic-tools/src/props.rs:74-78, crates/unisic-tools/src/props.rs:112, crates/page-capture/src/region/toolbar.rs:123, crates/page-capture/src/region/drawing.rs:136 | done | `icon_size_snaps_to_even_steps_within_16_to_26` (crates/unisic-tools/src/props.rs:962) |
 | Chip icons follow the icon style (editorIconStyle, editorToolIcons) | qml/OverlayWindow.qml:756-759 | crates/unisic-tools/src/tools.rs:252-261, crates/page-capture/src/region/drawing.rs:137, crates/page-capture/src/region/toolbar.rs:132, crates/page-capture/src/region/toolbar.rs:160 | done | `the_catalog_knows_each_context_and_its_options` (crates/unisic-tools/src/tools.rs:405) |
 | Undo and Redo chips | qml/OverlayWindow.qml:783-784 | crates/page-capture/src/region/toolbar.rs:117-118 | done | none |
-| Scrolling capture switch | qml/OverlayWindow.qml:795-806, src/overlay/OverlayController.cpp:350-392 | crates/page-capture/src/region/toolbar.rs:213-220, crates/page-capture/src/region.rs:344-348, crates/page-capture/src/region.rs:107-129 | partial (enabled only where KWin's area grabber opens, drawn inert elsewhere) | manual: needs the compositor |
+| Scrolling capture switch | qml/OverlayWindow.qml:795-806, src/overlay/OverlayController.cpp:350-392 | crates/page-capture/src/region/toolbar.rs:213-220, crates/page-capture/src/region.rs:190, crates/page-capture/src/scroll.rs:66-80 | done (enabled on X11, with KWin's area grabber, or with the ScreenCast portal and a layer shell; drawn inert elsewhere) | manual: needs the compositor |
 | Confirm button named after what it does | qml/OverlayWindow.qml:58-66, qml/OverlayWindow.qml:807-818 | crates/page-capture/src/region/mode.rs:52-61, crates/page-capture/src/region/drawing.rs:118, crates/page-capture/src/region/toolbar.rs:224, crates/page-record/src/session.rs:216 | done | `each_purpose_names_its_badge_button_and_colour` (crates/page-capture/src/region/mode.rs:105) |
 | Cancel button | qml/OverlayWindow.qml:819-830 | crates/page-capture/src/region/toolbar.rs:223 | done | none |
 | Options row for the active tool or the selected mark, no recent colours | qml/OverlayWindow.qml:834-906 | crates/page-capture/src/region/toolbar.rs:166-176, crates/page-capture/src/region/drawing.rs:122-140, crates/page-capture/src/region.rs:337-338 (the popup adds no recent colour), crates/unisic-tools/src/draw.rs:1328 | done | `tool_options_go_to_the_editor_defaults_unless_a_mark_is_selected` (crates/page-capture/src/region/keys.rs:287) |
@@ -1350,14 +1350,14 @@ Each row: the tool is on the overlay bar with its letter. What it does is in the
 | Finish and Cancel buttons | qml/ScrollCaptureOverlay.qml:147-160 | crates/page-capture/src/scroll.rs:576-582, crates/page-capture/src/scroll.rs:381-386 | done | `nothing_stitched_is_cancelled` (crates/page-capture/src/scroll.rs:884) |
 | Live preview card beside the region | qml/ScrollCaptureOverlay.qml:165-215 | crates/page-capture/src/scroll.rs:597-634, crates/page-capture/src/scroll.rs:355-358 | done | manual: needs the compositor |
 | Enter or Space finishes, Esc cancels (after a click on the badge) | qml/ScrollCaptureOverlay.qml:221-230 | crates/page-capture/src/scroll.rs:638-646 | done | manual: needs a real keyboard |
-| Input only on the badge and the card, the region scrolls underneath | qml/ScrollCaptureOverlay.qml:15-30 | crates/page-capture/src/scroll.rs:426-440, crates/page-capture/src/scroll.rs:650-660 | done | manual: needs the compositor |
-| Works on X11, KWin and the ScreenCast portal (GNOME draws the badge through a helper) | src/capture/ScrollCaptureController.cpp:226-299 | crates/page-capture/src/scroll.rs:53-56, crates/page-capture/src/scroll.rs:63-66 | partial (Wayland with KWin's area grabber only) | none |
+| Input only on the badge and the card, the region scrolls underneath | qml/ScrollCaptureOverlay.qml:15-30 | crates/page-capture/src/scroll.rs:426-440, crates/page-capture/src/scroll.rs:650-660, X11: crates/page-capture/src/scroll/shape.rs:44-55 (XShape bounding and input) | done | `a_nested_x_server_keeps_both_shapes` (crates/page-capture/src/scroll/shape.rs:85) for X11, otherwise manual: needs the compositor |
+| Works on X11, KWin and the ScreenCast portal (GNOME draws the badge through a helper) | src/capture/ScrollCaptureController.cpp:226-299 | crates/page-capture/src/scroll.rs:66-80, crates/page-capture/src/scroll.rs:338-367, crates/page-capture/src/scroll.rs:567-606 | partial (X11 and KWin; the portal only with a layer shell, so not GNOME, and not run: its dialog needs a user) | `received_frames_become_opaque_rgba_stills` (crates/page-capture/src/scroll.rs:1063) |
 
 ### Notes
 
 - **W selects the active window (partial, S):** asked from KWin before the overlay maps; the Win32 foreground window is not asked yet, and other Linux desktops have no such query in the original either.
 - **Icon style on chips (partial, S):** the system (freedesktop) icon set needs icon theme lookup the kit does not have.
-- **Scrolling capture platforms (partial, L):** X11 and the ScreenCast portal (GNOME, other wlroots) have no still source in the port; belongs with the capture backends part.
+- **Scrolling capture platforms (partial, M):** X11 works; the ScreenCast portal path needs a layer shell (no GNOME helper) and was not run, since its dialog needs a user.
 - **Undetermined:** whether the original's per-screen selections (one per overlay, each confirmable) are ever used on purpose, which the port's single selection across monitors would change; whether a click on a port toolbar chip takes the keyboard focus from the overlay (the original's chips are never tab stops, so Space always finishes the shot) was not checked; whether the original's editor ever lists colours picked on the overlay, while the port's overlay popup adds its stroke colour to the shared in-memory recent list (crates/unisic-tools/src/draw.rs:1310-1314).
 
 ## Capture backends, modes and after-capture pipeline
@@ -1421,8 +1421,8 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 | Feature | Original | Port | Status | Test |
 |---|---|---|---|---|
 | Scrolling capture on KWin Wayland | src/AppContext.cpp:1502-1585, src/capture/ScrollCaptureController.cpp:233-258 | crates/page-capture/src/scroll.rs:48-70, crates/unisic-capture/src/linux/mod.rs:165-171 | done | `scrolled_stills_give_the_page` (crates/page-capture/src/scroll.rs:816) |
-| Scrolling capture on X11 (shared-memory grabber) | src/capture/ScrollCaptureController.cpp:227-228, src/capture/ScrollCaptureController.cpp:290-300, unisic-kit/src/record/X11ShmGrabber.cpp:76 | missing: refused off Wayland at crates/page-capture/src/scroll.rs:63-65 | missing | none |
-| Scrolling capture through the ScreenCast portal (GNOME, wlroots) | src/capture/ScrollCaptureController.cpp:263-289 | missing: crates/unisic-capture/src/linux/mod.rs:165-171 needs KWin | missing | none |
+| Scrolling capture on X11 (shared-memory grabber) | src/capture/ScrollCaptureController.cpp:227-228, src/capture/ScrollCaptureController.cpp:290-300, unisic-kit/src/record/X11ShmGrabber.cpp:76 | crates/page-capture/src/scroll.rs:338-345, crates/page-capture/src/scroll.rs:369-390, crates/page-capture/src/scroll/shape.rs, crates/unisic-record/src/x11.rs | done (end to end on a rootful Xwayland: a 300x2850 stitch equal to the page, row for row) | `a_stream_without_a_new_frame_repeats_only_when_asked` (crates/page-capture/src/scroll.rs:1079), `a_nested_x_server_keeps_both_shapes` (crates/page-capture/src/scroll/shape.rs:85) |
+| Scrolling capture through the ScreenCast portal (GNOME, wlroots) | src/capture/ScrollCaptureController.cpp:263-289 | crates/page-capture/src/scroll.rs:346-360 (unisic_record's portal source) | partial (only with a layer shell for the overlay, so not GNOME; not run: the portal's dialog needs a user) | none |
 | Scrolling capture on Windows (DXGI duplication) | unisic-kit/src/record/X11ShmGrabber_win.cpp:3-13, unisic-kit/src/record/X11ShmGrabber_win.cpp:487-490 | missing: crates/unisic-capture/src/windows.rs:47-57 | missing | none |
 | Stitcher (sticky headers, overlays, sidebars, scroll up and back) | src/capture/ScrollStitcher.cpp:111, src/capture/ScrollStitcher.cpp:533 | crates/unisic-capture/src/stitch.rs | done | `random_walk_is_byte_exact` (crates/unisic-capture/src/stitch.rs:1346), `sticky_header_and_footer_appear_once` (crates/unisic-capture/src/stitch.rs:991) |
 | Too small a selection refused | src/AppContext.cpp:1545-1550, src/capture/ScrollStitcher.h:24-25 | crates/page-capture/src/scroll.rs:58-62 | done | none |
@@ -1495,7 +1495,7 @@ Covers how a screenshot is taken (backends, per-desktop routing, capture modes, 
 - **Watermark on captures (done):** `finish` and `save_cli` stamp through `crates/page-capture/src/after.rs:224`.
 - **External action (done):** `crates/page-capture/src/action.rs:25` runs it after a capture, four at a time, with a scratch PNG for an unsaved shot; trash after upload leaves a file it still reads. A recording calls the same function.
 - **Copy last capture (done):** `finish` keeps the capture as PNG bytes, `crates/page-capture/src/after.rs:147` copies them.
-- **Scrolling capture beyond KWin Wayland (missing, L):** X11 shared-memory, ScreenCast portal and Windows DXGI grabbers. The original's grabbers live in `unisic-kit/src/record/` and are shared with recording, so this depends on the record part's grabber port.
+- **Scrolling capture beyond KWin Wayland and X11 (partial, M):** the ScreenCast portal path is wired through the recording sources but not run and not on GNOME; Windows DXGI has no still source.
 - **Force-blur warning (missing, S):** read kwinrc as `src/capture/KWinForceBlur.cpp:81` does and toast once after a scrolling capture.
 - **Portal PermissionStore pre-grant (missing, S):** without it GNOME may show the screenshot dialog where the original is silent.
 - **Delay, window hiding, single capture guard (partial, S):** take `captureDelayMs` in milliseconds, add a countdown toast, and hide the window and guard in the headless path too.

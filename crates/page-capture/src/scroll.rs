@@ -5,6 +5,8 @@
 //! outside, the rows it covers are left out until Finish hides it.
 
 pub mod page;
+#[cfg(target_os = "linux")]
+mod shape;
 
 use crate::{region, selection::Rect};
 use gpui::{
@@ -15,7 +17,10 @@ use gpui::{
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, SyncSender},
+    },
     time::{Duration, Instant},
 };
 use unisic_capture::{
@@ -24,6 +29,8 @@ use unisic_capture::{
     stitch::{self, Outcome, ScrollStitcher},
 };
 use unisic_kit::{kit, theme::*};
+#[cfg(target_os = "linux")]
+use unisic_record::source::{Frame as Received, FrameSource, PixelFormat};
 
 pub use region::Picked;
 
@@ -32,15 +39,21 @@ const BADGE_ROOM: i32 = 58;
 /// The original samples its stream every 33 ms.
 const TICK: Duration = Duration::from_millis(33);
 const BORDER: f32 = 3.;
-const UNSUPPORTED: &str = "scrolling capture needs KWin on Wayland, it is not supported here yet";
+/// The stream sources' rate, the original's for them.
+#[cfg(target_os = "linux")]
+const FPS: u32 = 30;
+const UNSUPPORTED: &str = "scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet";
 
 /// Where the selection was confirmed: its monitor, and the rectangle in that monitor's
-/// image pixels.
+/// image pixels. Geometry is in root pixels on X11.
+#[derive(Clone)]
 pub(crate) struct Spot {
     pub name: String,
     pub geometry: [i32; 4],
     pub size: (u32, u32),
     pub rect: Rect,
+    /// Every monitor's geometry: the portal's answer is checked against them.
+    pub monitors: Vec<[i32; 4]>,
 }
 
 /// Picks a region on the frozen `monitors`, captures it while the user scrolls, and calls
@@ -49,20 +62,27 @@ pub fn open(monitors: Vec<Monitor>, owner: Option<WindowId>, cx: &mut App, done:
     region::open(region::Purpose::Scroll, monitors, owner, cx, done);
 }
 
-/// Whether this desktop can take the stills, for the Scrolling tile.
+/// Whether this desktop can take the stills and draw the overlay, for the Scrolling tile.
 pub fn supported(cx: &App) -> Task<bool> {
-    let wayland = cx.compositor_name() == "Wayland";
-    cx.background_spawn(async move { wayland && AreaGrabber::open().is_ok() })
+    let compositor = cx.compositor_name();
+    cx.background_spawn(async move {
+        match compositor {
+            "X11" => cfg!(target_os = "linux"),
+            "Wayland" => AreaGrabber::open().is_ok() || portal(),
+            _ => false,
+        }
+    })
+}
+
+/// The ScreenCast portal, with a layer shell for the overlay.
+fn portal() -> bool {
+    cfg!(target_os = "linux") && unisic_shell::dialogs::capable("layer-shell") && unisic_shell::dialogs::capable("screencast-portal")
 }
 
 pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
     // The stitcher refuses frames below this, so the capture would end with nothing.
     if spot.rect.width() < ScrollStitcher::MIN_WIDTH as i32 || spot.rect.height() < ScrollStitcher::MIN_HEIGHT as i32 {
         return done(Err("Selection is too small for scrolling capture".into()), cx);
-    }
-    // The overlay leans on a layer surface and an input region.
-    if cx.compositor_name() != "Wayland" {
-        return done(Err(UNSUPPORTED.into()), cx);
     }
     cx.spawn(async move |cx| {
         let result = run(spot, cx).await;
@@ -304,9 +324,77 @@ impl Stats {
     }
 }
 
-/// The controller with its source of stills; it goes to a background thread for each tick.
+/// Where the stills come from: KWin's ScreenShot2, or one of the recorder's frame sources
+/// (an X11 session's screen, the ScreenCast portal's stream) with the frame it gave last.
+enum Frames {
+    Kwin(AreaGrabber),
+    #[cfg(target_os = "linux")]
+    Stream(Box<dyn FrameSource>, Received),
+}
+
+impl Frames {
+    /// ScrollCaptureController's grabber order: the X server's screen on X11, KWin's
+    /// stills, then the portal and its dialog. None when the dialog was cancelled.
+    fn open(x11: bool, area: [i32; 4], spot: &Spot) -> Result<Option<Self>, String> {
+        #[cfg(target_os = "linux")]
+        {
+            use unisic_record::source::{self, Backend, Pointer, Target};
+            let stream = |s: Box<dyn FrameSource>| Some(Frames::Stream(s, Received::default()));
+            if x11 {
+                return unisic_record::x11::Grab::open(None, area, spot.geometry, false, FPS).map(|g| stream(Box::new(g)));
+            }
+            if let Ok(grabber) = AreaGrabber::open() {
+                return Ok(Some(Frames::Kwin(grabber)));
+            }
+            if !portal() {
+                return Err(UNSUPPORTED.into());
+            }
+            let scale = spot.size.0 as f64 / spot.geometry[2].max(1) as f64;
+            let target = Target::Area { rect: area, screen: spot.geometry, scale, name: spot.name.clone(), monitors: spot.monitors.clone() };
+            match source::open(&target, Backend::Portal, Pointer::Hidden, FPS) {
+                Ok(s) => Ok(stream(s)),
+                Err(e) if e == "cancelled" => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (x11, spot);
+            AreaGrabber::open().map(|g| Some(Frames::Kwin(g))).map_err(|_| UNSUPPORTED.into())
+        }
+    }
+
+    /// The newest still of `area`; None when the stream has none newer, unless `again`
+    /// asks for its last one once more (finishing reads every tick: the page may not change).
+    fn grab(&mut self, area: [i32; 4], again: bool) -> Result<Option<Image>, String> {
+        match self {
+            Frames::Kwin(grabber) => grabber.grab(area).map(Some),
+            #[cfg(target_os = "linux")]
+            Frames::Stream(source, frame) => Ok(if source.latest(frame)? || again { still(frame) } else { None }),
+        }
+    }
+}
+
+/// The recorder's frame as an opaque RGBA still; None before the first one.
+#[cfg(target_os = "linux")]
+fn still(frame: &Received) -> Option<Image> {
+    let len = frame.width as usize * frame.height as usize * 4;
+    let mut data = frame.data.get(..len).filter(|_| len > 0)?.to_vec();
+    let bgr = matches!(frame.format, PixelFormat::Bgra | PixelFormat::Bgrx);
+    for p in data.chunks_exact_mut(4) {
+        if bgr {
+            p.swap(0, 2);
+        }
+        // The x formats leave the fourth byte undefined; a screen is opaque anyway.
+        p[3] = 255;
+    }
+    Image::from_raw(frame.width, frame.height, data)
+}
+
+/// The controller with its source of stills, on a thread of its own: the recorder's
+/// sources stay on the thread that opened them.
 struct Worker {
-    grabber: AreaGrabber,
+    frames: Frames,
     /// The region in the desktop's logical layout.
     area: [i32; 4],
     ctl: Controller,
@@ -319,6 +407,12 @@ struct Tick {
     preview: Option<Arc<RenderImage>>,
 }
 
+impl Tick {
+    fn end(picked: Picked) -> Self {
+        Tick { done: Some(picked), status: Status::default(), preview: None }
+    }
+}
+
 impl Worker {
     fn tick(&mut self, finish: bool) -> Tick {
         let mut step = if finish { self.ctl.finish() } else { Step::Go(None) };
@@ -327,8 +421,9 @@ impl Worker {
         }
         if let Step::Go(_) = step {
             let t = Instant::now();
-            match self.grabber.grab(self.area) {
-                Ok(frame) => {
+            match self.frames.grab(self.area, self.ctl.finishing) {
+                Ok(None) => {}
+                Ok(Some(frame)) => {
                     let grabbed = t.elapsed();
                     step = self.ctl.frame(frame);
                     if let Step::Go(Some(outcome)) = step {
@@ -338,12 +433,17 @@ impl Worker {
                     }
                 }
                 // Refused from the start (KWin did not authorize us): nothing to finish.
-                Err(e) if self.ctl.stitcher.is_empty() => return Tick { done: Some(Err(e)), status: Status::default(), preview: None },
+                Err(e) if self.ctl.stitcher.is_empty() => return Tick::end(Err(e)),
+                // A stream that failed is gone for good: what was stitched is the image.
+                Err(e) if !matches!(self.frames, Frames::Kwin(_)) => {
+                    eprintln!("unisic-gpui: scroll capture: {e}");
+                    step = Step::Done(self.ctl.complete(false));
+                }
                 Err(e) => eprintln!("unisic-gpui: scroll capture: {e}"),
             }
         }
         match step {
-            Step::Done(image) => Tick { done: Some(Ok(image)), status: Status::default(), preview: None },
+            Step::Done(image) => Tick::end(Ok(image)),
             Step::Go(outcome) => {
                 let grew = matches!(outcome, Some(Outcome::Started | Outcome::Stitched));
                 let preview = (grew && self.ctl.stitcher.frame_count() > 1).then(|| self.preview()).flatten();
@@ -366,37 +466,75 @@ fn render_image(mut image: Image) -> Arc<RenderImage> {
     Arc::new(RenderImage::new([Frame::new(image)]))
 }
 
+/// Starts the worker's thread: it opens its frames (the portal's dialog shows before the
+/// overlay does), answers once, `done` set when that failed, then once a tick for every
+/// ask, until the asking side is dropped. With `dev` it prints the run's timings.
+fn spawn(open: impl FnOnce() -> Result<Option<Frames>, String> + Send + 'static, area: [i32; 4], region: Region, dev: bool) -> Result<(SyncSender<bool>, Receiver<Tick>), String> {
+    let (ask, asks) = mpsc::sync_channel::<bool>(1);
+    let (answer, answers) = mpsc::sync_channel::<Tick>(1);
+    let work = move || {
+        let frames = match open() {
+            Ok(Some(frames)) => frames,
+            failed => return drop(answer.send(Tick::end(failed.map(|_| None)))),
+        };
+        let mut worker = Worker { frames, area, ctl: Controller::new(region), stats: Stats::default() };
+        if answer.send(Tick { done: None, status: Status::default(), preview: None }).is_err() {
+            return;
+        }
+        let began = Instant::now();
+        let mut ticks = 0u32;
+        while let Ok(finish) = asks.recv() {
+            let tick = worker.tick(finish);
+            ticks += 1;
+            let done = tick.done.is_some();
+            if done && dev {
+                eprintln!("unisic-gpui: scroll capture: {}", worker.stats.report(ticks, began.elapsed()));
+            }
+            if answer.send(tick).is_err() || done {
+                break;
+            }
+        }
+    };
+    std::thread::Builder::new().name("scroll-capture".into()).spawn(work).map_err(|e| format!("scrolling capture: {e}"))?;
+    Ok((ask, answers))
+}
+
+/// The worker's next answer, waited for off the main thread.
+async fn answer(answers: Receiver<Tick>, cx: &AsyncApp) -> (Receiver<Tick>, Tick) {
+    cx.background_spawn(async move {
+        let tick = answers.recv().unwrap_or_else(|_| Tick::end(Err("the scrolling capture stopped".into())));
+        (answers, tick)
+    })
+    .await
+}
+
 async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
     let region = Region::new(&spot);
-    let grabber = cx.background_spawn(async { AreaGrabber::open() }).await?;
-    let window = open_window(&spot, region, cx).await?;
+    let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
     let [gx, gy, ..] = spot.geometry;
     let area = [gx + region.x, gy + region.y, region.w, region.h];
-    let mut worker = Worker { grabber, area, ctl: Controller::new(region), stats: Stats::default() };
     let dev = dev_end();
+    let at = spot.clone();
+    let (ask, answers) = spawn(move || Frames::open(x11, area, &at), area, region, dev.is_some())?;
+    let (mut answers, ready) = answer(answers, cx).await;
+    if let Some(done) = ready.done {
+        return done;
+    }
+    let window = open_window(&spot, region, x11, cx).await?;
     let began = Instant::now();
     let mut ticks = 0u32;
     let result = loop {
         let at = Instant::now();
         // A closed overlay cancels, like its Cancel button.
-        let ask = window.update(cx, |o, _, _| o.ask.take()).unwrap_or(Some(Ask::Cancel));
-        if ask == Some(Ask::Cancel) {
+        let asked = window.update(cx, |o, _, _| o.ask.take()).unwrap_or(Some(Ask::Cancel));
+        if asked == Some(Ask::Cancel) {
             break Ok(None);
         }
-        let finish = ask == Some(Ask::Finish) || dev.is_some_and(|end| end.reached(ticks, began.elapsed()));
-        let (w, tick) = cx
-            .background_spawn(async move {
-                let mut w = worker;
-                let tick = w.tick(finish);
-                (w, tick)
-            })
-            .await;
-        worker = w;
+        let finish = asked == Some(Ask::Finish) || dev.is_some_and(|end| end.reached(ticks, began.elapsed()));
+        let tick;
+        (answers, tick) = if ask.send(finish).is_ok() { answer(answers, cx).await } else { (answers, Tick::end(Err("the scrolling capture stopped".into()))) };
         ticks += 1;
         if let Some(done) = tick.done {
-            if dev.is_some() {
-                eprintln!("unisic-gpui: scroll capture: {}", worker.stats.report(ticks, began.elapsed()));
-            }
             break done;
         }
         let _ = window.update(cx, |o, window, cx| {
@@ -424,12 +562,15 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
 
 /// A transparent layer surface over the whole monitor, on top of everything, that takes
 /// input only on the badge and the preview card. The keyboard only after a click on them,
-/// so the scrolled window keeps it otherwise.
-async fn open_window(spot: &Spot, region: Region, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
+/// so the scrolled window keeps it otherwise. On X11 an override-redirect window, which
+/// XShape cuts down instead.
+async fn open_window(spot: &Spot, region: Region, x11: bool, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
     let [x, y, w, h] = spot.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&spot.name, spot.geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
-    let kind = {
+    let kind = if x11 {
+        gpui::WindowKind::PopUp
+    } else {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
         gpui::WindowKind::LayerShell(LayerShellOptions {
             // KWin types a layer surface by its namespace, and the Better Blur forks skip a
@@ -458,8 +599,13 @@ async fn open_window(spot: &Spot, region: Region, cx: &mut AsyncApp) -> Result<W
         titlebar: None,
         ..Default::default()
     };
+    let geometry = spot.geometry;
     let opened = cx.update(|cx| {
         cx.open_window(options, move |window, cx| {
+            #[cfg(target_os = "linux")]
+            let shape = x11.then(|| shape::Shape::new(window, geometry).map(Rc::new));
+            #[cfg(not(target_os = "linux"))]
+            let _ = (x11, geometry);
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -471,11 +617,20 @@ async fn open_window(spot: &Spot, region: Region, cx: &mut AsyncApp) -> Result<W
                     focus,
                     parts: Rc::new(Cell::new([None; 2])),
                     input: Rc::new(RefCell::new(None)),
+                    #[cfg(target_os = "linux")]
+                    shape,
                 }
             })
         })
     });
-    opened.await.map_err(|e| e.to_string())
+    let window = opened.await.map_err(|e| e.to_string())?;
+    // Without its shape an X11 overlay would take every click meant for the page.
+    #[cfg(target_os = "linux")]
+    if let Ok(Some(Err(e))) = window.update(cx, |o, _, _| o.shape.clone()) {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+        return Err(e);
+    }
+    Ok(window)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -492,8 +647,11 @@ struct Overlay {
     focus: FocusHandle,
     /// The badge and the preview card as last laid out, the only parts that take input.
     parts: Rc<Cell<[Option<Bounds<Pixels>>; 2]>>,
-    /// The input region last given to the compositor.
-    input: Rc<RefCell<Option<Vec<Bounds<Pixels>>>>>,
+    /// The input region last given to the compositor, and whether the frame showed then.
+    input: Rc<RefCell<Option<(bool, Vec<Bounds<Pixels>>)>>>,
+    /// The X11 window's shape; an error when it could not be had.
+    #[cfg(target_os = "linux")]
+    shape: Option<Result<Rc<shape::Shape>, String>>,
 }
 
 /// Notes where its parent is laid out, as part `i` of the input region.
@@ -526,21 +684,29 @@ impl Render for Overlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let (vw, vh) = (f32::from(view.width), f32::from(view.height));
+        // On X11 the region is in root pixels, and XShape stands in for the input region.
+        #[cfg(target_os = "linux")]
+        let shape = self.shape.as_ref().and_then(|s| s.as_ref().ok()).cloned();
+        #[cfg(target_os = "linux")]
+        let k = if shape.is_some() { window.scale_factor() } else { 1. };
+        #[cfg(not(target_os = "linux"))]
+        let k = 1.;
         let Region { x, y, w, h, covered } = self.region;
-        let (x, y, w, h, covered) = (x as f32, y as f32, w as f32, h as f32, covered as f32);
+        let (x, y, w, h, covered) = (x as f32 / k, y as f32 / k, w as f32 / k, h as f32 / k, covered as f32 / k);
         let s = self.status;
         self.parts.set([None; 2]);
         // Finishing hides the whole window, as the original does.
         let controls = s.controls && !s.finishing;
 
         // Strictly outside the captured region.
-        let frame = [
+        let sides = [
             ([x - BORDER, y - BORDER, w + 2. * BORDER, BORDER], true),
             ([x - BORDER, y + h, w + 2. * BORDER, BORDER], true),
             ([x - BORDER, y, BORDER, h], false),
             ([x + w, y, BORDER, h], false),
-        ]
-        .map(|(r, across)| bar(r, across));
+        ];
+        let drawn: Vec<_> = sides.iter().filter(|_| controls).map(|([x, y, w, h], _)| Bounds::new(point(px(*x), px(*y)), size(px(*w), px(*h)))).collect();
+        let frame = sides.map(|(r, across)| bar(r, across));
 
         let text = if s.lost {
             "Scrolled too far at once - scroll back a little".to_string()
@@ -652,10 +818,20 @@ impl Render for Overlay {
                 canvas(
                     move |_, window, _| {
                         let now: Vec<_> = parts.get().into_iter().flatten().collect();
-                        if input.borrow().as_ref() != Some(&now) {
-                            window.set_input_region(Some(&now));
-                            *input.borrow_mut() = Some(now);
+                        if input.borrow().as_ref().is_some_and(|(c, n)| *c == controls && *n == now) {
+                            return;
                         }
+                        #[cfg(target_os = "linux")]
+                        let shaped = shape.map(|shape| shape.set(&[&drawn[..], &now[..]].concat(), &now, window.scale_factor())).is_some();
+                        #[cfg(not(target_os = "linux"))]
+                        let shaped = {
+                            let _ = &drawn;
+                            false
+                        };
+                        if !shaped {
+                            window.set_input_region(Some(&now));
+                        }
+                        *input.borrow_mut() = Some((controls, now));
                     },
                     |_, _, _, _| {},
                 )
@@ -701,6 +877,8 @@ pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
             focus: cx.focus_handle(),
             parts: Default::default(),
             input: Default::default(),
+            #[cfg(target_os = "linux")]
+            shape: None,
         });
         cx.new(|_| Look { overlay, still, region })
     });
@@ -779,7 +957,7 @@ mod tests {
     use super::*;
 
     fn spot(geometry: [i32; 4], size: (u32, u32), [left, top, right, bottom]: [i32; 4]) -> Spot {
-        Spot { name: String::new(), geometry, size, rect: Rect { left, top, right, bottom } }
+        Spot { name: String::new(), geometry, size, rect: Rect { left, top, right, bottom }, monitors: vec![geometry] }
     }
 
     /// The part of `page` a region `h` rows tall shows scrolled to `off`.
@@ -878,6 +1056,46 @@ mod tests {
         }
         assert!(matches!(ctl.frame(view(&page, 80, 300)), Step::Go(Some(Outcome::Stitched))));
         assert!(!ctl.status().lost);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn received_frames_become_opaque_rgba_stills() {
+        let frame = |format, data: &[u8]| Received { width: 2, height: 1, format, data: data.to_vec() };
+        let px = [10, 20, 30, 0, 40, 50, 60, 7];
+        let image = |f| still(&frame(f, &px)).expect("a still").into_raw();
+        assert_eq!(image(PixelFormat::Bgrx), [30, 20, 10, 255, 60, 50, 40, 255]);
+        assert_eq!(image(PixelFormat::Bgra), [30, 20, 10, 255, 60, 50, 40, 255]);
+        assert_eq!(image(PixelFormat::Rgbx), [10, 20, 30, 255, 40, 50, 60, 255]);
+        // A source's spare bytes past the frame are not the image's.
+        assert_eq!(still(&frame(PixelFormat::Rgba, &[px, px].concat())).expect("a still").into_raw(), [10, 20, 30, 255, 40, 50, 60, 255]);
+        assert!(still(&frame(PixelFormat::Rgba, &px[..4])).is_none());
+        assert!(still(&Received::default()).is_none());
+    }
+
+    /// A stream with no newer frame gives no still, except once more while finishing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stream_without_a_new_frame_repeats_only_when_asked() {
+        struct Once(bool);
+        impl FrameSource for Once {
+            fn latest(&mut self, frame: &mut Received) -> Result<bool, String> {
+                if std::mem::replace(&mut self.0, false) {
+                    *frame = Received { width: 1, height: 1, format: PixelFormat::Rgba, data: vec![1, 2, 3, 4] };
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+
+            fn name(&self) -> &'static str {
+                "once"
+            }
+        }
+        let mut frames = Frames::Stream(Box::new(Once(true)), Received::default());
+        let mut grab = |again| frames.grab([0; 4], again).expect("no error").map(Image::into_raw);
+        assert_eq!(grab(false), Some(vec![1, 2, 3, 255]));
+        assert_eq!(grab(false), None);
+        assert_eq!(grab(true), Some(vec![1, 2, 3, 255]));
     }
 
     #[test]

@@ -68,8 +68,8 @@ enum Ctl {
     // App.backgroundRemover: the runtime and model lines, the last error, and the
     // download, cancel and delete buttons.
     Background,
-    // Wartosc tylko do odczytu, klikalna (wersja programu).
-    Value(&'static str),
+    // The version and build, a button that opens the release notes.
+    Version,
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
     Button(&'static str, &'static str, Variant, f32),
     // Rzad UIconButton 34x34.
@@ -579,6 +579,25 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
         }
     }
     out
+}
+
+/// The Current version row's text: a click, or Tab then Space or Enter, shows the release
+/// notes and marks them seen.
+fn version_button(key: usize) -> unisic_kit::anim::Animated<Stateful<Div>> {
+    div()
+        .id(("value", key))
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .text_size(px(FONT_M))
+        .text_color(TEXT_SECONDARY)
+        .role(gpui::Role::Button)
+        .aria_label("Open the release notes")
+        .hover_fade(|d| d.text_color(rgb(ACCENT)))
+        .tab_stop(0., RADIUS_S)
+        .cursor_pointer()
+        .on_click(|_, _, cx| unisic_shell::notes::open(cx))
+        .child(format!("v{} · {}", env!("CARGO_PKG_VERSION"), unisic_shell::notes::build()))
 }
 
 // Tags a control for the tests, which find it by name to press it.
@@ -2141,19 +2160,7 @@ impl SettingsPage {
                 let has = dev::capable(what);
                 div().text_size(px(FONT_L)).text_color(if has { rgb(ACCENT) } else { TEXT_TERTIARY.rgba() }).child(if has { "✓" } else { "-" }).into_any_element()
             }
-            // The version: a click shows its release notes and marks them seen.
-            Ctl::Value(text) => div()
-                .id(("value", key))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .text_size(px(FONT_M))
-                .text_color(TEXT_SECONDARY)
-                .hover_fade(|d| d.text_color(rgb(ACCENT)))
-                .cursor_pointer()
-                .on_click(|_, _, cx| unisic_shell::notes::open(cx))
-                .child(text)
-                .into_any_element(),
+            Ctl::Version => version_button(key).into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             // App.instantReplayActive, kept by page-record; the clicks run its hotkey actions.
@@ -2804,7 +2811,7 @@ const GENERAL: &[Group] = &[
                 "line-tag",
                 "Current version",
                 "The Unisic version you are running. Click it to see what's new.",
-                Ctl::Value(if cfg!(debug_assertions) { concat!("v", env!("CARGO_PKG_VERSION"), " · dev") } else { concat!("v", env!("CARGO_PKG_VERSION")) }),
+                Ctl::Version,
             ),
             row(
                 "line-refresh",
@@ -4117,6 +4124,31 @@ mod tests {
         let s = saved(&file, cx);
         assert!(s.watermark_enabled());
         assert_eq!(s.watermark_opacity(), 100);
+    }
+
+    struct Version;
+
+    impl Render for Version {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(version_button(0))
+        }
+    }
+
+    // SettingsPage.qml's settingsVersion: activeFocusOnTab, Space and Enter open the notes.
+    #[gpui::test]
+    fn tab_then_enter_or_space_on_the_version_marks_the_notes_seen(cx: &mut TestAppContext) {
+        let file = std::env::temp_dir().join(format!("unisic-page-settings-version-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        cx.update(|cx| settings::init_with(cx, Settings::open(&file)));
+        let (_, cx) = cx.add_window_view(|_, _| Version);
+        cx.update(|window, cx| window.focus_next(cx));
+        for key in ["enter", "space"] {
+            cx.update(|_, cx| settings::update(cx, |s| s.set_last_seen_version("")));
+            cx.simulate_keystrokes(key);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+            assert_eq!(cx.update(|_, cx| settings::get(cx).last_seen_version().to_owned()), env!("CARGO_PKG_VERSION"), "{key}");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 
     #[gpui::test]

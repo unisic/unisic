@@ -4111,6 +4111,7 @@ dependencies = [
  "flate2",
  "gpui",
  "image",
+ "jiff 0.2.46",
  "resvg",
  "serde_json",
  "unisic-after",

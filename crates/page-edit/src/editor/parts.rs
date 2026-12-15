@@ -7,12 +7,12 @@ use super::{
     window::{Command, Editor, SessionCommand},
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative,
 };
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 use unisic_i18n::{arg, tr, trc, trn};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{anim, kit::*, theme::*};
 use unisic_ocr::background;
 use unisic_tools::{
     Entry, Tool,
@@ -242,6 +242,20 @@ impl Editor {
             (tool.spec().name().into(), tr("Active tool"), tool.spec().icon)
         } else {
             (tr("No tool").into(), if self.layout == Layout::Bottom { tr("Pick a tool below the image") } else { tr("Pick a tool on the left") }, "line-image")
+        }
+    }
+
+    /// A finished save, copy or upload lights the status line in the accent and lets it
+    /// settle back, so it is noticed without reading the line. 0.9 s per export, then no
+    /// more frames: the animation keyed by the count runs once and holds its end.
+    fn flashed(&self, line: Div) -> AnyElement {
+        match self.session.flashes {
+            0 => line.into_any_element(),
+            n => line
+                .with_animation(("status-flash", n as usize), Animation::new(Duration::from_millis(900)), |line, t| {
+                    line.text_color(anim::mix(TEXT_SECONDARY.rgba(), rgb(ACCENT), 1. - t * t))
+                })
+                .into_any_element(),
         }
     }
 
@@ -782,7 +796,7 @@ impl Editor {
                             .items_center()
                             .gap(px(6.))
                             .when(dot, |d| d.child(div().size(px(6.)).flex_none().rounded_full().bg(rgb(ACCENT))))
-                            .child(txt(FONT_S).font_weight(SEMI).text_color(TEXT_SECONDARY).child(sub)),
+                            .child(self.flashed(txt(FONT_S).font_weight(SEMI).text_color(TEXT_SECONDARY).child(sub))),
                     ),
             )
             .id("editorTitle");

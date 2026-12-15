@@ -44,6 +44,7 @@ pub enum Action {
     PickerClose,
     Width(f32),
     SpotRound(bool),
+    SpotBlur(bool),
     MeasureBox(bool),
     HighlightMode(HighlightMode),
     Head(Head),
@@ -507,10 +508,17 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             chip(Tool::Measure.spec().icon, tr("Distance"), !state.measure_box, Action::MeasureBox(false)),
             chip(Tool::Rect.spec().icon, trc("ToolPropsBar", "Size"), state.measure_box, Action::MeasureBox(true)),
         ])]),
-        Cell::SpotlightShape => untitled(vec![modes(vec![
-            chip(Tool::Rect.spec().icon, tr("Rectangle"), !state.spot_round, Action::SpotRound(false)),
-            chip(Tool::Ellipse.spec().icon, tr("Ellipse"), state.spot_round, Action::SpotRound(true)),
-        ])]),
+        Cell::SpotlightShape => untitled(vec![
+            modes(vec![
+                chip(Tool::Rect.spec().icon, tr("Rectangle"), !state.spot_round, Action::SpotRound(false)),
+                chip(Tool::Ellipse.spec().icon, tr("Ellipse"), state.spot_round, Action::SpotRound(true)),
+            ]),
+            // The outside every spotlight shares.
+            modes(vec![
+                chip(Tool::Spotlight.spec().icon, tr("Darken outside"), !state.spot_blur, Action::SpotBlur(false)),
+                chip(Tool::Blur.spec().icon, tr("Darken and blur outside"), state.spot_blur, Action::SpotBlur(true)),
+            ]),
+        ]),
         Cell::Stickers => {
             let chips: Vec<Dot> = sticker_choices(bar.quick_stickers)
                 .enumerate()

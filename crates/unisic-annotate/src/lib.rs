@@ -52,8 +52,9 @@ pub enum Shape {
     Blur(Point, Point),
     /// Its cell is max(8, 3 * width).
     Pixelate(Point, Point),
-    /// A hole in the dim that every spotlight shares, a box or the ellipse in it.
-    Spotlight { a: Point, b: Point, round: bool },
+    /// A hole in the dim that every spotlight shares, a box or the ellipse in it. `blur`:
+    /// the shared outside is blurred too (spotBlur); one that asks is enough.
+    Spotlight { a: Point, b: Point, round: bool, blur: bool },
     /// While dragged the box is the source and `src` is None; placed, the box is the loupe
     /// showing `src` (left, top, right, bottom).
     Magnify { a: Point, b: Point, src: Option<[f32; 4]> },
@@ -1235,9 +1236,9 @@ mod tests {
         assert!(bubble.hit([tip[0] + 1., tip[1] - 2.]) && !bubble.hit([50., 30.]) && bubble.hit_inside([50., 30.]));
         bubble.fill = true;
         assert!(bubble.hit([50., 30.]) && bubble.hit([8., 66.]) && !bubble.hit_inside([50., 30.]));
-        let mut hole = Item::new(Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: true }, DEFAULT_COLOR, 4.);
+        let mut hole = Item::new(Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: true, blur: false }, DEFAULT_COLOR, 4.);
         assert!(hole.hit([50., 50.]) && !hole.hit([3., 3.]));
-        hole.shape = Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: false };
+        hole.shape = Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: false, blur: false };
         assert!(hole.hit([3., 3.]));
         // A marquee tests the box with the stroke, the head and the tail.
         assert_eq!(line([0., 0.], [10., 0.]).reach_bounds(), [-24., -24., 34., 24.]);

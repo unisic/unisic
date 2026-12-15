@@ -181,6 +181,8 @@ pub struct Drawing {
     pub width: f32,
     /// Whether a spotlight is an ellipse (spotlightShape).
     pub spot_round: bool,
+    /// Whether the shared outside of the spotlights is blurred too (spotlightBlur).
+    pub spot_blur: bool,
     /// Whether Measure draws a size box instead of a distance (measureMode).
     pub measure_box: bool,
     pub head: Head,
@@ -257,6 +259,7 @@ impl Default for Drawing {
             color: None,
             width: DEFAULT_WIDTH,
             spot_round: false,
+            spot_blur: false,
             measure_box: false,
             head: Head::Filled,
             fill: false,
@@ -507,6 +510,7 @@ impl Drawing {
             }
             Action::Width(w) => self.set(marks, Set::Width(w)),
             Action::SpotRound(round) => self.spot_round = round,
+            Action::SpotBlur(blur) => self.set_spot_blur(marks, blur),
             Action::MeasureBox(boxed) => self.measure_box = boxed,
             Action::Head(head) => self.set(marks, Set::Head(head)),
             Action::Fill(fill) => self.set(marks, Set::Fill(fill)),
@@ -1104,7 +1108,33 @@ impl Drawing {
         self.select(marks, None);
         if step(marks) {
             self.rev += 1;
+            // syncSpotlightBlur: the drawn spotlights decide the shared outside; with none
+            // left the option stays for the next one.
+            if let Some(blur) = marks.items().iter().find_map(|i| match i.shape {
+                Shape::Spotlight { blur, .. } => Some(blur),
+                _ => None,
+            }) {
+                self.spot_blur = blur;
+            }
         }
+    }
+
+    /// setSpotlightBlur: the outside is one area every spotlight shares, so its look is one
+    /// option that restyles the drawn ones too, as one undo step.
+    fn set_spot_blur<B: Clone>(&mut self, marks: &mut Annotations<B>, on: bool) {
+        if self.spot_blur == on {
+            return;
+        }
+        self.spot_blur = on;
+        if !marks.items().iter().any(|i| matches!(i.shape, Shape::Spotlight { .. })) {
+            return;
+        }
+        for item in marks.edit_all(true) {
+            if let Shape::Spotlight { blur, .. } = &mut item.shape {
+                *blur = on;
+            }
+        }
+        self.rev += 1;
     }
 
     /// Takes hold of the selection at `p`: a handle or the grip of a single mark, else
@@ -1232,7 +1262,7 @@ impl Drawing {
             Tool::Ellipse => Shape::Ellipse(p, to),
             Tool::Blur => Shape::Blur(p, to),
             Tool::Pixelate => Shape::Pixelate(p, to),
-            Tool::Spotlight => Shape::Spotlight { a: p, b: to, round: self.spot_round },
+            Tool::Spotlight => Shape::Spotlight { a: p, b: to, round: self.spot_round, blur: self.spot_blur },
             Tool::Magnify => Shape::Magnify { a: p, b: to, src: None },
             Tool::Measure => Shape::Measure { a: p, b: to, boxed: self.measure_box },
             Tool::SmartErase => Shape::Erase(p, to),
@@ -1603,6 +1633,25 @@ mod tests {
         let typed = |keys: &[u32]| keys.iter().fold(None, |t, &d| type_width(t, d));
         assert_eq!((typed(&[1]), typed(&[1, 3]), typed(&[6, 4]), typed(&[0]), typed(&[1, 0])), (Some(1), Some(13), Some(64), None, Some(10)));
         assert_eq!((typed(&[6, 5]), typed(&[1, 3, 2]), typed(&[0, 7])), (Some(5), Some(2), Some(7)), "past 64 a new number starts");
+    }
+
+    #[test]
+    fn the_spotlight_outside_is_one_option_for_every_spotlight() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        let blurs = |marks: &Annotations| marks.items().iter().map(|i| matches!(i.shape, Shape::Spotlight { blur: true, .. })).collect::<Vec<_>>();
+        d.act(Action::SpotBlur(true), &mut marks, b);
+        assert!(d.spot_blur && !marks.can_undo(), "with none drawn it is only the option");
+        d.act(Action::Pick(Tool::Spotlight), &mut marks, b);
+        for (from, to) in [([10., 10.], [50., 50.]), ([80., 80.], [120., 120.])] {
+            d.press(&mut marks, b, from, Mods::default(), |_| None);
+            d.move_to(&mut marks, b, to, true, Mods::default());
+            d.release(&mut marks, b, to, Mods::default());
+        }
+        assert_eq!(blurs(&marks), [true, true]);
+        d.act(Action::SpotBlur(false), &mut marks, b);
+        assert_eq!(blurs(&marks), [false, false], "the drawn ones follow");
+        d.act(Action::Undo, &mut marks, b);
+        assert_eq!((blurs(&marks), d.spot_blur), (vec![true, true], true), "one undo step, and the option follows it");
     }
 
     #[test]

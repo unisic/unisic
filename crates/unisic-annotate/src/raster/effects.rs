@@ -9,14 +9,16 @@ use resvg::tiny_skia::{
 };
 
 pub(super) fn samples_base(shape: &Shape) -> bool {
-    matches!(shape, Shape::Blur(..) | Shape::Pixelate(..) | Shape::Erase(..) | Shape::Magnify { src: Some(_), .. })
+    matches!(shape, Shape::Blur(..) | Shape::Pixelate(..) | Shape::Erase(..) | Shape::Magnify { src: Some(_), .. } | Shape::Spotlight { blur: true, .. })
 }
 
 /// drawSpotlights: one dim under every other mark, each spotlight a hole in it. Dimmed
-/// one by one, a second spotlight would darken the first one's hole.
-pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform) {
+/// one by one, a second spotlight would darken the first one's hole. The outside is one
+/// area, so it is also blurred once if any spotlight asks.
+pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform, base: Option<PixmapRef>) {
+    let blur = items.iter().any(|i| matches!(i.shape, Shape::Spotlight { blur: true, .. }));
     let holes = items.iter().filter_map(|i| match i.shape {
-        Shape::Spotlight { a, b, round } => {
+        Shape::Spotlight { a, b, round, .. } => {
             let r = box_of(a, b)?;
             if round { PathBuilder::from_oval(r) } else { Some(PathBuilder::from_rect(r)) }
         }
@@ -29,10 +31,19 @@ pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform)
         mask.fill_path(&hole, FillRule::Winding, true, at);
         any = true;
     }
-    if any {
-        mask.invert();
-        pixmap.fill_rect(all, &paint([0, 0, 0, 150]), Transform::identity(), Some(&mask));
+    if !any {
+        return;
     }
+    mask.invert();
+    // Down to a twelfth and smoothly back up, as the original's two scaled() calls. One
+    // twelfth-size copy (under 1 MB for 4K) per composite.
+    let small = base.filter(|_| blur).and_then(|base| shrink(base, [0, 0, w, h], ((w / 12).max(1), (h / 12).max(1)), true));
+    if let Some(small) = &small {
+        let up = Transform::from_scale(w as f32 / small.width() as f32, h as f32 / small.height() as f32);
+        let soft = Paint { shader: Pattern::new(small.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1., up), ..Default::default() };
+        pixmap.fill_rect(all, &soft, Transform::identity(), Some(&mask));
+    }
+    pixmap.fill_rect(all, &paint([0, 0, 0, if small.is_some() { 90 } else { 150 }]), Transform::identity(), Some(&mask));
 }
 
 pub(super) fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, base: Option<PixmapRef>, origin: Point) {

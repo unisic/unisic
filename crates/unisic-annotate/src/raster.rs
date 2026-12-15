@@ -18,7 +18,7 @@ pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, it
     let base = base.as_deref().and_then(|b| sk::PixmapRef::from_bytes(b, width, height));
     if let Some(mut pixmap) = PixmapMut::from_bytes(rgba, width, height) {
         let at = Transform::from_translate(-origin[0], -origin[1]);
-        effects::spotlights(&mut pixmap, &items, at);
+        effects::spotlights(&mut pixmap, &items, at, base);
         // A redaction switched off in the review stays out of what is exported.
         for item in items.into_iter().filter(|i| !i.redact.as_ref().is_some_and(|r| r.off)) {
             draw(&mut pixmap, item, at);
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn spotlights_share_one_dim() {
-        let spot = |a, b, round| item(Shape::Spotlight { a, b, round }, 4.);
+        let spot = |a, b, round| item(Shape::Spotlight { a, b, round, blur: false }, 4.);
         let img = drawn(&[spot([20., 20.], [70., 70.], false), spot([50., 50.], [100., 100.], true)], [0., 0.]);
         let dim = [105, 105, 105, 255];
         assert_eq!(px(&img, 10, 10), dim);
@@ -486,6 +486,22 @@ mod tests {
         // The dim lies under the other marks, whatever the order.
         let under = drawn(&[item(Shape::Line([0., 5.], [120., 5.]), 4.), spot([20., 20.], [70., 70.], false)], [0., 0.]);
         assert_eq!(px(&under, 100, 5), DEFAULT_COLOR);
+    }
+
+    #[test]
+    fn a_blurring_spotlight_softens_the_whole_outside_and_dims_it_less() {
+        // Stripes 1 px wide: blurred they average out to mid gray, dimmed by 90 of 255.
+        let stripes = |x: u32, _: u32| if x % 2 == 0 { 255 } else { 0 };
+        let spot = |blur| item(Shape::Spotlight { a: [40., 40.], b: [80., 80.], round: false, blur }, 4.);
+        let img = painted(stripes, &[spot(true)]);
+        let (even, odd) = (px(&img, 10, 10)[0], px(&img, 11, 10)[0]);
+        assert!(even.abs_diff(odd) < 30 && (70..100).contains(&even), "blurred and dimmed: {even} {odd}");
+        assert_eq!((px(&img, 60, 60)[0], px(&img, 61, 60)[0]), (255, 0), "the hole stays sharp");
+        // A second, plain spotlight still blurs the shared outside.
+        let both = painted(stripes, &[spot(true), item(Shape::Spotlight { a: [0., 0.], b: [10., 10.], round: false, blur: false }, 4.)]);
+        assert!(px(&both, 20, 20)[0].abs_diff(px(&both, 21, 20)[0]) < 30);
+        let plain = painted(stripes, &[spot(false)]);
+        assert_eq!((px(&plain, 10, 10)[0], px(&plain, 11, 10)[0]), (105, 0), "only dimmed");
     }
 
     #[test]

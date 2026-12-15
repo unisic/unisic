@@ -80,6 +80,8 @@ pub struct Session {
     pub status: String,
     /// Whether the last thing said was a finished save, copy or upload: nothing to lose on close.
     pub exported: bool,
+    /// Counts the finished exports, so the status line flashes once for each.
+    pub flashes: u32,
     /// Counts the changes `sync` saw; an upload compares it to know of edits made meanwhile.
     pub edits: u64,
     seen: u64,
@@ -109,6 +111,7 @@ impl Default for Session {
             status: String::new(),
             // A picture nothing was done to has nothing to lose.
             exported: true,
+            flashes: 0,
             edits: 0,
             seen: 0,
             uploads: 0,
@@ -134,6 +137,9 @@ fn same(a: &Option<Base>, b: &Base) -> bool {
 impl Session {
     pub fn set_status(&mut self, text: impl Into<String>, exported: bool) {
         (self.status, self.exported) = (text.into(), exported);
+        if exported && !self.status.is_empty() {
+            self.flashes = self.flashes.wrapping_add(1);
+        }
     }
 
     /// Call after anything that may have changed the marks or the picture. Counts the edit,
@@ -503,6 +509,17 @@ mod tests {
 
     fn links(url: &str) -> unisic_upload::Links {
         unisic_upload::Links { url: url.into(), copy: true, ..Default::default() }
+    }
+
+    #[test]
+    fn only_a_finished_export_flashes_the_status_line() {
+        let mut s = Session::default();
+        s.set_status("Recognizing", false);
+        s.set_status("", true);
+        assert_eq!(s.flashes, 0);
+        s.copied();
+        s.set_status("Saved to /tmp/a.png", true);
+        assert_eq!(s.flashes, 2, "each export restarts it");
     }
 
     #[test]

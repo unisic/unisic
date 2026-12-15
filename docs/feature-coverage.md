@@ -23,24 +23,24 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Part | Section | Rows | Done | Partial | Missing | Not applicable | Named test | Manual |
 |---|---|---|---|---|---|---|---|---|
 | CLI | Command line and batch modes | 126 | 94 | 0 | 4 | 28 | 83 | 9 |
-| Pages A | Main window and the Capture and Edit pages | 71 | 61 | 7 | 1 | 2 | 24 | 19 |
-| Pages B | Record and Clips pages | 87 | 74 | 9 | 3 | 1 | 17 | 23 |
-| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 91 | 10 | 2 | 0 | 83 | 3 |
-| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 143 | 13 | 0 | 0 | 108 | 14 |
-| Editor | Editor and annotation tools | 131 | 109 | 19 | 2 | 1 | 99 | 11 |
-| Overlay | Region overlay | 102 | 96 | 4 | 0 | 2 | 70 | 25 |
-| Capture | Capture backends, modes and after-capture pipeline | 81 | 73 | 3 | 5 | 0 | 53 | 15 |
-| Recording | Recording, GIF and instant replay | 142 | 121 | 11 | 8 | 2 | 74 | 43 |
-| Trim | Trim window | 82 | 76 | 5 | 0 | 1 | 34 | 6 |
-| History | History page, store and floating preview | 112 | 94 | 10 | 6 | 2 | 48 | 11 |
-| Uploads | Uploads and Servers | 121 | 114 | 3 | 1 | 3 | 79 | 21 |
-| Hotkeys | Global hotkeys | 82 | 70 | 5 | 4 | 3 | 41 | 24 |
-| Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 32 | 25 |
-| Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 7 | 16 | 2 | 56 | 25 |
-| Developer | Developer pane and smoke tests | 200 | 62 | 124 | 11 | 3 | 111 | 28 |
-| **All parts** | | **1779** | **1430** | **234** | **63** | **52** | **1012** | **302** |
+| Pages A | Main window and the Capture and Edit pages | 71 | 62 | 6 | 1 | 2 | 25 | 19 |
+| Pages B | Record and Clips pages | 87 | 82 | 4 | 0 | 1 | 22 | 23 |
+| Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 96 | 5 | 2 | 0 | 85 | 3 |
+| Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 152 | 4 | 0 | 0 | 112 | 16 |
+| Editor | Editor and annotation tools | 131 | 126 | 4 | 0 | 1 | 112 | 9 |
+| Overlay | Region overlay | 102 | 97 | 3 | 0 | 2 | 71 | 25 |
+| Capture | Capture backends, modes and after-capture pipeline | 81 | 74 | 2 | 5 | 0 | 54 | 15 |
+| Recording | Recording, GIF and instant replay | 142 | 130 | 3 | 7 | 2 | 82 | 43 |
+| Trim | Trim window | 82 | 77 | 4 | 0 | 1 | 35 | 7 |
+| History | History page, store and floating preview | 112 | 103 | 3 | 4 | 2 | 52 | 12 |
+| Uploads | Uploads and Servers | 121 | 115 | 3 | 0 | 3 | 81 | 21 |
+| Hotkeys | Global hotkeys | 82 | 73 | 4 | 2 | 3 | 43 | 27 |
+| Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 33 | 25 |
+| Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 8 | 15 | 2 | 58 | 25 |
+| Developer | Developer pane and smoke tests | 200 | 64 | 123 | 11 | 2 | 113 | 29 |
+| **All parts** | | **1779** | **1497** | **180** | **51** | **51** | **1061** | **308** |
 
-Of 1779 rows, 80% are done, 13% partial, 4% missing and 3% not applicable. 57% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 110 of its rows are buttons drawn disabled.
+Of 1779 rows, 84% are done, 10% partial, 3% missing and 3% not applicable. 60% name a test and 17% need a manual run on a real desktop. The Developer part weighs on the partial count: 112 of its buttons are drawn disabled. Recounted on 2026-12-15 after the merges up to the Developer branch; each row was updated by the change that touched it.
 
 ## Prioritized gaps
 
@@ -79,14 +79,14 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 | 22 | Capture statistics (`unisic.stats`) and the Settings row. | M | The signing scheme of the original's `src/history/CaptureStats.cpp`. | History, Settings A, Shell |
 | 23 | Done (`crates/unisic-log/src/crash.rs`, `crates/unisic-shell/src/dialogs.rs`): crash report on a fatal signal or a panic out of `main`, the previous run in diagnostics, the once-per-crash toast. | M | `crates/unisic-log` already writes the clean-exit line. | Shell |
 | 24 | Editor background removal. | L | A model, its download and a runner (decision). | Editor, Settings B |
-| 25 | Partly done: the editor is sized for the screen the compositor puts it on (KWin's active output, else the first) at that screen's scale (`crates/page-edit/src/editor/mod.rs:31-48`, `unisic_capture::pointer_screen`); text typing takes an input method's preedit and commits (`crates/page-edit/src/editor/stage.rs:353`); the words being typed select with the mouse, Shift and Ctrl+A and copy, cut and paste the selection (`crates/unisic-tools/src/draw.rs:853-985`). Left: on X11 it is centred on the primary display. | S | X11: gpui has no pointer position outside its windows (an `App::pointer_position` from XQueryPointer would do). | Editor |
+| 25 | Done: the editor is sized for the screen the compositor puts it on (KWin's active output, else the first) at that screen's scale, and on X11 for the monitor under the pointer, centred on it (`crates/page-edit/src/editor/mod.rs:31-55`, `unisic_capture::pointer_screen`); text typing takes an input method's preedit and commits (`crates/page-edit/src/editor/stage.rs:353`); the words being typed select with the mouse, Shift and Ctrl+A and copy, cut and paste the selection (`crates/unisic-tools/src/draw.rs:853-985`). | S | None | Editor |
 
 ### Priority 3: platforms and infrastructure
 
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
 | 26 | Scrolling capture works on KWin Wayland only: X11, the ScreenCast portal (GNOME, other wlroots) and Windows DXGI have no still source. | L | Shared with the recording grabbers. | Capture, Overlay, Recording |
-| 27 | X11: XGrabKey hotkeys, override-redirect helper for the card, frame and pill on GNOME and X11. The recording grabber is done (`unisic_record::x11`). | M each | gpui built with X11 for the hotkeys and for the app's own window on an X11 session. | Hotkeys, Notify |
+| 27 | X11: override-redirect helper for the card, frame and pill on GNOME and X11. Done: XGrabKey hotkeys (`crates/unisic-shell/src/hotkeys.rs:740-925`), the monitor under the pointer (`crates/unisic-capture/src/linux/x11.rs`), the recording grabber (`unisic_record::x11`). | M each | None: gpui is built with X11. | Hotkeys, Notify |
 | 28 | Windows: recording (L), RegisterHotKey and Print Screen relay (M), tray and autostart (M), single instance and console signals (M), pointer in GDI captures (S). | S to L | Decision on Windows scope. | Recording, Hotkeys, Shell, CLI, Capture |
 | 29 | Updater: automatic checks, channel, Check now, AppImage and package update, restart. | L | Decision on a release channel for the port. | Shell, Settings A |
 | 30 | Translations: every string is an English literal; the original ships `i18n/unisic_{de,en,es,fr,it,pl,ru,zh_CN}.ts`. | L | Decision on the catalogue format and reuse of the `.ts` files. | Shell, Settings A |
@@ -98,7 +98,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
-| 34 | Developer pane: 82 buttons drawn disabled and 43 missing; the smoke test runs 5 steps where the original runs about 140; F8 is a window key, not a global shortcut. | S each, M to L overall | Many buttons need their feature first. | Developer |
+| 34 | Developer pane: 112 buttons drawn disabled (`Run::Off`); the smoke test walks the original's 140 steps, but the 95 that need the app print "SKIP (needs the app)" until the app registers its probes (`Probes` in `crates/page-settings/src/dev.rs:446-451`). F8 is global through KGlobalAccel only. | S each, M to L overall | Many buttons and probes need their feature first. | Developer |
 
 ## Decisions for the user
 
@@ -199,7 +199,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | PATH's image suffix decides the format; a path without one gets --format's | src/AppContext.cpp:4071-4079 | crates/unisic-after/src/save.rs:187-196 | done | `exact_save_keeps_the_name_it_was_given` (crates/unisic-after/src/save.rs:437) |
 | Existing file replaced, never renamed; a JPEG that would lose alpha fails instead of going elsewhere | src/AppContext.cpp:4080-4085 | crates/unisic-after/src/save.rs:181-189 | done | `exact_save_keeps_the_name_it_was_given` (crates/unisic-after/src/save.rs:295) |
 | CLI shot leaves clipboard, history, editor, upload, notification, stats, external action and the %i% counter alone (setNextCaptureOutput) | src/AppContext.cpp:1163-1173, src/AppContext.cpp:4119-4137, src/AppContext.cpp:4203 | crates/page-capture/src/after.rs:160-172 (writes the file or stdout, nothing else) | done | manual: needs a capture on a desktop |
-| `--output -`: image bytes on stdout, main window hidden (cliCaptureReady) | src/main.cpp:68, src/main.cpp:294-295, src/main.cpp:992-993, src/main.cpp:1043-1059, src/AppContext.h:903, src/AppContext.cpp:4190-4194 | crates/page-capture/src/after.rs:308-330 (encoded in --format, written to stdout); no window opens | done | `output_takes_one_shot` (src/cli.rs:234), manual: `unisic-gpui --fullscreen --output - | file -` |
+| `--output -`: image bytes on stdout, main window hidden (cliCaptureReady) | src/main.cpp:68, src/main.cpp:294-295, src/main.cpp:992-993, src/main.cpp:1043-1059, src/AppContext.h:903, src/AppContext.cpp:4190-4194 | crates/page-capture/src/after.rs:308-330 (encoded in --format, written to stdout); no window opens | done | `output_takes_one_shot` (src/cli.rs:234), manual: `unisic-gpui --fullscreen --output - \| file -` |
 | `--format png` (default) | src/main.cpp:69, src/main.cpp:260-265 | src/cli.rs:140-148 | done | `output_takes_one_shot` (src/cli.rs:217) |
 | `--format jpg` (and `jpeg`) | src/main.cpp:262 | src/cli.rs:140-148 | done | `output_takes_one_shot` (src/cli.rs:217) |
 | `--format webp` | src/main.cpp:773 | src/cli.rs:140-148 | done | `bad_arguments_get_the_original_messages` (src/cli.rs:228) |
@@ -2338,7 +2338,7 @@ Backends, desktop shortcut stores, every hotkey action id, the recorder and its 
 - **Emergency stop (done):** Ctrl+Escape is bound on every start by both backends, passes a listening recorder and stops every recording and the replay ring. On a desktop that also runs the original, one of the two holds it and the other shows the conflict line; the port-only hidden key `hotkeyEmergencyStop` set to `""` binds none (and releases one an earlier run bound).
 - **Per-hotkey task presets and the in-flight guard (done):** a hotkey capture carries its task to `options_for` (`a_hotkey_task_replaces_the_four_switches`), and a second press while one is in flight is dropped on the page and without it (`a_capture_asked_for_while_one_is_in_flight_is_dropped`).
 - **Default chords (done):** the original's, in `crates/unisic-settings/src/defs.rs`. An action the user clears is stored as `""`, which stays unbound across restarts; an absent key is the default.
-- **X11 XGrabKey backend (missing, M):** the app links gpui with only the `wayland` feature (`Cargo.toml:40`), so it does not start on an X11 session and there is nothing to grab for. It needs the `x11` feature of `gpui_platform` switched on in `Cargo.toml` (no fork change: the feature exists; it adds `x11rb` and 124 lines to `Cargo.lock`, and links `libxkbcommon-x11`, so the build machine needs its development package: tried here, the link fails with `unable to find library -lxkbcommon-x11`), then an XGrabKey thread on its own `x11rb` connection, testable under Xvfb. Left for the X11 port, since without the feature nothing of the app starts on X11. Releasing the grabs while the recorder listens comes with it. **Windows RegisterHotKey and the Print Screen relay (missing, M):** they belong with the Windows port.
+- **X11 XGrabKey backend (done):** gpui is built with the `x11` feature (`Cargo.toml:40`); on an X11 session without KGlobalAccel, or with `UNISIC_GPUI_HOTKEYS=x11`, an XGrabKey thread on its own `x11rb` connection grabs every chord with the four lock variants (`crates/unisic-shell/src/hotkeys.rs:740-925`). The build needs the `libxkbcommon-x11` development package. Tested on a throwaway `kwin_wayland --virtual --xwayland` (`crates/nested-kwin`), keys pressed through XTEST.
 - **Portal robustness (done):** a failed bind is retried once through a fresh session, a portal restart or our session's Closed binds again (re-registering the app id after a restart), and Portal counts as the backend while the first bind runs.
 - **KGlobalAccel details (done):** both change signals are heard, pure reorders dropped, "Apply hotkeys" unbinds cleared actions, the conflict line names the release or dev build and joins the row's accessible description.
 - **Recorder (partial, needs gpui):** the idle add button is a tab stop with a Space or Return start; checking the physical key for Shift+symbol waits until the gpui fork exposes scan codes.
@@ -2680,11 +2680,11 @@ The original's Settings > Developer pane (dev builds only), its F8 smoke test, t
 | Capability row: ScreenCast portal | qml/pages/SettingsPage.qml:5080, src/AppContext.cpp:725 | crates/page-settings/src/lib.rs:3432, crates/page-settings/src/dev.rs:28, crates/unisic-shell/src/dialogs.rs:166 | done | manual: needs the portal |
 | Capability row: Direct screen capture | qml/pages/SettingsPage.qml:5087, src/AppContext.cpp:709 | crates/page-settings/src/lib.rs:3462-3466, crates/page-settings/src/dev.rs:37-38 | partial (true on an X11 session; Windows has no DXGI frame source) | none |
 | Capability row: Video preview | qml/pages/SettingsPage.qml:5094, src/AppContext.cpp:3607 | crates/page-settings/src/lib.rs:3439, crates/page-settings/src/dev.rs:37-39 | partial (always "-", though the trim window has an ffmpeg preview, crates/page-record/src/trim.rs:25) | none |
-| "Run full smoke test (F8)" button | qml/pages/SettingsPage.qml:5103-5107, src/diag/SmokeTests.cpp:6801 | crates/page-settings/src/lib.rs:3573, crates/page-settings/src/dev.rs:265, crates/page-settings/src/dev.rs:547 | partial (the original's offline and desktop-reading steps, its tally line and its `[smoke]` log lines; the steps that capture, record, open editor windows or go to the network wait for those parts' own checks; no "Running…" state, the run is synchronous) | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:571) |
-| F8 runs the smoke test (dev build, fixed key) | src/AppContext.cpp:6917-6919, src/AppContext.cpp:7052-7053 | src/main.rs:295 | partial (a key on the main window only; the original binds a global shortcut) | none |
+| "Run full smoke test (F8)" button | qml/pages/SettingsPage.qml:5103-5107, src/diag/SmokeTests.cpp:6801 | crates/page-settings/src/lib.rs:3819, crates/page-settings/src/dev.rs:298-442, crates/page-settings/src/dev.rs:835-869 | partial (the original's 140 steps in its order, one at a time, each line logged as it comes, a second press ignored while one runs, the cleanup and the tally last; 34 steps are checked here and 11 are skipped with the reason (updater, QML pages, statistics, translations); the 95 that capture, record, open windows or go to the network ask a probe the app registers in `Probes`, and no build registers one yet, so they print "SKIP (needs the app)") | `the_checks_pass_and_every_named_check_exists` (crates/page-settings/src/dev.rs:883), `a_run_logs_every_step_in_order_and_hands_the_clipboard_back` (crates/page-settings/src/dev.rs:913) |
+| F8 runs the smoke test (dev build, fixed key) | src/AppContext.cpp:6917-6919, src/AppContext.cpp:7052-7053 | src/main.rs:599-602, crates/unisic-shell/src/hotkeys.rs:475-485, src/cli.rs:172, src/main.rs:881 | partial (a global F8 through KGlobalAccel and `--hotkey smoke-test`; on the portal and X11 backends F8 works only in the main window) | `launches_parse_as_the_original_reads_them` (src/cli.rs:227-228) |
 | "Copy log" button (shown once a log exists) | qml/pages/SettingsPage.qml:5109-5113 | crates/page-settings/src/lib.rs:3465-3470 | done | none |
 | Scrolling monospace log of the last run | qml/pages/SettingsPage.qml:5116-5143 | crates/page-settings/src/lib.rs:3472-3486, crates/page-settings/src/dev.rs:304 | done | none |
-| Clipboard saved before the run, put back after, Klipper warning in the log | src/diag/SmokeTests.cpp:6817-6822, src/diag/SmokeTests.cpp:8092 | none | not applicable (no step of the port's run copies to the clipboard) | none |
+| Clipboard saved before the run, put back after, Klipper warning in the log | src/diag/SmokeTests.cpp:6817-6822, src/diag/SmokeTests.cpp:8092 | crates/page-settings/src/dev.rs:784-831, crates/page-settings/src/dev.rs:846-848 | done (kept up to 16 MB, put back through the same backends the captures copy with, the Klipper note in the log) | `a_run_logs_every_step_in_order_and_hands_the_clipboard_back` (crates/page-settings/src/dev.rs:913) |
 | "Run a single action" list and its note | qml/pages/SettingsPage.qml:5154-5165 | crates/page-settings/src/lib.rs:3555, crates/page-settings/src/dev.rs:36-189 | done (all 152 live buttons in the original's order; those without a port check are drawn disabled and have their own rows below) | manual: compared label by label with qml/pages/SettingsPage.qml:5166-5318 |
 
 ### Runtime tools and probes
@@ -2932,7 +2932,7 @@ Steps that share a check function with a button (for example "callout", "waterma
 ### Notes
 
 - Disabled buttons (114 `Run::Off` rows, crates/page-settings/src/dev.rs:36-189): each needs a `Run::Check` function in `CHECKS` (crates/page-settings/src/dev.rs:265) that calls the port code the matching unit test already exercises. Most are S each (a wrapper over an existing function plus a toast); the window-driving ones (editor zoom, layouts, chrome, shape menu, sticker library, leave field, capture page, header search) need a way to drive a live window from the app, M in total. `crates/page-edit/src/editor/dev.rs` already scripts the editor from the environment and could back them. Most belong to the capture, recording, overlay and editor parts and are left to them.
-- Features the port lacks behind a dev action: pixel loupe, capture on release, overlay mode badge, screenshot cursor, countdowns, game art lookups, trash after upload, background removal, translations, updater (check, staged, installer, auto-restart), install channel, stop watchdog, the X11 grab button (the grabber exists), a DXGI grabber, XGrabKey hotkeys, alternate hotkeys through the daemon. Each is its own part of the audit; the updater and the X11 paths are L, translations L and needs a decision on a translation system.
+- Features the port lacks behind a dev action: pixel loupe, capture on release, overlay mode badge, screenshot cursor, countdowns, game art lookups, trash after upload, background removal, translations, updater (check, staged, installer, auto-restart), install channel, stop watchdog, the X11 grab button (the grabber exists), a DXGI grabber, alternate hotkeys through the daemon. Each is its own part of the audit; the updater and the X11 paths are L, translations L and needs a decision on a translation system.
 - Smoke test breadth: the port runs 30 steps, the original's offline and desktop-reading ones. The rest (live captures, recordings, editor windows, uploads, portal and update checks) are asynchronous steps that need those parts' seams, M to L; the original also saves and restores the clipboard around the run, which the port will need once a step copies.
 - Capability rows: "Video preview" is stale (S: report true where ffmpeg is found, the trim window has a preview); "Direct screen capture" is true on an X11 session and waits on a DXGI grabber on Windows; "Custom card" should also count the notification helper if the port gets one.
 - Backend label: show the real backend from the capture chain on the Capture page instead of the fixed string (S), and give Windows its own tool list (S).

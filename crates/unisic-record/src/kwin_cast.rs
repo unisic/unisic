@@ -20,6 +20,8 @@ pub enum What {
     Region([i32; 4], f64),
     /// KWin's window id (a UUID).
     Window(String),
+    /// The window the user clicks in KWin's pick, asked once the screencast is offered.
+    Picked,
 }
 
 #[derive(Default)]
@@ -37,6 +39,7 @@ pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::
     let stream = match what {
         What::Region([x, y, w, h], scale) => cast.stream_region(x, y, w.max(1) as u32, h.max(1) as u32, scale, pointer, &qh, ()),
         What::Window(uuid) => cast.stream_window(uuid, pointer, &qh, ()),
+        What::Picked => cast.stream_window(crate::kwin_window::pick()?, pointer, &qh, ()),
     };
     let mut state = State::default();
     let asked = Instant::now();

@@ -274,8 +274,11 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     // Where the countdown of a screen or window recording shows: that screen, else the first.
     let mut whole = None;
     let target = match kind {
-        // Our own window is the active one after a click on the tile: the one under it is meant.
-        Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
+        // AppContext::startVideoWindow: the user picks it; the dev hook names its process instead.
+        Kind::Window => match dev_window_pids() {
+            pids if pids.is_empty() => Target::Picked,
+            of => Target::Window { of, skip: Some(std::process::id()) },
+        },
         Kind::Screen => {
             let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {

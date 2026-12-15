@@ -106,3 +106,36 @@ callDBus("{me}", "{path}", "app.unisic.KWinWindowGeometry", "report",
     let _ = fs::remove_file(&file);
     result
 }
+
+/// GifRecorder::openKWinWindowStream's error: Escape, or a click on no window.
+pub const NOT_PICKED: &str = "No window was picked";
+
+/// KWin's own window pick (org.kde.KWin.queryWindowInfo): the pointer becomes a picker
+/// and the clicked window's id comes back. Blocks until the click, at most 60 s.
+pub fn pick() -> Result<String, String> {
+    let bus = zbus::blocking::connection::Builder::session()
+        .and_then(|b| b.method_timeout(Duration::from_secs(60)).build())
+        .map_err(|e| format!("no session bus: {e}"))?;
+    let reply = bus.call_method(Some("org.kde.KWin"), "/KWin", Some("org.kde.KWin"), "queryWindowInfo", &());
+    uuid_of(reply.ok().and_then(|r| r.body().deserialize().ok()))
+}
+
+fn uuid_of(reply: Option<std::collections::HashMap<String, zbus::zvariant::OwnedValue>>) -> Result<String, String> {
+    let uuid = reply.and_then(|mut info| String::try_from(info.remove("uuid")?).ok()).unwrap_or_default();
+    if uuid.is_empty() { Err(NOT_PICKED.into()) } else { Ok(uuid) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zbus::zvariant::{OwnedValue, Value};
+
+    #[test]
+    fn a_pick_without_a_window_id_is_no_pick() {
+        let info = |uuid: &str| Some([("uuid".to_string(), OwnedValue::try_from(Value::from(uuid)).unwrap())].into());
+        assert_eq!(uuid_of(info("{5b1a}")), Ok("{5b1a}".into()));
+        assert_eq!(uuid_of(info("")), Err(NOT_PICKED.into()));
+        assert_eq!(uuid_of(Some(Default::default())), Err(NOT_PICKED.into()));
+        assert_eq!(uuid_of(None), Err(NOT_PICKED.into()));
+    }
+}

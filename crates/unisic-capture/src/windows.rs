@@ -72,6 +72,14 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
     area.and_then(|area| grab(area, cursor)).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
 }
 
+/// The foreground window's visible frame in the pixels `capture_monitors` gives its
+/// geometry in, so the region overlay can lay one over the other.
+pub fn active_window() -> Option<[i32; 4]> {
+    let _dpi = DpiAware::enter();
+    let r = active_window_rect().ok()?;
+    Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
+}
+
 pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
     let _dpi = DpiAware::enter();
     monitors()

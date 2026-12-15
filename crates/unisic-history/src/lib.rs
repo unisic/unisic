@@ -16,11 +16,27 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, OnceLock, PoisonError},
 };
 
 /// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
 pub const LIMIT: usize = 500;
+
+static PROBLEM: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
+
+/// Where HistoryStore's problem and fileTrashFailed go: a damaged list set aside, a list
+/// that cannot be saved, a file the trash would not take. The window process toasts
+/// them; until it says so they go to stderr. The first call wins.
+pub fn on_problem(report: impl Fn(String) + Send + Sync + 'static) {
+    let _ = PROBLEM.set(Box::new(report));
+}
+
+fn problem(text: String) {
+    match PROBLEM.get() {
+        Some(report) => report(text),
+        None => eprintln!("unisic-gpui: {text}"),
+    }
+}
 
 /// Holds `entries` (newest first) to LIMIT the way HistoryStore::addEntry does: the oldest
 /// unstarred entry goes first, and a list of starred ones only may run past the cap.
@@ -211,8 +227,9 @@ impl Store {
     pub fn load(&self) -> io::Result<Vec<Entry>> {
         let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.read()?;
+        // A list that cannot be saved is said by `write`, and is still the one to show.
         if reconcile(&mut entries, &self.thumbs()) {
-            self.write(&entries)?;
+            let _ = self.write(&entries);
         }
         Ok(entries)
     }
@@ -399,7 +416,8 @@ impl Store {
             // Set aside rather than overwritten with a list that has lost every entry.
             let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(self.json(), &aside)?;
-            eprintln!("unisic-gpui: history.json unreadable ({e}), kept as {}; a new history starts", aside.display());
+            eprintln!("unisic-gpui: history.json unreadable: {e}");
+            problem(format!("Your capture history was damaged. It was kept as {} and a new history started.", aside.display()));
             Ok(Vec::new())
         })
     }
@@ -412,8 +430,9 @@ impl Store {
         let written = fs::File::create(&tmp)
             .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
             .and_then(|()| fs::rename(&tmp, self.json()));
-        if written.is_err() {
+        if let Err(e) = &written {
             let _ = fs::remove_file(&tmp);
+            problem(format!("Couldn't save the capture history: {e}"));
         }
         written
     }
@@ -421,12 +440,13 @@ impl Store {
 
 /// Delete, as the History page and the capture card do it: the entries leave the
 /// default store and their files go to the trash. Returns the ids that went; a starred
-/// entry stays, and a file the trash will not take stays on disk, said on stderr.
+/// entry stays, and a file the trash will not take stays on disk, said as a problem.
 pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
     let removed = Store::default_location()?.remove(ids)?;
     for entry in removed.iter().filter(|e| e.file.exists()) {
         if let Err(e) = trash::delete(&entry.file) {
             eprintln!("unisic-gpui: {}: not moved to the trash: {e}", entry.file.display());
+            problem(format!("Could not move {} to trash; the file is still on disk", entry.file.display()));
         }
     }
     Ok(removed.iter().map(Entry::id).collect())
@@ -525,6 +545,17 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    // What reached on_problem in this run, from every test that listens.
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn listen() {
+        on_problem(|text| SAID.lock().unwrap_or_else(PoisonError::into_inner).push(text));
+    }
+
+    fn said(text: &str) -> bool {
+        SAID.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|t| t.starts_with(text))
+    }
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("unisic-history-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -579,13 +610,36 @@ mod tests {
 
     #[test]
     fn unreadable_json_is_set_aside() {
+        listen();
         let dir = temp("broken");
         let store = Store::new(&dir);
         fs::write(store.json(), "[{\"file\": ").unwrap();
         let back = store.read().unwrap();
-        let aside = fs::read_dir(&dir).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("history.json.broken-"));
+        let aside = fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).find(|f| f.to_string_lossy().contains("history.json.broken-"));
         fs::remove_dir_all(&dir).unwrap();
-        assert!(back.is_empty() && aside);
+        assert!(back.is_empty());
+        let aside = aside.expect("set aside");
+        assert!(said(&format!("Your capture history was damaged. It was kept as {} and a new history started.", aside.display())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_that_cannot_be_saved_is_said_and_still_loads() {
+        use std::os::unix::fs::PermissionsExt;
+        listen();
+        let dir = temp("read-only");
+        let store = Store::new(&dir);
+        // Its folder is not there, so it stays; its thumbnail is gone, so a load would write.
+        let kept = entry(&dir.join("unmounted/a.png"), Some(&dir.join("thumbs/gone.png")));
+        store.write(std::slice::from_ref(&kept)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let loaded = store.load();
+        let starred = store.set_favorite(&[kept.id()], true);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(loaded.unwrap(), [Entry { thumb: None, ..kept }]);
+        assert!(starred.is_err());
+        assert!(said("Couldn't save the capture history: "));
     }
 
     #[test]

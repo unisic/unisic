@@ -31,8 +31,22 @@ type Capture = unisic_history::Entry;
 
 /// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
 /// is written, so a capture the command line took shows without a restart. Between
-/// writes nothing runs: a thread sleeps in the store's watch.
+/// writes nothing runs: a thread sleeps in the store's watch. The store's problems
+/// become toasts.
 pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
+    let (said, problems) = async_channel::bounded::<String>(8);
+    unisic_history::on_problem(move |text| {
+        // More than a toast can show at once stays on stderr.
+        if let Err(e) = said.try_send(text) {
+            eprintln!("unisic-gpui: {}", e.into_inner());
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(text) = problems.recv().await {
+            cx.update(|cx| show_toast(cx, text, true));
+        }
+    })
+    .detach();
     let (loaded, lists) = async_channel::unbounded();
     std::thread::spawn(move || {
         let run = || -> std::io::Result<()> {

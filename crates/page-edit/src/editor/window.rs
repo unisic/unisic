@@ -117,7 +117,7 @@ pub struct Editor {
     pub(super) drawing: Drawing,
     /// Writes the drawing's options and the shared lists back to the settings.
     memory: Memory,
-    pub(super) layer: Layer<(u64, u64)>,
+    pub(super) layer: Layer<(u64, u64, Option<[u8; 3]>)>,
     pub(super) view: View,
     /// The window as last laid out: the pointer and the keys measure against it.
     pub(super) frame: Frame,

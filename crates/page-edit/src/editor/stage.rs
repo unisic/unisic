@@ -157,9 +157,19 @@ impl Editor {
     /// The picture with its shadow, outline, crop frame and the selection's chrome. Presses
     /// and the wheel count where nothing lies over the stage; a drag goes on past its edge.
     pub(super) fn stage_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let key = (self.drawing.rev(), self.marks.changes());
+        let scrim = self.session.ocr_mode.then(|| {
+            let c = rgb(PRIMARY);
+            [c.r, c.g, c.b].map(|c| (c * 255.).round() as u8)
+        });
+        let key = (self.drawing.rev(), self.marks.changes(), scrim);
         let (marks, drawing) = (&self.marks, &self.drawing);
-        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || ops::rendered(marks, &drawing.pending().collect::<Vec<_>>()));
+        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || {
+            let mut image = ops::rendered(marks, &drawing.pending().collect::<Vec<_>>());
+            if let Some(scrim) = scrim {
+                ops::scrim_unmarked(&mut image, marks.base(), scrim);
+            }
+            image
+        });
         let (view, stage, crop, chrome) = (self.view, self.stage(), self.crop, self.drawing.chrome(&self.marks));
         let placed = stage.place(&view);
         let floating = self.layout == Layout::Floating;
@@ -275,10 +285,8 @@ impl Editor {
                             }
                             window.paint_quad(outline(Bounds::from_corners(to([l, t]), to([r, bt])), rgb(ACCENT), gpui::BorderStyle::Solid));
                         }
-                        // shortcut: the scrim also dims the marks, which the original draws
-                        // again over it; that needs the marks as a layer of their own.
+                        // The scrim is in the layer, see `ops::scrim_unmarked`.
                         if let Some((bands, hover, bars)) = &ocr {
-                            window.paint_quad(fill(at, alpha(PRIMARY, 90. / 255.)));
                             let grown = |[l, t, r, b]: [f32; 4], x: f32, y: f32| Bounds::from_corners(to([l - x, t - y]), to([r + x, b + y]));
                             for (k, band) in bands.iter().enumerate() {
                                 let (inside, edge) = if *hover == Some(k) { (55., 140.) } else { (22., 70.) };

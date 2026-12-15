@@ -35,6 +35,25 @@ pub fn rendered(marks: &Marks, pending: &[Item]) -> RgbaImage {
     image
 }
 
+/// The text mode's scrim, `scrim` at 90 of 255 over the picture, kept off every pixel a
+/// mark changed: the original draws the marks again over it, so a fresh highlight or
+/// redaction stays in sight while the mode chains them.
+pub fn scrim_unmarked(image: &mut RgbaImage, base: &RgbaImage, scrim: [u8; 3]) {
+    const A: u32 = 90;
+    for (p, b) in image.pixels_mut().zip(base.pixels()) {
+        if p != b {
+            continue;
+        }
+        // `scrim` over `p`, both straight alpha; `out` is the new alpha times 255.
+        let under = u32::from(p[3]) * (255 - A);
+        let out = A * 255 + under;
+        for c in 0..3 {
+            p[c] = ((u32::from(scrim[c]) * A * 255 + u32::from(p[c]) * under) / out) as u8;
+        }
+        p[3] = (out / 255) as u8;
+    }
+}
+
 /// Keeps the pixels between `a` and `b`; the marks stay where they were on the picture.
 pub fn crop(marks: &mut Marks, a: Point, b: Point) -> bool {
     let (w, h) = size(marks);
@@ -180,6 +199,16 @@ pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use image::Rgba;
+
+    #[test]
+    fn the_scrim_dims_the_picture_and_leaves_the_marks() {
+        let base = RgbaImage::from_fn(3, 1, |x, _| Rgba([200, 100, 0, if x == 2 { 0 } else { 255 }]));
+        let mut image = base.clone();
+        image.put_pixel(1, 0, Rgba([255, 0, 0, 255]));
+        scrim_unmarked(&mut image, &base, [0, 0, 255]);
+        // 200 * 165 / 255 and 255 * 90 / 255, rounded down.
+        assert_eq!(image.pixels().map(|p| p.0).collect::<Vec<_>>(), [[129, 64, 90, 255], [255, 0, 0, 255], [0, 0, 255, 90]]);
+    }
 
     /// Every pixel tells its place: red is x, green is y.
     fn ramp(w: u32, h: u32) -> Marks {

@@ -261,6 +261,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     static CURSOR: OnceLock<bool> = OnceLock::new();
+    static METADATA: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
@@ -275,6 +276,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
+        "cursor-metadata" => *METADATA.get_or_init(dialogs::cursor_metadata),
         "dev" => dev::BUILD,
         // App.capCustomNotification: layer shell, or an X server for the card's window.
         "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
@@ -1427,6 +1429,9 @@ impl SettingsPage {
                 "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => "The plain Screenshot portal cannot include the cursor on this desktop.".into(),
+            _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
+                "This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.".into()
+            }
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
@@ -2989,7 +2994,8 @@ const RECORDING: &[Group] = &[
                 "Unisic draws the pointer itself, so it can be styled, enlarged and highlighted.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
+            // (capCursorMetadata && includeCursor) || devBuild.
+            .more().set(Bind::Flag("cursorHighlight")).live("?cursor-metadata|?dev,includeCursor|?dev"),
             row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))

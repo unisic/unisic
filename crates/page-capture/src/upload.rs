@@ -43,6 +43,12 @@ pub fn status(file: &Path, cx: &App) -> Option<Status> {
     })
 }
 
+/// What `status` answers for `file` from now on, without a server.
+#[cfg(test)]
+pub(crate) fn set_status(file: &Path, status: Status, cx: &mut App) {
+    cx.default_global::<Uploaded>().0.insert(file.into(), Upload::Ended(status));
+}
+
 /// The servers to pick from, the active one first. Reads upload.json.
 pub fn servers() -> Vec<String> {
     Uploads::open_default().map(|u| u.names()).unwrap_or_default()

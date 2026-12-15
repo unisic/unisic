@@ -692,7 +692,7 @@ impl Card {
             self.hovered = false;
             self.exited = Some(Instant::now());
         }
-        let waits = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now());
+        let waits = waits(self.hovered, self.exited, self.dragging, self.held(cx), Instant::now());
         if let Some((_, left)) = &mut self.hide
             && !waits
         {
@@ -702,6 +702,11 @@ impl Card {
             }
         }
         cx.notify();
+    }
+
+    /// The server menu is up, or the upload runs: the card must not leave before its link.
+    fn held(&self, cx: &App) -> bool {
+        self.menu.is_some() || matches!(self.upload_status(cx), Some(Status::Uploading(_)))
     }
 
     fn upload_status(&self, cx: &App) -> Option<Status> {
@@ -1207,7 +1212,7 @@ impl Render for Card {
             Some(Status::Uploading(Some(done))) => Some(done),
             _ => None,
         };
-        let paused = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now()) || progress.is_some();
+        let paused = waits(self.hovered, self.exited, self.dragging, self.held(cx), Instant::now());
         let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
         // shortcut: with no popup (macOS), the servers are listed over the card; more than fit scroll.
         let menu = self.menu.clone().filter(|_| self.popup.is_none()).map(|servers| {
@@ -1374,14 +1379,14 @@ impl Render for Servers {
 }
 
 /// NotificationPopup.autoHidePaused: the pointer on the card or gone for less than
-/// GRACE, the thumbnail held or dragged out, or the server menu up.
+/// GRACE, the thumbnail held or dragged out, or the card `held` (Card::held).
 /// On macOS gpui answers whether the window is active, which the card never is.
 fn has_pointer(window: &Window) -> bool {
     cfg!(target_os = "macos") || window.is_window_hovered()
 }
 
-fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now: Instant) -> bool {
-    hovered || dragging || menu || exited.is_some_and(|t| now.duration_since(t) < GRACE)
+fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, held: bool, now: Instant) -> bool {
+    hovered || dragging || held || exited.is_some_and(|t| now.duration_since(t) < GRACE)
 }
 
 #[cfg(test)]
@@ -1440,6 +1445,48 @@ mod tests {
         card.update_in(cx, |card, window, cx| card.close(window, cx));
         cx.run_until_parked();
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
+    }
+
+    #[gpui::test]
+    fn the_countdown_holds_while_the_upload_runs(cx: &mut gpui::TestAppContext) {
+        let history = cx.new(|_| Vec::new());
+        let thumb = Arc::new(RenderImage::new([Frame::new((*dev_image()).clone())]));
+        let file = std::path::PathBuf::from("/nonexistent/unisic card hold test.png");
+        let capture = Capture { image: dev_image(), file: Some(file.clone()), entry: None, name: String::new() };
+        let (card, cx) = cx.add_window_view(|_, _| Card {
+            capture,
+            history,
+            thumb,
+            style: "casual".into(),
+            hidden: String::new(),
+            order: String::new(),
+            hide: Some((TICK * 3, TICK * 3)),
+            hovered: false,
+            exited: None,
+            dragging: false,
+            copied: 0,
+            linked: 0,
+            sent: Some(file.clone()),
+            menu: None,
+            popup: None,
+            can_pick: false,
+            remote: None,
+        });
+        let ticks = |n, cx: &mut gpui::VisualTestContext| {
+            for _ in 0..n {
+                if cx.cx.update(|cx| cx.windows().is_empty()) {
+                    break;
+                }
+                card.update_in(cx, |card, window, cx| card.tick(None, window, cx));
+                cx.run_until_parked();
+            }
+        };
+        cx.update(|_, cx| upload::set_status(&file, Status::Uploading(None), cx));
+        ticks(10, cx);
+        assert_eq!(cx.update(|_, cx| cx.windows().len()), 1, "closed mid-upload");
+        cx.update(|_, cx| upload::set_status(&file, Status::Done("https://example.invalid/x".into()), cx));
+        ticks(3, cx);
+        assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0, "the countdown runs again once the link is there");
     }
 
     #[test]

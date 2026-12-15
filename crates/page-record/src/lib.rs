@@ -15,10 +15,10 @@ pub mod trim;
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
-    AnyWindowHandle, App, AsyncApp, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, WeakEntity, Window, div,
-    prelude::*, px,
+    AnyWindowHandle, App, AsyncApp, ClickEvent, Context, Div, Entity, FontWeight, Image, ImageFormat, SharedString, Stateful, WeakEntity,
+    Window, div, img, prelude::*, px,
 };
-use std::time::Duration;
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use session::{Kind, Request};
 pub use border::clock;
 pub use saves::saving;
@@ -26,7 +26,7 @@ pub use unisic_record::Phase as RecordPhase;
 pub use unisic_record::replay::game_tag;
 use unisic_shell::Action;
 use unisic_record::{
-    Options, Output, Phase,
+    Options, Output, Phase, art,
     audio::{self, AppEntry, Audio},
     source::Backend,
 };
@@ -169,6 +169,8 @@ pub struct RecordPage {
     seen: Vec<AppEntry>,
     /// The picker showed at the last draw (Video mode); hidden, it forgets `seen`.
     picker_shown: bool,
+    /// The chips' icons by icon name, each read once while the picker shows; None for none.
+    icons: HashMap<String, Option<Arc<Image>>>,
     app_audio: bool,
     strip_top: [f32; 1],
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
@@ -352,6 +354,7 @@ impl RecordPage {
             history,
             seen: Vec::new(),
             picker_shown: false,
+            icons: HashMap::new(),
             app_audio,
             strip_top: [0.],
             dev: dev_request(),
@@ -368,6 +371,7 @@ impl RecordPage {
         self.picker_shown = shown;
         if !shown {
             self.seen.clear();
+            self.icons.clear();
         }
         shown
     }
@@ -671,7 +675,8 @@ impl Render for RecordPage {
                     let checked = apps.contains(&e.id);
                     let label = if e.streams > 1 { format!("{} ({} streams)", e.label, e.streams) } else { e.label.clone() };
                     let id = e.id.clone();
-                    filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked)
+                    let icon = self.icons.get(&e.icon).cloned().flatten();
+                    filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked, icon)
                         .when(e.streams == 0, |d| d.opacity(0.6).aria_description("Not playing audio right now"))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             let mut apps = settings::get(cx).record_app_audio_apps();
@@ -711,16 +716,55 @@ impl Render for RecordPage {
     }
 }
 
-/// One UAppAudioPicker refresh: merges what plays now into `seen`. False once the page is gone.
+/// One UAppAudioPicker refresh: merges what plays now into `seen`, then reads the icons
+/// of names not met yet. False once the page is gone.
 async fn poll_apps(page: &WeakEntity<RecordPage>, cx: &mut AsyncApp) -> bool {
     let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
-    page.update(cx, |page, cx| {
+    let Ok(unread) = page.update(cx, |page, cx| {
         // An answer that comes after the picker hid is dropped with the rest.
-        if page.picker_shown && merge_apps(&mut page.seen, live) {
+        if !page.picker_shown {
+            return Vec::new();
+        }
+        if merge_apps(&mut page.seen, live) {
+            cx.notify();
+        }
+        unread_icons(&page.seen, &mut page.icons)
+    }) else {
+        return false;
+    };
+    if unread.is_empty() {
+        return true;
+    }
+    let read: Vec<_> = cx
+        .background_spawn(async move {
+            unread
+                .into_iter()
+                .map(|i| {
+                    let png = art::icon_png(&i).map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b)));
+                    (i, png)
+                })
+                .collect()
+        })
+        .await;
+    page.update(cx, |page, cx| {
+        if page.picker_shown {
+            page.icons.extend(read);
             cx.notify();
         }
     })
     .is_ok()
+}
+
+/// The icon names in `seen` not read yet, each marked as read so a name is read once.
+fn unread_icons(seen: &[AppEntry], icons: &mut HashMap<String, Option<Arc<Image>>>) -> Vec<String> {
+    let mut unread = Vec::new();
+    for e in seen {
+        if !e.icon.is_empty() && !icons.contains_key(&e.icon) {
+            icons.insert(e.icon.clone(), None);
+            unread.push(e.icon.clone());
+        }
+    }
+    unread
 }
 
 /// UAppAudioPicker.merge: chips never reorder or vanish, an application that went quiet
@@ -741,8 +785,9 @@ fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
     *seen != before
 }
 
-/// UFilterChip of the kit, as a toggle.
-fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::anim::Animated<Stateful<Div>> {
+/// UFilterChip of the kit, as a toggle, with the application's icon before the text
+/// (UIcon at 13 px: an app icon keeps its colours, at the text's opacity).
+fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<Image>>) -> unisic_kit::anim::Animated<Stateful<Div>> {
     div()
         .id(id)
         .role(gpui::Role::CheckBox)
@@ -753,6 +798,7 @@ fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::an
         .flex()
         .items_center()
         .px(px(11.))
+        .gap(px(5.))
         .rounded(px(14.))
         .border_1()
         .text_size(px(FONT_S))
@@ -761,6 +807,7 @@ fn filter_chip(id: SharedString, label: String, checked: bool) -> unisic_kit::an
         .when(checked, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
         .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY))
         .hover_fade(move |s| if checked { s } else { s.bg(rgb(SURFACE_HI)) })
+        .children(icon.map(|i| img(i).flex_none().size(px(13.)).opacity(if checked { 1. } else { TEXT_SECONDARY.rgba().a })))
         .child(label)
 }
 
@@ -807,10 +854,20 @@ mod tests {
             assert!(p.picker_shows(true));
             assert!(!p.picker_shows(true));
             p.seen.push(AppEntry { id: "a".into(), label: "A".into(), icon: "a".into(), streams: 1 });
+            p.icons.insert("a".into(), None);
             assert!(!p.picker_shows(false));
-            assert!(p.seen.is_empty());
+            assert!(p.seen.is_empty() && p.icons.is_empty());
             assert!(p.picker_shows(true));
         });
+    }
+
+    #[test]
+    fn each_app_icon_is_read_once() {
+        let app = |id: &str, icon: &str| AppEntry { id: id.into(), label: id.into(), icon: icon.into(), streams: 1 };
+        let mut icons = HashMap::from([("known".to_string(), None)]);
+        let seen = [app("a", "firefox"), app("b", ""), app("c", "firefox"), app("d", "known"), app("e", "mpv")];
+        assert_eq!(unread_icons(&seen, &mut icons), ["firefox", "mpv"]);
+        assert!(unread_icons(&seen, &mut icons).is_empty());
     }
 
     #[test]

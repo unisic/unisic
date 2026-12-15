@@ -567,7 +567,7 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
         for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
-            for (i, r) in grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)) {
+            for (i, r) in group_rows(grp, keys_shown(cx)).filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -1240,7 +1240,7 @@ impl SettingsPage {
     fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
         let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty());
-        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| shown(r)).collect();
+        let rows: Vec<_> = group_rows(grp, keys_shown(cx)).filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -2529,11 +2529,26 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
         background::available()
     } else if has(|c| matches!(c, Ctl::Task(_))) {
         !binder::unavailable(cx)
-    } else if has(|c| matches!(c, Ctl::Keys(_) | Ctl::HotkeyHead)) {
-        !binder::unavailable(cx) || binder::auto(cx)
+    } else if g.rows.iter().all(hotkey) {
+        keys_shown(cx)
     } else {
         true
     }
+}
+
+fn hotkey(r: &Row) -> bool {
+    matches!(r.ctl, Ctl::Keys(_) | Ctl::HotkeyHead)
+}
+
+// HotkeyRow's visible: App.hotkeysAvailable || App.desktopShortcutsAuto.
+fn keys_shown(cx: &gpui::App) -> bool {
+    !binder::unavailable(cx) || binder::auto(cx)
+}
+
+/// A group's rows with its hotkey rows only while they can be bound; the rest stay, as
+/// the Clips pane's replay status beside its Save clip row.
+fn group_rows(g: &Group, keys: bool) -> impl Iterator<Item = (usize, &'static Row)> {
+    g.rows.iter().enumerate().filter(move |(_, r)| keys || !hotkey(r))
 }
 
 const BG_REMOVAL: &str = "Background removal";
@@ -4149,6 +4164,20 @@ mod tests {
             assert_eq!(cx.update(|_, cx| settings::get(cx).last_seen_version().to_owned()), env!("CARGO_PKG_VERSION"), "{key}");
         }
         let _ = std::fs::remove_file(&file);
+    }
+
+    // HotkeyRow's visible hides the Save clip row, not the replay status above it.
+    #[test]
+    fn without_a_hotkey_backend_only_the_hotkey_rows_go() {
+        let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
+        let labels = |keys| group_rows(replay, keys).map(|(_, r)| r.label).collect::<Vec<_>>();
+        assert!(labels(true).contains(&"Save clip") && labels(true).contains(&"Instant replay on/off"));
+        let left = labels(false);
+        assert!(!left.contains(&"Save clip") && !left.contains(&"Instant replay on/off"));
+        assert_eq!(left.len(), replay.rows.len() - 2);
+        // A group of hotkeys alone still goes as a whole.
+        let screenshots = HOTKEYS.iter().find(|g| g.title == "Screenshots").unwrap();
+        assert!(!replay.rows.iter().all(hotkey) && screenshots.rows.iter().all(hotkey));
     }
 
     #[gpui::test]

@@ -769,7 +769,7 @@ fn capture_screen() -> String {
         Err(e) => return format!("…\n  screen capture: FAIL ({e})"),
         Ok(img) => img,
     };
-    let layout = unisic_capture::screen_layout();
+    let layout = screens();
     let scale = unisic_capture::pointer_screen().map_or(1., |s| s.2);
     let right = layout.iter().map(|s| s.1[0] + s.1[2]).max().unwrap_or(0);
     let single = layout.len() < 2 || ((img.width() as f32 / scale).round() as i32) < right;
@@ -787,7 +787,7 @@ fn recapture_region(cx: &mut App) -> Task<String> {
         return Task::ready("SKIP (no region stored - take a region shot first)".into());
     };
     cx.background_spawn(async move {
-        if !unisic_capture::screen_layout().iter().any(|s| s.0 == screen) {
+        if !screens().iter().any(|s| s.0 == screen) {
             return format!("SKIP (screen \"{screen}\" not connected)");
         }
         match page_capture::recapture(&screen, rect) {
@@ -1202,8 +1202,17 @@ fn active_window() -> String {
     match unisic_capture::active_window() {
         None => "FAIL (no answer)".into(),
         Some([_, _, w, h]) if w <= 0 || h <= 0 => "FAIL (empty rect)".into(),
-        Some(window @ [x, y, w, h]) => format!("PASS ({w}x{h} at {x},{y})\nactive window mapping: {}", window_mapping(window, &unisic_capture::screen_layout())),
+        Some(window @ [x, y, w, h]) => format!("PASS ({w}x{h} at {x},{y})\nactive window mapping: {}", window_mapping(window, &screens())),
     }
+}
+
+/// The screens an overlay can freeze: the compositor's, on X11 the server's.
+fn screens() -> Vec<(String, [i32; 4], f32)> {
+    let layout = unisic_capture::screen_layout();
+    if !layout.is_empty() || !unisic_record::x11::session() {
+        return layout;
+    }
+    unisic_record::x11::monitors(None).unwrap_or_default().into_iter().map(|(name, rect)| (name, rect, 1.)).collect()
 }
 
 /// What the overlay's W key selects, in a doubled image of the screen under the window's

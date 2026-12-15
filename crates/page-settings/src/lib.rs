@@ -17,7 +17,7 @@ use gpui::{
     anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     path::Path,
     sync::{Arc, OnceLock},
@@ -68,8 +68,8 @@ enum Ctl {
     // App.backgroundRemover: the runtime and model lines, the last error, and the
     // download, cancel and delete buttons.
     Background,
-    // Wartosc tylko do odczytu, klikalna (wersja programu).
-    Value(&'static str),
+    // The version and build, a button that opens the release notes.
+    Version,
     // UButton compact: tekst, ikona, wariant, najmniejsza szerokosc.
     Button(&'static str, &'static str, Variant, f32),
     // Rzad UIconButton 34x34.
@@ -261,6 +261,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     static CURSOR: OnceLock<bool> = OnceLock::new();
+    static METADATA: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
@@ -275,6 +276,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
+        "cursor-metadata" => *METADATA.get_or_init(dialogs::cursor_metadata),
         "dev" => dev::BUILD,
         // App.capCustomNotification: layer shell, or an X server for the card's window.
         "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
@@ -415,8 +417,10 @@ pub struct SettingsPage {
     query: String,
     // Counts the searches done: a new search field, so an empty one, after each jump.
     searches: usize,
-    // The row a search result led to; its label is tinted for a moment.
+    // The row a search result led to; its frame and label are tinted for a moment.
     found: Option<usize>,
+    // Set by a jump: the found row scrolls the pane to itself when it is next laid out.
+    reveal: Cell<bool>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
     // The file name template's text, kept here so the variable bar can type into it.
@@ -426,6 +430,8 @@ pub struct SettingsPage {
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
+    // The open help dialog's keyboard: Escape closes it, Tab stays in it.
+    help_focus: gpui::FocusHandle,
     // bgDeleteConfirm is open.
     bg_delete: bool,
     // A redraw is due while the background removal download runs.
@@ -567,7 +573,7 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
         for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
-            for (i, r) in grp.rows.iter().enumerate().filter(|(_, r)| holds(r.shown, s)) {
+            for (i, r) in group_rows(grp, keys_shown(cx)).filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -579,6 +585,25 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
         }
     }
     out
+}
+
+/// The Current version row's text: a click, or Tab then Space or Enter, shows the release
+/// notes and marks them seen.
+fn version_button(key: usize) -> unisic_kit::anim::Animated<Stateful<Div>> {
+    div()
+        .id(("value", key))
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .text_size(px(FONT_M))
+        .text_color(TEXT_SECONDARY)
+        .role(gpui::Role::Button)
+        .aria_label("Open the release notes")
+        .hover_fade(|d| d.text_color(rgb(ACCENT)))
+        .tab_stop(0., RADIUS_S)
+        .cursor_pointer()
+        .on_click(|_, _, cx| unisic_shell::notes::open(cx))
+        .child(format!("v{} · {}", env!("CARGO_PKG_VERSION"), unisic_shell::notes::build()))
 }
 
 // Tags a control for the tests, which find it by name to press it.
@@ -625,8 +650,10 @@ impl SettingsPage {
             query: String::new(),
             searches: 0,
             found: None,
+            reveal: Cell::new(false),
             notice: None,
             help: None,
+            help_focus: cx.focus_handle(),
             bg_delete: false,
             bg_tick: Default::default(),
             picker: None,
@@ -994,15 +1021,13 @@ impl SettingsPage {
     }
 
     // A search result: open its pane at its group and tint its label for a moment.
-    fn jump(&mut self, tab: usize, group: usize, key: usize, cx: &mut Context<Self>) {
+    fn jump(&mut self, tab: usize, key: usize, cx: &mut Context<Self>) {
         self.tab = tab;
         self.pick = None;
         self.query.clear();
         self.searches += 1;
         self.found = Some(key);
-        // shortcut: scrolls to the row's group, not the row; a group taller than the
-        // pane can leave the row below the fold. Track the rows to scroll to one.
-        self.scroll[tab].scroll_to_top_of_item(group);
+        self.reveal.set(true);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(4)).await;
             this.update(cx, |this, cx| {
@@ -1221,7 +1246,7 @@ impl SettingsPage {
     fn group(&self, tab: usize, g: usize, grp: &'static Group, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
         let shown = |r: &Row| holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty());
-        let rows: Vec<_> = grp.rows.iter().enumerate().filter(|(_, r)| shown(r)).collect();
+        let rows: Vec<_> = group_rows(grp, keys_shown(cx)).filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -1345,10 +1370,10 @@ impl SettingsPage {
                     .when(!r.label.is_empty(), |d| {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
-                    .children(
-                        self.control(key, *c, r.bind, true, window, cx)
-                            .map(|c| mark(div().child(c), r.bind.setting().unwrap_or(r.label).to_owned())),
-                    )
+                    // Without a label the control has the row, as the template field's width: parent.width.
+                    .children(self.control(key, *c, r.bind, true, window, cx).map(|c| {
+                        mark(div().when(r.label.is_empty(), |d| d.flex_1()).child(c), r.bind.setting().unwrap_or(r.label).to_owned())
+                    }))
                     .into_any_element();
             }
             Ctl::Stack(rows, gap) => {
@@ -1408,6 +1433,9 @@ impl SettingsPage {
                 "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => "The plain Screenshot portal cannot include the cursor on this desktop.".into(),
+            _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
+                "This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.".into()
+            }
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
@@ -1544,6 +1572,27 @@ impl SettingsPage {
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
                 },
             )
+            // jumpTo: the row a result led to sits a little under the pane's top edge.
+            .when(found && self.reveal.take(), |d| {
+                let s = self.scroll[self.tab].clone();
+                d.child(
+                    canvas(
+                        move |row, window, _| {
+                            let y = (row.top() - s.bounds().top() - s.offset().y - px(SPACING_XL)).clamp(px(0.), s.max_offset().y);
+                            s.set_offset(point(px(0.), -y));
+                            window.request_animation_frame();
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
+            // searchHit: an accent frame on a lighter card, over a problem's danger frame.
+            .ease_to(("row-found", key), f32::from(u8::from(found)), ANIM_MED, LINEAR, move |d, t| {
+                let (bg, border): (Rgba, Rgba) = if problem { (alpha(DANGER, 0.08).into(), rgb(DANGER)) } else { (rgb(SURFACE), ACCENT_10.into()) };
+                if t > 0. { d.bg(unisic_kit::anim::mix(bg, rgb(SURFACE_HI), t)).border_color(unisic_kit::anim::mix(border, rgb(ACCENT), t)) } else { d }
+            })
             .ease_to(("row-problem", key), f32::from(u8::from(problem)), ANIM_MED, LINEAR, |d, t| {
                 d.bg(unisic_kit::anim::mix(rgb(SURFACE), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(ACCENT_10, rgb(DANGER), t))
             })
@@ -1752,9 +1801,12 @@ impl SettingsPage {
 
     // UConfirmDialog: with showCancel off the "?" of a row, closed by its button or a press
     // beside it; `delete` makes it bgDeleteConfirm, Cancel and a destructive Delete.
-    // shortcut: Escape does not close it, the page holds no key focus.
-    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    // Modal as a Popup: it takes the keyboard, Escape closes it and Tab goes round its buttons.
+    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
+        if !self.help_focus.contains_focused(window, cx) {
+            window.focus(&self.help_focus, cx);
+        }
         fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
             (this.help, this.bg_delete) = (None, false);
             cx.notify();
@@ -1780,6 +1832,19 @@ impl SettingsPage {
                     .bg(MODAL_SCRIM)
                     .line_height(relative(1.36))
                     .occlude()
+                    .track_focus(&self.help_focus)
+                    .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                        let m = e.keystroke.modifiers;
+                        match e.keystroke.key.as_str() {
+                            "escape" => {
+                                (this.help, this.bg_delete) = (None, false);
+                                cx.notify();
+                            }
+                            "tab" if !m.control && !m.alt => unisic_kit::kit::tab_within(&this.help_focus, m.shift, window, cx),
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
                     .on_click(cx.listener(close))
                     .child(
                         div()
@@ -2141,19 +2206,7 @@ impl SettingsPage {
                 let has = dev::capable(what);
                 div().text_size(px(FONT_L)).text_color(if has { rgb(ACCENT) } else { TEXT_TERTIARY.rgba() }).child(if has { "✓" } else { "-" }).into_any_element()
             }
-            // The version: a click shows its release notes and marks them seen.
-            Ctl::Value(text) => div()
-                .id(("value", key))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .text_size(px(FONT_M))
-                .text_color(TEXT_SECONDARY)
-                .hover_fade(|d| d.text_color(rgb(ACCENT)))
-                .cursor_pointer()
-                .on_click(|_, _, cx| unisic_shell::notes::open(cx))
-                .child(text)
-                .into_any_element(),
+            Ctl::Version => version_button(key).into_any_element(),
             // Nothing to reset while the default icon is the chosen one.
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             // App.instantReplayActive, kept by page-record; the clicks run its hotkey actions.
@@ -2350,7 +2403,7 @@ impl SettingsPage {
                         .child(format!("No settings match “{}”", self.query)),
                 )
             })
-            .children(found.into_iter().map(|(tab, group, key, label)| {
+            .children(found.into_iter().map(|(tab, _, key, label)| {
                 let (place, icon_name) = TABS[tab];
                 mark(div(), format!("result-{label}")).child(
                     div()
@@ -2382,7 +2435,7 @@ impl SettingsPage {
                         )
                         .child(icon(icon_name, 14.).text_color(TEXT_SECONDARY))
                         .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(place))
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, key, cx)))
                         .tab_stop(0., RADIUS_M - 1.),
                 )
             }))
@@ -2425,6 +2478,14 @@ impl Render for SettingsPage {
             .px(px(40.))
             .pb(px(SPACING_L))
             .line_height(relative(1.3))
+            // Enter leaves a text field, and so does a press anywhere but on it: a press on
+            // the field focuses it again, and the variable bar occludes the page.
+            .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
+                if e.keystroke.key == "enter" {
+                    unisic_kit::input::leave_text_field(window, cx);
+                }
+            })
+            .capture_any_mouse_down(|_, window, cx| unisic_kit::input::leave_text_field(window, cx))
             .child(self.header(cx))
             // persistWarn: nothing sticks across launches, and where to fix it.
             .when(settings::get(cx).problem().is_some(), |d| {
@@ -2522,11 +2583,26 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
         background::available()
     } else if has(|c| matches!(c, Ctl::Task(_))) {
         !binder::unavailable(cx)
-    } else if has(|c| matches!(c, Ctl::Keys(_) | Ctl::HotkeyHead)) {
-        !binder::unavailable(cx) || binder::auto(cx)
+    } else if g.rows.iter().all(hotkey) {
+        keys_shown(cx)
     } else {
         true
     }
+}
+
+fn hotkey(r: &Row) -> bool {
+    matches!(r.ctl, Ctl::Keys(_) | Ctl::HotkeyHead)
+}
+
+// HotkeyRow's visible: App.hotkeysAvailable || App.desktopShortcutsAuto.
+fn keys_shown(cx: &gpui::App) -> bool {
+    !binder::unavailable(cx) || binder::auto(cx)
+}
+
+/// A group's rows with its hotkey rows only while they can be bound; the rest stay, as
+/// the Clips pane's replay status beside its Save clip row.
+fn group_rows(g: &Group, keys: bool) -> impl Iterator<Item = (usize, &'static Row)> {
+    g.rows.iter().enumerate().filter(move |(_, r)| keys || !hotkey(r))
 }
 
 const BG_REMOVAL: &str = "Background removal";
@@ -2804,7 +2880,7 @@ const GENERAL: &[Group] = &[
                 "line-tag",
                 "Current version",
                 "The Unisic version you are running. Click it to see what's new.",
-                Ctl::Value(if cfg!(debug_assertions) { concat!("v", env!("CARGO_PKG_VERSION"), " · dev") } else { concat!("v", env!("CARGO_PKG_VERSION")) }),
+                Ctl::Version,
             ),
             row(
                 "line-refresh",
@@ -2967,7 +3043,8 @@ const RECORDING: &[Group] = &[
                 "Unisic draws the pointer itself, so it can be styled, enlarged and highlighted.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
+            // (capCursorMetadata && includeCursor) || devBuild.
+            .more().set(Bind::Flag("cursorHighlight")).live("?cursor-metadata|?dev,includeCursor|?dev"),
             row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
@@ -4119,6 +4196,45 @@ mod tests {
         assert_eq!(s.watermark_opacity(), 100);
     }
 
+    struct Version;
+
+    impl Render for Version {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(version_button(0))
+        }
+    }
+
+    // SettingsPage.qml's settingsVersion: activeFocusOnTab, Space and Enter open the notes.
+    #[gpui::test]
+    fn tab_then_enter_or_space_on_the_version_marks_the_notes_seen(cx: &mut TestAppContext) {
+        let file = std::env::temp_dir().join(format!("unisic-page-settings-version-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        cx.update(|cx| settings::init_with(cx, Settings::open(&file)));
+        let (_, cx) = cx.add_window_view(|_, _| Version);
+        cx.update(|window, cx| window.focus_next(cx));
+        for key in ["enter", "space"] {
+            cx.update(|_, cx| settings::update(cx, |s| s.set_last_seen_version("")));
+            cx.simulate_keystrokes(key);
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+            assert_eq!(cx.update(|_, cx| settings::get(cx).last_seen_version().to_owned()), env!("CARGO_PKG_VERSION"), "{key}");
+        }
+        let _ = std::fs::remove_file(&file);
+    }
+
+    // HotkeyRow's visible hides the Save clip row, not the replay status above it.
+    #[test]
+    fn without_a_hotkey_backend_only_the_hotkey_rows_go() {
+        let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
+        let labels = |keys| group_rows(replay, keys).map(|(_, r)| r.label).collect::<Vec<_>>();
+        assert!(labels(true).contains(&"Save clip") && labels(true).contains(&"Instant replay on/off"));
+        let left = labels(false);
+        assert!(!left.contains(&"Save clip") && !left.contains(&"Instant replay on/off"));
+        assert_eq!(left.len(), replay.rows.len() - 2);
+        // A group of hotkeys alone still goes as a whole.
+        let screenshots = HOTKEYS.iter().find(|g| g.title == "Screenshots").unwrap();
+        assert!(!replay.rows.iter().all(hotkey) && screenshots.rows.iter().all(hotkey));
+    }
+
     #[gpui::test]
     fn the_replay_buttons_follow_the_ring(cx: &mut TestAppContext) {
         let (view, cx, _) = page("replay", cx);
@@ -4205,6 +4321,24 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_result_below_the_fold_scrolls_its_row_into_view(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("reveal", cx);
+        cx.simulate_resize(gpui::size(px(1060.), px(500.)));
+        show(&view, "Capture", cx);
+        let pane = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.scroll[v.tab].bounds());
+        assert!(at("watermarkOpacity", cx).top() > pane(cx).bottom(), "below the fold before the jump");
+        // The last row of a group taller than the pane: the group's top would leave it out of sight.
+        let (tab, _, key, _) = cx.update(|_, cx| search("Opacity: 75%", cx))[0];
+        view.update(cx, |v, cx| v.jump(tab, key, cx));
+        cx.run_until_parked();
+        // The row asks for the frame that shows the new offset; the test window draws one only when told.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let (row, pane) = (at("watermarkOpacity", cx), pane(cx));
+        assert!(row.top() > pane.top() + px(SPACING_XL) && row.top() < pane.top() + px(SPACING_XL + SPACING_M + 20.), "{row:?} in {pane:?}");
+    }
+
+    #[gpui::test]
     fn a_task_destination_waits_for_a_preset_that_uploads(cx: &mut TestAppContext) {
         let (view, cx, file) = page("tasks", cx);
         show(&view, "Hotkeys", cx);
@@ -4267,6 +4401,22 @@ mod tests {
         assert_eq!(title.as_ref(), "Record microphone");
         assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
         click("help.close", cx);
+        assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    // UConfirmDialog is a modal Popup: Escape closes it, Tab stays on its buttons.
+    #[gpui::test]
+    fn escape_closes_the_explanation_and_tab_stays_in_it(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("help-keys", cx);
+        show(&view, "Recording", cx);
+        click("help.Record microphone", cx);
+        for _ in 0..3 {
+            cx.simulate_keystrokes("tab");
+            assert!(view.read_with(cx, |v, _| v.help.is_some()));
+            assert!(cx.update(|window, cx| view.read(cx).help_focus.contains_focused(window, cx)));
+        }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
     }
 
@@ -4394,6 +4544,7 @@ mod tests {
             p.template.update(cx, |i, cx| i.focus_all(window, cx))
         });
         cx.run_until_parked();
+        assert!(at("filenameTemplate", cx).size.width > px(400.), "the field fills its card");
         // The whole text is selected, so the first token replaces it and the second follows.
         click("var.%date%", cx);
         click("var.%i%", cx);
@@ -4436,6 +4587,22 @@ mod tests {
             settings::update(cx, |s| s.set_watermark_type("image"));
             assert_eq!(search("logo image", cx).len(), 1);
         });
+    }
+
+    #[gpui::test]
+    fn enter_or_a_press_elsewhere_leaves_a_text_field(cx: &mut TestAppContext) {
+        let (_, cx, _) = page("leave", cx);
+        let typing = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx).is_some());
+        click("settings-search", cx);
+        assert!(typing(cx));
+        cx.simulate_keystrokes("enter");
+        assert!(!typing(cx), "Enter leaves the field");
+        click("settings-search", cx);
+        click("settings-search", cx);
+        assert!(typing(cx), "a press on the field keeps it");
+        cx.simulate_click(gpui::point(px(10.), px(10.)), Modifiers::default());
+        cx.run_until_parked();
+        assert!(!typing(cx), "a press on a blank spot leaves it");
     }
 
     #[gpui::test]

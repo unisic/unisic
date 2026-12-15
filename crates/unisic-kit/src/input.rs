@@ -20,6 +20,13 @@ use std::{ops::Range, rc::Rc, time::Instant};
 pub(crate) struct Typing(pub(crate) FocusHandle);
 impl gpui::Global for Typing {}
 
+/// Takes the keyboard from the text field that has it, if one does.
+pub fn leave_text_field(window: &mut Window, cx: &mut App) {
+    if cx.try_global::<Typing>().is_some_and(|t| t.0.is_focused(window)) {
+        window.blur(cx);
+    }
+}
+
 actions!(
     unisic_text,
     [

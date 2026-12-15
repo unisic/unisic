@@ -10,3 +10,6 @@ page-capture = { path = "../page-capture" }
 page-edit = { path = "../page-edit" }
 page-record = { path = "../page-record" }
 unisic-history = { path = "../unisic-history" }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

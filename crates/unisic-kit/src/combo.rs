@@ -164,6 +164,7 @@ pub struct ComboBox {
     face: Option<Face>,
     custom: Option<(SharedString, OnCustom)>,
     inert: bool,
+    tip: Option<SharedString>,
 }
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
@@ -197,6 +198,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         face: None,
         custom: None,
         inert: false,
+        tip: None,
     }
 }
 
@@ -219,6 +221,12 @@ impl ComboBox {
     /// away and clamps it; it is never added to the presets.
     pub fn value(mut self, text: impl Into<SharedString>, on_custom: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
         self.custom = Some((text.into(), Rc::new(on_custom)));
+        self
+    }
+
+    /// UValueCombo's `tooltip`: a hover tip while the list is shut, and the accessible description.
+    pub fn tip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tip = Some(text.into());
         self
     }
 
@@ -279,7 +287,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom, inert } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip } = self;
         let (value_text, on_custom) = match custom {
             Some((t, f)) => (Some(t), Some(f)),
             None => (None, None),
@@ -342,6 +350,7 @@ impl RenderOnce for ComboBox {
             })
             // A click opens the list without taking focus (QML: activeFocusOnTab);
             // the list takes the keys while it is up.
+            .when_some(tip, |d, t| d.aria_description(t.clone()).when(!open, |d| d.tooltip(crate::feedback::tip(t))))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(move |_, window, cx| {
                 let open = !field_state.read(cx).open;

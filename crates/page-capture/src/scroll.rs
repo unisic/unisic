@@ -84,6 +84,7 @@ pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App
     if spot.rect.width() < ScrollStitcher::MIN_WIDTH as i32 || spot.rect.height() < ScrollStitcher::MIN_HEIGHT as i32 {
         return done(Err("Selection is too small for scrolling capture".into()), cx);
     }
+    unisic_shell::forceblur::note();
     cx.spawn(async move |cx| {
         let result = run(spot, cx).await;
         cx.update(|cx| done(result, cx));

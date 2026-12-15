@@ -12,6 +12,7 @@
 pub mod autostart;
 pub mod binder;
 pub mod dialogs;
+pub mod forceblur;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;

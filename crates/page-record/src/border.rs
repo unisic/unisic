@@ -24,6 +24,7 @@ pub struct Border {
 }
 
 pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
+    unisic_shell::forceblur::note();
     let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
     #[cfg(target_os = "linux")]

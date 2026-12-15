@@ -349,6 +349,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         if options.open_editor {
             open_in_editor(&capture, cx);
         }
+        unisic_shell::forceblur::warn(cx);
     });
     if let Some(png) = last.await {
         history.update(cx, |_, cx| cx.set_global(LastCapture(png.into())));

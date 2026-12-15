@@ -42,7 +42,7 @@ pub fn find(icon: &str, size: u32) -> Option<PathBuf> {
 }
 
 /// The groups of an ini text as desktop entries and index.theme write them: group, key, value.
-fn ini(text: &str) -> HashMap<&str, HashMap<&str, &str>> {
+pub fn ini(text: &str) -> HashMap<&str, HashMap<&str, &str>> {
     let mut groups: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
     let mut group = "";
     for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {

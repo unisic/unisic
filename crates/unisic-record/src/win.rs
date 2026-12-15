@@ -8,6 +8,8 @@ pub mod grab;
 #[cfg(windows)]
 pub mod hooks;
 #[cfg(windows)]
+pub mod steam;
+#[cfg(windows)]
 pub mod through;
 
 pub(crate) type Rect = [i32; 4];

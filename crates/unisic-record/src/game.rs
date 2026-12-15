@@ -6,8 +6,7 @@
 //!   - Cloud gaming clients, and a browser app window on a known service's page.
 //!   - GameMode: games registered with the daemon, named after their executable.
 //!
-//! shortcut: Linux only. Windows (Steam's registry key, a Toolhelp snapshot) finds no game;
-//! port GameDetectorSteam_win.cpp when recording itself works there.
+//! On Windows only Steam is asked, through its registry key: win/steam.rs.
 
 #[cfg(target_os = "linux")]
 use std::io::Read;
@@ -153,6 +152,39 @@ pub fn manifest_name(acf: &str) -> String {
     vdf_values(acf, "name").into_iter().next().unwrap_or_default()
 }
 
+/// The folder under steamapps/common that a game's appmanifest installs to.
+pub fn manifest_install_dir(acf: &str) -> String {
+    vdf_values(acf, "installdir").into_iter().next().unwrap_or_default()
+}
+
+/// Is the exe at `exe` inside `dir`? Windows paths: either separator, any case, and
+/// "C:\Games\Foo" does not contain "C:\Games\Foobar\x.exe".
+pub fn inside_dir(exe: &str, dir: &str) -> bool {
+    let clean = |path: &str| path.split(['\\', '/']).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/").to_lowercase() + "/";
+    !exe.is_empty() && !dir.is_empty() && clean(exe).starts_with(&clean(dir))
+}
+
+/// The first of `inside` whose parent is not among them, 0 when there is none: the root
+/// of the game's own processes. `all` is every process as (pid, parent).
+pub fn tree_root(all: &[(u32, u32)], inside: &[u32]) -> u32 {
+    all.iter().find(|(pid, parent)| inside.contains(pid) && !inside.contains(parent)).map_or(0, |p| p.0)
+}
+
+/// `root` and every process under it in `all`, at most 256.
+/// shortcut: a pid reused after its process exited joins the tree if its new parent is in
+/// it; harmless here, the window search only ranks by size.
+pub fn descendants(all: &[(u32, u32)], root: u32) -> Vec<u32> {
+    let mut out = vec![root];
+    let mut i = 0;
+    while i < out.len() && out.len() < 256 {
+        let under: Vec<u32> = all.iter().filter(|(pid, parent)| *parent == out[i] && *pid != out[i] && !out.contains(pid)).map(|p| p.0).collect();
+        out.extend(under);
+        i += 1;
+    }
+    out.truncate(256);
+    out
+}
+
 /// Every library "path" in Steam's libraryfolders.vdf (backslashes doubled).
 pub fn library_paths(vdf: &str) -> Vec<String> {
     vdf_values(vdf, "path").into_iter().map(|p| p.replace("\\\\", "\\")).collect()
@@ -231,7 +263,12 @@ pub fn with_descendants(root: u32) -> Vec<u32> {
     out
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn with_descendants(root: u32) -> Vec<u32> {
+    descendants(&crate::win::steam::processes(), root)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn with_descendants(root: u32) -> Vec<u32> {
     vec![root]
 }
@@ -254,12 +291,17 @@ pub struct Detector {
     gfn: GfnLog,
     #[cfg(target_os = "linux")]
     bus: Option<zbus::blocking::Connection>,
+    #[cfg(windows)]
+    registry: crate::win::steam::Steam,
 }
 
 #[cfg(not(target_os = "linux"))]
 impl Detector {
     pub fn look(&mut self) -> Option<Game> {
         let _ = (&self.steam, &self.gfn.path, &self.gfn.head, self.gfn.offset, &self.gfn.game);
+        #[cfg(windows)]
+        return self.registry.look();
+        #[cfg(not(windows))]
         None
     }
 }
@@ -444,11 +486,30 @@ mod tests {
         let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"504230\"\n\t\"name\"\t\t\"Celeste\"\n\t\"installdir\"\t\t\"Celeste\"\n}";
         assert_eq!(manifest_name(acf), "Celeste");
         assert_eq!(manifest_name("\"name\"\"x\""), "");
+        assert_eq!(manifest_install_dir(acf), "Celeste");
         assert_eq!(library_paths("\"0\" { \"path\"  \"/a\" } \"1\" { \"path\" \"D:\\\\Steam\" }"), ["/a", "D:\\Steam"]);
         let log = "x CShadowPlayApi::NotifyGameStart Assassin's Creed\u{AE} II PID: 12\n";
         assert_eq!(gfn_game(log, String::new()), "Assassin's Creed II");
         assert_eq!(gfn_game("NotifyGameEnd with PID = 12\n", "A".into()), "");
         assert_eq!(gfn_game("nothing\n", "A".into()), "A");
+    }
+
+    #[test]
+    fn a_game_is_found_by_its_folder_and_its_process_tree() {
+        let dir = "c:/program files (x86)/steam/steamapps/common/Celeste";
+        assert!(inside_dir("C:\\Program Files (x86)\\Steam\\steamapps\\common\\Celeste\\bin\\Celeste.exe", dir));
+        assert!(inside_dir("c:/program files (x86)/steam/steamapps/common/celeste//Celeste.exe", &format!("{dir}/")));
+        assert!(!inside_dir("C:\\Program Files (x86)\\Steam\\steamapps\\common\\Celeste2\\Celeste.exe", dir));
+        assert!(!inside_dir("", dir) && !inside_dir("C:\\x.exe", ""));
+        // steam 10 starts the launcher 20, which starts the game 30 and its helper 31.
+        let all = [(4, 0), (10, 4), (20, 10), (30, 20), (31, 30), (40, 4)];
+        assert_eq!((tree_root(&all, &[31, 30, 20]), tree_root(&all, &[31]), tree_root(&all, &[])), (20, 31, 0));
+        assert_eq!(descendants(&all, 20), [20, 30, 31]);
+        assert_eq!(descendants(&all, 99), [99]);
+        // A process that is its own parent, and a tree past the limit.
+        assert_eq!(descendants(&[(7, 7), (8, 7)], 7), [7, 8]);
+        let wide: Vec<(u32, u32)> = (2..600).map(|pid| (pid, 1)).collect();
+        assert_eq!(descendants(&wide, 1).len(), 256);
     }
 
     #[cfg(target_os = "linux")]

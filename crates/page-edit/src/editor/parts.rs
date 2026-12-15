@@ -794,6 +794,11 @@ impl Editor {
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(self.title());
+        let system = unisic_kit::settings::get(cx).use_system_decoration();
+        if system != self.system_decoration {
+            self.system_decoration = system;
+            window.request_decorations(super::decorations(system));
+        }
         // The compositor may refuse client decorations; then it draws the title bar and
         // the buttons, like the original with useSystemDecoration on.
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });

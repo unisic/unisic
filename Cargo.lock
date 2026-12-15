@@ -4119,6 +4119,7 @@ dependencies = [
  "unisic-history",
  "unisic-kit",
  "unisic-ocr",
+ "unisic-settings",
  "unisic-shell",
  "unisic-tools",
  "unisic-upload",

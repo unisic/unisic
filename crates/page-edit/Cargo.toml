@@ -26,3 +26,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 [target.'cfg(target_os = "linux")'.dependencies]
 # The print portal, as unisic-capture already talks to the screenshot one.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+unisic-settings = { path = "../unisic-settings" }

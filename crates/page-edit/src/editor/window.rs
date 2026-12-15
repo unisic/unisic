@@ -118,6 +118,15 @@ pub struct Editor {
     pub(super) frame: Frame,
     pub(super) dpr: f32,
     pub(super) layout: Layout,
+    /// editorLayout as last read: a change of it lays the window out again (layoutName),
+    /// while the dev `layout` command holds until the setting moves.
+    layout_seen: Layout,
+    /// hiddenTools.
+    hidden: String,
+    /// useSystemDecoration as last asked of the compositor.
+    pub(super) system_decoration: bool,
+    /// Follows the settings while the window is open.
+    _settings: gpui::Subscription,
     /// The file this picture was opened from: Save overwrites it.
     pub(super) path: Option<PathBuf>,
     /// Where the last save went.
@@ -184,6 +193,8 @@ impl Editor {
             }
         })
         .detach();
+        let this = cx.weak_entity();
+        let follow = unisic_kit::settings::observe(cx, move |cx| _ = this.update(cx, Editor::follow_settings));
         Editor {
             marks: Marks::on(Arc::new(image)),
             drawing,
@@ -193,6 +204,10 @@ impl Editor {
             frame: Frame::default(),
             dpr: window.scale_factor(),
             layout: defaults.layout,
+            layout_seen: defaults.layout,
+            hidden: unisic_kit::settings::text(cx, "hiddenTools"),
+            system_decoration: unisic_kit::settings::get(cx).use_system_decoration(),
+            _settings: follow,
             path,
             saved: None,
             session: Session::default(),
@@ -357,9 +372,18 @@ impl Editor {
 
     /// The tool chips of this layout: the rail's every tool, or the floating bar's groups.
     pub(super) fn sequence(&self) -> Vec<Entry> {
-        // shortcut: no hidden-tools setting yet, so every tool shows; pass it here when the
-        // settings store has it.
-        editor_sequence(self.layout.floating(), "")
+        editor_sequence(self.layout.floating(), &self.hidden)
+    }
+
+    /// A settings change: the layout and the hidden tools follow, and the chips, the
+    /// status line and the chrome draw again from what the settings now say.
+    fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        let layout = Defaults::get(cx).layout;
+        if layout != self.layout_seen {
+            (self.layout, self.layout_seen) = (layout, layout);
+        }
+        self.hidden = unisic_kit::settings::text(cx, "hiddenTools");
+        cx.notify();
     }
 
     /// groupPick: the member a group chip stands for.
@@ -963,5 +987,29 @@ mod tests {
             [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8)
         };
         assert_eq!((px(225, 150), px(0, 0), px(449, 150)), (of(PRIMARY), of(BACKGROUND_DEEP), of(BACKGROUND_DEEP)));
+    }
+
+    #[gpui::test]
+    fn an_open_editor_follows_the_layout_the_hidden_tools_and_the_format(cx: &mut gpui::TestAppContext) {
+        use unisic_kit::settings;
+        let dir = std::env::temp_dir().join(format!("unisic-edit-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        let pen = |e: &Editor| e.sequence().contains(&Entry::Tool(Tool::Pen));
+        view.update(cx, |e, cx| {
+            assert!(e.layout == Layout::Panels && pen(e));
+            assert_eq!(e.status_line(cx), "40 × 30 px · 0 shape(s) · PNG");
+            // The dev command's layout holds while other settings change.
+            e.layout = Layout::Top;
+        });
+        cx.update(|_, cx| settings::set(cx, "hiddenTools", "pen"));
+        view.update(cx, |e, _| assert!(e.layout == Layout::Top && !pen(e)));
+        cx.update(|_, cx| {
+            settings::set(cx, "editorLayout", "floating");
+            settings::set(cx, "imageFormat", "webp");
+        });
+        view.update(cx, |e, cx| assert_eq!((e.layout, e.status_line(cx)), (Layout::Floating, "40 × 30 px · 0 shape(s) · WEBP".into())));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

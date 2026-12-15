@@ -34,6 +34,9 @@ pub enum Run {
     Autostart,
     /// One of page_capture::card::dev's card checks.
     Card(&'static str),
+    /// A button the app registers in Buttons, by name: it opens a window or leaves
+    /// something behind, which a step of the smoke test must not.
+    App(&'static str),
     /// A path this build does not have: the button stays, disabled.
     Off,
 }
@@ -53,7 +56,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Rec MP4 (region)", Run::Act(Action::RecordVideo)),
     ("Rec MP4 (window)", Run::Act(Action::RecordWindow)),
     ("Stop recording", Run::Act(Action::StopRecording)),
-    ("Record border (4 s)", Run::Check("record border")),
+    ("Record border (4 s)", Run::App("record border")),
     ("KWin native record probe", Run::Off),
     ("X11 record grab", Run::Check("X11 record grab")),
     ("Native hotkeys probe", Run::Check("native hotkeys (x11)")),
@@ -80,7 +83,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Verify hotkey binds", Run::Check("hotkey binds")),
     ("Alternate hotkeys", Run::Check("alternate hotkeys")),
     ("Desktop shortcuts (bind commands)", Run::Check("desktop shortcuts")),
-    ("Upload test image", Run::Off),
+    ("Upload test image", Run::App("upload")),
     ("Server test upload", Run::Check("server test upload")),
     ("S3 signing", Run::Check("S3 signing")),
     ("Settings round-trip", Run::Check("settings round-trip")),
@@ -90,12 +93,12 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Copy last capture", Run::Check("copy last capture")),
     ("Copy recording file", Run::Check("copy recording file")),
     ("Klipper clipboard history", Run::Check("clipboard history hint")),
-    ("Show capture in folder", Run::Off),
+    ("Show capture in folder", Run::App("show in folder")),
     ("Open preview window", Run::Check("preview window")),
-    ("Pin preview from history", Run::Off),
+    ("Pin preview from history", Run::App("pin preview")),
     ("Move preview to the next screen", Run::Check("preview screen hop")),
-    ("Add history entry", Run::Off),
-    ("Add starred history entry", Run::Check("history favorite")),
+    ("Add history entry", Run::App("history entry")),
+    ("Add starred history entry", Run::App("starred history entry")),
     ("History drag payload", Run::Check("history drag payload")),
     ("History search + filters", Run::Check("history search + filters")),
     ("Screenshot statistics", Run::Off),
@@ -118,17 +121,17 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Custom theme", Run::Check("custom themes")),
     ("Paste clipboard", Run::Check("clipboard paste")),
     ("Capture delay", Run::Check("capture delay")),
-    ("Copy as", Run::Off),
+    ("Copy as", Run::App("copy as")),
     ("Watermark", Run::Check("watermark")),
-    ("Watermark preview", Run::Check("watermark preview")),
+    ("Watermark preview", Run::App("watermark preview")),
     ("Callout", Run::Check("callout")),
     ("Shift snap", Run::Check("shift snap")),
     ("Pen line click", Run::Check("pen line click")),
-    ("QR preview", Run::Check("QR preview")),
-    ("QR of text", Run::Off),
+    ("QR preview", Run::App("QR preview")),
+    ("QR of text", Run::App("QR of text")),
     ("Share sources", Run::Check("share sources")),
     ("Link shortener", Run::Check("link shortener")),
-    ("Print", Run::Check("print layout")),
+    ("Print", Run::App("print")),
     ("Trash after upload", Run::Check("trash after upload")),
     ("Background removal", Run::Check("background removal")),
     ("Watched folder", Run::Check("watched folder")),
@@ -151,7 +154,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Freeze recorder (watchdog)", Run::Off),
     ("Per-app audio", Run::Check("per-app audio")),
     ("Instant replay", Run::Act(Action::InstantReplay)),
-    ("Trim recording", Run::Check("trim recording")),
+    ("Trim recording", Run::App("trim recording")),
     ("Trim cut (exact + lossless)", Run::Check("trim cut")),
     ("Recording pause excise", Run::Check("recording pause excise")),
     ("Video quality scale", Run::Check("video quality scale")),
@@ -159,7 +162,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Audio input devices", Run::Check("audio input devices")),
     ("Live audio capture", Run::Check("audio capture")),
     ("Trim audio edit", Run::Check("trim audio edit")),
-    ("Screenshot cursor", Run::Off),
+    ("Screenshot cursor", Run::Check("screenshot cursor")),
     ("Shape edit", Run::Check("shape edit")),
     ("Magnifier", Run::Check("magnifier")),
     ("Spotlight", Run::Check("spotlight")),
@@ -184,13 +187,13 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Auto-restart gate", Run::Off),
     ("Installer update (dry-run)", Run::Off),
     ("Staged update (dry-run)", Run::Off),
-    ("Filename + save routing", Run::Off),
-    ("Save-as dialog", Run::Off),
+    ("Filename + save routing", Run::App("filename")),
+    ("Save-as dialog", Run::App("save dialog")),
     ("Active window geometry", Run::Check("active window geometry")),
     ("Game picture (SteamGridDB)", Run::Check("game picture (SteamGridDB)")),
     ("Game picture (Wikipedia)", Run::Check("game picture (Wikipedia)")),
-    ("Record countdown", Run::Off),
-    ("Full-screen countdown", Run::Off),
+    ("Record countdown", Run::App("record countdown")),
+    ("Full-screen countdown", Run::App("full-screen countdown")),
     ("Toggle autostart", Run::Autostart),
 ];
 
@@ -203,6 +206,7 @@ pub fn enabled(run: Run, cx: &App) -> bool {
         Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
         Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
         Run::Check(name) => answers(name, cx),
+        Run::App(name) => button(name, cx).is_some(),
         _ => true,
     }
 }
@@ -274,8 +278,36 @@ pub fn run(run: Run, cx: &mut App) {
             options.autostart = !options.autostart;
             unisic_shell::set_options(options, cx);
         }
+        Run::App(name) => {
+            if let Some(button) = button(name, cx) {
+                button(cx);
+            }
+        }
         Run::Off => {}
     }
+}
+
+/// UNISIC_GPUI_DEV_BUTTON=<a button's label> presses it a second after the start, for a
+/// run with nobody at the pointer.
+pub fn press_from_env(cx: &mut App) {
+    let Some(&(_, pressed)) = std::env::var("UNISIC_GPUI_DEV_BUTTON").ok().and_then(|label| ACTIONS.iter().find(|a| a.0 == label)) else { return };
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        cx.update(|cx| if enabled(pressed, cx) { run(pressed, cx) } else { unisic_log::warn("[dev] UNISIC_GPUI_DEV_BUTTON: the button is disabled") });
+    })
+    .detach();
+}
+
+/// What a Run::App button does.
+pub type Button = fn(&mut App);
+
+/// The app's buttons for the Run::App entries, by name.
+pub struct Buttons(pub &'static [(&'static str, Button)]);
+
+impl Global for Buttons {}
+
+fn button(name: &str, cx: &App) -> Option<Button> {
+    cx.try_global::<Buttons>()?.0.iter().find(|b| b.0 == name).map(|b| b.1)
 }
 
 /// One line of the smoke test: "PASS (…)", "SKIP (…)" or "FAIL (…)", or a plain fact.

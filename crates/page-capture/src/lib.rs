@@ -73,6 +73,15 @@ pub fn options(cx: &App) -> unisic_after::Options {
     o
 }
 
+/// Where the next saved capture goes and under which name: the save folder (in its
+/// yyyy-MM subfolder when `dated` and dateSubfolders is on) and makeFileName.
+pub fn next_file(dated: bool, cx: &App) -> (std::path::PathBuf, String) {
+    let (mut options, now) = (options(cx), unisic_history::label::Zoned::now());
+    options.date_subfolders &= dated;
+    let dir = unisic_after::save::folder(&options, unisic_capture::default_folder().as_deref(), &now).unwrap_or_default();
+    (dir, settings::get(cx).file_name(&now))
+}
+
 /// `options` for a capture a hotkey started (`task`), which follows that hotkey's task
 /// preset and upload server, as dispatchHotkey sets them.
 pub fn options_for(task: Option<Action>, cx: &App) -> unisic_after::Options {

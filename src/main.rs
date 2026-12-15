@@ -1072,6 +1072,8 @@ fn main() {
         cx.set_global(unisic_shell::DevCard(Rc::new(move |what, cx| page_capture::card::dev(what, history.clone(), cx))));
         if page_settings::dev::BUILD {
             cx.set_global(page_settings::dev::Probes(smoke::PROBES));
+            cx.set_global(page_settings::dev::Buttons(smoke::BUTTONS));
+            page_settings::dev::press_from_env(cx);
         }
         let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
         cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));

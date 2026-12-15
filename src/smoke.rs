@@ -10,10 +10,13 @@ use std::{
 };
 use unisic_capture::{Image, image::Rgba};
 
+mod buttons;
 mod desk;
 mod edit;
 mod ocr;
 mod record;
+
+pub use buttons::BUTTONS;
 
 pub const PROBES: &[(&str, Probe)] = &[
     ("X11 record grab", |cx| live(cx, |cx| bg(cx, record::x11_grab))),
@@ -175,6 +178,12 @@ fn watermark(cx: &mut App) -> Task<String> {
 
 /// watermarkPreviewCheck over the mark the capture watermark settings give.
 fn watermark_preview(cx: &mut App) -> Task<String> {
+    with_mark(cx, |on, pattern, mark| page_settings::watermark::preview_check(on, pattern, mark))
+}
+
+/// `f` off the main thread with the watermark the settings give: whether it is on, its
+/// pattern and the mark.
+fn with_mark<T: Send + 'static>(cx: &mut App, f: fn(bool, &str, &page_settings::watermark::Mark) -> T) -> Task<T> {
     let s = unisic_kit::settings::get(cx);
     let (on, logo, opacity, position, pattern, scale, words) = (
         s.watermark_enabled(),
@@ -186,9 +195,9 @@ fn watermark_preview(cx: &mut App) -> Task<String> {
         s.watermark_text(),
     );
     cx.background_spawn(async move {
-        use page_settings::watermark::{Mark, load_logo, preview_check};
+        use page_settings::watermark::{Mark, load_logo};
         let logo = logo.and_then(|path| load_logo(Path::new(&path)));
-        preview_check(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
+        f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
     })
 }
 

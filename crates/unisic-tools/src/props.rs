@@ -116,7 +116,7 @@ pub fn tool_chip_for(t: Tool, icons: &crate::tools::Icons, icon: f32, active: bo
         None => s.label.to_string(),
     };
     let act = act.clone();
-    tool_chip(icons.of(t), icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
+    icons.chip(t, icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
 /// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.

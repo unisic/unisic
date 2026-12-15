@@ -242,16 +242,28 @@ impl Spec {
 pub struct Icons {
     system: bool,
     overrides: serde_json::Map<String, serde_json::Value>,
+    assets: Option<std::sync::Arc<dyn gpui::AssetSource>>,
 }
 
 impl Icons {
     pub fn new(style: &str, overrides: &str) -> Icons {
-        Icons { system: style == "system", overrides: serde_json::from_str(overrides).unwrap_or_default() }
+        Icons { system: style == "system", overrides: serde_json::from_str(overrides).unwrap_or_default(), assets: None }
     }
 
     pub fn read(cx: &gpui::App) -> Icons {
         let s = unisic_kit::settings::get(cx);
-        Icons::new(&s.editor_icon_style(), &s.editor_tool_icons())
+        Icons { assets: Some(cx.asset_source().clone()), ..Icons::new(&s.editor_icon_style(), &s.editor_tool_icons()) }
+    }
+
+    /// `t`'s ToolChip with an `icon` px glyph: the system style asks the desktop's icon
+    /// theme first (UIcon's iconStyle), the custom style draws the bundled glyph.
+    pub fn chip(&self, t: Tool, icon: f32, label: impl Into<gpui::SharedString>, active: bool, enabled: bool) -> unisic_kit::anim::Animated<gpui::Stateful<gpui::Div>> {
+        let name = self.of(t);
+        if !self.system {
+            return unisic_kit::kit::tool_chip(name, icon, label, active, enabled);
+        }
+        let bundled = || self.assets.as_ref().is_some_and(|a| matches!(a.load(&format!("icons/{name}.svg")), Ok(Some(_))));
+        unisic_kit::kit::system_tool_chip(name.clone(), icon, label, active, enabled, bundled)
     }
 
     /// toolIconName for `t`.

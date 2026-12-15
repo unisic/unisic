@@ -38,6 +38,7 @@ use std::{
 
 mod defs;
 pub mod filename;
+pub mod icons;
 pub mod themes;
 pub use defs::DEFS;
 pub use serde_json::Value;

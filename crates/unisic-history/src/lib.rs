@@ -294,10 +294,38 @@ impl Store {
         self.add_entry(entry, poster)
     }
 
+    /// HistoryStore::refreshEntry, for a capture saved over in place: the newest entry of
+    /// `file` gets a thumbnail of `image` under a new name, so no image cache shows the
+    /// old one, and the old one goes. A file the history does not have is added.
+    pub fn refresh(&self, file: &Path, image: &RgbaImage) -> io::Result<Entry> {
+        let file = std::path::absolute(file)?;
+        let png = thumb_png(image)?;
+        let now = Entry::new(&file, image);
+        let thumbs = self.thumbs();
+        let found = self.change(|entries| -> io::Result<_> {
+            let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(None) };
+            // Written under the list's lock: a load in between would sweep it as a stray.
+            fs::create_dir_all(&thumbs)?;
+            let thumb = thumbs.join(format!("{}.png", jiff::Timestamp::now().as_nanosecond()));
+            fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
+            let old = entry.thumb.replace(thumb);
+            (entry.width, entry.height, entry.size) = (now.width, now.height, now.size);
+            Ok(Some((entry.clone(), old)))
+        })??;
+        match found {
+            Some((entry, old)) => {
+                if let Some(old) = old {
+                    let _ = fs::remove_file(old);
+                }
+                Ok(entry)
+            }
+            None => self.add(&file, image),
+        }
+    }
+
     fn add_entry(&self, mut entry: Entry, picture: Option<&RgbaImage>) -> io::Result<Entry> {
         if let Some(picture) = picture.filter(|p| p.width() > 0 && p.height() > 0) {
-            let mut png = Vec::new();
-            make_thumb(picture).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+            let png = thumb_png(picture)?;
             fs::create_dir_all(self.thumbs())?;
             let thumb = self.thumbs().join(format!("{}.png", entry.id()));
             fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
@@ -483,6 +511,14 @@ pub fn record(file: &Path, image: &RgbaImage) -> Entry {
     })
 }
 
+/// `Store::refresh` on the default store, for a capture the editor saved over. A failure
+/// is printed on stderr and leaves the old thumbnail.
+pub fn refresh(file: &Path, image: &RgbaImage) {
+    if let Err(e) = Store::default_location().and_then(|store| store.refresh(file, image)) {
+        eprintln!("unisic-gpui: capture history: {e}");
+    }
+}
+
 /// `record` for a recording, see `Store::add_recording`.
 pub fn record_recording(file: &Path, kind: &str, origin: &str, poster: Option<&RgbaImage>) -> Entry {
     Store::default_location().and_then(|store| store.add_recording(file, kind, origin, poster)).unwrap_or_else(|e| {
@@ -522,6 +558,12 @@ fn fit(w: u32, h: u32, box_w: u32, box_h: u32) -> (u32, u32) {
     let by_height = box_h * w / h;
     let (nw, nh) = if by_height <= box_w { (by_height, box_h) } else { (box_w, box_w * h / w) };
     (nw.max(1) as u32, nh.max(1) as u32)
+}
+
+fn thumb_png(picture: &RgbaImage) -> io::Result<Vec<u8>> {
+    let mut png = Vec::new();
+    make_thumb(picture).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+    Ok(png)
 }
 
 /// makeThumb: within 480x300, first a nearest-neighbour pass to within 960x600 so the
@@ -677,6 +719,29 @@ mod tests {
         fs::remove_file(&file).unwrap();
         shot.read_file();
         assert_eq!((shot.width, shot.height, shot.size), (0, 0, 0));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_capture_saved_over_gets_a_new_thumbnail_and_an_unknown_file_an_entry() {
+        let dir = temp("refresh");
+        let store = Store::new(dir.join("store"));
+        let file = dir.join("shot.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        let old = store.add(&file, &image).unwrap().thumb.unwrap();
+        let wider = RgbaImage::new(8, 2);
+        wider.save(&file).unwrap();
+        let saved = store.refresh(&file, &wider).unwrap();
+        let thumb = saved.thumb.clone().unwrap();
+        assert!(thumb != old && thumb.exists() && !old.exists());
+        assert_eq!(image::image_dimensions(&thumb).unwrap(), fit(8, 2, 480, 300));
+        assert_eq!((saved.width, saved.height), (8, 2));
+        assert_eq!(store.load().unwrap(), [saved]);
+        let other = dir.join("other.png");
+        wider.save(&other).unwrap();
+        store.refresh(&other, &wider).unwrap();
+        assert_eq!(store.load().unwrap().len(), 2);
         fs::remove_dir_all(&dir).unwrap();
     }
 

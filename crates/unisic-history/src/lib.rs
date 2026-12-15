@@ -61,7 +61,7 @@ pub struct Entry {
     pub time: jiff::Timestamp,
     pub width: u32,
     pub height: u32,
-    /// Bytes, when the capture was saved.
+    /// Bytes, when the capture was saved; `read_file` puts in what the file has now.
     pub size: u64,
     /// Starred: Delete and Clear all keep the entry and its file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -95,6 +95,21 @@ impl Entry {
             url: String::new(),
             origin: String::new(),
             delete_url: String::new(),
+        }
+    }
+
+    /// The size, and a picture's size in pixels, as the file is now: HistoryStore reads
+    /// both from the file when the tile asks, so a capture edited in place shows its new
+    /// ones. A file that is gone has neither; a picture whose header this build cannot
+    /// read keeps the size it was saved with.
+    pub fn read_file(&mut self) {
+        self.size = fs::metadata(&self.file).map_or(0, |m| m.len());
+        if self.kind == "image" {
+            match image::image_dimensions(&self.file) {
+                Ok((w, h)) => (self.width, self.height) = (w, h),
+                Err(_) if self.size == 0 => (self.width, self.height) = (0, 0),
+                Err(_) => {}
+            }
         }
     }
 
@@ -640,6 +655,29 @@ mod tests {
         assert_eq!(loaded.unwrap(), [Entry { thumb: None, ..kept }]);
         assert!(starred.is_err());
         assert!(said("Couldn't save the capture history: "));
+    }
+
+    #[test]
+    fn size_and_pixels_come_from_the_file_as_it_is_now() {
+        let dir = temp("live");
+        let file = dir.join("shot.png");
+        RgbaImage::new(5, 3).save(&file).unwrap();
+        let mut shot = entry(&file, None);
+        shot.read_file();
+        assert_eq!((shot.width, shot.height, shot.size), (5, 3, fs::metadata(&file).unwrap().len()));
+        // A recording keeps its poster's size in pixels.
+        let mut clip = Entry { kind: "video".into(), ..entry(&file, None) };
+        clip.read_file();
+        assert_eq!((clip.width, clip.height), (1920, 1080));
+        // A header this build cannot read keeps the saved pixels; a file that is gone has nothing.
+        fs::write(&file, b"not a png").unwrap();
+        let mut odd = entry(&file, None);
+        odd.read_file();
+        assert_eq!((odd.width, odd.height, odd.size), (1920, 1080, 9));
+        fs::remove_file(&file).unwrap();
+        shot.read_file();
+        assert_eq!((shot.width, shot.height, shot.size), (0, 0, 0));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -128,9 +128,23 @@ fn flush(cx: &mut App) {
     let Some(text) = notes.held.take() else {
         return;
     };
+    send("Unisic".into(), text, "dialog-warning", cx);
+}
+
+/// QSystemTrayIcon::showMessage with the Information icon: news for a user whose
+/// window is in the tray. Dropped, not held, while something records (the grab would
+/// film it), with notifications off, or with no tray.
+pub(crate) fn news(title: String, text: String, cx: &mut App) {
+    let has_tray = cx.try_global::<Shell>().is_some_and(|s| s.tray.is_some());
+    if has_tray && !cx.default_global::<Notes>().busy && unisic_kit::settings::get(cx).show_notifications() {
+        send(title, text, "dialog-information", cx);
+    }
+}
+
+fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
     #[cfg(target_os = "linux")]
     {
-        let sent = cx.background_spawn(async move { linux::notify(linux::message_args(&text)) });
+        let sent = cx.background_spawn(async move { linux::notify(linux::message_args(&title, &text, icon)) });
         cx.spawn(async move |cx| {
             if let Some(id) = sent.await {
                 cx.update(|cx| {
@@ -143,7 +157,7 @@ fn flush(cx: &mut App) {
         .detach();
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = text;
+    let _ = (title, text, icon, cx);
 }
 
 /// The server's Inhibited flag (fullscreen app, Do Not Disturb, screen sharing), honoured
@@ -283,10 +297,9 @@ mod linux {
         ("Unisic", 0, crate::APP_ID, "Capture ready".into(), capture.name.clone(), actions, hints, timeout)
     }
 
-    /// QSystemTrayIcon::showMessage with the Warning icon and its 10 s, as Qt's D-Bus tray
-    /// icon sends it.
-    pub(super) fn message_args(text: &str) -> Args {
-        ("Unisic", 0, "dialog-warning", "Unisic".into(), text.into(), vec!["default", ""], HashMap::new(), 10_000)
+    /// QSystemTrayIcon::showMessage with its 10 s, as Qt's D-Bus tray icon sends it.
+    pub(super) fn message_args(title: &str, text: &str, icon: &'static str) -> Args {
+        ("Unisic", 0, icon, title.into(), text.into(), vec!["default", ""], HashMap::new(), 10_000)
     }
 
     /// The server's id, None when it refused or there is none (a server D-Bus can start

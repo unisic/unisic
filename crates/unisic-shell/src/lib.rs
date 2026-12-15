@@ -21,6 +21,7 @@ pub mod notify;
 pub mod sound;
 mod store;
 pub mod tray;
+pub mod update;
 pub mod welcome;
 
 use gpui::{App, Global};
@@ -223,6 +224,8 @@ pub enum Event {
     Monitor(String),
     /// The desktop switched to dark (true) or light.
     Scheme(bool),
+    /// The tray's update entry.
+    Update,
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -461,6 +464,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                     cx.global_mut::<Shell>().picked_monitor = Some(name);
                     dispatch(Action::CaptureMonitor, cx);
                 }
+                Event::Update => update::clicked(cx),
                 Event::Scheme(dark) => {
                     cx.global_mut::<Shell>().dark = Some(dark);
                     show_tray_icon(cx);
@@ -587,6 +591,13 @@ pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
         tray.set_dynamic(now);
     }
     show_tray_icon(cx);
+}
+
+/// The tray's update entry, None for no entry.
+pub(crate) fn set_tray_update(label: Option<String>, cx: &mut App) {
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.set_update(label);
+    }
 }
 
 /// Bindings by action, for callers that only show them.

@@ -167,6 +167,8 @@ pub struct RecordPage {
     app_audio: bool,
     strip_top: [f32; 1],
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
+    // RecentStrip's minute timer, stopped with the page.
+    _ages: gpui::Task<()>,
 }
 
 /// The actions `run` takes: the recording branch of AppContext::dispatchHotkey.
@@ -346,7 +348,7 @@ impl RecordPage {
             })
             .detach();
         }
-        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], dev: dev_request() }
+        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], dev: dev_request(), _ages: minute_redraw(cx) }
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {

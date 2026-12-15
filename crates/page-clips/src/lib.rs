@@ -30,6 +30,8 @@ pub struct ClipsPage {
     game_filter: String,
     // y obu RecentStrip wzgledem kolumny, z poprzedniej klatki (sessionSection.y w QML)
     strip_tops: [f32; 2],
+    // RecentStrip's minute timer, stopped with the page.
+    _ages: gpui::Task<()>,
 }
 
 impl ClipsPage {
@@ -39,7 +41,7 @@ impl ClipsPage {
         cx.observe(&replay, |_, _, cx| cx.notify()).detach();
         let games = page_record::game::games(cx);
         cx.observe(&games, |_, _, cx| cx.notify()).detach();
-        Self { history, game_filter: String::new(), strip_tops: [0.; 2] }
+        Self { history, game_filter: String::new(), strip_tops: [0.; 2], _ages: minute_redraw(cx) }
     }
 
     fn aside(&self, window: &Window, cx: &mut Context<Self>, compact: bool) -> Stateful<Div> {

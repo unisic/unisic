@@ -214,6 +214,8 @@ pub struct CapturePage {
     // The status line's backend and whether it draws the pointer, and whether recording works;
     // read once per visit to the page, off the UI thread.
     backend: Option<(String, bool, bool)>,
+    // RecentStrip's minute timer, stopped with the page.
+    _ages: gpui::Task<()>,
 }
 
 /// The Servers page's list, read when the page is built as that page reads it.
@@ -272,6 +274,7 @@ impl CapturePage {
             servers,
             curl,
             backend: None,
+            _ages: minute_redraw(cx),
         }
     }
 

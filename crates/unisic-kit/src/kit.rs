@@ -1451,6 +1451,19 @@ fn recent_grid(width: f32, available: f32, lh: f32, count: usize) -> (f32, f32, 
     (per_row, cell_w, thumb_h, rows)
 }
 
+/// RecentStrip's minute timer: redraws the view every 60 s, so "2 min ago" moves on
+/// while the page shows. The view keeps the task; dropping it with the page stops it.
+pub fn minute_redraw<T: 'static>(cx: &mut Context<T>) -> gpui::Task<()> {
+    cx.spawn(async |view, cx| {
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(60)).await;
+            if view.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
 /// `width` and the `available` height the way QML's GridView does, or `empty` when
 /// there are no items. `lh` is qt_line(window). An item without a thumbnail shows its
@@ -1720,6 +1733,29 @@ mod tests {
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), ["source", "action"]);
+    }
+
+    struct Ages(usize, gpui::Task<()>);
+
+    impl Render for Ages {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0 += 1;
+            div()
+        }
+    }
+
+    // RecentStrip.qml: `now` moves on once a minute, not sooner.
+    #[gpui::test]
+    fn the_recent_ages_redraw_once_a_minute(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, cx| Ages(0, minute_redraw(cx)));
+        cx.run_until_parked();
+        let draws = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.0);
+        let first = draws(cx);
+        for (secs, want) in [(59, first), (1, first + 1), (60, first + 2)] {
+            cx.executor().advance_clock(std::time::Duration::from_secs(secs));
+            cx.run_until_parked();
+            assert_eq!(draws(cx), want);
+        }
     }
 
     #[test]

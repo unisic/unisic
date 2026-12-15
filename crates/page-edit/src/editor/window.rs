@@ -236,7 +236,7 @@ impl Editor {
             menu: None,
             menu_closed: None,
             last_in_group: Vec::new(),
-            vignette: vignette(),
+            vignette: vignette(rgb(PRIMARY), rgb(BACKGROUND_DEEP)),
             focus,
             removing: false,
         }
@@ -1016,8 +1016,7 @@ fn record(path: PathBuf, image: RgbaImage, cx: &mut App) {
 /// quarters of the radius, 450 x 300 and drawn four times as large, as the original has it.
 // shortcut: made when the window opens, so a theme switched while an editor is up shows in
 // its vignette only in the next editor. Rebuild on settings::observe if that matters.
-fn vignette() -> Arc<RenderImage> {
-    let (from, to) = (rgb(PRIMARY), rgb(BACKGROUND_DEEP));
+fn vignette(from: gpui::Rgba, to: gpui::Rgba) -> Arc<RenderImage> {
     let image = RgbaImage::from_fn(450, 300, |x, y| {
         let t = (((x as f32 - 225.) / 225.).hypot((y as f32 - 150.) / 150.) / 0.75).min(1.);
         let mix = |from: f32, to: f32| ((from + (to - from) * t) * 255.).round() as u8;
@@ -1033,17 +1032,16 @@ mod tests {
 
     #[test]
     fn the_vignette_runs_from_primary_to_the_deep_background() {
-        let v = vignette();
+        // Read once: a test that opens the settings applies a theme on another thread.
+        let (from, to) = (rgb(PRIMARY), rgb(BACKGROUND_DEEP));
+        let v = vignette(from, to);
         let px = |x: usize, y: usize| {
             let bytes = v.as_bytes(0).expect("one frame");
             let i = (y * 450 + x) * 4;
             [bytes[i + 2], bytes[i + 1], bytes[i]]
         };
-        let of = |c: u32| {
-            let c = rgb(c);
-            [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8)
-        };
-        assert_eq!((px(225, 150), px(0, 0), px(449, 150)), (of(PRIMARY), of(BACKGROUND_DEEP), of(BACKGROUND_DEEP)));
+        let of = |c: gpui::Rgba| [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
+        assert_eq!((px(225, 150), px(0, 0), px(449, 150)), (of(from), of(to), of(to)));
     }
 
     #[gpui::test]

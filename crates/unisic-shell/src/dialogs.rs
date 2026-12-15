@@ -27,10 +27,11 @@ pub enum Dialog {
 }
 
 /// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
-pub const SHORTCUTS: [(&[&str], &str); 7] = [
+pub const SHORTCUTS: [(&[&str], &str); 8] = [
     (&["Ctrl", "/"], "Show / hide this list"),
     (&["Ctrl", "W"], "Hide window to tray"),
     (&["Ctrl", "Q"], "Quit Unisic"),
+    (&["F11"], "Toggle full screen"),
     (&["Ctrl", "V"], "Paste an image into the editor"),
     (&["Ctrl", ","], "Open Settings"),
     (&["Ctrl", "K"], "Search actions, settings and captures"),

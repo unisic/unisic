@@ -23,7 +23,7 @@ actions!(
     unisic,
     [
         ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch, HideWindow,
-        QuitApp, ToggleShortcuts
+        QuitApp, ToggleShortcuts, ToggleFullScreen
     ]
 );
 
@@ -592,6 +592,9 @@ impl Render for Unisic {
                 act(verdict, "Ctrl+Q / quit action", cx);
             })
             .on_action(|_: &ToggleShortcuts, _, cx| unisic_shell::dialogs::toggle_shortcuts(cx))
+            // F11 (#154). Leaving full screen restores the state before it: the compositor
+            // keeps that, where Qt's showNormal had to be told about a maximized window.
+            .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             // The open router: files dragged over and dropped, or Ctrl+V that no text field
             // took. Off while a dialog owns the window: the editor would open behind it.
             .when(!modal, |d| {

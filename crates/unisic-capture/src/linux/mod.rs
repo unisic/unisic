@@ -5,6 +5,7 @@ mod gnome;
 mod kwin;
 mod portal;
 mod screencopy;
+mod x11;
 
 pub use kwin::{ensure_desktop_file, keep_above};
 
@@ -120,15 +121,25 @@ fn first_backend(s: Session) -> (String, bool) {
     (name, first != Backend::Portal)
 }
 
+/// The Wayland output layout, else the X11 monitors in root pixels with the one under
+/// the pointer first. Empty where neither answers.
+fn outputs() -> Vec<(String, [i32; 4])> {
+    match screencopy::outputs() {
+        Ok(outputs) if !outputs.is_empty() => outputs,
+        _ => x11::monitors(None).map(|(monitors, _)| monitors).unwrap_or_default(),
+    }
+}
+
 pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
-    // Only KWin can ask where the pointer is; the rest get a monitor by name.
+    let outputs = outputs();
+    // KWin asks where the pointer is and X11 lists its monitor first; the rest get the first.
     let first = match target {
-        Target::ActiveScreen => screencopy::outputs().ok().and_then(|o| o.into_iter().next()).map_or(Target::FullScreen, |(name, _)| Target::Screen(name)),
+        Target::ActiveScreen => outputs.first().map_or(Target::FullScreen, |(name, _)| Target::Screen(name.clone())),
         _ => target.clone(),
     };
     let (asked, target) = (target, &first);
     // A wrong name is settled here, before a backend (or the portal's dialog) is bothered.
-    if let (Target::Screen(name), Ok(outputs)) = (target, screencopy::outputs())
+    if let Target::Screen(name) = target
         && !outputs.is_empty()
         && !outputs.iter().any(|(n, _)| n == name)
     {
@@ -141,7 +152,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         _ => (target, None),
     };
     let cut = |image: Image| match screen {
-        Some(name) => one_screen(split(image, &screencopy::outputs().unwrap_or_default()), name),
+        Some(name) => one_screen(split(image, &outputs), name),
         None => Ok(image),
     };
     run(target, |bus, backend| match (bus, backend) {
@@ -371,7 +382,9 @@ pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
 }
 
 pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
-    let mut outputs = screencopy::layout().ok()?;
+    let Some(mut outputs) = screencopy::layout().ok().filter(|o| !o.is_empty()) else {
+        return x11::pointer_screen();
+    };
     let active = kwin::active_output();
     let i = active.and_then(|name| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);
     (i < outputs.len()).then(|| outputs.swap_remove(i))

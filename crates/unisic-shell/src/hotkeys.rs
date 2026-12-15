@@ -1,12 +1,12 @@
-// Global hotkeys, after unisic/src/hotkeys and AppContext::defineHotkeys: KGlobalAccel
-// over D-Bus under KWin, the GlobalShortcuts portal elsewhere. The desktop's answer is
-// the truth: what it reports bound is what the settings show and what gets stored, in
-// the settings file under the original's hotkey names (`Action::setting`). The defaults
-// are the original's (HotkeyDefaults.h); "" in the file is an action left unbound.
+// Global hotkeys, after unisic/src/hotkeys and AppContext::defineHotkeys: XGrabKey on an
+// X11 session without KGlobalAccel, KGlobalAccel over D-Bus under KWin, the
+// GlobalShortcuts portal elsewhere. The desktop's answer is the truth: what it reports
+// bound is what the settings show and what gets stored, in the settings file under the
+// original's hotkey names (`Action::setting`). The defaults are the original's
+// (HotkeyDefaults.h); "" in the file is an action left unbound.
 //
-// shortcut: no XGrabKey backend (gpui is built for Wayland only, so the app does not
-// start on an X11 session) and no RegisterHotKey on Windows; both report Backend::None
-// and the Hotkeys pane says so. Add them with the X11 and Windows ports.
+// shortcut: no RegisterHotKey on Windows; it reports Backend::None and the Hotkeys pane
+// says so. Add it with the Windows port.
 
 use crate::{Action, keys};
 use gpui::{App, FocusHandle};
@@ -20,6 +20,8 @@ const STOP: &str = "hotkeyEmergencyStop";
 pub enum Backend {
     /// Still probing, or this desktop has no way to bind a global key.
     None,
+    /// XGrabKey on the X server, AppContext's UNISIC_HOTKEY_NATIVE_BACKEND.
+    X11,
     KGlobalAccel,
     Portal,
 }
@@ -45,6 +47,7 @@ pub struct Recording {
 /// AppContext::hotkeyBackend, "(none)" while probing or with no way to bind.
 pub fn backend_name(cx: &App) -> &'static str {
     match cx.try_global::<crate::Shell>().map(|shell| shell.hotkeys.backend) {
+        Some(Backend::X11) => "x11",
         Some(Backend::KGlobalAccel) => "kglobalaccel",
         Some(Backend::Portal) => "portal",
         _ => "(none)",
@@ -69,6 +72,10 @@ enum Cmd {
     /// The portal lost our session: Some is that session's Closed signal, None a new
     /// portal process on the bus.
     Rebind(Option<String>),
+    /// A recorder started or stopped listening (AppContext::setShortcutRecording).
+    Listening(bool),
+    /// A grabbed X11 key went down: its keycode and modifiers.
+    Pressed(u8, u16),
 }
 
 impl Hotkeys {
@@ -85,7 +92,9 @@ impl Hotkeys {
                 stored.insert(Action::StopRecording, stop.clone());
             }
             let again = tx.clone();
-            std::thread::spawn(move || linux::run(stored, rx, again));
+            // The original's X11Hotkeys::isAvailable: the app itself runs on X11.
+            let x11 = cx.compositor_name() == "X11";
+            std::thread::spawn(move || linux::run(stored, x11, rx, again));
             tx
         });
         #[cfg(not(target_os = "linux"))]
@@ -134,6 +143,17 @@ impl Hotkeys {
         for action in Action::HOTKEYS {
             self.set(action, self.binding(action).to_owned());
         }
+    }
+
+    /// Starts or ends a recorder. The X11 grabs take a bound chord before any window
+    /// sees it, so they let go while one listens.
+    fn listen(&mut self, recording: Option<Recording>) {
+        if self.recording.is_some() != recording.is_some()
+            && let Some(tx) = &self.tx
+        {
+            let _ = tx.send(Cmd::Listening(recording.is_some()));
+        }
+        self.recording = recording;
     }
 }
 
@@ -204,7 +224,7 @@ pub(crate) fn observe_recording(cx: &mut App) {
                 hotkeys.set(action, list);
             }
         }
-        hotkeys.recording = None;
+        hotkeys.listen(None);
         cx.stop_propagation();
         window.refresh();
     })
@@ -219,12 +239,12 @@ pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
         window.focus(&focus, cx);
         // UShortcutRecorder's onActiveFocusChanged: a click elsewhere ends it.
         let _blur = window.on_focus_out(&focus, cx, |_, window, cx| {
-            cx.global_mut::<crate::Shell>().hotkeys.recording = None;
+            cx.global_mut::<crate::Shell>().hotkeys.listen(None);
             window.refresh();
         });
         Recording { action, focus, held: String::new(), _blur }
     });
-    cx.global_mut::<crate::Shell>().hotkeys.recording = recording;
+    cx.global_mut::<crate::Shell>().hotkeys.listen(recording);
     window.refresh();
 }
 
@@ -282,7 +302,7 @@ mod linux {
     const SET_PRESENT_NO_AUTOLOADING: u32 = 0x2 | 0x4;
     const IS_DEFAULT: u32 = 0x8;
 
-    pub fn run(stored: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
+    pub fn run(stored: HashMap<Action, String>, x11: bool, commands: Receiver<Cmd>, again: Sender<Cmd>) {
         // A hung daemon must not hold the thread for zbus's default 30 s per call.
         let bus = connection::Builder::session().and_then(|b| b.method_timeout(Duration::from_secs(2)).build());
         let bus = match bus {
@@ -295,7 +315,8 @@ mod linux {
                 .and_then(|r| r.body().deserialize::<bool>().ok())
                 .unwrap_or(false)
         };
-        // UNISIC_GPUI_HOTKEYS=portal takes the portal on a KDE desktop.
+        // UNISIC_GPUI_HOTKEYS=portal takes the portal on a KDE desktop, =x11 XGrabKey on a
+        // KDE X11 session (the original's UNISIC_HOTKEY_BACKEND).
         let forced = std::env::var("UNISIC_GPUI_HOTKEYS").unwrap_or_default();
         // "none" is a desktop with no way to bind a key, to try the shortcut stores on.
         if forced == "none" {
@@ -306,7 +327,7 @@ mod linux {
         // well as the variable, which a systemd-started autostart does not have.
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
         let kde = has_name("org.kde.KWin") || desktop.split(':').any(|d| d == "kde" || d == "plasma");
-        if kde && forced != "portal" {
+        if kde && forced != "portal" && !(x11 && forced == "x11") {
             let started = has_name("org.kde.kglobalaccel")
                 || bus
                     .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "StartServiceByName", &("org.kde.kglobalaccel", 0u32))
@@ -316,7 +337,23 @@ mod linux {
             }
             eprintln!("unisic-gpui: hotkeys: KGlobalAccel is not on the bus");
         }
+        // AppContext::defineHotkeys: X11 without KGlobalAccel grabs straight from the server.
+        if x11 && forced != "portal" {
+            match x11::Grabs::open(None) {
+                Ok(grabs) => return x11::serve(grabs, stored, commands, again),
+                Err(e) => eprintln!("unisic-gpui: hotkeys: no X server: {e}"),
+            }
+        }
         portal(&bus, stored, commands, again);
+    }
+
+    /// A key some other program holds, when the desktop cannot say which one.
+    fn taken_elsewhere(action: Action, k: &str) -> String {
+        if action == Action::StopRecording {
+            format!("The emergency stop {k} is taken by another application and cannot be changed here. Free it in that application.")
+        } else {
+            format!("{k} is taken by another application. Pick another key.")
+        }
     }
 
     /// KGlobalAccel's canonical id: component, action, and their display names.
@@ -372,16 +409,13 @@ mod linux {
             (false, Some(Holder::App(owner))) => {
                 format!("{k} is taken by {owner}. Pick another key, or free it on the Shortcuts page of System Settings.")
             }
-            (false, None) => format!("{k} is taken by another application. Pick another key."),
             (true, Some(Holder::Unisic(build))) => format!(
                 "The emergency stop {k} is held by the {build} build of Unisic and cannot be changed here. Only one Unisic build can hold it at a time."
             ),
             (true, Some(Holder::App(owner))) => format!(
                 "The emergency stop {k} is taken by {owner} and cannot be changed here. Free it on the Shortcuts page of System Settings."
             ),
-            (true, None) => {
-                format!("The emergency stop {k} is taken by another application and cannot be changed here. Free it in that application.")
-            }
+            (_, None) => taken_elsewhere(action, &k),
         })
     }
 
@@ -681,6 +715,7 @@ mod linux {
                         changed.push(action);
                         needed = true;
                     }
+                    Cmd::Listening(_) | Cmd::Pressed(..) => {}
                     Cmd::Rebind(closed) => {
                         let ours = session.as_ref().map(|s| s.as_str().to_owned());
                         if closed.is_none() {
@@ -697,6 +732,184 @@ mod linux {
             }
             if needed {
                 rebind(&mut session, &mut serial, &bindings, &changed);
+            }
+        }
+    }
+
+    /// XGrabKey on the root window (X11Hotkeys.cpp, AppContext::bindX11Hotkeys).
+    pub(super) mod x11 {
+        use super::{Action, Cmd, Event, Update, keys, send, taken_elsewhere};
+        use std::{
+            collections::HashMap,
+            sync::{
+                Arc,
+                mpsc::{Receiver, Sender},
+            },
+        };
+        use x11rb::{
+            connection::Connection,
+            errors::ReplyError,
+            protocol::{
+                ErrorKind,
+                xproto::{ConnectionExt, Grab, GrabMode, ModMask, Window},
+            },
+            rust_connection::RustConnection,
+        };
+
+        /// The modifiers a chord is told apart by: Shift, Control, Mod1 and Mod4 (kAllMods).
+        const ALL_MODS: u16 = 0x4D;
+        const LOCK: u16 = 0x2;
+        const NUM_LOCK: u32 = 0xff7f;
+
+        /// The server's keysym table (GetKeyboardMapping).
+        pub struct Keymap {
+            min: u8,
+            per: usize,
+            syms: Vec<u32>,
+        }
+
+        impl Keymap {
+            pub fn get(conn: &RustConnection) -> Result<Self, ReplyError> {
+                let (min, max) = (conn.setup().min_keycode, conn.setup().max_keycode);
+                let mapping = conn.get_keyboard_mapping(min, max - min + 1)?.reply()?;
+                Ok(Self { min, per: usize::from(mapping.keysyms_per_keycode).max(1), syms: mapping.keysyms })
+            }
+
+            /// XKeysymToKeycode: the first column that has it, then the lowest keycode.
+            pub fn keycode(&self, sym: u32) -> Option<u8> {
+                (0..self.per)
+                    .find_map(|column| self.syms.chunks(self.per).position(|row| row.get(column) == Some(&sym)))
+                    .map(|i| self.min + i as u8)
+            }
+        }
+
+        pub struct Grabs {
+            pub conn: Arc<RustConnection>,
+            root: Window,
+            /// (keycode, modifiers) to the action its press runs.
+            map: HashMap<(u8, u16), Action>,
+        }
+
+        impl Grabs {
+            pub fn open(display: Option<&str>) -> Result<Self, String> {
+                let (conn, screen) = x11rb::connect(display).map_err(|e| e.to_string())?;
+                let root = conn.setup().roots.get(screen).ok_or("no X screen")?.root;
+                Ok(Self { conn: Arc::new(conn), root, map: HashMap::new() })
+            }
+
+            /// Lets go of every grab of ours, then grabs each chord of `bindings` with the
+            /// CapsLock and NumLock variants. The actions none of whose chords the server
+            /// gave and some of which another client holds (BadAccess).
+            pub fn bind(&mut self, bindings: &HashMap<Action, String>) -> Result<Vec<Action>, ReplyError> {
+                let conn = &*self.conn;
+                conn.ungrab_key(Grab::ANY, self.root, ModMask::ANY)?.check()?;
+                self.map.clear();
+                let keymap = Keymap::get(conn)?;
+                let modifiers = conn.get_modifier_mapping()?.reply()?;
+                let num = keymap
+                    .keycode(NUM_LOCK)
+                    .and_then(|kc| modifiers.keycodes.chunks(usize::from(modifiers.keycodes_per_modifier()).max(1)).rposition(|m| m.contains(&kc)))
+                    .map_or(0x10, |i| 1 << i);
+                let mut refused = Vec::new();
+                for (&action, list) in bindings {
+                    let (mut ok, mut taken) = (false, false);
+                    for (sym, mods) in keys::x11(list) {
+                        let Some(kc) = keymap.keycode(sym) else { continue };
+                        self.map.insert((kc, mods), action);
+                        let cookies = [0, LOCK, num, LOCK | num]
+                            .map(|lock| conn.grab_key(false, self.root, ModMask::from(mods | lock), kc, GrabMode::ASYNC, GrabMode::ASYNC));
+                        let mut chord_taken = false;
+                        for cookie in cookies {
+                            match cookie?.check() {
+                                Ok(()) => {}
+                                Err(ReplyError::X11Error(e)) if e.error_kind == ErrorKind::Access => chord_taken = true,
+                                Err(e) => return Err(e),
+                            }
+                        }
+                        taken |= chord_taken;
+                        ok |= !chord_taken;
+                    }
+                    if taken && !ok {
+                        refused.push(action);
+                    }
+                }
+                Ok(refused)
+            }
+
+            pub fn action(&self, keycode: u8, state: u16) -> Option<Action> {
+                self.map.get(&(keycode, state & ALL_MODS)).copied()
+            }
+        }
+
+        /// What is grabbed: everything, or the emergency stop alone while a recorder
+        /// listens, so the chord it waits for reaches the window.
+        pub fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
+            bindings.iter().filter(|(a, _)| !listening || **a == Action::StopRecording).map(|(a, k)| (*a, k.clone())).collect()
+        }
+
+        pub fn serve(mut grabs: Grabs, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
+            let conn = grabs.conn.clone();
+            std::thread::spawn(move || {
+                while let Ok(event) = conn.wait_for_event() {
+                    if let x11rb::protocol::Event::KeyPress(press) = event
+                        && again.send(Cmd::Pressed(press.detail, press.state.into())).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            let (mut listening, mut needed, mut first) = (false, true, true);
+            let mut changed = Vec::new();
+            loop {
+                if needed {
+                    let refused = match grabs.bind(&wanted(&bindings, listening)) {
+                        Ok(refused) => refused,
+                        Err(e) => {
+                            eprintln!("unisic-gpui: hotkeys: X server: {e}");
+                            return send(Event::Hotkeys(Update::Backend(super::Backend::None)));
+                        }
+                    };
+                    // bindX11Hotkeys: a listening recorder leaves the other rows' marks.
+                    let report: Vec<Action> = if listening {
+                        vec![Action::StopRecording]
+                    } else {
+                        bindings.keys().copied().chain(changed.drain(..)).collect()
+                    };
+                    for action in report {
+                        let keys = bindings.get(&action).cloned().unwrap_or_default();
+                        let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+                        send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
+                    }
+                    if first {
+                        send(Event::Hotkeys(Update::Backend(super::Backend::X11)));
+                        first = false;
+                    }
+                    needed = false;
+                }
+                let Ok(command) = commands.recv() else { return };
+                for command in std::iter::once(command).chain(commands.try_iter()) {
+                    match command {
+                        Cmd::Set(action, list) => {
+                            if list.is_empty() {
+                                bindings.remove(&action);
+                            } else {
+                                bindings.insert(action, list);
+                            }
+                            changed.push(action);
+                            needed = true;
+                        }
+                        Cmd::Listening(on) => {
+                            needed |= on != listening;
+                            listening = on;
+                        }
+                        Cmd::Pressed(keycode, state) => {
+                            if let Some(action) = grabs.action(keycode, state) {
+                                send(Event::Run(crate::instance::Run::hotkey(action)));
+                            }
+                        }
+                        Cmd::Rebind(_) => {}
+                    }
+                }
             }
         }
     }
@@ -748,5 +961,101 @@ mod tests {
         assert_eq!(h.binding(a), "Print, Meta+Shift+2");
         h.apply(Update::Bound { action: a, keys: "Meta+Shift+2".into(), conflict: None });
         assert_eq!(h.binding(a), "Meta+Shift+2");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listening_recorder_releases_every_grab_but_the_stop() {
+        let bindings = HashMap::from([(Action::CaptureRegion, "F9".to_owned()), (Action::StopRecording, "Ctrl+Esc".to_owned())]);
+        assert_eq!(linux::x11::wanted(&bindings, false), bindings);
+        assert_eq!(linux::x11::wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_grabs_fire_under_the_lock_keys_and_report_a_held_key() {
+        use linux::x11::{Grabs, Keymap};
+        use x11rb::{
+            connection::Connection,
+            protocol::{
+                Event,
+                xproto::{ConnectionExt, GrabMode, ModMask},
+                xtest::ConnectionExt as _,
+            },
+        };
+        let Some(nested) = nested_kwin::NestedKwin::start("hk", 1) else {
+            return eprintln!("skipped: no kwin_wayland --xwayland under dbus-run-session");
+        };
+        // Xwayland starts on the first client.
+        let mut grabs = None;
+        for _ in 0..100 {
+            match Grabs::open(Some(&nested.display)) {
+                Ok(g) => {
+                    grabs = Some(g);
+                    break;
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        let mut grabs = grabs.expect("Xwayland never took a client");
+        let (other, screen) = x11rb::connect(Some(&nested.display)).expect("second client");
+        let root = other.setup().roots[screen].root;
+        let keymap = Keymap::get(&other).unwrap();
+        let kc = |sym: u32| keymap.keycode(sym).unwrap_or_else(|| panic!("no keycode for {sym:#x}"));
+        // Another program holds Ctrl+Alt+F10 (no lock variants: one is enough to refuse ours).
+        other.grab_key(false, root, ModMask::CONTROL | ModMask::M1, kc(0xffc7), GrabMode::ASYNC, GrabMode::ASYNC).unwrap().check().unwrap();
+
+        let bindings = HashMap::from([
+            (Action::CaptureRegion, "Ctrl+Alt+P".to_owned()),
+            (Action::CaptureWindow, "Ctrl+Alt+F10".to_owned()),
+            (Action::CaptureFullscreen, "Ctrl+Alt+F10, Meta+Shift+S".to_owned()),
+            (Action::StopRecording, "Ctrl+Esc".to_owned()),
+        ]);
+        assert_eq!(grabs.bind(&bindings).unwrap(), [Action::CaptureWindow]);
+
+        let tap = |syms: &[u32]| {
+            for &sym in syms {
+                other.xtest_fake_input(2, kc(sym), 0, root, 0, 0, 0).unwrap();
+            }
+            for &sym in syms.iter().rev() {
+                other.xtest_fake_input(3, kc(sym), 0, root, 0, 0, 0).unwrap();
+            }
+            other.get_input_focus().unwrap().reply().unwrap();
+        };
+        let pressed = |grabs: &Grabs| {
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            while std::time::Instant::now() < until {
+                match grabs.conn.poll_for_event().unwrap() {
+                    Some(Event::KeyPress(press)) => return Some((grabs.action(press.detail, press.state.into()), u16::from(press.state))),
+                    Some(_) => {}
+                    None => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
+            None
+        };
+        // Not an F key: KWin takes Ctrl+Alt+F1 to F12 for switching terminals.
+        let (ctrl, alt, p) = (0xffe3, 0xffe9, 0x70);
+        let (shift, lock, mod2) = (0x1, 0x2, 0x10);
+        tap(&[ctrl, alt, p]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::CaptureRegion), 0x4 | 0x8)));
+        tap(&[0xffeb, 0xffe1, 0x73]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::CaptureFullscreen), 0x40 | shift)));
+        // CapsLock on, then NumLock on as well.
+        tap(&[0xffe5]);
+        tap(&[ctrl, alt, p]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::CaptureRegion), 0x4 | 0x8 | lock)));
+        tap(&[0xff7f]);
+        tap(&[ctrl, alt, p]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::CaptureRegion), 0x4 | 0x8 | lock | mod2)));
+        tap(&[0xffe5]);
+        tap(&[0xff7f]);
+
+        // A listening recorder: the chord goes to the window, the stop still works.
+        grabs.bind(&linux::x11::wanted(&bindings, true)).unwrap();
+        tap(&[ctrl, alt, p]);
+        assert_eq!(pressed(&grabs), None);
+        tap(&[ctrl, 0xff1b]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::StopRecording), 0x4)));
+        drop(nested);
     }
 }

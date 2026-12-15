@@ -279,7 +279,7 @@ const CHECKS: &[(&str, Check)] = &[
     ("tray", tray),
     ("hotkeys", hotkeys),
     ("hotkey binds", hotkey_binds),
-    ("native hotkeys (x11)", |_, _| native_hotkeys()),
+    ("native hotkeys (x11)", |cx, _| native_hotkeys(cx)),
     ("desktop shortcuts", |cx, _| unisic_shell::binder::check(cx)),
     ("OCR language data", ocr_data),
     ("Failure Chain", failure_chain),
@@ -374,9 +374,13 @@ fn show_in_folder() -> String {
     }
 }
 
-fn native_hotkeys() -> String {
-    let x11 = std::env::var_os("DISPLAY").is_some() && std::env::var_os("WAYLAND_DISPLAY").is_none();
-    if x11 { "FAIL (this build has no XGrabKey backend)".into() } else { "SKIP (not an X11 session)".into() }
+// SmokeTests.cpp x11HotkeysCheck.
+fn native_hotkeys(cx: &App) -> String {
+    match unisic_shell::hotkeys::backend_name(cx) {
+        _ if cx.compositor_name() != "X11" => "SKIP (not an X11 session)".into(),
+        "x11" => "PASS (active backend)".into(),
+        other => format!("PASS (available; active backend: {})", other.trim_matches(['(', ')'])),
+    }
 }
 
 fn ocr_data(_: &App, _: &Settings) -> String {

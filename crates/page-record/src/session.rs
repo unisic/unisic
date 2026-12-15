@@ -243,8 +243,8 @@ fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
     monitors.iter().find(holds).or(monitors.first())
 }
 
-/// The screens. An X11 session asks the X server, where the screenshot backends may have no
-/// way in; there the first is the one under the pointer.
+/// The screens, the one under the pointer first (QGuiApplication::screenAt(QCursor::pos())).
+/// An X11 session asks the X server, where the screenshot backends may have no way in.
 pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
     #[cfg(target_os = "linux")]
     if unisic_record::x11::session() {
@@ -252,7 +252,16 @@ pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
         let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
         return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
     }
-    unisic_capture::capture_monitors().map_err(|e| e.to_string())
+    let mut monitors = unisic_capture::capture_monitors().map_err(|e| e.to_string())?;
+    pointer_first(&mut monitors, unisic_capture::pointer_screen().map(|(name, ..)| name).as_deref());
+    Ok(monitors)
+}
+
+/// The monitor named `name` to the front, the others in their order.
+fn pointer_first(monitors: &mut [Monitor], name: Option<&str>) {
+    if let Some(i) = name.and_then(|name| monitors.iter().position(|m| m.name == name)) {
+        monitors[..=i].rotate_right(1);
+    }
 }
 
 fn scale_of(monitor: &Monitor) -> f64 {
@@ -481,6 +490,18 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn the_screen_under_the_pointer_comes_first() {
+        let m = |name: &str| Monitor { name: name.into(), geometry: [0, 0, 1, 1], image: unisic_capture::Image::new(1, 1) };
+        let names = |monitors: &[Monitor]| monitors.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let mut monitors = [m("a"), m("b"), m("c")];
+        pointer_first(&mut monitors, Some("c"));
+        assert_eq!(names(&monitors), ["c", "a", "b"]);
+        pointer_first(&mut monitors, Some("gone"));
+        pointer_first(&mut monitors, None);
+        assert_eq!(names(&monitors), ["c", "a", "b"]);
     }
 
     #[test]

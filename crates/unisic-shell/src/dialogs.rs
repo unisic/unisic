@@ -330,8 +330,8 @@ pub fn capable(what: &str) -> bool {
         "record-border" => border,
         "kwin-record" => kwin,
         "screencast-portal" => portal,
-        // capX11Capture: the recorder's XShm grabber; Windows has no DXGI one yet.
-        "x11-capture" => x11_session(),
+        // capX11Capture: the recorder's XShm grabber, and on Windows its DXGI one.
+        "x11-capture" => cfg!(windows) || x11_session(),
         // capVideoPlayback: the trim window plays its preview through an ffmpeg child.
         "video-preview" => find("ffmpeg", &std::env::var_os("PATH").unwrap_or_default()).is_some(),
         _ => false,

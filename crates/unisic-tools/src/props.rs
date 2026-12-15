@@ -595,8 +595,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             // A family this system lacks shows as the default.
             let at = bar.fonts.iter().skip(1).position(|f| *f == text.family).map_or(0, |i| i + 1);
             let pick = act.clone();
-            // shortcut: no search field and no rows in their own face; the kit's combo has neither.
-            let family = combo_box("font-family", bar.fonts, at).w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
+            let family = combo_box("font-family", bar.fonts, at).searchable().font_preview().w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
             let size = value_combo("font-size", &FONT_LABELS, &FONT_SIZES, state.font_size, (8, 144), Action::FontSize, act).w(px(88.)).aria_label("Font size");
             untitled(vec![(family.into_any_element(), 150., 40.), (size.into_any_element(), 88., 40.)])
         }

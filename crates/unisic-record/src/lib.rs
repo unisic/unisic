@@ -757,6 +757,29 @@ fn make_fifo(path: &Path) -> Result<(), String> {
     Err(format!("{}: application audio is not captured on this system", path.display()))
 }
 
+/// GifRecorder::kHoldKeepaliveMs: a held picture is sent again at most this far apart.
+const KEEPALIVE_MS: u64 = 250;
+
+/// Whether this tick writes a frame: anything new, else a keepalive once the last write
+/// (`last_pts`, ms on the recording's clock) is that old.
+fn must_write(changed: bool, wall: Duration, last_pts: Option<u64>) -> bool {
+    changed || last_pts.is_none_or(|last| wall.as_millis() as u64 >= last + KEEPALIVE_MS)
+}
+
+/// Sleeps until the next tick. Whole ticks missed under backpressure are dropped, not made
+/// up: the timestamps carry the time.
+fn pace(next: &mut Instant, period: Duration, dropped: &mut u64) {
+    *next += period;
+    let now = Instant::now();
+    if *next > now {
+        thread::sleep(*next - now);
+    } else {
+        let behind = ((now - *next).as_nanos() / period.as_nanos()) as u32;
+        *dropped += u64::from(behind);
+        *next += period * behind;
+    }
+}
+
 fn run(
     shared: &Shared,
     open: impl FnOnce() -> Result<Box<dyn FrameSource>, String>,
@@ -897,6 +920,8 @@ fn run(
     // GifRecorder::buildReplayStamp: built for the frame's size, again when its version moves.
     let mut mark = None::<(u64, (u32, u32), Option<(overlay::Sprite, [i32; 2])>)>;
     let mut recorded = Duration::ZERO;
+    // GifRecorder::m_holdDirty: something drawn over the held picture changed since the last write.
+    let (mut dirty, mut held_back, mut last_own) = (true, false, None);
     loop {
         if shared.aborted() {
             return Ok(None);
@@ -922,11 +947,17 @@ fn run(
             _ => {}
         }
         let active = pause_began.unwrap_or(wall) - paused_total;
-        if shared.stopping() || limit.is_some_and(|limit| active >= limit) {
+        let ending = shared.stopping() || limit.is_some_and(|limit| active >= limit);
+        if ending {
             // Stopped while paused: the frozen tail is cut like any other pause.
             pauses.extend(pause_began.map(|began| (began, wall)));
-            break;
+            // GifRecorder::stop samples once more: the file ends at the stop, not at the last keepalive.
+            if !held_back {
+                break;
+            }
+            dirty = true;
         }
+        let mut fresh_now = frames == 0;
         // The first frame is the one the wait above already took; a paused recording repeats the last.
         if frames > 0 && !paused {
             match source.latest(&mut incoming) {
@@ -935,6 +966,7 @@ fn run(
                 Ok(true) if (incoming.width, incoming.height, incoming.format) == (width, height, format) && incoming.data.len() == frame_bytes => {
                     std::mem::swap(&mut frame, &mut incoming);
                     fresh += 1;
+                    fresh_now = true;
                 }
                 Ok(_) => {}
                 Err(e) => {
@@ -966,11 +998,24 @@ fn run(
             let key = (stamp.version.load(Relaxed), (frame.width, frame.height));
             if mark.as_ref().is_none_or(|m| (m.0, m.1) != key) {
                 mark = Some((key.0, key.1, (stamp.build)(frame.width, frame.height)));
+                dirty = true;
             }
         }
         let mark_sprite = mark.as_ref().and_then(|m| m.2.as_ref());
         let own_frame = if hides_own_windows { *shared.own_frame.lock().unwrap() } else { None };
-        let draw = own_frame.is_some() || mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        if own_frame != last_own {
+            (last_own, dirty) = (own_frame, true);
+        }
+        let animated = pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        shared.elapsed_ms.store(active.as_millis() as u64, Relaxed);
+        held_back = !must_write(fresh_now || animated || dirty || paused, wall, last_pts);
+        if held_back {
+            // A still picture the encoder already has: GifRecorder::sampleFrame sends it again
+            // only as a keepalive, which keeps segments, keyframes and the sound moving.
+            pace(&mut next, period, &mut dropped);
+            continue;
+        }
+        let draw = own_frame.is_some() || mark_sprite.is_some() || animated;
         if draw {
             // On a copy: the frame is held and written again while the source has nothing newer.
             painted.clone_from(&frame.data);
@@ -1004,22 +1049,17 @@ fn run(
             Err(e) => return Err(died(&mut encoder, e)),
         }
         (frames, last_pts, recorded) = (frames + 1, Some(pts), active);
-        shared.elapsed_ms.store(active.as_millis() as u64, Relaxed);
+        // An overlay that just ended still needs one clean frame after it.
+        dirty = animated;
+        if ending {
+            break;
+        }
         if frames == 1 {
             // The first write waits for ffmpeg to come up; the clock starts when it has.
             started = Instant::now();
             next = started;
         }
-        next += period;
-        let now = Instant::now();
-        if next > now {
-            thread::sleep(next - now);
-        } else {
-            // Whole ticks missed under backpressure are dropped, not made up: the timestamps carry the time.
-            let behind = ((now - next).as_nanos() / period.as_nanos()) as u32;
-            dropped += u64::from(behind);
-            next += period * behind;
-        }
+        pace(&mut next, period, &mut dropped);
     }
 
     shared.set(Phase::Encoding);
@@ -1182,6 +1222,22 @@ mod tests {
         }
     }
 
+    /// One picture, then nothing newer: a still screen.
+    struct Still(Bars, bool);
+
+    impl FrameSource for Still {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            if std::mem::replace(&mut self.1, true) {
+                return Ok(false);
+            }
+            self.0.latest(frame)
+        }
+
+        fn name(&self) -> &'static str {
+            "still"
+        }
+    }
+
     /// Bars at half the size from the sixth frame on: a window resized while it is recorded.
     struct Resized(Bars);
 
@@ -1198,6 +1254,15 @@ mod tests {
         fn name(&self) -> &'static str {
             "resized"
         }
+    }
+
+    #[test]
+    fn a_held_picture_is_written_only_as_a_keepalive() {
+        let ms = Duration::from_millis;
+        assert!(must_write(false, ms(0), None), "the first frame");
+        assert!(!must_write(false, ms(249), Some(0)));
+        assert!(must_write(false, ms(250), Some(0)), "the keepalive");
+        assert!(must_write(true, ms(1), Some(0)), "anything new");
     }
 
     fn scratch_dirs() -> Vec<PathBuf> {
@@ -1258,6 +1323,11 @@ mod tests {
         let framed = |hiding: bool| {
             let gif = dir.join(format!("own-{hiding}.gif"));
             let rec = Recorder::start(move || Ok(if hiding { Box::new(Hiding(Bars(0))) as Box<dyn FrameSource> } else { Box::new(Bars(0)) }), Output::Gif, gif.clone(), Options { hold: true, ..options.clone() });
+            while rec.phase() == Phase::Starting {
+                thread::sleep(Duration::from_millis(5));
+            }
+            // What decides whether a whole screen gets the REC badge alone.
+            assert_eq!(rec.hides_own_windows(), Some(hiding));
             // Held until the commit: every frame recorded has it.
             rec.set_own_frame(Some(own));
             rec.commit();

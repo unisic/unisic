@@ -526,7 +526,8 @@ impl Render for RecordPage {
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
             let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled };
-            let tile = action_tile(id, t, cell_w, COMPACT, window);
+            let tile = action_tile(id, t, cell_w, COMPACT, window)
+                .when(id == "replay", |t| t.aria_description("Instant replay always saves a video, never a GIF"));
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),

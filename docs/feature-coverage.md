@@ -460,7 +460,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Stop tile (stopRecording), "Save the file", enabled while recording | qml/pages/RecordPage.qml:230-239 | crates/page-record/src/lib.rs:377, crates/page-record/src/lib.rs:394, crates/page-record/src/session.rs:123-127 | done | manual: needs the portal |
 | Replay tile: Start replay, then Save replay, in both modes; never locked by a recording | qml/pages/RecordPage.qml:240-255 | crates/page-record/src/lib.rs:378-387, crates/page-record/src/lib.rs:395 | done | manual: needs the portal |
 | Replay tile subtitle "Last N s, always a video", N capped by the running ring | qml/pages/RecordPage.qml:249-250 | crates/page-record/src/lib.rs:384, crates/page-record/src/replay.rs:37-41 | done | none |
-| Replay tile shows hotkeyInstantReplay; accessible note "always saves a video" | qml/pages/RecordPage.qml:251-252 | crates/page-record/src/lib.rs:385 (no accessible description) | partial (no "never a GIF" accessible description) | none |
+| Replay tile shows hotkeyInstantReplay; accessible note "always saves a video" | qml/pages/RecordPage.qml:251-252 | crates/page-record/src/lib.rs:517-531 | done | none |
 
 ### Record page: video and GIF options
 

@@ -183,7 +183,7 @@ impl Editor {
         let shown = context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
         let quick = presets::quick_stickers();
         let art: Vec<_> = quick.iter().map(|s| stickers::cell_art(s, window)).collect();
-        let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &quick, sticker_art: &art, fonts: props::fonts(cx) };
+        let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &quick, sticker_art: &art, fonts: props::fonts(cx), rings: Some(&self.rings) };
         unisic_tools::props(&self.drawing, shown, &bar, &self.draw_act(cx))
     }
 

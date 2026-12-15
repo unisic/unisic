@@ -7,7 +7,7 @@ use crate::{
     presets,
 };
 use gpui::{
-    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
+    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::{
@@ -146,6 +146,9 @@ pub struct Bar<'a> {
     pub sticker_art: &'a [Option<Arc<RenderImage>>],
     /// `fonts(cx)`.
     pub fonts: &'static [&'static str],
+    /// The host's stickers, swatches and presets rings, kept over frames: each group is
+    /// then one Tab stop. None leaves every item a stop of its own.
+    pub rings: Option<&'a [Rc<Ring>; 3]>,
 }
 
 static FONTS: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -311,26 +314,67 @@ struct Built {
     title: Option<(&'static str, Option<String>)>,
 }
 
+/// One item of a group: a control the keyboard reaches, or the rule between two runs.
+enum Dot {
+    Stop(Animated<Stateful<Div>>),
+    Rule(AnyElement),
+}
+
+/// A group's ring with the item Tab lands on, and what a screen reader says of the group.
+struct Roving<'a> {
+    ring: Option<&'a Rc<Ring>>,
+    entry: usize,
+    name: &'static str,
+    hint: &'static str,
+}
+
 /// Items laid where `flow` put them, lines `pitch` apart. DotGroup's keys: Left and Right
 /// walk the keyboard along the items and stop at the ends; Space picks, the item's own key.
-fn group(items: Vec<AnyElement>, flow: &Flow, item_h: f32) -> Item {
+/// With a ring the group is one Tab stop, entered at `entry`.
+fn group(items: Vec<Dot>, roving: Roving, flow: &Flow, item_h: f32) -> Item {
     let h = flow.lines as f32 * (item_h + PROPS_GAP) - PROPS_GAP;
-    let n = items.len();
-    let placed = items.into_iter().zip(&flow.at).enumerate().map(|(i, (el, &(line, x)))| {
-        div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el).on_key_down(move |e: &KeyDownEvent, window, cx| {
-            if e.keystroke.modifiers.modified() {
-                return;
-            }
-            match e.keystroke.key.as_str() {
-                "left" if i > 0 => window.focus_prev(cx),
-                "right" if i + 1 < n => window.focus_next(cx),
-                "left" | "right" => {}
-                _ => return,
-            }
-            cx.stop_propagation();
+    let n = items.iter().filter(|d| matches!(d, Dot::Stop(_))).count();
+    if let Some(ring) = roving.ring {
+        ring.keep(n);
+    }
+    let entry = roving.entry.min(n.saturating_sub(1));
+    let mut i = 0;
+    let placed: Vec<Div> = items
+        .into_iter()
+        .zip(&flow.at)
+        .map(|(dot, &(line, x))| {
+            let cell = div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP)));
+            let stop = match dot {
+                Dot::Rule(rule) => return cell.child(rule),
+                Dot::Stop(stop) => stop,
+            };
+            let (at, ring) = (i, roving.ring.cloned());
+            i += 1;
+            cell.child(match &ring {
+                Some(ring) => stop.in_ring(ring, at, at == entry),
+                None => stop,
+            })
+            .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                if e.keystroke.modifiers.modified() {
+                    return;
+                }
+                let by = match e.keystroke.key.as_str() {
+                    "left" => -1,
+                    "right" => 1,
+                    _ => return,
+                };
+                match &ring {
+                    Some(ring) => ring.step(at, by, window, cx),
+                    None if by < 0 && at > 0 => window.focus_prev(cx),
+                    None if by > 0 && at + 1 < n => window.focus_next(cx),
+                    None => {}
+                }
+                cx.stop_propagation();
+            })
         })
-    });
-    (div().relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed).into_any_element(), flow.width, h.max(0.))
+        .collect();
+    let all = div().id(roving.name).role(gpui::Role::Group).aria_label(roving.name).aria_description(roving.hint).relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed);
+    (all.into_any_element(), flow.width, h.max(0.))
 }
 
 /// Presses and drags of the left button over the parent, as a point in it and its size.
@@ -471,7 +515,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             chip(Tool::Ellipse.spec().icon, "Ellipse", state.spot_round, Action::SpotRound(true)),
         ])]),
         Cell::Stickers => {
-            let chips: Vec<AnyElement> = sticker_choices(bar.quick_stickers)
+            let chips: Vec<Dot> = sticker_choices(bar.quick_stickers)
                 .enumerate()
                 .map(|(i, name)| {
                     let (act, on) = (act.clone(), state.sticker_name == name);
@@ -480,11 +524,13 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                         Some(art) => picture_chip(("sticker", i), art, "", on).aria_label(name.to_owned()),
                         None => glyph_chip(("sticker", i), name.to_owned(), "", on).aria_label(name.to_owned()),
                     };
-                    chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)).into_any_element()
+                    Dot::Stop(chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)))
                 })
                 .collect();
+            let entry = sticker_choices(bar.quick_stickers).position(|name| state.sticker_name == name).unwrap_or(0);
+            let roving = Roving { ring: bar.rings.map(|r| &r[0]), entry, name: "Sticker", hint: "Left and right arrows move between the stickers, Space picks one" };
             let flow = balanced(&vec![CHIP; chips.len()], PROPS_GAP, group_room(bar.group_limit, 7.));
-            untitled(vec![group(chips, &flow, CHIP)])
+            untitled(vec![group(chips, roving, &flow, CHIP)])
         }
         Cell::StickerMore => {
             untitled(vec![modes(vec![chip("view-more", "All stickers…", false, Action::AllStickers), chip("line-image", "Picture from a file…", false, Action::PictureFile)])])
@@ -506,15 +552,15 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let flow = flow(&widths, PROPS_GAP, group_room(bar.group_limit, if inspector { 34. } else { 43. }));
             let a_dot = |id: (&'static str, usize), name: &'static str, c: u32| {
                 let act = act.clone();
-                color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)).into_any_element()
+                Dot::Stop(color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)))
             };
-            let mut dots: Vec<AnyElement> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
+            let mut dots: Vec<Dot> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
             if !recent.is_empty() {
                 // The line between the palette and the recent colours, gone where it would
                 // start a line or leave no room for a dot after it.
                 let x = flow.at[palette.len()].1;
                 let shown = x > 0. && x + 1. + PROPS_GAP + dot <= flow.width;
-                dots.push(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element());
+                dots.push(Dot::Rule(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element()));
                 dots.extend(recent.iter().enumerate().map(|(i, &c)| a_dot(("recent", i), "Recent stroke color", c)));
             }
             let more = act.clone();
@@ -542,7 +588,10 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 let picking = state.picker().is_some_and(|p| p.target == Target::Stroke);
                 (icon_button("more-colors", "color-picker", 16., picking).size(px(30.)).aria_label("More colors").on_click(open).into_any_element(), 30., 30.)
             };
-            Built { items: vec![group(dots, &flow, dot), opener], title: inspector.then_some(("Color", None)) }
+            // The ring enters on the swatch of the colour in use, the first when the picker gave it.
+            let entry = palette.iter().chain(&recent).position(|&c| c == color).unwrap_or(0);
+            let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: "Stroke color", hint: "Left and right arrows move between the swatches, Space picks one" };
+            Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some(("Color", None)) }
         }
         Cell::WidthSlider => {
             // The range grows to hold a width set elsewhere (a preset, the digit keys).
@@ -615,7 +664,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let list = presets::list();
             let mut items = Vec::new();
             if !list.is_empty() {
-                let dots: Vec<AnyElement> = list
+                let dots: Vec<Dot> = list
                     .iter()
                     .enumerate()
                     .map(|(i, preset)| {
@@ -624,15 +673,17 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                         let (apply, remove) = (act.clone(), act.clone());
                         // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
                         // for a chip. The spoken name carries it.
-                        color_dot(("preset", i), color, state.matches_preset(preset))
+                        let dot = color_dot(("preset", i), color, state.matches_preset(preset))
                             .aria_label(format!("Style preset {}, {width} px. Middle-click to delete this preset", i + 1))
                             .on_click(move |_, w, cx| apply(Action::PresetApply(i), w, cx))
-                            .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx))
-                            .into_any_element()
+                            .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx));
+                        Dot::Stop(dot)
                     })
                     .collect();
                 let flow = flow(&vec![DOT; dots.len()], PROPS_GAP, group_room(bar.group_limit, 53.));
-                items.push(group(dots, &flow, DOT));
+                let entry = list.iter().position(|preset| state.matches_preset(preset)).unwrap_or(0);
+                let roving = Roving { ring: bar.rings.map(|r| &r[2]), entry, name: "Style presets", hint: "Left and right arrows move between the presets, Space applies one" };
+                items.push(group(dots, roving, &flow, DOT));
             }
             if list.len() < presets::MAX_PRESETS {
                 items.push(chip("line-plus", "Save current style as a preset", false, Action::PresetSave));
@@ -909,27 +960,45 @@ mod tests {
         cell_list(context_props(tool, None), variant, TEXT)
     }
 
-    struct Dots(Vec<usize>);
+    struct Dots(Vec<usize>, Option<Rc<Ring>>);
 
     impl Render for Dots {
         fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-            let dots = (0..3).map(|i| color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))).into_any_element()).collect();
+            let dots = (0..3).map(|i| Dot::Stop(color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))))).collect();
             let after = color_dot("after", 0, false).on_click(cx.listener(|v: &mut Dots, _, _, _| v.0.push(9)));
-            div().size_full().child(group(dots, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+            let roving = Roving { ring: self.1.as_ref(), entry: 1, name: "Dots", hint: "" };
+            div().size_full().child(group(dots, roving, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+        }
+    }
+
+    fn press(keys: &'static str, cx: &mut gpui::VisualTestContext) {
+        for key in keys.split(' ') {
+            match key {
+                "tab" => cx.update(|window, cx| window.focus_next(cx)),
+                "back" => cx.update(|window, cx| window.focus_prev(cx)),
+                _ => {
+                    cx.simulate_keystrokes(key);
+                    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+                }
+            }
+            cx.run_until_parked();
         }
     }
 
     #[gpui::test]
     fn left_and_right_walk_a_group_and_stop_at_its_ends(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![]));
-        cx.update(|window, cx| window.focus_next(cx));
-        for keys in ["right right right space", "left space", "left left space"] {
-            for key in keys.split(' ') {
-                cx.simulate_keystrokes(key);
-                cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
-            }
-        }
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], None));
+        press("tab right right right space left space left left space", cx);
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
+    }
+
+    // Tab lands on the entry item and next leaves the group, from whichever item the arrows
+    // reached; coming back lands on the entry item again.
+    #[gpui::test]
+    fn a_group_with_a_ring_is_one_tab_stop(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], Some(Rc::default())));
+        press("tab space left space left space tab space back space right right space tab space", cx);
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [1, 0, 0, 9, 1, 2, 9]);
     }
 
     struct Widths(f32, Rc<RefCell<Vec<Action>>>);

@@ -8,7 +8,7 @@ use gpui::{
     Pixels, Rgba, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -104,6 +104,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
             depth: 0.,
             apply: Some(Box::new(move |e, v, _| apply(e, v))),
             keys: None,
+            ring: None,
         }
     }
 
@@ -116,7 +117,7 @@ pub trait AnimateExt: IntoElement + Sized + 'static {
         dur: Duration,
         apply: impl FnOnce(Self, f32, f32) -> Self + 'static,
     ) -> Animated<Self> {
-        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)), keys: None }
+        Animated { id: id.into(), child: Some(self), target, dur, ease: LINEAR, hover: true, depth: 0., apply: Some(Box::new(apply)), keys: None, ring: None }
     }
 
     /// gpui's `hover`, faded: the background, border and text colours `hover` sets are
@@ -169,9 +170,52 @@ pub struct Animated<E> {
     depth: f32,
     apply: Option<Apply<E>>,
     keys: Option<Keys<E>>,
+    ring: Option<(Rc<Ring>, usize, bool)>,
+}
+
+/// The Tab stops of one group that is a single stop (QML's FocusScope around a row of
+/// dots): Tab lands on the entry item, the arrows move the keyboard inside. Kept by the
+/// view over frames; holds one handle per item of the group.
+#[derive(Default)]
+pub struct Ring(RefCell<Vec<FocusHandle>>);
+
+impl Ring {
+    /// `own` as item `i`'s handle: the group's stop while it has the keyboard, and the
+    /// entry item the stop while the keyboard is elsewhere.
+    fn place(&self, own: FocusHandle, i: usize, entry: bool, window: &Window) -> FocusHandle {
+        let mut all = self.0.borrow_mut();
+        let inside = all.iter().any(|f| f.is_focused(window));
+        let stop = if inside { own.is_focused(window) } else { entry };
+        let own = own.tab_stop(stop);
+        match all.get_mut(i) {
+            Some(slot) => *slot = own.clone(),
+            None => all.push(own.clone()),
+        }
+        own
+    }
+
+    /// Drops the handles past the group's `count` items.
+    pub fn keep(&self, count: usize) {
+        self.0.borrow_mut().truncate(count);
+    }
+
+    /// Moves the keyboard from item `i` by `by` items; stays at the ends.
+    pub fn step(&self, i: usize, by: isize, window: &mut Window, cx: &mut App) {
+        let to = i.checked_add_signed(by).and_then(|to| self.0.borrow().get(to).cloned());
+        if let Some(to) = to {
+            window.focus(&to, cx);
+        }
+    }
 }
 
 impl<E> Animated<E> {
+    /// Makes the control item `i` of `ring`, not a Tab stop of its own; `entry` marks the
+    /// item Tab lands on. After `tab_stop`.
+    pub fn in_ring(mut self, ring: &Rc<Ring>, i: usize, entry: bool) -> Self {
+        self.ring = Some((ring.clone(), i, entry));
+        self
+    }
+
     /// QML's pressed `scale`: the element is drawn `depth` smaller around its centre while
     /// the left button is held on it, easing with OutBack in animFast. Only after `fade`.
     pub fn pressed(mut self, depth: f32) -> Self {
@@ -271,6 +315,7 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
         let (target, dur, ease) = (self.target, self.dur, self.ease);
         let calm = cx.reduce_motion();
         let keys = self.keys.is_some();
+        let ring = self.ring.take();
         let ((v, h, p, pointer), focus) = window.with_element_state(global_id.unwrap(), |state: Option<AnimState>, window| {
             let mut s = state.unwrap_or_else(|| AnimState {
                 value: Tween::new(target, now),
@@ -280,7 +325,13 @@ impl<E: IntoElement + 'static> Element for Animated<E> {
                 ring: Tween::new(0., now),
                 pointer: Rc::default(),
             });
-            let focus = keys.then(|| s.focus.get_or_insert_with(|| cx.focus_handle().tab_stop(true)).clone());
+            let focus = keys.then(|| {
+                let own = s.focus.get_or_insert_with(|| cx.focus_handle().tab_stop(true)).clone();
+                match &ring {
+                    Some((ring, i, entry)) => ring.place(own, *i, *entry, window),
+                    None => own,
+                }
+            });
             let ring_to = f32::from(u8::from(focus.as_ref().is_some_and(|f| f.is_focused(window))));
             let hover_to = f32::from(u8::from(s.pointer.0.get()));
             let press_to = f32::from(u8::from(s.pointer.1.get()));

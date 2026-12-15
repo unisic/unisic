@@ -14,7 +14,10 @@ pub mod trim;
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
-use gpui::{AnyWindowHandle, App, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui::{
+    AnyWindowHandle, App, AsyncApp, ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, WeakEntity, Window, div,
+    prelude::*, px,
+};
 use std::time::Duration;
 use session::{Kind, Request};
 pub use border::clock;
@@ -164,6 +167,8 @@ pub struct RecordPage {
     history: Entity<Vec<unisic_history::Entry>>,
     /// UAppAudioPicker's `seen`: in first-seen order; streams 0 is one gone quiet.
     seen: Vec<AppEntry>,
+    /// The picker showed at the last draw (Video mode); hidden, it forgets `seen`.
+    picker_shown: bool,
     app_audio: bool,
     strip_top: [f32; 1],
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
@@ -327,28 +332,44 @@ impl RecordPage {
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
         let replay = replay::replay(cx);
         cx.observe(&replay, |_, _, cx| cx.notify()).detach();
-        // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode).
+        // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode),
+        // and at once when it shows (render).
         let app_audio = audio::app_list_available();
         if app_audio {
             cx.spawn(async move |page, cx| {
-                while let Ok(video) = page.read_with(cx, |_, cx| settings::int(cx, "recordPageMode") != 1) {
-                    if video {
-                        let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
-                        let merged = page.update(cx, |page, cx| {
-                            if merge_apps(&mut page.seen, live) {
-                                cx.notify();
-                            }
-                        });
-                        if merged.is_err() {
-                            break;
-                        }
-                    }
+                loop {
                     cx.background_executor().timer(Duration::from_secs(3)).await;
+                    match page.read_with(cx, |page, _| page.picker_shown) {
+                        Ok(true) if poll_apps(&page, cx).await => {}
+                        Ok(false) => {}
+                        _ => break,
+                    }
                 }
             })
             .detach();
         }
-        Self { history, seen: Vec::new(), app_audio, strip_top: [0.], dev: dev_request(), _ages: minute_redraw(cx) }
+        Self {
+            history,
+            seen: Vec::new(),
+            picker_shown: false,
+            app_audio,
+            strip_top: [0.],
+            dev: dev_request(),
+            _ages: minute_redraw(cx),
+        }
+    }
+
+    /// UAppAudioPicker.onVisibleChanged: hidden, it forgets what it saw. True when it has
+    /// just shown, to ask at once (triggeredOnStart).
+    fn picker_shows(&mut self, shown: bool) -> bool {
+        if shown == self.picker_shown {
+            return false;
+        }
+        self.picker_shown = shown;
+        if !shown {
+            self.seen.clear();
+        }
+        shown
     }
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
@@ -381,6 +402,12 @@ impl Render for RecordPage {
         }
         // The mode lives in the settings (recordPageMode), so it is the same after a restart.
         let gif = settings::int(cx, "recordPageMode") == 1;
+        if self.app_audio && self.picker_shows(!gif) {
+            cx.spawn(async |page, cx| {
+                poll_apps(&page, cx).await;
+            })
+            .detach();
+        }
         let status = session::status(cx);
         let (available, window_source) = (available(cx), portal(cx));
         let idle = available && status.is_none();
@@ -684,6 +711,18 @@ impl Render for RecordPage {
     }
 }
 
+/// One UAppAudioPicker refresh: merges what plays now into `seen`. False once the page is gone.
+async fn poll_apps(page: &WeakEntity<RecordPage>, cx: &mut AsyncApp) -> bool {
+    let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
+    page.update(cx, |page, cx| {
+        // An answer that comes after the picker hid is dropped with the rest.
+        if page.picker_shown && merge_apps(&mut page.seen, live) {
+            cx.notify();
+        }
+    })
+    .is_ok()
+}
+
 /// UAppAudioPicker.merge: chips never reorder or vanish, an application that went quiet
 /// stays with no streams and a new one is appended. True when the list changed.
 fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
@@ -757,6 +796,20 @@ mod tests {
             cx.set_global(Portal(false));
             record(Kind::Window, false, None, cx);
             assert!(session::status(cx).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn a_hidden_picker_forgets_its_apps_and_asks_again_when_shown(cx: &mut gpui::TestAppContext) {
+        let history = cx.new(|_| Vec::new());
+        let page = cx.new(|cx| RecordPage::new(history, cx));
+        page.update(cx, |p, _| {
+            assert!(p.picker_shows(true));
+            assert!(!p.picker_shows(true));
+            p.seen.push(AppEntry { id: "a".into(), label: "A".into(), icon: "a".into(), streams: 1 });
+            assert!(!p.picker_shows(false));
+            assert!(p.seen.is_empty());
+            assert!(p.picker_shows(true));
         });
     }
 

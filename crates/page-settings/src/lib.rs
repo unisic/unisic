@@ -261,6 +261,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
     static CURSOR: OnceLock<bool> = OnceLock::new();
+    static CURSOR_DATA: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
         "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
@@ -275,6 +276,8 @@ fn probe(what: &str, s: &Settings) -> bool {
         "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
+        // App.capCursorMetadata, asked once as the original's CONSTANT property.
+        "cursor-metadata" => *CURSOR_DATA.get_or_init(unisic_record::portal::cursor_metadata),
         "dev" => dev::BUILD,
         // App.capCustomNotification: layer shell, or an X server for the card's window.
         "custom-card" => dev::capable("layer-shell") || std::env::var_os("DISPLAY").is_some(),
@@ -2992,7 +2995,8 @@ const RECORDING: &[Group] = &[
                 "Unisic draws the pointer itself, so it can be styled, enlarged and highlighted.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("cursorHighlight")).live("includeCursor"),
+            // (metadata and includeCursor) or a dev build, in the form the conditions join.
+            .more().set(Bind::Flag("cursorHighlight")).live("?cursor-metadata|?dev,includeCursor|?dev"),
             row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
             row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
@@ -4369,6 +4373,19 @@ mod tests {
         assert!(encoder_pickable([false; 2], 0) && encoder_pickable([false; 2], 1));
         assert!(!encoder_pickable([false, true], 2) && encoder_pickable([false, true], 3));
         assert!(encoder_pickable([true, false], 2) && !encoder_pickable([true, false], 3));
+    }
+
+    #[test]
+    fn either_of_two_conditions_joined_to_a_third_is_both_or_the_third() {
+        let mut s = Settings::defaults();
+        for bits in 0..8 {
+            let [a, b, d] = [1, 2, 4].map(|bit| bits & bit != 0);
+            for (name, on) in [("includeCursor", a), ("cursorHighlight", b), ("autoSave", d)] {
+                s.set(name, on.into());
+                assert_eq!(flag(&s, name), on, "{name}");
+            }
+            assert_eq!(holds("includeCursor|autoSave,cursorHighlight|autoSave", &s), (a && b) || d, "{bits}");
+        }
     }
 
     #[test]

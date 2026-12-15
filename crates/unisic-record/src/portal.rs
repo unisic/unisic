@@ -52,6 +52,31 @@ fn request(bus: &Connection, method: &str, call: impl FnOnce(&str) -> zbus::Resu
     }
 }
 
+/// AppContext::capCursorMetadata: the pointer comes apart from the picture, as the X11
+/// grabber always has it or as the ScreenCast portal offers it.
+pub fn cursor_metadata() -> bool {
+    crate::x11::session() || cursor_modes() & Pointer::Metadata.mode() != 0
+}
+
+/// ScreenCastSession::availableCursorModes.
+fn cursor_modes() -> u32 {
+    static KNOWN: AtomicU32 = AtomicU32::new(0);
+    kept_once_known(&KNOWN, || Connection::session().map_or(0, |bus| property(&bus, "AvailableCursorModes")))
+}
+
+// Only an answer is kept: a 0 from a portal that is not up yet must not take the
+// metadata away for the whole run.
+fn kept_once_known(cache: &AtomicU32, read: impl FnOnce() -> u32) -> u32 {
+    match cache.load(Relaxed) {
+        0 => {
+            let read = read();
+            cache.store(read, Relaxed);
+            read
+        }
+        known => known,
+    }
+}
+
 fn property(bus: &Connection, name: &str) -> u32 {
     let reply = bus.call_method(DEST, PATH, Some("org.freedesktop.DBus.Properties"), "Get", &("org.freedesktop.portal.ScreenCast", name));
     reply.ok().and_then(|r| r.body().deserialize::<OwnedValue>().ok()).and_then(|v| u32::try_from(v).ok()).unwrap_or(0)
@@ -211,6 +236,14 @@ mod tests {
     fn stream_places_read_from_the_portal_answer() {
         let props = HashMap::from([("position".to_string(), OwnedValue::try_from(Value::from((1920i32, -5i32))).unwrap())]);
         assert_eq!((pair(&props, "position"), pair(&props, "size")), (Some([1920, -5]), None));
+    }
+
+    #[test]
+    fn cursor_modes_are_kept_once_the_portal_answers() {
+        let cache = AtomicU32::new(0);
+        assert_eq!(kept_once_known(&cache, || 0), 0);
+        assert_eq!(kept_once_known(&cache, || 5), 5);
+        assert_eq!(kept_once_known(&cache, || unreachable!()), 5);
     }
 
     #[test]

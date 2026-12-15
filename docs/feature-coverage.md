@@ -470,10 +470,10 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Format MP4 / WebM (videoFormat) | qml/pages/RecordPage.qml:306-317 | crates/page-record/src/lib.rs:442-455, crates/page-record/src/lib.rs:130 | done | none |
 | Video frame rate 15 / 30 / 45 / 60, a stored rate lights the nearest | qml/pages/RecordPage.qml:33-46, qml/pages/RecordPage.qml:318-336 | crates/page-record/src/lib.rs:238-244, crates/page-record/src/lib.rs:454-457 | done | `options_are_read_by_their_number_and_their_word` (crates/unisic-kit/src/settings.rs:205) |
 | Video quality percent, presets plus custom, with its help line | qml/pages/RecordPage.qml:337-355 | crates/page-record/src/lib.rs:458-463, crates/page-record/src/lib.rs:131 | done | none |
-| Video maximum duration, presets plus custom, "0 = unlimited" tooltip | qml/pages/RecordPage.qml:356-369 | crates/page-record/src/lib.rs:464-468, crates/page-record/src/lib.rs:132 | partial (no "0 = unlimited" tooltip) | none |
+| Video maximum duration, presets plus custom, "0 = unlimited" tooltip | qml/pages/RecordPage.qml:356-369 | crates/page-record/src/lib.rs:612, crates/page-record/src/lib.rs:152, crates/unisic-kit/src/combo.rs:227-231 (tip shown while the list is shut, also the accessible description) | done | none |
 | GIF frame rate 15 / 30 / 45 / 60 | qml/pages/RecordPage.qml:377-395 | crates/page-record/src/lib.rs:428-431, crates/page-record/src/lib.rs:126 | done | `options_are_read_by_their_number_and_their_word` (crates/unisic-kit/src/settings.rs:205) |
 | GIF quality list Fast / small, Balanced, Best (gifQuality) | qml/pages/RecordPage.qml:396-408 | crates/page-record/src/lib.rs:432-434, crates/page-record/src/lib.rs:127 | done | none |
-| GIF maximum duration, presets plus custom, "0 = unlimited" tooltip | qml/pages/RecordPage.qml:409-424 | crates/page-record/src/lib.rs:435-439, crates/page-record/src/lib.rs:128 | partial (no "0 = unlimited" tooltip) | none |
+| GIF maximum duration, presets plus custom, "0 = unlimited" tooltip | qml/pages/RecordPage.qml:409-424 | crates/page-record/src/lib.rs:583, crates/page-record/src/lib.rs:150, crates/unisic-kit/src/combo.rs:227-231 | done | none |
 | Include mouse cursor, one switch for both modes (includeCursor) | qml/pages/RecordPage.qml:427-438 | crates/page-record/src/lib.rs:470-471, crates/page-record/src/lib.rs:133 | done | none |
 | Cursor halo, click ripple, keystrokes: not on this page in either app (Settings), passed to the recorder | src/Settings.h:445-454 | crates/page-record/src/lib.rs:134-138 | done | none |
 

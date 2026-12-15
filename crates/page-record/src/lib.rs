@@ -580,7 +580,7 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label("Maximum duration"),
+                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label("Maximum duration").tip("0 = unlimited"),
                 ))
         } else {
             options
@@ -609,7 +609,7 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     "Maximum duration",
                     "",
-                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label("Maximum duration"),
+                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label("Maximum duration").tip("0 = unlimited"),
                 ))
         };
         let options =

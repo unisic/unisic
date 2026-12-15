@@ -1193,11 +1193,55 @@ fn token_runs(s: &str, mark: char, var: fn(&str) -> bool) -> Vec<(&str, bool)> {
     runs
 }
 
+/// templateVarsCheck's upload half: every variable a field offers is drawn as one and
+/// is one the sender resolves. Each line is a failure.
+pub fn variable_fails() -> Vec<String> {
+    use unisic_upload::{curl_target_url, extract_url, request_url_with_file_name};
+    type Runs = fn(&str) -> Vec<(&str, bool)>;
+    let fields: [(&str, &[Var], Runs, fn(&str) -> String); 3] = [
+        ("requestUrl/curl", URL_VARS_CURL, file_runs, |t| curl_target_url(&format!("https://host/up/{t}"), "shot.png")),
+        ("requestUrl/http", URL_VARS_HTTP, file_runs, |t| request_url_with_file_name(&format!("https://host/up/{t}"), "shot.png")),
+        ("urlPath/http", PATH_VARS, var_runs, |t| extract_url(t, br#"{"x":"https://host/shot.png"}"#)),
+    ];
+    let mut fails = Vec::new();
+    for (field, vars, runs, substitute) in fields {
+        for &(token, _, _, back) in vars {
+            // A chip whose caret goes back types a token the user still has to finish.
+            let mut filled = token.to_owned();
+            if back > 0 {
+                filled.insert(token.len() - back, 'x');
+            }
+            if runs(&filled) != [(filled.as_str(), true)] {
+                fails.push(format!("{field}: pattern misses {filled}"));
+            }
+            if substitute(&filled).contains(&filled) {
+                fails.push(format!("{field}: {filled} not substituted"));
+            }
+        }
+    }
+    if request_url_with_file_name("https://api.host/v1/upload", "shot.png") != "https://api.host/v1/upload" {
+        fails.push("requestUrl/http: a URL without the token was rewritten".into());
+    }
+    let mut body: Vec<&str> = DATA_VARS.iter().map(|v| v.0).collect();
+    body.sort_unstable();
+    let sent = "$base64$ $filename$ $mime$";
+    if body.join(" ") != sent || data_runs(sent).iter().filter(|r| r.1).count() != 3 {
+        fails.push(format!("data: offers {} (the sender substitutes $base64$,$filename$,$mime$)", body.join(",")));
+    }
+    fails
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{Modifiers, TestAppContext, VisualTestContext, px};
     use unisic_kit::settings;
     use unisic_upload::Uploads;
+
+    #[test]
+    fn every_offered_variable_is_drawn_and_resolved() {
+        assert_eq!(super::variable_fails(), Vec::<String>::new());
+        assert_eq!(super::var_runs("$json:$"), [("$json:$", false)], "an unfinished token is no variable yet");
+    }
 
     #[gpui::test]
     fn the_setting_names_the_top_server(cx: &mut TestAppContext) {

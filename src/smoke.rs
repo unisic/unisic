@@ -29,6 +29,7 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("Imgur Client-ID guard", |cx| bg(cx, imgur_guard)),
     ("vgy.me support", |cx| bg(cx, vgy_me)),
     ("curl destination", |_| Task::ready(curl_destination())),
+    ("template variables", |_| Task::ready(template_variables())),
     ("still GIF", |cx| bg(cx, still_gif)),
     ("image conversion", image_conversion),
     ("scrolling screenshot stitch", |cx| bg(cx, scroll_stitch)),
@@ -424,6 +425,12 @@ fn vgy_me() -> String {
     } else {
         format!("FAIL ({})", fails.join("; "))
     }
+}
+
+// templateVarsCheck.
+fn template_variables() -> String {
+    let fails = [page_servers::variable_fails(), page_settings::dev::filename_variable_fails()].concat();
+    if fails.is_empty() { "PASS (every offered variable is one the sender resolves)".into() } else { format!("FAIL ({})", fails.join("; ")) }
 }
 
 fn curl_destination() -> String {
@@ -1277,6 +1284,7 @@ mod tests {
             ("tool letter shortcuts", tool_letters()),
             ("history drag payload", history_drag()),
             ("curl destination", curl_destination()),
+            ("template variables", template_variables()),
             ("video quality scale", video_quality()),
             ("QR preview", qr_preview()),
             ("link shortener", link_shortener()),

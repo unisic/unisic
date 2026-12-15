@@ -355,7 +355,7 @@ pub const STEPS: &[(&str, Step)] = &[
     ("vgy.me support", Step::App),
     ("Failure Chain", Step::Here(failure_chain)),
     ("curl destination", Step::App),
-    ("template variables", Step::Here(template_variables)),
+    ("template variables", Step::App),
     ("still GIF", Step::App),
     ("image conversion", Step::App),
     ("scrolling screenshot stitch", Step::App),
@@ -625,25 +625,42 @@ fn ocr_data(_: &App, _: &Settings) -> String {
     if packs.is_empty() { "SKIP (no Tesseract language pack installed)".into() } else { format!("PASS ({})", packs.join("+")) }
 }
 
-// The pure half of uploadChainCheck; its live chain over two scratch servers would
-// write them into the user's own list.
+// uploadChainCheck. Its live chain runs over two scratch servers held here only, so the
+// user's own list is never written.
 fn failure_chain(_: &App, _: &Settings) -> String {
     let order: Vec<String> = ["a", "b", "c"].map(String::from).into();
     let chain = unisic_upload::upload_chain;
-    let mut fails = Vec::new();
+    let mut fails: Vec<String> = Vec::new();
     if chain("b", &order, &order, true) != ["b", "a", "c"] {
-        fails.push("per-hotkey server first, then the list");
+        fails.push("per-hotkey server first, then the list".into());
     }
     if chain("gone", &order, &["c".to_owned()], true) != ["a", "c"] {
-        fails.push("unknown hotkey server or a server that needs setup");
+        fails.push("unknown hotkey server or a server that needs setup".into());
     }
     if chain("", &order, &order, false) != ["a"] {
-        fails.push("chain switched off");
+        fails.push("chain switched off".into());
     }
     if !chain("", &[], &[], true).is_empty() {
-        fails.push("no servers");
+        fails.push("no servers".into());
     }
-    pass(fails.is_empty(), "order, fall-through, off, empty".into(), &fails.join(", "))
+    // Imgur with no Client-ID and vgy.me with no key refuse before any request.
+    let (first, second) = ("unisic-smoke-chain-imgur", "unisic-smoke-chain-vgy");
+    let scratch = [(first, "https://api.imgur.com/3/image"), (second, "https://vgy.me/upload")]
+        .map(|(name, url)| unisic_upload::Destination { name: name.into(), request_url: url.into(), ..Default::default() });
+    let payload = unisic_upload::Payload::Data { name: "smoke.png".into(), mime: "image/png".into(), bytes: b"not a real upload".to_vec() };
+    let busy_before = unisic_upload::in_flight().is_some();
+    let send = |names: &[&str]| unisic_upload::upload_to(&scratch, &names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), &payload, &Default::default());
+    let both = send(&[first, second]).err().unwrap_or_default();
+    if !matches!((both.find(&format!("{first}:")), both.find(&format!("{second}:"))), (Some(a), Some(b)) if a < b) {
+        fails.push(format!("chain did not try both servers in order: {}", both.chars().take(80).collect::<String>()));
+    }
+    if unisic_upload::in_flight().is_some() && !busy_before {
+        fails.push("busy stuck after the chain".into());
+    }
+    if send(&[first]).err().is_none_or(|e| e.is_empty() || e.contains(second)) {
+        fails.push("hand-picked server fell through to the chain".into());
+    }
+    pass(fails.is_empty(), "order, chain off, fall-through, hand-pick stays put".into(), &fails.join(", "))
 }
 
 fn diagnostics(_: &App, _: &Settings) -> String {
@@ -711,30 +728,61 @@ fn settings_round_trip(cx: &App, s: &Settings) -> String {
     result.map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
 }
 
-fn template_variables(_: &App, _: &Settings) -> String {
+/// templateVarsCheck's filename half: every variable the template field offers is drawn
+/// as one and expanded. Each line is a failure.
+pub fn filename_variable_fails() -> Vec<String> {
     let now = jiff::Zoned::now();
-    let name = filename::expand("Shot_%date%_%time%_%i%", 7, &now);
-    let ok = !name.contains('%') && !name.contains(['/', '\\']) && name.starts_with("Shot_");
-    pass(ok, name.clone(), &format!("\"{name}\""))
+    let mut fails = Vec::new();
+    for (token, _) in filename::VARS {
+        if filename::pills(token) != [(token, true)] {
+            fails.push(format!("filename: pattern misses {token}"));
+        }
+        // Wrapped in a name expand cannot strip: %i% expands to a bare number.
+        if filename::expand(&format!("shot_{token}"), 7, &now).contains(token) {
+            fails.push(format!("filename: {token} not substituted"));
+        }
+    }
+    fails
 }
 
 fn custom_theme(_: &App, s: &Settings) -> String {
-    custom_theme_in(s).map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
+    custom_theme_in(s, &themes::themes_dir()).map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
 }
 
-fn custom_theme_in(s: &Settings) -> Result<String, String> {
-    let list = themes::list();
-    if themes::parse("{}", "smoke").is_ok() {
-        return Err("a file with no colors was taken as a theme".into());
+const SMOKE_THEME: &str = r##"{"name": "Smoke Theme", "isDark": true, "primary": "#101020", "secondary": "#202040", "tertiary": "#303060", "accent": "#C8ACD6", "bg": "#0B0B18", "surface": "#181830", "text": "#EEEEF8", "textOnAccent": "#101020", "recBadgeBg": "#CC101020", "keystrokeText": "#FFEEEE"}"##;
+
+// customThemeCheck: the schema, the bundled themes, then a file written into the live
+// folder, listed, deleted and gone again.
+fn custom_theme_in(s: &Settings, dir: &std::path::Path) -> Result<String, String> {
+    themes::parse(SMOKE_THEME, "smoke").map_err(|why| format!("valid theme rejected: {why}"))?;
+    if themes::parse(r#"{"isDark": true}"#, "smoke").is_ok() {
+        return Err("incomplete theme accepted".into());
     }
+    let listed = |stem: &str| themes::scan(dir).0.iter().any(|(id, _)| *id == format!("custom:{stem}"));
     // A bundled theme the user deleted stays deleted; one never given is the failure.
-    for stem in ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"] {
-        let listed = list.iter().any(|(id, _)| *id == format!("custom:{stem}"));
-        if !listed && !s.themes_seeded_files().contains(&format!("{stem}.json")) {
-            return Err(format!("bundled theme {stem} not seeded to the folder"));
+    let bundled = ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"];
+    let mut here = 0;
+    for stem in bundled {
+        if listed(stem) {
+            here += 1;
+        } else if !s.themes_seeded_files().contains(&format!("{stem}.json")) {
+            return Err(format!("decorative theme {stem} not seeded to folder"));
         }
     }
-    Ok(format!("{} themes", list.len()))
+    let file = dir.join("smoketest-theme.json");
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, SMOKE_THEME)).map_err(|_| format!("cannot write {}", file.display()))?;
+    let picked = listed("smoketest-theme");
+    let removed = std::fs::remove_file(&file).is_ok();
+    if !picked {
+        return Err("theme file not picked up".into());
+    }
+    if !removed || listed("smoketest-theme") {
+        return Err("deleted theme still listed".into());
+    }
+    Ok(match here {
+        5 => "schema, 5 seeded, live folder round-trip".into(),
+        n => format!("schema, {n} of 5 seeded - {} deleted here, live folder round-trip", 5 - n),
+    })
 }
 
 // A line with a secret and the home folder in it, as the log viewer and a bug report get it.
@@ -937,6 +985,10 @@ mod tests {
             let live = ["notifications", "capture sound", "recording sound", "trash sound"];
             for (name, step) in STEPS.iter().filter(|c| !live.contains(&c.0)) {
                 if let Step::Here(check) = step {
+                    // The themes folder of the test is its own, below.
+                    if *name == "custom themes" {
+                        continue;
+                    }
                     let result = check(cx, &s);
                     assert!(!result.starts_with("FAIL") && !result.starts_with("CONFLICT"), "{}", line(name, &result));
                 }
@@ -951,6 +1003,13 @@ mod tests {
                 assert!(STEPS.iter().any(|c| c.0 == *name && !matches!(c.1, Step::Skip(_))), "{label}");
             }
         }
+        let dir = std::env::temp_dir().join(format!("unisic-dev-themes-{}", std::process::id()));
+        assert_eq!(custom_theme_in(&s, &dir).as_deref(), Ok("schema, 0 of 5 seeded - 5 deleted here, live folder round-trip"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "the theme file is gone again");
+        themes::seed(&dir, Vec::new());
+        assert_eq!(custom_theme_in(&s, &dir).as_deref(), Ok("schema, 5 seeded, live folder round-trip"));
+        assert!(custom_theme_in(&Settings::defaults(), &dir.join("empty")).unwrap_err().contains("not seeded to folder"));
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(line("A", "FAIL (b)"), "A: FAIL (b)");
         assert_eq!(tally("a: PASS\nb: FAIL (c)\nd: PASS, e: SKIP"), "=== smoke test done: 2 PASS, 1 FAIL, 1 SKIP - FAILURES PRESENT ===");
     }

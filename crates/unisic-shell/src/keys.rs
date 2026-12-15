@@ -283,9 +283,90 @@ pub fn x11(list: &str) -> Vec<(u32, u16)> {
         .collect()
 }
 
+pub const VK_SNAPSHOT: u32 = 0x2C;
+
+/// X11Hotkeys_win.cpp's vkFor and modsFor for RegisterHotKey: each chord of a ", " list
+/// as a virtual-key code and its modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4,
+/// MOD_WIN 8). `layout` is the key that types a punctuation character on the active
+/// layout without a modifier; None falls back to the US position, since a hotkey cannot
+/// carry a hidden modifier. A key Windows cannot register is skipped.
+pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)> {
+    let vk = |key: i32| -> Option<u32> {
+        let named = match key {
+            0x0100_0009 => VK_SNAPSHOT,
+            0x0100_0004 | 0x0100_0005 => 0x0D,
+            0x20 => 0x20,
+            0x0100_0000 => 0x1B,
+            0x0100_0001 => 0x09,
+            0x0100_0003 => 0x08,
+            0x0100_0007 => 0x2E,
+            0x0100_0006 => 0x2D,
+            0x0100_0010 => 0x24,
+            0x0100_0011 => 0x23,
+            0x0100_0016 => 0x21,
+            0x0100_0017 => 0x22,
+            0x0100_0012 => 0x25,
+            0x0100_0013 => 0x26,
+            0x0100_0014 => 0x27,
+            0x0100_0015 => 0x28,
+            0x0100_0055 => 0x5D,
+            // VK_F1 is 0x70 and Windows has them up to F24.
+            k if (F1..F1 + 24).contains(&k) => (0x70 + k - F1) as u32,
+            _ => 0,
+        };
+        if named != 0 {
+            return Some(named);
+        }
+        let c = u8::try_from(key).ok()? as char;
+        if c.is_ascii_alphanumeric() {
+            return Some(c.to_ascii_uppercase() as u32);
+        }
+        // VK_OEM_2, 5, COMMA, PERIOD, 1, 7, 4, 6, MINUS, PLUS and 3.
+        const US: &[(char, u32)] =
+            &[('/', 0xBF), ('\\', 0xDC), (',', 0xBC), ('.', 0xBE), (';', 0xBA), ('\'', 0xDE), ('[', 0xDB), (']', 0xDD), ('-', 0xBD), ('=', 0xBB), ('`', 0xC0)];
+        US.iter().find(|(ch, _)| *ch == c).map(|(_, us)| layout(c).unwrap_or(*us))
+    };
+    parse(list)
+        .into_iter()
+        .filter_map(|k| {
+            let mods = [(ALT, 0x1), (CTRL, 0x2), (SHIFT, 0x4), (META, 0x8)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, w)| m | w);
+            Some((vk(k & !MODS)?, mods))
+        })
+        .collect()
+}
+
+/// Print Screen with the modifiers held at its release, as the recorder stores a chord.
+pub fn print_chord(shift: bool, ctrl: bool, alt: bool, meta: bool) -> String {
+    let mods = [(shift, SHIFT), (ctrl, CTRL), (alt, ALT), (meta, META)].iter().filter(|(held, _)| *held).fold(0, |m, (_, bit)| m | bit);
+    chord_text(mods | 0x0100_0009).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_virtual_keys_follow_the_originals_map() {
+        let us = |_| None;
+        // HotkeyDefaults.h on Windows.
+        assert_eq!(win32("Print, Ctrl+Print", us), [(0x2C, 0), (0x2C, 0x2)]);
+        assert_eq!(win32("Ctrl+Shift+Print, Alt+Print, Shift+Print", us), [(0x2C, 0x6), (0x2C, 0x1), (0x2C, 0x4)]);
+        assert_eq!(win32("Meta+Shift+O, Meta+Shift+L, Ctrl+Alt+Esc", us), [(0x4F, 0xC), (0x4C, 0xC), (0x1B, 0x3)]);
+        assert_eq!(win32("Meta+1, F1, F24, Space, Enter, Ctrl+Alt+PgDown, Menu", us), [(0x31, 0x8), (0x70, 0), (0x87, 0), (0x20, 0), (0x0D, 0), (0x22, 0x3), (0x5D, 0)]);
+        // Past F24, a shifted symbol, a key with no code: skipped, the rest kept.
+        assert_eq!(win32("F25, Meta+!, Pause, F9", us), [(0x78, 0)]);
+        // Punctuation is the key that types it here, the US position when it needs a modifier.
+        assert_eq!(win32("Ctrl+/, Ctrl+`", us), [(0xBF, 0x2), (0xC0, 0x2)]);
+        assert_eq!(win32("Ctrl+/, Ctrl+-", |c| (c == '/').then_some(0xBD)), [(0xBD, 0x2), (0xBD, 0x2)]);
+    }
+
+    #[test]
+    fn a_print_screen_release_is_a_chord() {
+        assert_eq!(print_chord(false, false, false, false), "Print");
+        assert_eq!(print_chord(true, true, false, false), "Ctrl+Shift+Print");
+        assert_eq!(print_chord(false, false, true, true), "Meta+Alt+Print");
+        assert_eq!(parse(&print_chord(true, true, true, true)), [0x1E00_0000 | 0x0100_0009]);
+    }
 
     #[test]
     fn x11_keysyms_follow_the_originals_map() {

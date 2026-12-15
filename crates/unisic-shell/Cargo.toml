@@ -30,7 +30,11 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_IO",
     "Win32_System_Pipes",
     "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+# In the tree already (gpui): the Snipping Tool's hold on Print Screen, the Run key.
+windows-registry = "0.6.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # gpui's own SVG renderer, here for the tray icon: StatusNotifierItem wants raw ARGB.

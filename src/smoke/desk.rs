@@ -181,7 +181,7 @@ pub fn edit_from_history(cx: &mut App) -> Task<String> {
     })
 }
 
-/// importDropCheck, without its pixel half: a drop carries files here, never image data.
+/// importDropCheck.
 pub fn drop_import(cx: &mut App) -> Task<String> {
     use page_edit::open::{open_dropped, open_path};
     let dir = scratch("drop");
@@ -221,7 +221,15 @@ pub fn drop_import(cx: &mut App) -> Task<String> {
             if !opens(cx, 2, several).await {
                 return "FAIL (a multi-file drop opened the wrong number of windows)";
             }
-            "PASS (file, multi-drop; remote/unsupported/missing/folder refused)"
+            // A drag out of a browser carries pixels, not a path.
+            let mut data = false;
+            if !opens(cx, 1, |cx| data = page_edit::open::open_image_data(&super::png(&dev_image()), cx)).await || !data {
+                return "FAIL (dropped image data did not open the editor)";
+            }
+            if cx.update(|cx| page_edit::open::open_image_data(b"definitely not a PNG", cx)) {
+                return "FAIL (junk bytes were accepted as an image)";
+            }
+            "PASS (file, pixels, multi-drop; remote/unsupported/missing/folder refused)"
         }
         .await;
         tidy(cx, had, &dir).await;

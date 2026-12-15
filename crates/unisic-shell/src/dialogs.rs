@@ -319,7 +319,7 @@ pub fn capable(what: &str) -> bool {
             on_session_bus("org.freedesktop.Notifications"),
             layer_shell,
             border,
-            // shortcut: the global is offered; whether KWin grants it to this app shows only on a recording.
+            // capKWinRecord: KWin lists this global only to an app whose desktop file is granted it.
             has("zkde_screencast_unstable_v1"),
             cfg!(target_os = "linux") && screencast_portal(),
         ]

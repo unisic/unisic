@@ -57,7 +57,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Rec MP4 (window)", Run::Act(Action::RecordWindow)),
     ("Stop recording", Run::Act(Action::StopRecording)),
     ("Record border (4 s)", Run::App("record border")),
-    ("KWin native record probe", Run::Off),
+    ("KWin native record probe", Run::App("KWin record")),
     ("X11 record grab", Run::Check("X11 record grab")),
     ("Native hotkeys probe", Run::Check("native hotkeys (x11)")),
     ("Test notification", Run::Card("notification")),

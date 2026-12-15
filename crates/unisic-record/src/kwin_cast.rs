@@ -30,12 +30,12 @@ struct State(Option<Result<u32, String>>);
 /// The connection is the session: KWin ends the stream when it goes.
 struct Session(#[allow(dead_code)] Connection, #[allow(dead_code)] ZkdeScreencastStreamUnstableV1);
 
-pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::Stream, String> {
+// One stream asked of KWin: its PipeWire node, and the session that keeps it alive.
+fn request(what: What, pointer: u32) -> Result<(u32, Session), String> {
     let conn = Connection::connect_to_env().map_err(|e| format!("no Wayland display: {e}"))?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let cast: ZkdeScreencastUnstableV1 = globals.bind(&qh, 3..=4, ()).map_err(|_| "KWin does not offer its screencast to this app")?;
-    let pointer = cursor.mode();
     let stream = match what {
         What::Region([x, y, w, h], scale) => cast.stream_region(x, y, w.max(1) as u32, h.max(1) as u32, scale, pointer, &qh, ()),
         What::Window(uuid) => cast.stream_window(uuid, pointer, &qh, ()),
@@ -50,10 +50,21 @@ pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::
         queue.blocking_dispatch(&mut state).map_err(|e| format!("Wayland: {e}"))?;
     }
     let node = state.0.take().expect("set by the loop above")?;
-    let mut stream = pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream)));
+    Ok((node, Session(conn, stream)))
+}
+
+pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::Stream, String> {
+    let (node, session) = request(what, cursor.mode())?;
+    let mut stream = pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(session));
     // AppContext::showRecordBorder: KWin leaves the requesting app's windows out of the cast.
     stream.hides_own_windows = true;
     Ok(stream)
+}
+
+/// devTestKWinRecord: one stream of `rect` asked for and closed again, its PipeWire node
+/// as the proof that KWin grants the protocol to this app.
+pub fn probe(rect: [i32; 4]) -> Result<u32, String> {
+    request(What::Region(rect, 1.0), crate::source::Pointer::Embedded.mode()).map(|(node, _)| node)
 }
 
 impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {

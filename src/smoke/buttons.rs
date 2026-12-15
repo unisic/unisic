@@ -22,6 +22,8 @@ pub const BUTTONS: &[(&str, Button)] = &[
     ("watermark preview", watermark_preview),
     ("print", print),
     ("record border", record_border),
+    #[cfg(target_os = "linux")]
+    ("KWin record", kwin_record),
     ("trim recording", trim_recording),
     ("record countdown", |cx| countdown(false, cx)),
     ("full-screen countdown", |cx| countdown(true, cx)),
@@ -230,7 +232,7 @@ fn first_screen(cx: &App) -> Option<[i32; 4]> {
 /// devTestRecordBorder: the frame for 4 s; a recording that began meanwhile keeps its own.
 fn record_border(cx: &mut App) {
     let Some(geometry) = first_screen(cx).filter(|_| unisic_shell::dialogs::capable("record-border")) else {
-        return toast("Dev: record border: unsupported on this compositor", cx);
+        return error("Dev: record border: unsupported on this compositor", cx);
     };
     let shown = page_record::show_border(geometry, cx);
     cx.spawn(async move |cx| match shown.await {
@@ -240,6 +242,23 @@ fn record_border(cx: &mut App) {
             let _ = cx.update(|cx| window.update(cx, |_, window, _| window.remove_window()));
         }
         Err(_) => cx.update(|cx| error("Dev: record border FAILED to show", cx)),
+    })
+    .detach();
+}
+
+/// devTestKWinRecord: one stream of the first screen, closed as soon as KWin answers.
+#[cfg(target_os = "linux")]
+fn kwin_record(cx: &mut App) {
+    let Some(rect) = first_screen(cx).filter(|_| unisic_shell::dialogs::capable("kwin-record")) else {
+        return error("Dev: KWin record: interface not granted (desktop file / not KWin)", cx);
+    };
+    let asked = cx.background_spawn(async move { unisic_record::kwin_cast::probe(rect) });
+    cx.spawn(async move |cx| {
+        let node = asked.await;
+        cx.update(|cx| match node {
+            Ok(node) => toast(format!("Dev: KWin record OK - PipeWire node {node}, no portal dialog"), cx),
+            Err(e) => error(format!("Dev: KWin record failed: {e}"), cx),
+        })
     })
     .detach();
 }
@@ -304,6 +323,9 @@ mod tests {
         let mut used: Vec<&str> = ACTIONS.iter().filter_map(|a| if let Run::App(name) = a.1 { Some(name) } else { None }).collect();
         let mut have: Vec<&str> = BUTTONS.iter().map(|b| b.0).collect();
         used.sort_unstable();
+        have.sort_unstable();
+        // Off Linux the KWin probe is not registered, and its button stays disabled.
+        have.extend((!cfg!(target_os = "linux")).then_some("KWin record"));
         have.sort_unstable();
         assert_eq!(used, have);
     }

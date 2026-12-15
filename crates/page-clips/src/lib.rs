@@ -211,7 +211,7 @@ impl Render for ClipsPage {
                 window,
             )
             // AppContext::openFileForEditing("video"): the file dialog, then openPath's router.
-            .on_click(|_, _, cx| page_edit::open::open_dialog(cx)),
+            .on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Video, cx)),
         ];
         // A tile opens in the trim window through the app's opener (openToEdit).
         let now = unisic_history::label::Zoned::now();

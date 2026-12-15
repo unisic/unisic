@@ -895,8 +895,9 @@ fn run_action(action: Action, cx: &mut App) {
                 page_capture::headless(action, history, window.map(Into::into), cx);
             }
         }
-        // One dialog for both: what the file is decides where it opens.
-        Action::EditImage | Action::TrimVideo => page_edit::open::open_dialog(cx),
+        // What the file is decides where it opens; the action only names and orders the dialog.
+        Action::EditImage => page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx),
+        Action::TrimVideo => page_edit::open::open_dialog(page_edit::open::OpenKind::Video, cx),
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(page_capture::preview::show_qr, cx),

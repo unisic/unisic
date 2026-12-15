@@ -758,7 +758,7 @@ impl Render for CapturePage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(cx)))
+                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx)))
                     .child(
                         header_button("paste", "Paste", "line-clipboard", "Ctrl V")
                             .aria_description("Open the image on the clipboard in the editor, Ctrl+V")

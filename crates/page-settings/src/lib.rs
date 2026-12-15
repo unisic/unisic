@@ -13,7 +13,7 @@ pub mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, AnchoredPositionMode, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, PathPromptOptions, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window, Global,
+    AnyElement, AnchoredPositionMode, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window, Global,
     anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
@@ -894,7 +894,12 @@ impl SettingsPage {
 
     // App.exportSettingsDialog: ask where, then write.
     fn export(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_new_path(&std::env::home_dir().unwrap_or_default(), Some("unisic-settings.json"));
+        let asked = cx.prompt_for_new_path_with(
+            &std::env::home_dir().unwrap_or_default(),
+            Some("unisic-settings.json"),
+            Some("Export Unisic settings"),
+            &unisic_kit::dialog::name_filters("Unisic settings (*.json)"),
+        );
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
             this.update(cx, |this, cx| {
@@ -912,7 +917,11 @@ impl SettingsPage {
 
     // App.addCustomSound: the file goes into the sounds folder and becomes the row's cue.
     fn add_sound(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add capture sound".into()) });
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(
+            "Add capture sound",
+            std::env::home_dir().unwrap_or_default(),
+            if unisic_shell::sound::takes_ogg() { "Sounds (*.wav *.ogg *.oga)" } else { "Sounds (*.wav)" },
+        ));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -935,7 +944,10 @@ impl SettingsPage {
 
     // App.pickWatermarkImage: ask for the file and keep it only if it loads.
     fn pick_image(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose watermark image".into()) });
+        // Beside the image chosen before, else the pictures folder.
+        let current = std::path::PathBuf::from(settings::text(cx, name));
+        let start = current.parent().filter(|_| current.is_absolute()).map_or_else(unisic_kit::dialog::pictures, Into::into);
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file("Choose watermark image", start, "Images (*.png *.svg *.svgz *.jpg *.jpeg *.webp)"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -1009,7 +1021,7 @@ impl SettingsPage {
 
     // App.importSettingsDialog: ask for the file, then read it.
     fn import(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file("Import Unisic settings", std::env::home_dir().unwrap_or_default(), "Unisic settings (*.json)"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -2032,7 +2044,7 @@ impl SettingsPage {
 
     // App.addTrayIcon: ask for a picture, copy it into the icons folder and choose it.
     fn add_tray_icon(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add a tray icon".into()) });
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file("Add a tray icon", unisic_kit::dialog::pictures(), "Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };

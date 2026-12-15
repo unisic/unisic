@@ -13,7 +13,7 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, Pixels, Point, RenderImage,
     SharedString, Window,
 };
 use image::RgbaImage;
@@ -866,7 +866,12 @@ impl Editor {
         };
         let dir = dir.unwrap_or_default();
         let _ = std::fs::create_dir_all(&dir);
-        let chosen = cx.prompt_for_new_path(&dir, Some(name.as_deref().unwrap_or("Untitled.png")));
+        let chosen = cx.prompt_for_new_path_with(
+            &dir,
+            Some(name.as_deref().unwrap_or("Untitled.png")),
+            Some("Save capture as…"),
+            &unisic_kit::dialog::name_filters("Images (*.png *.jpg *.jpeg *.webp);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;WebP image (*.webp);;All files (*)"),
+        );
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(to))) = chosen.await {
                 let _ = this.update(cx, |this, cx| this.save_to(to, cx));
@@ -906,7 +911,7 @@ impl Editor {
     }
 
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(session::INSERT_TITLE.into()) });
+        let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(session::INSERT_TITLE, unisic_kit::dialog::pictures(), "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             let Some(path) = paths.into_iter().next() else { return };

@@ -593,6 +593,8 @@ pub struct SettingsPage {
     monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
     apps: Vec<audio::App>,
+    // watch_apps runs: the Recording pane is open, or was a moment ago.
+    apps_watched: bool,
     // App.vaapiAvailable and App.nvencAvailable, off until the probe answers.
     encoders: [bool; 2],
     // App.captureStats: the Statistics row's text and the file it is from, once read.
@@ -819,6 +821,7 @@ impl SettingsPage {
             mics: mic_list(vec![]),
             dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
             apps: vec![],
+            apps_watched: false,
             monitor: None,
             monitor_error: String::new(),
             encoders: [false; 2],
@@ -830,7 +833,6 @@ impl SettingsPage {
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
         page.probe_encoders(cx);
-        page.watch_apps(cx);
         page.open_at(cx);
         cx.observe_global::<SettingsAt>(Self::open_at).detach();
         page
@@ -967,11 +969,13 @@ impl SettingsPage {
     }
 
     // UAppAudioPicker's timer: every three seconds while the Recording pane is the open
-    // one, at once when it opens, and the list forgotten when it is left.
+    // one, at once when it opens, and the list forgotten when it is left. Started by the
+    // pane's render and ended when it is left, so no other pane wakes for it.
     fn watch_apps(&mut self, cx: &mut Context<Self>) {
         if !audio::application_list_available() {
             return;
         }
+        self.apps_watched = true;
         cx.spawn(async move |this, cx| {
             let mut asked: Option<std::time::Instant> = None;
             loop {
@@ -979,13 +983,14 @@ impl SettingsPage {
                     let open = TABS[this.tab].0 == "Recording";
                     if !open {
                         this.apps.clear();
+                        this.apps_watched = false;
                     }
                     open
                 }) else {
                     return;
                 };
                 if !open {
-                    asked = None;
+                    return;
                 } else if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
                     asked = Some(std::time::Instant::now());
                     let live = cx.background_spawn(async { audio::playing() }).await;
@@ -2725,6 +2730,9 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if TABS[self.tab].0 == "Recording" && !self.apps_watched {
+            self.watch_apps(cx);
+        }
         if self.theme_files != settings::theme_files(cx) {
             self.theme_files = settings::theme_files(cx);
             (self.themes, self.rejected) = (theme_list(), themes::rejected());
@@ -4483,6 +4491,20 @@ mod tests {
         cx.run_until_parked();
         assert!(page.upgrade().is_none(), "the settings page outlived its window");
         assert!(!Path::new(&format!("/proc/{pid}")).exists(), "the microphone test outlived its window");
+    }
+
+    #[gpui::test]
+    fn the_application_list_is_watched_only_while_the_recording_pane_is_open(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("apps-watched", cx);
+        let watched = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.apps_watched);
+        show(&view, "Capture", cx);
+        assert!(!watched(cx), "another pane polls for application audio");
+        show(&view, "Recording", cx);
+        assert_eq!(watched(cx), audio::application_list_available());
+        show(&view, "Capture", cx);
+        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert!(!watched(cx), "the poll outlived its pane");
     }
 
     #[test]

@@ -157,8 +157,9 @@ pub struct HistoryPage {
     filter: Filter,
     search: Entity<TextInput>,
     selection: HashSet<Id>,
-    // Row in the filtered list that Shift-click extends the selection from.
-    anchor: Option<usize>,
+    // The entry Shift-click extends the selection from; by id, since rows shift when a
+    // capture arrives or the filter changes. None once the selection empties.
+    anchor: Option<Id>,
     // GridView.currentIndex: the row the keyboard acts on, ringed while the grid has focus.
     cursor: usize,
     focus: FocusHandle,
@@ -187,6 +188,9 @@ impl HistoryPage {
             // An entry deleted elsewhere (the capture card) is no longer selected.
             let ids: HashSet<Id> = history.read(cx).iter().map(Capture::id).collect();
             this.selection.retain(|id| ids.contains(id));
+            if this.selection.is_empty() {
+                this.anchor = None;
+            }
             cx.notify();
         })
         .detach();
@@ -260,6 +264,9 @@ impl HistoryPage {
         if !self.selection.remove(&id) {
             self.selection.insert(id);
         }
+        if self.selection.is_empty() {
+            self.anchor = None;
+        }
     }
 
     fn clear_selection(&mut self) {
@@ -279,20 +286,20 @@ impl HistoryPage {
         window.focus(&self.focus, cx);
         let m = ev.modifiers();
         if m.shift {
-            match self.anchor {
+            let shown = self.shown(cx);
+            match self.anchor.and_then(|id| shown.iter().position(|s| s.id() == id)) {
                 Some(anchor) => {
-                    let shown = self.shown(cx);
                     let range = rows_between(anchor as isize, row as isize, shown.len());
                     self.selection.extend(shown[range].iter().map(Capture::id));
                 }
                 None => self.toggle_select(e.id()),
             }
-            self.anchor = Some(row);
+            self.anchor = Some(e.id());
         } else if m.control || !self.selection.is_empty() {
             // A staged batch turns plain clicks into toggles: opening a preview
             // mid-batch would be a surprise, and the batch is one Escape away.
             self.toggle_select(e.id());
-            self.anchor = Some(row);
+            self.anchor = Some(e.id());
         } else {
             activate(e, cx);
         }
@@ -360,7 +367,7 @@ impl HistoryPage {
             ("a", true) => self.selection.extend(shown.iter().map(Capture::id)),
             ("space", _) if cur.is_some() => {
                 self.toggle_select(cur.unwrap().id());
-                self.anchor = Some(self.cursor);
+                self.anchor = Some(cur.unwrap().id());
             }
             ("enter", _) if cur.is_some() => activate(cur.unwrap(), cx),
             ("c", true) if cur.is_some() => copy_one(cur.unwrap(), cx),
@@ -840,7 +847,7 @@ impl HistoryPage {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.toggle_select(entry_id);
-                        this.anchor = Some(row);
+                        this.anchor = Some(entry_id);
                         cx.notify();
                     })),
             )
@@ -1550,6 +1557,34 @@ mod tests {
         assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
         press("thumb-0", Modifiers::shift(), cx);
         assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn shift_extends_from_the_entry_clicked_even_after_the_rows_move(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        press("thumb-1", Modifiers::control(), cx);
+        // A capture arrives on top: the anchor's entry is row 2 now.
+        view.update(cx, |v, cx| {
+            let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
+            let mut newest = Capture::new(&dir.join("shot-new.png"), &image::RgbaImage::new(4, 4));
+            newest.time = newest.time + std::time::Duration::from_secs(60);
+            v.history.update(cx, |list, cx| {
+                list.insert(0, newest);
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        press("thumb-4", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [2, 3, 4]);
+        // Deleted elsewhere (the capture card), the batch leaves no anchor: Shift only toggles.
+        view.update(cx, |v, cx| v.history.update(cx, |list, cx| {
+            list.drain(2..=4);
+            cx.notify();
+        }));
+        cx.run_until_parked();
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+        press("thumb-3", Modifiers::shift(), cx);
+        assert_eq!(picked(&view, cx), [3]);
     }
 
     #[gpui::test]

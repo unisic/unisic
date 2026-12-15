@@ -712,14 +712,18 @@ pub fn props(state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Option<(A
 /// square, the hue bar, the opacity bar (a fill and a text background have one), the
 /// palette as squares, the row of eyedropper, preview and hex, and Done.
 const POPUP_PAD: f32 = 20.;
+/// The picker's own width; a row of more swatches than fit asks for more, never for less.
 const POPUP_W: f32 = 240.;
+
+/// The width of the popup's parts for `squares` swatches.
+fn popup_w(squares: usize) -> f32 {
+    POPUP_W.max(squares as f32 * (SQUARE + 6.) - 6.)
+}
+
 const POPUP_GAP: f32 = 12.;
 const SV_H: f32 = 150.;
 const BAR_H: f32 = 18.;
 const SQUARE: f32 = 22.;
-// shortcut: the original widens the popup to a longer row of swatches; here the row
-// holds the ones that fit in POPUP_W, and the rest are on the tool bar.
-const SQUARES: usize = ((POPUP_W + 6.) / (SQUARE + 6.)) as usize;
 const ROW_H: f32 = 34.;
 const DONE_W: f32 = 66.;
 /// UColorPopup's own checkerboard under the opacity, not themed there either.
@@ -736,7 +740,7 @@ fn popup_tops(alpha: bool) -> [f32; 5] {
 
 /// The popup's size, for the host that places it.
 pub fn popup_size(alpha: bool) -> (f32, f32) {
-    (POPUP_W + 2. * POPUP_PAD, popup_tops(alpha)[4] + ROW_H + POPUP_PAD)
+    (popup_w(swatches().len()) + 2. * POPUP_PAD, popup_tops(alpha)[4] + ROW_H + POPUP_PAD)
 }
 
 /// What a press at `p` (from the popup's corner) does, or a drag when `press` is false:
@@ -745,7 +749,9 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     let alpha = picker.target.has_alpha();
     let [hue, opacity, squares, row, footer] = popup_tops(alpha);
     let (x, y) = (p.0 - POPUP_PAD, p.1);
-    let ratio = (x / POPUP_W).clamp(0., 1.);
+    let palette = swatches();
+    let width = popup_w(palette.len());
+    let ratio = (x / width).clamp(0., 1.);
     let within = |top: f32, h: f32| (top..=top + h).contains(&y);
     let [h, s, v] = picker.hsv;
     if within(POPUP_PAD, SV_H) {
@@ -758,19 +764,19 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     if alpha && within(opacity, BAR_H) {
         return Some(Action::Alpha(ratio));
     }
-    if !press || !(0. ..=POPUP_W).contains(&x) {
+    if !press || !(0. ..=width).contains(&x) {
         return None;
     }
     if within(squares, SQUARE) {
         let i = (x / (SQUARE + 6.)) as usize;
-        let [_, r, g, b] = swatches().get(i).filter(|_| i < SQUARES && x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
+        let [_, r, g, b] = palette.get(i).filter(|_| x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
         let [h, s, v] = crate::color::to_hsv([r, g, b, 255]);
         return Some(Action::Hsv(h, s, v));
     }
     if within(row, ROW_H) {
         return (x <= ROW_H).then_some(Action::Eyedrop);
     }
-    (within(footer, ROW_H) && x >= POPUP_W - DONE_W).then_some(Action::PickerDone)
+    (within(footer, ROW_H) && x >= width - DONE_W).then_some(Action::PickerDone)
 }
 
 /// The colour popup while one is open (UColorPopup, in the scene and not a dialog window:
@@ -793,15 +799,16 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
     };
     let [hue_top, opacity_top, squares_top, row_top, footer_top] = popup_tops(alpha_bar);
     let size = popup_size(alpha_bar);
-    let at = |top: f32, h: f32| div().absolute().left(px(POPUP_PAD)).top(px(top)).w(px(POPUP_W)).h(px(h));
+    let width = size.0 - 2. * POPUP_PAD;
+    let at = |top: f32, h: f32| div().absolute().left(px(POPUP_PAD)).top(px(top)).w(px(width)).h(px(h));
     // A bar's handle: 6 wide, 2 px taller than the bar at both ends.
     let handle = |top: f32, ratio: f32| {
-        div().absolute().left(px(POPUP_PAD + ratio * POPUP_W - 3.)).top(px(top - 2.)).w(px(6.)).h(px(BAR_H + 4.)).rounded(px(3.)).bg(solid).border_2().border_color(rgb(MEDIA_TEXT))
+        div().absolute().left(px(POPUP_PAD + ratio * width - 3.)).top(px(top - 2.)).w(px(6.)).h(px(BAR_H + 4.)).rounded(px(3.)).bg(solid).border_2().border_color(rgb(MEDIA_TEXT))
     };
     // The rainbow as six runs between the pure hues.
     let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| rgb(rgb_of(crate::color::from_hsv([h, 1., 1.]))));
     let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
-    let squares = swatches().into_iter().take(SQUARES).map(|c| {
+    let squares = swatches().into_iter().map(|c| {
         let on = c == rgb_of(color);
         div().size(px(SQUARE)).flex_none().rounded(px(RADIUS_S)).bg(rgb(c)).map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
     });
@@ -829,7 +836,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
         .child(
             div()
                 .absolute()
-                .left(px(POPUP_PAD + s * POPUP_W - 7.))
+                .left(px(POPUP_PAD + s * width - 7.))
                 .top(px(POPUP_PAD + (1. - v) * SV_H - 7.))
                 .size(px(14.))
                 .rounded_full()
@@ -840,7 +847,8 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
         .child(at(hue_top, BAR_H).rounded(px(9.)).overflow_hidden().flex().children(runs))
         .child(handle(hue_top, h / 360.))
         .when(alpha_bar, |d| {
-            let dark = (0..(POPUP_W / 6.) as usize * 3).filter(|i| (i % 40 + i / 40) % 2 == 1).map(|i| div().absolute().left(px((i % 40) as f32 * 6.)).top(px((i / 40) as f32 * 6.)).size(px(6.)).bg(rgb(CHECKER.1)));
+            let across = (width / 6.).ceil() as usize;
+            let dark = (0..across * 3).filter(|i| (i % across + i / across) % 2 == 1).map(move |i| div().absolute().left(px((i % across) as f32 * 6.)).top(px((i / across) as f32 * 6.)).size(px(6.)).bg(rgb(CHECKER.1)));
             let clear = Rgba { a: 0., ..solid };
             d.child(
                 at(opacity_top, BAR_H)
@@ -1067,5 +1075,7 @@ mod tests {
         let fill = Picker { target: Target::Fill, ..picker };
         assert_eq!(popup_pick((POPUP_PAD + POPUP_W / 4., opacity + 9.), &fill, false), Some(Action::Alpha(0.25)));
         assert_eq!((popup_size(false), popup_size(true)), ((280., 346.), (280., 376.)));
+        // Eight swatches still fit the picker's 240; a ninth widens it by one square and its gap.
+        assert_eq!([7, 8, 9, 12].map(popup_w), [240., 240., 246., 330.]);
     }
 }

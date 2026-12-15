@@ -558,7 +558,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Open saved clips in the editor (clipOpenReplay) | qml/pages/ClipsPage.qml:380-388 | crates/page-clips/src/lib.rs:108, crates/page-record/src/replay.rs:316 | done | none |
 | Default frame As recorded / 16:9 / 9:16 / 1:1 (clipAspect) | qml/pages/ClipsPage.qml:389-402 | crates/page-clips/src/lib.rs:109-116, crates/page-record/src/trim.rs:176 | done | none |
 | Default clip size As recorded / 1080p / 720p / 480p (clipShortSide) | qml/pages/ClipsPage.qml:403-416 | crates/page-clips/src/lib.rs:117-124, crates/page-record/src/trim.rs:176 | done | none |
-| "All clip settings" opens Settings at the Clips section | qml/pages/ClipsPage.qml:417-424 | crates/page-clips/src/lib.rs:125 (button has no click handler) | partial (button does nothing) | none |
+| "All clip settings" opens Settings at the Clips section | qml/pages/ClipsPage.qml:417-424 | crates/page-clips/src/lib.rs:127 (`open_settings("Clips", "")`, crates/unisic-kit/src/kit.rs:1185) | done | none |
 | Combo widths fit the longest entry | qml/pages/ClipsPage.qml:45-50 | crates/page-clips/src/lib.rs:43-49 | done | none |
 
 `qml/components/FilterToggle.qml` is used only by `qml/pages/HistoryPage.qml`, so it belongs to the History part. The record page's `filter_chip` (crates/page-record/src/lib.rs:557) stands in for UFilterChip in the app-audio picker.

@@ -124,7 +124,7 @@ impl ClipsPage {
                             .aria_label(format!("Default clip size: {}", SIZES[size]))
                             .w(px(combo_w(SIZES, 130.))),
                     ))
-                    .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full()),
+                    .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full().on_click(|_, window, cx| open_settings("Clips", "", window, cx))),
             )
     }
 }

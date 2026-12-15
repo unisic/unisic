@@ -633,7 +633,7 @@ impl Editor {
 
     fn status_bar(&self, r: Rect, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let zoom = 30. + 2. + self.percent_width(cx) + 2. + 30. + 2. + 9. + 2. + text_width(window, "Fit", FONT_S, MEDIUM, None) + 20. + 2. + text_width(window, "1:1", FONT_S, MEDIUM, None) + 20.;
-        let text = elide_middle(window, &self.status_line(), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
+        let text = elide_middle(window, &self.status_line(cx), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
         let label = txt(FONT_S - 1.).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().whitespace_nowrap().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(text);
         let row = div().absolute().right(px(12.)).top_0().bottom_0().flex().items_center().child(self.zoom_row(cx));
         self.drag(place(r), frameless, cx).bg(rgb(BACKGROUND)).child(hairline(edge(), top)).child(label).child(row).id("editorStatusBar")

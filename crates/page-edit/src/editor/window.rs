@@ -297,12 +297,12 @@ impl Editor {
     }
 
     /// The window's status line when the session has nothing to say.
-    pub(super) fn status_line(&self) -> SharedString {
+    pub(super) fn status_line(&self, cx: &App) -> SharedString {
         if !self.session.status.is_empty() {
             return self.session.status.clone().into();
         }
         let (w, h) = ops::size(&self.marks);
-        format!("{w} × {h} px · {} shape(s) · PNG", self.marks.items().len()).into()
+        format!("{w} × {h} px · {} shape(s) · {}", self.marks.items().len(), unisic_kit::settings::text(cx, "imageFormat").to_uppercase()).into()
     }
 
     /// commitPendingText: a text still being typed becomes a mark before anything exports,

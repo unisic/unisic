@@ -118,9 +118,105 @@ pub fn print_file(path: &Path, cx: &mut App) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn print_blocking(_: &RgbaImage, _: &str) -> Result<(), String> {
     Err("Printing is not part of this build yet".into())
+}
+
+/// Where the picture lands on a printer page of `page` device pixels at `dpi`, the
+/// layout `pdf` uses on the printable area: `[x, y, w, h]` in device pixels.
+#[cfg(any(windows, test))]
+fn device_rect(image: (u32, u32), page: (i32, i32), dpi: (i32, i32)) -> [i32; 4] {
+    let (kx, ky) = (f64::from(dpi.0.max(1)) / 72., f64::from(dpi.1.max(1)) / 72.);
+    let [x, y, w, h] = image_rect(image, [0., 0., f64::from(page.0) / kx, f64::from(page.1) / ky]);
+    [x * kx, y * ky, w * kx, h * ky].map(|v| v.round() as i32)
+}
+
+/// The picture as a bottom-up 32-bit DIB over white paper: GDI printing knows no alpha.
+#[cfg(any(windows, test))]
+fn on_paper(image: &RgbaImage) -> Vec<u8> {
+    let over = |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a)) + 127) / 255) as u8;
+    image.rows().rev().flatten().flat_map(|p| [over(p[2], p[3]), over(p[1], p[3]), over(p[0], p[3]), 255]).collect()
+}
+
+/// AppContext::printImage on Windows: the system print dialog opened turned the picture's
+/// way, then one page through GDI. Blocks for as long as the dialog is up.
+#[cfg(windows)]
+fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::GlobalFree,
+        Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DEVMODEW, DIB_RGB_COLORS, DM_ORIENTATION, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DeleteDC,
+            GetDeviceCaps, HALFTONE, HORZRES, LOGPIXELSX, LOGPIXELSY, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
+        },
+        Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage},
+        System::Memory::{GlobalLock, GlobalUnlock},
+        UI::Controls::Dialogs::{
+            CommDlgExtendedError, DEVNAMES, PD_NOPAGENUMS, PD_NOSELECTION, PD_RETURNDC, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGW,
+            PrintDlgW,
+        },
+    };
+    let (w, h) = (image.width() as i32, image.height() as i32);
+    unsafe {
+        // ponytail: no owner window, so the dialog is not modal to the editor as Qt's
+        // is; pass the editor's HWND here when gpui hands one to a background task.
+        let mut dialog = PRINTDLGW { lStructSize: size_of::<PRINTDLGW>() as u32, Flags: PD_RETURNDEFAULT, ..Default::default() };
+        if PrintDlgW(&mut dialog) != 0 && !dialog.hDevMode.is_null() {
+            let mode = GlobalLock(dialog.hDevMode).cast::<DEVMODEW>();
+            if !mode.is_null() {
+                (*mode).dmFields |= DM_ORIENTATION;
+                (*mode).Anonymous1.Anonymous1.dmOrientation = if w > h { DMORIENT_LANDSCAPE } else { DMORIENT_PORTRAIT } as i16;
+                GlobalUnlock(dialog.hDevMode);
+            }
+        }
+        dialog.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOPAGENUMS | PD_USEDEVMODECOPIESANDCOLLATE;
+        let accepted = PrintDlgW(&mut dialog) != 0;
+        let refused = CommDlgExtendedError();
+        let mut printer = String::new();
+        if !dialog.hDevNames.is_null() {
+            let names = GlobalLock(dialog.hDevNames).cast::<DEVNAMES>();
+            if !names.is_null() {
+                let name = names.cast::<u16>().add(usize::from((*names).wDeviceOffset));
+                let len = (0..260).take_while(|&i| *name.add(i) != 0).count();
+                printer = String::from_utf16_lossy(std::slice::from_raw_parts(name, len));
+                GlobalUnlock(dialog.hDevNames);
+            }
+            GlobalFree(dialog.hDevNames);
+        }
+        if !dialog.hDevMode.is_null() {
+            GlobalFree(dialog.hDevMode);
+        }
+        if !accepted {
+            return if refused == 0 { Ok(()) } else { Err(format!("Printing is not available: error {refused:#06x}")) };
+        }
+        let dc = dialog.hDC;
+        if dc.is_null() {
+            return Err(format!("Printing failed: {printer}"));
+        }
+        let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        let doc = DOCINFOW { cbSize: size_of::<DOCINFOW>() as i32, lpszDocName: name.as_ptr(), ..Default::default() };
+        let mut printed = StartDocW(dc, &doc) > 0;
+        if printed {
+            let caps = |index: u32| GetDeviceCaps(dc, index as i32);
+            let [x, y, rw, rh] = device_rect(image.dimensions(), (caps(HORZRES), caps(VERTRES)), (caps(LOGPIXELSX), caps(LOGPIXELSY)));
+            let bits = on_paper(image);
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..Default::default() },
+                ..Default::default()
+            };
+            printed = StartPage(dc) > 0 && {
+                SetStretchBltMode(dc, HALFTONE);
+                StretchDIBits(dc, x, y, rw, rh, 0, 0, w, h, bits.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY) > 0
+            } && EndPage(dc) > 0;
+            if printed {
+                printed = EndDoc(dc) > 0;
+            } else {
+                AbortDoc(dc);
+            }
+        }
+        DeleteDC(dc);
+        if printed { Ok(()) } else { Err(format!("Printing failed: {printer}")) }
+    }
 }
 
 /// Blocking until both portal requests answer, the dialog's for as long as the user takes.
@@ -221,6 +317,17 @@ mod tests {
         let at = text.find("/MediaBox [0 0 ").unwrap() + 15;
         let mut n = text[at..].split([' ', ']']).map(|n| n.parse::<f64>().unwrap());
         (n.next().unwrap(), n.next().unwrap())
+    }
+
+    #[test]
+    fn a_printer_page_gets_the_pdf_layout_in_device_pixels_over_white() {
+        // 96 px is an inch: 600 dots at 600 dpi, centred on an 8 by 10 inch page.
+        assert_eq!(device_rect((96, 96), (4800, 6000), (600, 600)), [2100, 2700, 600, 600]);
+        // Wider than the page: shrunk to its width, the height with it.
+        assert_eq!(device_rect((1920, 960), (4800, 6000), (600, 600)), [0, 1800, 4800, 2400]);
+        let mut image = RgbaImage::from_pixel(1, 2, image::Rgba([10, 20, 30, 255]));
+        image.put_pixel(0, 1, image::Rgba([0, 0, 0, 0]));
+        assert_eq!(on_paper(&image), [255, 255, 255, 255, 30, 20, 10, 255]);
     }
 
     #[test]

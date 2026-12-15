@@ -4135,6 +4135,7 @@ dependencies = [
  "unisic-shell",
  "unisic-tools",
  "unisic-upload",
+ "windows-sys 0.61.2",
  "zbus 5.19.0",
 ]
 

@@ -1,0 +1,94 @@
+{
+ "url": "https://api.github.com/repos/unisic/unisic/releases/479517573",
+ "html_url": "https://github.com/unisic/unisic/releases/tag/v0.8.11",
+ "id": 479517573,
+ "tag_name": "v0.8.11",
+ "name": "Unisic 0.8.11",
+ "draft": false,
+ "immutable": false,
+ "prerelease": false,
+ "created_at": "2026-12-12T13:45:44Z",
+ "published_at": "2026-12-12T13:57:11Z",
+ "assets": [
+  {
+   "name": "unisic-0.8.11-1-x86_64.pkg.tar.zst",
+   "content_type": "application/zstd",
+   "state": "uploaded",
+   "size": 13507942,
+   "digest": "sha256:6578eadf263919b9493ecd0e2886d2a9373439464dcc78d71cc0f252c8c8d6bf",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11-1-x86_64.pkg.tar.zst"
+  },
+  {
+   "name": "unisic-0.8.11-1.fedora.x86_64.rpm",
+   "content_type": "application/x-rpm",
+   "state": "uploaded",
+   "size": 11863441,
+   "digest": "sha256:f701a25d76f5cf80e32de3813369744c8d21ac1a73c4d21f1722675c1740de19",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11-1.fedora.x86_64.rpm"
+  },
+  {
+   "name": "unisic-0.8.11-windows-x64-experimental-setup.exe",
+   "content_type": "application/octet-stream",
+   "state": "uploaded",
+   "size": 113594013,
+   "digest": "sha256:171fb36df9f4bfc8d8a5e170d0dfa3149344c212c0b6dc0e14ebb878cf121bd7",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11-windows-x64-experimental-setup.exe"
+  },
+  {
+   "name": "Unisic-0.8.11-windows-x86_64-experimental.zip",
+   "content_type": "application/zip",
+   "state": "uploaded",
+   "size": 164242717,
+   "digest": "sha256:500ba025b15fcd33d5cd71c60deea513c160e9e6bde350db1dad338f2367d5a4",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/Unisic-0.8.11-windows-x86_64-experimental.zip"
+  },
+  {
+   "name": "Unisic-0.8.11-x86_64.AppImage",
+   "content_type": "application/vnd.appimage",
+   "state": "uploaded",
+   "size": 179059192,
+   "digest": "sha256:00a7532194476a2a10ad3ab7cf957a173733c8085d84c86d666eec8f542fb55a",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/Unisic-0.8.11-x86_64.AppImage"
+  },
+  {
+   "name": "Unisic-0.8.11-x86_64.AppImage.zsync",
+   "content_type": "application/octet-stream",
+   "state": "uploaded",
+   "size": 306242,
+   "digest": "sha256:1db7c659fb3f3280658b2cd8da6f2dd9f56935b84dcbd2ec8d4d5ec232d4d38c",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/Unisic-0.8.11-x86_64.AppImage.zsync"
+  },
+  {
+   "name": "unisic-0.8.11-x86_64.flatpak",
+   "content_type": "application/vnd.flatpak",
+   "state": "uploaded",
+   "size": 39225128,
+   "digest": "sha256:eef72c69499d9af8fcbee35ea36d343d82ae19e0748cf796ba2c70e3df41badf",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11-x86_64.flatpak"
+  },
+  {
+   "name": "unisic-0.8.11-x86_64.tar.gz",
+   "content_type": "application/x-gtar",
+   "state": "uploaded",
+   "size": 193785965,
+   "digest": "sha256:ca40ac5977d340fe492f311ba038a28c5c0ed1f430515858fb671508debd7649",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11-x86_64.tar.gz"
+  },
+  {
+   "name": "unisic-0.8.11.tar.gz",
+   "content_type": "application/x-gtar",
+   "state": "uploaded",
+   "size": 12954865,
+   "digest": "sha256:7651b816f2198a634dcc7a20f1c50ec687b0854d207853b80567ffaf87058ece",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic-0.8.11.tar.gz"
+  },
+  {
+   "name": "unisic_0.8.11_amd64.deb",
+   "content_type": "application/x-debian-package",
+   "state": "uploaded",
+   "size": 14349078,
+   "digest": "sha256:8a0ec5db264f13bed4832f4ca81c2686b12dc00f80e379488b71630734743022",
+   "browser_download_url": "https://github.com/unisic/unisic/releases/download/v0.8.11/unisic_0.8.11_amd64.deb"
+  }
+ ]
+}

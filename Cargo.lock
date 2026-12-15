@@ -6231,6 +6231,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-update"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "gpui",
+ "jiff 0.2.46",
+ "libc",
+ "serde_json",
+ "sha2",
+ "unisic-kit",
+ "unisic-log",
+ "unisic-upload",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "unisic-upload"
 version = "0.1.0"
 dependencies = [

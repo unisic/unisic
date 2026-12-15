@@ -268,8 +268,11 @@ it lives in both codebases, its state and the test that covers it.
 
 Missing or partly done:
 
-- **Developer pane:** 112 of the original's 152 single actions are drawn disabled; 81 of
-  them have a smoke test probe of the same check that the button does not call yet.
+- **Developer pane:** 31 of the original's 152 single actions are drawn disabled: the
+  updater, Language, editor zoom and layouts, the countdowns and Freeze recorder need
+  their feature or a check of their own first. 80 buttons run the smoke test's probe of
+  the same check; 8 of those do less than the original's button (no QR, print, watermark
+  preview or trim window, a 1.2 s record border).
 - **X11:** the capture card, recording frame and pill on GNOME and X11 (the original's
   override-redirect helper). The app's window, global hotkeys (XGrabKey), the monitor
   under the pointer, screen recording and scrolling capture work on X11.
@@ -289,7 +292,7 @@ Plans, in order:
 
 1. Use it on a real KDE Plasma session and fix what that finds.
 2. The remaining partly done rows in Settings, the editor, recording, History, hotkeys
-   and notifications, and the Developer pane's disabled buttons.
+   and notifications, and the Developer pane's 31 disabled buttons.
 3. The GPUI fork changes above (file dialog options, keep-above, physical keys).
 4. GNOME, wlroots, niri and X11 sessions.
 5. Later: Windows, the updater, translations (Fluent) and packages.

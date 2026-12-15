@@ -29,3 +29,9 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 # In the tree already (gpui, unisic-record): what the compositor offers, for the
 # Developer pane and the diagnostics.
 wayland-client = "0.31.15"
+# In the tree already (gpui, unisic-record): XGrabKey on an X11 session.
+x11rb = "0.13"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Presses keys on a nested X server in the hotkey test.
+x11rb = { version = "0.13", features = ["xtest"] }

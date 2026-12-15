@@ -1,7 +1,7 @@
-// Key chords in the three forms the shell needs: the portable string the settings show
-// and store ("Meta+Shift+1, Print", Qt's QKeySequence::PortableText), the combined Qt
-// key ints KGlobalAccel speaks, and the portal's trigger string. After
-// unisic/src/hotkeys/ShortcutFormat.h and GlobalHotkeys.cpp.
+// Key chords in the forms the shell needs: the portable string the settings show and
+// store ("Meta+Shift+1, Print", Qt's QKeySequence::PortableText), the combined Qt key
+// ints KGlobalAccel speaks, the portal's trigger string and XGrabKey's keysyms. After
+// unisic/src/hotkeys/ShortcutFormat.h, GlobalHotkeys.cpp and unisic-kit's ShortcutKeyMap.h.
 
 use gpui::{Keystroke, Modifiers};
 
@@ -240,9 +240,61 @@ pub fn portal_trigger(list: &str) -> String {
     parts.join("+")
 }
 
+/// ShortcutKeyMap::parseAll for XGrabKey: each chord of a ", " list as an X keysym and
+/// its modifier mask (Shift 0x1, Control 0x4, Mod1 0x8, Mod4 0x40). A key the original's
+/// map has no keysym for is skipped.
+pub fn x11(list: &str) -> Vec<(u32, u16)> {
+    let keysym = |key: i32| -> Option<u32> {
+        let named = match key {
+            0x0100_0009 => 0xff61,
+            0x0100_0004 | 0x0100_0005 => 0xff0d,
+            0x20 => 0x20,
+            0x0100_0000 => 0xff1b,
+            0x0100_0001 => 0xff09,
+            0x0100_0003 => 0xff08,
+            0x0100_0007 => 0xffff,
+            0x0100_0006 => 0xff63,
+            0x0100_0010 => 0xff50,
+            0x0100_0011 => 0xff57,
+            0x0100_0016 => 0xff55,
+            0x0100_0017 => 0xff56,
+            0x0100_0012 => 0xff51,
+            0x0100_0014 => 0xff53,
+            0x0100_0013 => 0xff52,
+            0x0100_0015 => 0xff54,
+            0x0100_0055 => 0xff67,
+            // XK_F1 is 0xffbe and the rest follow it up to F35.
+            k if (F1..F1 + 35).contains(&k) => (0xffbe + k - F1) as u32,
+            _ => 0,
+        };
+        if named != 0 {
+            return Some(named);
+        }
+        let c = u8::try_from(key).ok()? as char;
+        // Letters, digits and these keys are their own Latin-1 keysyms, letters lowercase.
+        (c.is_ascii_alphanumeric() || "/\\,.;'[]-=`".contains(c)).then(|| c.to_ascii_lowercase() as u32)
+    };
+    parse(list)
+        .into_iter()
+        .filter_map(|k| {
+            let mods = [(SHIFT, 0x1), (CTRL, 0x4), (ALT, 0x8), (META, 0x40)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, x)| m | x);
+            Some((keysym(k & !MODS)?, mods))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn x11_keysyms_follow_the_originals_map() {
+        assert_eq!(x11("Meta+Shift+S, Print"), [(0x73, 0x41), (0xff61, 0)]);
+        assert_eq!(x11("Ctrl+Esc, Alt+F35, Ctrl+Alt+PgDown"), [(0xff1b, 0x4), (0xffe0, 0x8), (0xff56, 0xc)]);
+        assert_eq!(x11("Meta+1, Ctrl+/, Space, Return, Enter"), [(0x31, 0x40), (0x2f, 0x4), (0x20, 0), (0xff0d, 0), (0xff0d, 0)]);
+        // No keysym in the original's map: skipped, the rest kept.
+        assert_eq!(x11("Meta+!, Pause, F9"), [(0xffc6, 0)]);
+    }
 
     #[test]
     fn portable_strings_round_trip_through_qt_keys() {

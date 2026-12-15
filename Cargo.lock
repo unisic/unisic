@@ -6189,6 +6189,7 @@ dependencies = [
  "unisic-log",
  "unisic-settings",
  "wayland-client",
+ "x11rb",
  "zbus 5.19.0",
 ]
 

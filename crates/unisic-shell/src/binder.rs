@@ -900,6 +900,11 @@ pub fn head(cx: &App) -> Div {
             "Apply hotkeys".into(),
             "Keys recorded here are suggestions passed to the portal; the system dialog confirms or adjusts them.".into(),
         ),
+        Keys::X11 => (
+            format!("Registered directly with the X server (XGrabKey) for this X11 session. {several}"),
+            "Apply hotkeys".into(),
+            "Shortcuts apply immediately on this X11 session (grabbed straight from the X server).".into(),
+        ),
         Keys::KGlobalAccel => (
             format!("Registered through KDE global shortcuts (KGlobalAccel). {several}"),
             "Apply hotkeys".into(),

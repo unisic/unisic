@@ -428,6 +428,8 @@ pub struct SettingsPage {
     picker: Option<Picker>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
+    // The open help dialog's keyboard: Escape closes it, Tab stays in it.
+    help_focus: gpui::FocusHandle,
     // bgDeleteConfirm is open.
     bg_delete: bool,
     // A redraw is due while the background removal download runs.
@@ -648,6 +650,7 @@ impl SettingsPage {
             found: None,
             notice: None,
             help: None,
+            help_focus: cx.focus_handle(),
             bg_delete: false,
             bg_tick: Default::default(),
             picker: None,
@@ -1776,9 +1779,12 @@ impl SettingsPage {
 
     // UConfirmDialog: with showCancel off the "?" of a row, closed by its button or a press
     // beside it; `delete` makes it bgDeleteConfirm, Cancel and a destructive Delete.
-    // shortcut: Escape does not close it, the page holds no key focus.
-    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    // Modal as a Popup: it takes the keyboard, Escape closes it and Tab goes round its buttons.
+    fn help_dialog(&self, title: SharedString, text: SharedString, delete: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let vp = window.viewport_size();
+        if !self.help_focus.contains_focused(window, cx) {
+            window.focus(&self.help_focus, cx);
+        }
         fn close(this: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>) {
             (this.help, this.bg_delete) = (None, false);
             cx.notify();
@@ -1804,6 +1810,19 @@ impl SettingsPage {
                     .bg(MODAL_SCRIM)
                     .line_height(relative(1.36))
                     .occlude()
+                    .track_focus(&self.help_focus)
+                    .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                        let m = e.keystroke.modifiers;
+                        match e.keystroke.key.as_str() {
+                            "escape" => {
+                                (this.help, this.bg_delete) = (None, false);
+                                cx.notify();
+                            }
+                            "tab" if !m.control && !m.alt => unisic_kit::kit::tab_within(&this.help_focus, m.shift, window, cx),
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
                     .on_click(cx.listener(close))
                     .child(
                         div()
@@ -4334,6 +4353,22 @@ mod tests {
         assert_eq!(title.as_ref(), "Record microphone");
         assert!(text.contains("\n\n") && text.ends_with(help::detail("Record microphone")), "{text}");
         click("help.close", cx);
+        assert!(view.read_with(cx, |v, _| v.help.is_none()));
+    }
+
+    // UConfirmDialog is a modal Popup: Escape closes it, Tab stays on its buttons.
+    #[gpui::test]
+    fn escape_closes_the_explanation_and_tab_stays_in_it(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("help-keys", cx);
+        show(&view, "Recording", cx);
+        click("help.Record microphone", cx);
+        for _ in 0..3 {
+            cx.simulate_keystrokes("tab");
+            assert!(view.read_with(cx, |v, _| v.help.is_some()));
+            assert!(cx.update(|window, cx| view.read(cx).help_focus.contains_focused(window, cx)));
+        }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
     }
 

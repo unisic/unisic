@@ -13,6 +13,7 @@ pub const BUTTONS: &[(&str, Button)] = &[
     ("history entry", |cx| history_entry(false, cx)),
     ("starred history entry", |cx| history_entry(true, cx)),
     ("copy as", copy_as),
+    ("hotkey binds", hotkey_binds),
     ("show in folder", show_in_folder),
     ("upload", upload),
     ("QR preview", |cx| page_capture::preview::show_qr("https://example.invalid/unisic-qr-test", cx)),
@@ -114,6 +115,26 @@ fn copy_as(cx: &mut App) {
             ok &= got;
         }
         cx.update(|cx| toast(format!("Dev: copy as: {}", super::word(ok)), cx));
+    })
+    .detach();
+}
+
+/// devTestHotkeyBinds.
+fn hotkey_binds(cx: &mut App) {
+    let checked = unisic_shell::hotkeys::verify(cx);
+    cx.spawn(async move |cx| {
+        let status = checked.await;
+        cx.update(|cx| {
+            let Some(status) = status else {
+                return toast(format!("Dev: KGlobalAccel not available (backend: {})", unisic_shell::hotkeys::backend_name(cx).trim_matches(['(', ')'])), cx);
+            };
+            unisic_log::info(&format!("[dev] hotkey binds:\n{}", status.lines.join("\n")));
+            match (status.conflicts, status.unbound, status.lines.len()) {
+                (0, 0, all) => toast(format!("Hotkeys: all {all} bound in the daemon"), cx),
+                (0, bad, all) => error(format!("Hotkeys: {bad} of {all} were unbound and have been re-asserted (details in the log)"), cx),
+                (n, ..) => error(format!("Dev: {n} hotkey conflicts, {n} rows marked on the Hotkeys pane (details in the log)"), cx),
+            }
+        })
     })
     .detach();
 }

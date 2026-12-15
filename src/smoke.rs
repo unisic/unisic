@@ -23,6 +23,7 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("open own file", |_| Task::ready(open_own_file())),
     ("card preview", |cx| live(cx, card_preview)),
     ("notification action order", |cx| live(cx, card_order)),
+    ("hotkey binds", |cx| live(cx, hotkey_binds)),
     ("tool letter shortcuts", |_| Task::ready(tool_letters())),
     ("history drag payload", |_| Task::ready(history_drag())),
     ("history search + filters", |cx| live(cx, |cx| bg(cx, desk::history_filters))),
@@ -207,6 +208,24 @@ fn task_preset() -> String {
     let mut o = unisic_after::options::Options { save: false, copy: false, upload: false, open_editor: false, ..Default::default() };
     o.apply_task("all", "");
     word(o.save && o.copy && o.upload && o.open_editor)
+}
+
+// The daemon's word on every action after its key was asserted again, a line each.
+// The rows draw their conflict marks from the same answers, so there is no separate
+// "conflict marks" line to compare them with.
+fn hotkey_binds(cx: &mut App) -> Task<String> {
+    let checked = unisic_shell::hotkeys::verify(cx);
+    cx.spawn(async move |_| match checked.await {
+        None => "SKIP (KGlobalAccel is not the backend)".into(),
+        Some(status) => {
+            let word = match (status.conflicts, status.unbound) {
+                (0, 0) => "PASS".into(),
+                (0, n) => format!("HEALED {n} (re-run to confirm)"),
+                (n, _) => format!("CONFLICT {n} (key owned by another component)"),
+            };
+            status.lines.iter().fold(word, |all, line| format!("{all}\n  bind {line}"))
+        }
+    })
 }
 
 // A step that reaches the desktop, the clipboard, the history, the network or the recorder

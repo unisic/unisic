@@ -80,7 +80,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Open a file…", Run::Act(Action::EditImage)),
     ("Drop import routing", Run::Check("drop import")),
     ("Paste import (Ctrl+V)", Run::Check("paste import")),
-    ("Verify hotkey binds", Run::Check("hotkey binds")),
+    ("Verify hotkey binds", Run::App("hotkey binds")),
     ("Alternate hotkeys", Run::Check("alternate hotkeys")),
     ("Desktop shortcuts (bind commands)", Run::Check("desktop shortcuts")),
     ("Upload test image", Run::App("upload")),
@@ -343,7 +343,7 @@ pub const STEPS: &[(&str, Step)] = &[
     ("show in folder", Step::Here(|_, _| show_in_folder())),
     ("tray", Step::Here(tray)),
     ("hotkeys", Step::Here(hotkeys)),
-    ("hotkey binds", Step::Here(hotkey_binds)),
+    ("hotkey binds", Step::App),
     ("native hotkeys (x11)", Step::Here(|cx, _| native_hotkeys(cx))),
     ("desktop shortcuts", Step::Here(|cx, _| unisic_shell::binder::check(cx))),
     ("OCR language data", Step::Here(ocr_data)),
@@ -589,17 +589,6 @@ fn hotkeys(cx: &App, _: &Settings) -> String {
     let backend = unisic_shell::hotkeys::backend_name(cx);
     let word = if backend == "(none)" { "SKIP" } else { "PASS" };
     format!("{word} ({})", backend.trim_matches(['(', ')']))
-}
-
-// The conflict marks the rows show: every key the desktop refused or gave to another.
-fn hotkey_binds(cx: &App, _: &Settings) -> String {
-    let Some(shell) = cx.try_global::<unisic_shell::Shell>().filter(|s| s.hotkeys.backend != unisic_shell::hotkeys::Backend::None) else {
-        return "SKIP (no hotkey backend)".into();
-    };
-    match shell.hotkeys.conflicts.len() {
-        0 => format!("PASS ({} actions bound)", shell.hotkeys.bindings.values().filter(|b| !b.is_empty()).count()),
-        n => format!("CONFLICT {n} (key owned by another component)"),
-    }
 }
 
 // gpui's reveal_path asks the OpenURI portal to select the file, else opens the folder.

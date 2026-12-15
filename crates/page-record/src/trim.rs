@@ -7,7 +7,7 @@ use crate::session;
 use edit::{ASPECTS, Edit, SIZES};
 use gpui::{
     App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, TitlebarOptions, Window, WindowBounds, WindowDecorations,
+    ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, TitlebarOptions, Window, WindowBounds,
     WindowOptions, div, img, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
@@ -78,9 +78,9 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                 let options = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(720.)), cx))),
                     window_min_size: Some(size(px(960.), px(600.))),
-                    // shortcut: the system's title bar, the original's "system decorations" mode;
-                    // its frameless header with window buttons is the main window's to share.
-                    window_decorations: Some(WindowDecorations::Server),
+                    // Frameless like the editor window unless useSystemDecoration; a compositor
+                    // that refuses gets its own title bar.
+                    window_decorations: Some(page_edit::editor::decorations(settings::get(cx).use_system_decoration())),
                     titlebar: Some(TitlebarOptions { title: Some("Trim recording".into()), ..Default::default() }),
                     app_id: Some("app.unisic.UnisicGpui".into()),
                     ..Default::default()
@@ -162,6 +162,10 @@ pub struct Trim {
     saving: Option<Saving>,
     confirm: bool,
     close_confirmed: bool,
+    /// useSystemDecoration as last asked of the compositor.
+    system_decoration: bool,
+    /// Where the header was pressed: the window moves once the pointer has gone 6 px.
+    press: Option<Point<Pixels>>,
     /// A finished save closes the window at the next tick, which has the window to close.
     closing: bool,
     help: bool,
@@ -208,6 +212,8 @@ impl Trim {
             saving: None,
             confirm: false,
             close_confirmed: false,
+            system_decoration: settings::get(cx).use_system_decoration(),
+            press: None,
             closing: false,
             help: false,
             probe,
@@ -854,7 +860,7 @@ impl Trim {
             .into_any_element()
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, frameless: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let file = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let saving = self.saving.as_ref().map(|s| s.progress.load(Relaxed));
         let save = kit::button("save", saving.map_or("Save trimmed copy".to_string(), |p| format!("Saving {p}%")), "line-save", Variant::Filled, true)
@@ -873,6 +879,29 @@ impl Trim {
             .pr(px(16.))
             .border_b_1()
             .border_color(HAIRLINE)
+            // TrimWindow.qml's topBar: it moves the frameless window after 6 px, and a
+            // double click maximizes.
+            .when(frameless, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, window, _| {
+                        if e.click_count == 2 {
+                            this.press = None;
+                            window.zoom_window();
+                        } else {
+                            this.press = Some(e.position);
+                        }
+                    }),
+                )
+                .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| {
+                    if let Some(p) = this.press
+                        && ((e.position.x - p.x).abs() > px(6.) || (e.position.y - p.y).abs() > px(6.))
+                    {
+                        this.press = None;
+                        window.start_window_move();
+                    }
+                }))
+            })
             .child(img("unisic.svg").size(px(20.)).flex_none())
             .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child("Trim recording"))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
@@ -892,11 +921,23 @@ impl Trim {
                     .flex_none()
                     .items_center()
                     .gap(px(8.))
+                    // The controls take the press, so the bar under them does not move the window.
+                    .occlude()
                     .child(self.tool("line-undo", 16., (34., 30.), "Undo (Ctrl+Z)", can_undo, false, cx, |t, _, _| t.undo()))
                     .child(self.tool("line-redo", 16., (34., 30.), "Redo (Ctrl+Shift+Z)", self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
                     .child(self.tool("line-keyboard", 16., (34., 30.), "Keyboard shortcuts (?)", true, false, cx, |t, _, _| t.help = true))
                     .child(self.tool("line-camera", 16., (34., 30.), "Open this frame in the editor (F)", true, false, cx, |t, _, cx| t.grab_frame(cx)))
-                    .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() }),
+                    .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() })
+                    .when(frameless, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .gap(px(2.))
+                                .child(self.tool("minus", 14., (34., 30.), "Minimize", true, false, cx, |_, window, _| window.minimize_window()))
+                                .child(self.tool("window", 13., (34., 30.), "Maximize", true, false, cx, |_, window, _| window.zoom_window()))
+                                .child(self.tool("close", 14., (34., 30.), "Close", true, false, cx, |t, window, cx| t.close(window, cx))),
+                        )
+                    }),
             )
     }
 
@@ -1346,6 +1387,15 @@ impl Trim {
 
 impl Render for Trim {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let system = settings::get(cx).use_system_decoration();
+        if system != self.system_decoration {
+            self.system_decoration = system;
+            window.request_decorations(page_edit::editor::decorations(system));
+        }
+        // The compositor may refuse client decorations; then it draws the title bar and
+        // the buttons, like the original with useSystemDecoration on.
+        let frameless = matches!(window.window_decorations(), gpui::Decorations::Client { .. });
+        let resizable = frameless && !window.is_maximized() && !window.is_fullscreen();
         let stage = div()
             .absolute()
             .top_0()
@@ -1432,11 +1482,16 @@ impl Render for Trim {
                     this.moved(e.position, window, cx);
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| this.released(e.position, window, cx)))
-            .child(self.header(cx))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, window, cx| {
+                this.press = None;
+                this.released(e.position, window, cx)
+            }))
+            .child(self.header(frameless, cx))
             .child(div().relative().flex_1().w_full().child(stage).child(self.inspector(cx)))
             .children(confirm)
             .children(help)
+            // WindowOutline and UWindowResizer.
+            .when(resizable, |d| d.child(div().absolute().inset_0().border_1().border_color(alpha(ACCENT, 0.30))).children(page_edit::editor::resize_zones()))
     }
 }
 
@@ -1467,6 +1522,22 @@ mod tests {
             let stroke = Keystroke::parse(key).unwrap();
             cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
             assert_eq!(view.read_with(cx, |t, _| t.help), open, "after {key}");
+        }
+    }
+
+    /// The test platform decorates the window itself, the original's useSystemDecoration
+    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM).
+    #[gpui::test]
+    fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-bar-{}.mp4", std::process::id()));
+        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+        assert!(tree.contains("Undo (Ctrl+Z)"), "{tree}");
+        for name in ["Minimize", "Maximize"] {
+            assert!(!tree.contains(name), "{name} in {tree}");
         }
     }
 

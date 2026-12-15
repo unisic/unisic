@@ -130,16 +130,20 @@ fn resize_zone(edge: ResizeEdge) -> Div {
     })
 }
 
-const EDGES: [ResizeEdge; 8] = [
-    ResizeEdge::Left,
-    ResizeEdge::Right,
-    ResizeEdge::Top,
-    ResizeEdge::Bottom,
-    ResizeEdge::TopLeft,
-    ResizeEdge::TopRight,
-    ResizeEdge::BottomLeft,
-    ResizeEdge::BottomRight,
-];
+/// The frameless window's resize zones, for the editor and the trim window.
+pub fn resize_zones() -> [Div; 8] {
+    [
+        ResizeEdge::Left,
+        ResizeEdge::Right,
+        ResizeEdge::Top,
+        ResizeEdge::Bottom,
+        ResizeEdge::TopLeft,
+        ResizeEdge::TopRight,
+        ResizeEdge::BottomLeft,
+        ResizeEdge::BottomRight,
+    ]
+    .map(resize_zone)
+}
 
 impl Editor {
     /// Wires a control to a command. It takes the press, so the bar under it does not
@@ -906,7 +910,7 @@ impl Render for Editor {
             .children(library)
             .children(self.dialog.clone().map(|d| self.dialog_view(&d, window, cx)))
             // WindowOutline and UWindowResizer, for the window that draws its own frame.
-            .when(resizable, |d| d.child(div().absolute().inset_0().border_1().border_color(alpha(ACCENT, 0.30))).children(EDGES.map(resize_zone)))
+            .when(resizable, |d| d.child(div().absolute().inset_0().border_1().border_color(alpha(ACCENT, 0.30))).children(resize_zones()))
     }
 }
 

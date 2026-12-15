@@ -202,8 +202,9 @@ pub fn toggle_pause(cx: &mut App) {
     session.update(cx, |_, cx| cx.notify());
 }
 
-/// Starts a recording; `done` is called once when it ended. `owner` is the window that
-/// asked: it draws nothing while the region is picked, so what is under it can be.
+/// Starts a recording; `done` is called once when it ended. `owner` is the main window
+/// when it is to step aside: it is off the screen while the region is picked and from
+/// the first frame until the recording stops, as the original's capture isolation.
 pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, done: impl FnOnce(Ended, &mut App) + 'static) {
     let session = session(cx);
     if status(cx).is_some() {
@@ -215,6 +216,7 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
+        hide(owner, false, cx);
         cx.update(|cx| {
             session.update(cx, |s, cx| {
                 *s = Session::default();
@@ -425,6 +427,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 let _ = over.update(cx, |_, window, _| window.remove_window());
             }
             set(0, cx);
+            hide(owner, true, cx);
             // The compositor has to show a frame without the number before the first one is
             // taken, and the start cue has to end before it, or a recording of the system's
             // sound would have it.
@@ -433,6 +436,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             session.update(cx, |s, _| s.recorder.iter().for_each(Recorder::commit));
         }
     }
+    // Not at the trigger: the countdown may show as a toast inside that window.
+    hide(owner, true, cx);
     if let (None, Some(place)) = (&frame, place) {
         frame = open(place, false, None, cx).await;
     }
@@ -448,6 +453,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         let shown = now.map(|s| (s.phase, s.elapsed.as_secs()));
         // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
         if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
+            hide(owner, false, cx);
             cx.update(|cx| unisic_kit::feedback::show_toast(cx, "Encoding…", false));
             save.get_or_insert_with(crate::saves::Save::begin);
         }

@@ -826,6 +826,18 @@ fn open_window(start: Page, cx: &mut App) {
                     }
                 })
                 .detach();
+                // hideWindowOnCapture takes the window off the screen, not only what it
+                // draws: a recording has it down for minutes, and a window that draws
+                // nothing is still in the task bar and takes the clicks.
+                let mut down = false;
+                cx.observe_global_in::<page_capture::HiddenForCapture>(window, move |_, window, cx| {
+                    let now = cx.global::<page_capture::HiddenForCapture>().0;
+                    if now != down {
+                        down = now;
+                        window.set_shown(!now);
+                    }
+                })
+                .detach();
                 // The pills read a recorder, the saves and the uploads, which say nothing when
                 // they change: looked at four times a second, redrawn only on a change.
                 cx.spawn(async move |this, cx| {
@@ -907,8 +919,12 @@ fn run_action(action: Action, cx: &mut App) {
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(page_capture::preview::show_qr, cx),
         action if page_record::ACTIONS.contains(&action) => {
-            // The window steps aside only when the user is in it (or in its tray menu).
-            let owner = window.map(|w| w.into()).filter(|w| unisic_shell::from_tray(cx) || cx.active_window() == Some(*w));
+            // The window steps aside only when hideWindowOnCapture is on and the user is in
+            // it (or in its tray menu) with it on screen: hideOwnWindowForCapture.
+            let tray = unisic_shell::from_tray(cx);
+            let owner = window
+                .map(|w| w.into())
+                .filter(|w| unisic_kit::settings::flag(cx, "hideWindowOnCapture") && page_capture::in_front(*w, tray, cx));
             page_record::run(action, owner, cx)
         }
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),

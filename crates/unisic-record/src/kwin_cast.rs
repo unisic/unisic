@@ -20,6 +20,8 @@ pub enum What {
     Region([i32; 4], f64),
     /// KWin's window id (a UUID).
     Window(String),
+    /// The window the user clicks in KWin's pick, asked once the screencast is offered.
+    Picked,
 }
 
 #[derive(Default)]
@@ -37,6 +39,7 @@ pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::
     let stream = match what {
         What::Region([x, y, w, h], scale) => cast.stream_region(x, y, w.max(1) as u32, h.max(1) as u32, scale, pointer, &qh, ()),
         What::Window(uuid) => cast.stream_window(uuid, pointer, &qh, ()),
+        What::Picked => cast.stream_window(crate::kwin_window::pick()?, pointer, &qh, ()),
     };
     let mut state = State::default();
     let asked = Instant::now();
@@ -47,7 +50,10 @@ pub fn open(what: What, cursor: crate::source::Pointer, fps: u32) -> Result<pw::
         queue.blocking_dispatch(&mut state).map_err(|e| format!("Wayland: {e}"))?;
     }
     let node = state.0.take().expect("set by the loop above")?;
-    Ok(pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream))))
+    let mut stream = pw::Stream::open(node, None, fps, cursor == crate::source::Pointer::Metadata, Box::new(Session(conn, stream)));
+    // AppContext::showRecordBorder: KWin leaves the requesting app's windows out of the cast.
+    stream.hides_own_windows = true;
+    Ok(stream)
 }
 
 impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {

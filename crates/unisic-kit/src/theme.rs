@@ -262,7 +262,7 @@ pub const RECORD_FRAME_CONTRAST: Tint = Tint(token(Token::RecordFrameContrast, 0
 pub const COUNTDOWN_BG: Tint = Tint(token(Token::CountdownBg, 0x000000), 1.);
 pub const COUNTDOWN_NUMBER: u32 = token(Token::CountdownNumber, 0xC8ACD6);
 pub const KEYSTROKE_BG: Tint = Tint(token(Token::KeystrokeBg, 0x000000), 1.);
-pub const KEYSTROKE_TEXT: u32 = token(Token::KeystrokeText, 0xFFFFFF);
+pub const KEYSTROKE_TEXT: Tint = Tint(token(Token::KeystrokeText, 0xFFFFFF), 1.);
 
 // Qt.lighter(x, 1.12): the hover of filled, tonal and danger buttons and of Link.
 pub const ACCENT_LIGHTER: u32 = slot(TOKENS, 0xE0C1F0);

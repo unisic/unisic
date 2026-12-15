@@ -243,8 +243,8 @@ fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
     monitors.iter().find(holds).or(monitors.first())
 }
 
-/// The screens. An X11 session asks the X server, where the screenshot backends may have no
-/// way in; there the first is the one under the pointer.
+/// The screens, the one under the pointer first (QGuiApplication::screenAt(QCursor::pos())).
+/// An X11 session asks the X server, where the screenshot backends may have no way in.
 pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
     #[cfg(target_os = "linux")]
     if unisic_record::x11::session() {
@@ -252,7 +252,27 @@ pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
         let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
         return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
     }
-    unisic_capture::capture_monitors().map_err(|e| e.to_string())
+    let mut monitors = unisic_capture::capture_monitors().map_err(|e| e.to_string())?;
+    pointer_first(&mut monitors, unisic_capture::pointer_screen().map(|(name, ..)| name).as_deref());
+    Ok(monitors)
+}
+
+/// The screen under the pointer, for a countdown that has no screen of its own.
+fn pointer_place() -> Option<region::Place> {
+    #[cfg(target_os = "linux")]
+    if unisic_record::x11::session() {
+        let (screen, geometry) = unisic_record::x11::monitors(None).ok()?.into_iter().next()?;
+        return Some(region::Place { screen, geometry, rect: geometry, scale: 1. });
+    }
+    let (screen, geometry, scale) = unisic_capture::pointer_screen()?;
+    Some(region::Place { screen, geometry, rect: geometry, scale: scale.into() })
+}
+
+/// The monitor named `name` to the front, the others in their order.
+fn pointer_first(monitors: &mut [Monitor], name: Option<&str>) {
+    if let Some(i) = name.and_then(|name| monitors.iter().position(|m| m.name == name)) {
+        monitors[..=i].rotate_right(1);
+    }
 }
 
 fn scale_of(monitor: &Monitor) -> f64 {
@@ -265,8 +285,11 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     // Where the countdown of a screen or window recording shows: that screen, else the first.
     let mut whole = None;
     let target = match kind {
-        // Our own window is the active one after a click on the tile: the one under it is meant.
-        Kind::Window => Target::Window { of: dev_window_pids(), skip: owner.map(|_| std::process::id()) },
+        // AppContext::startVideoWindow: the user picks it; the dev hook names its process instead.
+        Kind::Window => match dev_window_pids() {
+            pids if pids.is_empty() => Target::Picked,
+            of => Target::Window { of, skip: Some(std::process::id()) },
+        },
         Kind::Screen => {
             let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {
@@ -326,7 +349,13 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();
     });
-    let open = async |place, only, cx: &mut AsyncApp| border::open(place, only, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+    let open = async |place: region::Place, only, reference, cx: &mut AsyncApp| {
+        let frame = border::open(place.clone(), only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+        if frame.is_some() && !only {
+            cx.update(|cx| crate::replay::set_frame(Some(place), cx));
+        }
+        frame
+    };
     let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
     let mut frame = None;
     if countdown > 0 || cue {
@@ -348,17 +377,27 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 // Only the start cue to wait for: no number to show anywhere.
                 _ if countdown == 0 => (None, true),
                 (Some(place), _) => {
-                    frame = open(place.clone(), false, cx).await;
+                    frame = open(place.clone(), false, None, cx).await;
                     (None, frame.is_some())
                 }
                 (None, whole) => {
-                    let whole = whole.or_else(|| {
-                        let b = cx.update(|cx| cx.primary_display().map(|d| d.bounds()))?;
-                        let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
-                        Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
-                    });
+                    // A window's place is unknown on Wayland: the disc shows on the screen under
+                    // the pointer, sized to the window's stream.
+                    let (whole, reference) = match whole {
+                        Some(whole) => (Some(whole), None),
+                        None => {
+                            let whole = cx.background_spawn(async { pointer_place() }).await.or_else(|| {
+                                let b = cx.update(|cx| cx.primary_display().map(|d| d.bounds()))?;
+                                let geometry = [b.origin.x, b.origin.y, b.size.width, b.size.height].map(|v| f32::from(v) as i32);
+                                Some(region::Place { screen: String::new(), geometry, rect: geometry, scale: 1. })
+                            });
+                            let size = session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::size));
+                            let reference = whole.as_ref().zip(size).map(|(whole, (w, h))| [w, h].map(|v| (v as f64 / whole.scale).round() as f32));
+                            (whole, reference)
+                        }
+                    };
                     let over = match whole {
-                        Some(whole) => open(whole, true, cx).await,
+                        Some(whole) => open(whole, true, reference, cx).await,
                         None => None,
                     };
                     let shown = over.is_some();
@@ -395,7 +434,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         }
     }
     if let (None, Some(place)) = (&frame, place) {
-        frame = open(place, false, cx).await;
+        frame = open(place, false, None, cx).await;
     }
     // `save` keeps the header's Saving pill up until `finish` below has written the file.
     let (mut seen, mut save) = (None, None);
@@ -419,6 +458,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     }
     if let Some(frame) = frame {
         let _ = frame.update(cx, |_, window, _| window.remove_window());
+        cx.update(|cx| crate::replay::set_frame(None, cx));
     }
     let recorder = session.update(cx, |s, _| s.recorder.take());
     match recorder {
@@ -481,6 +521,18 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn the_screen_under_the_pointer_comes_first() {
+        let m = |name: &str| Monitor { name: name.into(), geometry: [0, 0, 1, 1], image: unisic_capture::Image::new(1, 1) };
+        let names = |monitors: &[Monitor]| monitors.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let mut monitors = [m("a"), m("b"), m("c")];
+        pointer_first(&mut monitors, Some("c"));
+        assert_eq!(names(&monitors), ["c", "a", "b"]);
+        pointer_first(&mut monitors, Some("gone"));
+        pointer_first(&mut monitors, None);
+        assert_eq!(names(&monitors), ["c", "a", "b"]);
     }
 
     #[test]

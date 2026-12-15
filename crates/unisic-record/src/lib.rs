@@ -254,6 +254,10 @@ struct Shared {
     game: Mutex<String>,
     /// Where a session's segments went when its ring ended by an error.
     kept: Mutex<Option<PathBuf>>,
+    /// The first frame's width and height, packed; 0 before it.
+    size: AtomicU64,
+    /// GifRecorder::setOwnFrame.
+    own_frame: Mutex<Option<overlay::OwnFrame>>,
 }
 
 impl Shared {
@@ -269,6 +273,8 @@ impl Shared {
             saving: Mutex::new(()),
             game: Mutex::default(),
             kept: Mutex::default(),
+            size: AtomicU64::new(0),
+            own_frame: Mutex::new(None),
         }
     }
 
@@ -315,6 +321,18 @@ impl Recorder {
 
     pub fn phase(&self) -> Phase {
         [Phase::Starting, Phase::Recording, Phase::Paused, Phase::Encoding, Phase::Done, Phase::Armed][self.shared.phase.load(Relaxed) as usize]
+    }
+
+    /// The first frame's size in pixels once the source sent it: GifRecorder::armedStreamSize.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        let size = self.shared.size.load(Relaxed);
+        (size != 0).then_some(((size >> 32) as u32, size as u32))
+    }
+
+    /// GifRecorder::setOwnFrame: the region frame the app shows on the recorded screen,
+    /// painted in when the source leaves the app's windows out; None when it closes.
+    pub fn set_own_frame(&self, frame: Option<overlay::OwnFrame>) {
+        *self.shared.own_frame.lock().unwrap() = frame;
     }
 
     /// Recorded time so far, pauses left out.
@@ -640,6 +658,7 @@ fn run(
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
 
     let mut source = open()?;
+    let hides_own_windows = source.hides_own_windows();
     let mut frame = Frame::default();
     let waiting = Instant::now();
     while !source.latest(&mut frame)? {
@@ -651,6 +670,7 @@ fn run(
         }
         thread::sleep(Duration::from_millis(5));
     }
+    shared.size.store(u64::from(frame.width) << 32 | u64::from(frame.height), Relaxed);
     if options.countdown_secs > 0 || options.hold {
         shared.set(Phase::Armed);
         while !shared.commit.load(Relaxed) {
@@ -747,6 +767,7 @@ fn run(
     // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
     let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
     let (mut painted, mut pointer_samples) = (Vec::new(), 0u64);
+    let mut incoming = Frame::default();
     // GifRecorder::buildReplayStamp: built for the frame's size, again when its version moves.
     let mut mark = None::<(u64, (u32, u32), Option<(overlay::Sprite, [i32; 2])>)>;
     let mut recorded = Duration::ZERO;
@@ -782,17 +803,18 @@ fn run(
         }
         // The first frame is the one the wait above already took; a paused recording repeats the last.
         if frames > 0 && !paused {
-            match source.latest(&mut frame) {
-                Ok(new) => fresh += u64::from(new),
+            match source.latest(&mut incoming) {
+                // GifRecorder::sampleFrame: the intermediate has one size, so a resized
+                // window holds the last good picture until it has that size again.
+                Ok(true) if (incoming.width, incoming.height, incoming.format) == (width, height, format) && incoming.data.len() == frame_bytes => {
+                    std::mem::swap(&mut frame, &mut incoming);
+                    fresh += 1;
+                }
+                Ok(_) => {}
                 Err(e) => {
                     note = Some(format!("{} ended: {e}", source.name()));
                     break;
                 }
-            }
-            if (frame.width, frame.height, frame.format) != (width, height, format) || frame.data.len() != frame_bytes {
-                // shortcut: the intermediate has one fixed size, so a resized window ends the recording; scale to the first size to go on.
-                note = Some(format!("the source changed size to {}x{}", frame.width, frame.height));
-                break;
             }
         }
         for event in input.iter().flat_map(|i| i.take()) {
@@ -821,11 +843,16 @@ fn run(
             }
         }
         let mark_sprite = mark.as_ref().and_then(|m| m.2.as_ref());
-        let draw = mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
+        let own_frame = if hides_own_windows { *shared.own_frame.lock().unwrap() } else { None };
+        let draw = own_frame.is_some() || mark_sprite.is_some() || pointer.as_ref().is_some_and(|p| p.has_content(now_ns)) || keys.as_ref().is_some_and(|k| k.has_content(now_ns));
         if draw {
             // On a copy: the frame is held and written again while the source has nothing newer.
             painted.clone_from(&frame.data);
             std::mem::swap(&mut painted, &mut frame.data);
+            // Under the mark, the pointer and the badge, as compositeCursorOverlay paints it first.
+            if let Some(own_frame) = &own_frame {
+                own_frame.paint(&mut frame);
+            }
             // Under the pointer and the badge, as the original paints it first.
             if let Some((sprite, at)) = mark_sprite {
                 overlay::blit(&mut frame, sprite, at[0], at[1], 1.);
@@ -962,6 +989,23 @@ mod tests {
         }
     }
 
+    /// Bars from a source that leaves the app's own windows out, as KWin's screencast.
+    struct Hiding(Bars);
+
+    impl FrameSource for Hiding {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            self.0.latest(frame)
+        }
+
+        fn name(&self) -> &'static str {
+            "hiding"
+        }
+
+        fn hides_own_windows(&self) -> bool {
+            true
+        }
+    }
+
     /// A source that says when it was asked for its second frame and takes 1.5 s over each from then on.
     struct Slow(Bars, Arc<AtomicBool>);
 
@@ -977,6 +1021,24 @@ mod tests {
 
         fn name(&self) -> &'static str {
             "slow"
+        }
+    }
+
+    /// Bars at half the size from the sixth frame on: a window resized while it is recorded.
+    struct Resized(Bars);
+
+    impl FrameSource for Resized {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            self.0.latest(frame)?;
+            if self.0.0 > 5 {
+                (frame.width, frame.height) = (32, 24);
+                frame.data.truncate(32 * 24 * 4);
+            }
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "resized"
         }
     }
 
@@ -1030,12 +1092,29 @@ mod tests {
         assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
         assert_eq!(poster(&dir.join("missing.mp4")), None);
 
+        // The app's own region frame is painted in only where the source leaves it out.
+        let own = overlay::OwnFrame { rect: [16., 12., 32., 24.], screen_width: 64., accent: [0, 255, 0, 255], contrast: [0, 0, 0, 255] };
+        let framed = |hiding: bool| {
+            let gif = dir.join(format!("own-{hiding}.gif"));
+            let rec = Recorder::start(move || Ok(if hiding { Box::new(Hiding(Bars(0))) as Box<dyn FrameSource> } else { Box::new(Bars(0)) }), Output::Gif, gif.clone(), Options { hold: true, ..options.clone() });
+            // Held until the commit: every frame recorded has it.
+            rec.set_own_frame(Some(own));
+            rec.commit();
+            rec.finish().unwrap().unwrap();
+            let picture = poster(&gif).unwrap();
+            (picture.get_pixel(14, 24).0, picture.get_pixel(24, 24).0)
+        };
+        let ((band, inside), (bare, _)) = (framed(true), framed(false));
+        assert!(band[1] > 200 && band[0] < 60, "{band:?} in the accent band");
+        assert!(inside[1] < 120 && bare[1] < 120, "{inside:?} inside the region, {bare:?} where the source shows the real frame");
+
         // Paused time is not recorded.
         let mp4 = dir.join("b.mp4");
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), options.clone());
         // Measured against this thread's own clock, so a slow machine moves both sides.
         let began = std::time::Instant::now();
         thread::sleep(Duration::from_millis(400));
+        assert_eq!(rec.size(), Some((64, 48)));
         rec.set_paused(true);
         let before = began.elapsed();
         thread::sleep(Duration::from_millis(600));
@@ -1051,6 +1130,14 @@ mod tests {
         assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
         assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // A source that changes size holds its last good picture and records on.
+        let rec = Recorder::start(|| Ok(Box::new(Resized(Bars(0)))), Output::Mp4, dir.join("r.mp4"), options.clone());
+        thread::sleep(Duration::from_millis(500));
+        rec.stop();
+        let done = rec.finish().unwrap().unwrap();
+        assert_eq!((done.width, done.height, done.note), (64, 48, None));
+        assert!(done.fresh <= 5 && done.duration >= Duration::from_millis(300), "{} new frames in {:?}", done.fresh, done.duration);
 
         // A pause counts from the request, however long the tick under way takes.
         let entered = Arc::new(AtomicBool::new(false));

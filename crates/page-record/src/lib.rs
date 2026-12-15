@@ -289,6 +289,11 @@ fn rgb_of(hex: &str) -> Option<[u8; 3]> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
+/// A theme colour as the recorder paints it: straight RGBA bytes.
+pub(crate) fn rgba8(c: gpui::Rgba) -> [u8; 4] {
+    [c.r, c.g, c.b, c.a].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
+}
+
 /// The recording settings as the recorder takes them: the one place they are read.
 pub fn options(cx: &App) -> Options {
     let int = |name| settings::int(cx, name).max(0) as u32;
@@ -308,6 +313,8 @@ pub fn options(cx: &App) -> Options {
         cursor_halo_color: rgb_of(&settings::text(cx, "cursorHighlightColor")).unwrap_or(defaults.cursor_halo_color),
         cursor_click_ripple: flag("cursorClickRipple"),
         keystrokes: flag("recordKeystrokes"),
+        // AppContext's keystroke theme provider: the badge in the theme's keystrokeBg and keystrokeText.
+        keystroke_colors: (rgba8(KEYSTROKE_BG.rgba()), rgba8(KEYSTROKE_TEXT.rgba())),
         countdown_secs: int("recordCountdownSec"),
         audio: Audio {
             system: flag("recordSystemAudio"),
@@ -814,6 +821,13 @@ fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keystroke_badge_takes_the_theme_colours() {
+        // The unisic theme: Qt.rgba(0, 0, 0, 0.69) behind white.
+        assert_eq!((rgba8(KEYSTROKE_BG.rgba()), rgba8(KEYSTROKE_TEXT.rgba())), ([0, 0, 0, 176], [255; 4]));
+        assert_eq!(rgba8(gpui::Rgba { r: 1., g: 0.5, b: -0.1, a: 1.2 }), [255, 128, 0, 255]);
+    }
 
     #[test]
     fn hotkeys_toggle_and_the_tray_only_starts() {

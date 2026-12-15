@@ -5,7 +5,7 @@
 //! the user's own key, and Wikipedia's article picture when the user turned it on.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -363,21 +363,15 @@ pub fn desktop_icon(name: &str, app_dirs: &[PathBuf]) -> String {
 }
 
 /// The icon as a PNG of at most 256 px (QIcon::fromTheme(icon).pixmap(256)): a file, or
-/// a name in the hicolor theme or pixmaps.
-/// shortcut: the hicolor theme only, where games install their icons; the desktop's own
-/// theme is not searched.
+/// a name in the desktop's icon theme, the themes it inherits, hicolor, then pixmaps.
 pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
     let file = if Path::new(icon).is_absolute() {
         PathBuf::from(icon)
     } else {
-        let sizes = ["256x256", "512x512", "192x192", "128x128", "96x96", "64x64", "48x48", "32x32"];
         let mut bases: Vec<PathBuf> = data_dirs().into_iter().map(|d| d.join("icons")).collect();
         bases.extend(dirs::home_dir().map(|h| h.join(".icons")));
-        let themed = bases.iter().flat_map(|b| {
-            sizes.iter().map(move |s| b.join(format!("hicolor/{s}/apps/{icon}.png"))).chain([b.join(format!("hicolor/scalable/apps/{icon}.svg"))])
-        });
         let pixmaps = ["png", "svg"].map(|ext| PathBuf::from(format!("/usr/share/pixmaps/{icon}.{ext}")));
-        themed.chain(pixmaps).find(|p| p.is_file())?
+        themed_icon(icon, desktop_icon_theme().as_deref(), &bases).or_else(|| pixmaps.into_iter().find(|p| p.is_file()))?
     };
     let bytes = fs::read(&file).ok()?;
     if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
@@ -389,6 +383,87 @@ pub fn icon_png(icon: &str) -> Option<Vec<u8>> {
     let mut png = Vec::new();
     image::load_from_memory(&bytes).ok()?.write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png).ok()?;
     Some(png)
+}
+
+/// The groups of an ini text as desktop entries and index.theme write them: group, key, value.
+fn ini(text: &str) -> HashMap<&str, HashMap<&str, &str>> {
+    let mut groups: HashMap<&str, HashMap<&str, &str>> = HashMap::new();
+    let mut group = "";
+    for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            group = name;
+        } else if let Some((key, value)) = line.split_once('=') {
+            groups.entry(group).or_default().entry(key.trim()).or_insert(value.trim());
+        }
+    }
+    groups
+}
+
+/// The desktop's icon theme as Qt's platform theme takes it: Plasma's kdeglobals
+/// [Icons] Theme, GNOME's org.gnome.desktop.interface icon-theme; None elsewhere.
+fn desktop_icon_theme() -> Option<String> {
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let on = |name: &str| desktops.split(':').any(|d| d.eq_ignore_ascii_case(name));
+    if on("KDE") {
+        let text = dirs::config_dir().map(|d| String::from_utf8_lossy(&read_up_to(&d.join("kdeglobals"), 1 << 20)).into_owned()).unwrap_or_default();
+        return Some(kde_icon_theme(&text));
+    }
+    if on("GNOME") {
+        let out = std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "icon-theme"]).output().ok()?;
+        let theme = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+        return (out.status.success() && !theme.is_empty()).then_some(theme);
+    }
+    None
+}
+
+/// kdeglobals' [Icons] Theme, Plasma's breeze when it has none.
+fn kde_icon_theme(kdeglobals: &str) -> String {
+    ini(kdeglobals).get("Icons").and_then(|g| g.get("Theme")).filter(|t| !t.is_empty()).unwrap_or(&"breeze").to_string()
+}
+
+/// The icon theme spec's FindIcon for a 256 px icon: `theme`, the themes it inherits
+/// depth first, then hicolor. `bases` are the icon folders, in the order they are searched.
+fn themed_icon(icon: &str, theme: Option<&str>, bases: &[PathBuf]) -> Option<PathBuf> {
+    let mut seen = Vec::new();
+    theme.and_then(|theme| in_theme_chain(icon, theme, bases, &mut seen)).or_else(|| in_theme_chain(icon, "hicolor", bases, &mut seen))
+}
+
+fn in_theme_chain(icon: &str, theme: &str, bases: &[PathBuf], seen: &mut Vec<String>) -> Option<PathBuf> {
+    // An Inherits loop, or a chain past any real one, ends the walk.
+    if seen.iter().any(|s| s == theme) || seen.len() >= 32 {
+        return None;
+    }
+    seen.push(theme.to_string());
+    let roots: Vec<PathBuf> = bases.iter().map(|b| b.join(theme)).filter(|r| r.is_dir()).collect();
+    let text = roots.iter().map(|r| r.join("index.theme")).find(|i| i.is_file()).map(|i| String::from_utf8_lossy(&read_up_to(&i, 1 << 20)).into_owned())?;
+    let index = ini(&text);
+    let group = |name: &str| index.get(name).cloned().unwrap_or_default();
+    let head = group("Icon Theme");
+    // LookupIcon: of the folders that hold the icon, the one nearest the size.
+    let found = head.get("Directories").unwrap_or(&"").split(',').map(str::trim).filter(|d| !d.is_empty()).filter_map(|dir| {
+        let file = roots.iter().flat_map(|r| ["png", "svg"].map(|ext| r.join(dir).join(format!("{icon}.{ext}")))).find(|f| f.is_file())?;
+        Some((size_distance(&group(dir), 256), file))
+    });
+    found.min_by_key(|(distance, _)| *distance).map(|(_, file)| file).or_else(|| {
+        let parents = head.get("Inherits").unwrap_or(&"").split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect::<Vec<_>>();
+        parents.iter().find_map(|parent| in_theme_chain(icon, parent, bases, seen))
+    })
+}
+
+/// DirectorySizeDistance of an index.theme folder group for an icon of `size` px at scale 1.
+fn size_distance(dir: &HashMap<&str, &str>, size: u32) -> u32 {
+    let int = |key| dir.get(key).and_then(|v| v.parse::<u32>().ok());
+    let Some(nominal) = int("Size") else { return u32::MAX };
+    let scale = int("Scale").unwrap_or(1).max(1);
+    let within = |min: u32, max: u32| if size < min { min - size } else { size.saturating_sub(max) };
+    match dir.get("Type").copied().unwrap_or("Threshold") {
+        "Fixed" => (nominal * scale).abs_diff(size),
+        "Scalable" => within(int("MinSize").unwrap_or(nominal) * scale, int("MaxSize").unwrap_or(nominal) * scale),
+        _ => {
+            let threshold = int("Threshold").unwrap_or(2);
+            within(nominal.saturating_sub(threshold) * scale, (nominal + threshold) * scale)
+        }
+    }
 }
 
 fn svg_png(svg: &[u8], side: u32) -> Option<Vec<u8>> {
@@ -526,5 +601,41 @@ mod tests {
         fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8"><rect width="16" height="8" fill="red"/></svg>"#).unwrap();
         let png = image::load_from_memory(&icon_png(&svg.to_string_lossy()).unwrap()).unwrap();
         assert_eq!((png.width(), png.height()), (256, 128));
+    }
+
+    #[test]
+    fn an_icon_name_is_found_in_the_desktop_theme_and_what_it_inherits() {
+        let (user, system) = (scratch("icons-user"), scratch("icons-system"));
+        let theme = |base: &Path, name: &str, index: &str, icons: &[&str]| {
+            fs::create_dir_all(base.join(name)).unwrap();
+            fs::write(base.join(name).join("index.theme"), index).unwrap();
+            for icon in icons {
+                fs::create_dir_all(base.join(name).join(icon).parent().unwrap()).unwrap();
+                fs::write(base.join(name).join(icon), "").unwrap();
+            }
+        };
+        theme(&user, "Mine", "[Icon Theme]\nInherits=Parent\nDirectories=48x48/apps\n[48x48/apps]\nSize=48\n", &["48x48/apps/own.png"]);
+        theme(&system, "Parent", "[Icon Theme]\nInherits=Mine,hicolor\nDirectories=apps/32,apps/256\n[apps/32]\nSize=32\nType=Fixed\n[apps/256]\nSize=128\nScale=2\nType=Fixed\n", &["apps/32/game.png", "apps/256/game.svg", "apps/32/small.png"]);
+        theme(&system, "hicolor", "[Icon Theme]\nDirectories=scalable/apps,48x48/apps\n[scalable/apps]\nSize=128\nMinSize=16\nMaxSize=512\nType=Scalable\n[48x48/apps]\nSize=48\n", &["scalable/apps/game.svg", "48x48/apps/own.png", "48x48/apps/plain.png"]);
+        let bases = [user.clone(), system.clone()];
+        let found = |icon, theme| themed_icon(icon, theme, &bases).map(|p| p.strip_prefix(&system).or_else(|_| p.strip_prefix(&user)).unwrap().to_string_lossy().into_owned());
+
+        assert_eq!(found("own", Some("Mine")).as_deref(), Some("Mine/48x48/apps/own.png"));
+        assert_eq!(found("game", Some("Mine")).as_deref(), Some("Parent/apps/256/game.svg"));
+        assert_eq!(found("small", Some("Mine")).as_deref(), Some("Parent/apps/32/small.png"));
+        assert_eq!(found("plain", Some("Mine")).as_deref(), Some("hicolor/48x48/apps/plain.png"));
+        assert_eq!(found("game", None).as_deref(), Some("hicolor/scalable/apps/game.svg"));
+        assert_eq!(found("game", Some("Missing")).as_deref(), Some("hicolor/scalable/apps/game.svg"));
+        assert_eq!(found("absent", Some("Mine")), None);
+
+        let dir = |pairs: &[(&'static str, &'static str)]| pairs.iter().copied().collect::<HashMap<_, _>>();
+        assert_eq!(size_distance(&dir(&[("Size", "48"), ("Threshold", "300")]), 256), 0);
+        assert_eq!(size_distance(&dir(&[("Size", "48")]), 256), 206);
+        assert_eq!(size_distance(&dir(&[("Size", "16"), ("Type", "Scalable"), ("MaxSize", "64"), ("Scale", "2")]), 256), 128);
+        assert_eq!(size_distance(&dir(&[]), 256), u32::MAX);
+
+        assert_eq!(kde_icon_theme("[General]\nTheme=x\n[Icons]\n# Theme=old\nTheme=Papirus-Dark\n"), "Papirus-Dark");
+        assert_eq!(kde_icon_theme("[General]\nName=Breeze\n"), "breeze");
+        let _ = (fs::remove_dir_all(user), fs::remove_dir_all(system));
     }
 }

@@ -56,6 +56,12 @@ pub trait FrameSource {
     fn pointer_apart(&self) -> bool {
         false
     }
+
+    /// The app's own windows are left out of the frames (KWin's screencast), so a frame
+    /// the app shows around a region has to be painted in: GifRecorder::m_nativeStream.
+    fn hides_own_windows(&self) -> bool {
+        false
+    }
 }
 
 /// How the pointer gets into a recording.
@@ -93,6 +99,8 @@ pub enum Target {
     /// The active window, or the topmost other one when the active one is of process
     /// `skip`; with `of`, the biggest window of those processes (a dev hook).
     Window { of: Vec<u32>, skip: Option<u32> },
+    /// The window the user clicks: KWin's own pick, else the portal's dialog.
+    Picked,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,11 +139,12 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
     let cast = || match target {
         Target::Area { rect, scale, .. } => kwin_cast::open(kwin_cast::What::Region(*rect, *scale), cursor, fps).map(boxed),
         Target::Window { of, skip } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
+        Target::Picked => kwin_cast::open(kwin_cast::What::Picked, cursor, fps).map(boxed),
     };
     let shot = || match target {
         Target::Area { rect, .. } => KwinArea::open(*rect, cursor != Pointer::Hidden).map(|s| Box::new(s) as Box<dyn FrameSource>),
         // shortcut: stills of a window's rectangle would show whatever covers it; the screencast follows the window itself.
-        Target::Window { .. } => Err("KWin stills cannot follow a window".to_string()),
+        Target::Window { .. } | Target::Picked => Err("KWin stills cannot follow a window".to_string()),
     };
     let portal = || match target {
         Target::Area { rect, screen, scale, name, monitors } => {
@@ -165,13 +174,26 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
         }
         // A window the app named (a game's) is not the user's pick: it keeps no token.
         Target::Window { of, .. } => portal::open(true, cursor, fps, of.is_empty().then_some("record/portalRestoreTokenWindow"), true).map(|(s, _)| boxed(s)),
+        Target::Picked => portal::open(true, cursor, fps, Some("record/portalRestoreTokenWindow"), true).map(|(s, _)| boxed(s)),
     };
     match backend {
         Backend::KwinCast => cast(),
         Backend::KwinShot => shot(),
         Backend::Portal => portal(),
-        Backend::Auto => cast().or_else(|a| shot().or_else(|b| portal().map_err(|c| format!("{a}; {b}; {c}")))),
+        Backend::Auto => auto(cast, shot, portal),
     }
+}
+
+/// KWin's screencast, then its stills, then the portal. A KWin pick the user cancelled
+/// ends there: the portal would only ask again with its own picker.
+#[cfg(target_os = "linux")]
+fn auto<T>(cast: impl FnOnce() -> Result<T, String>, shot: impl FnOnce() -> Result<T, String>, portal: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    cast().or_else(|a| {
+        if a == crate::kwin_window::NOT_PICKED {
+            return Err(a);
+        }
+        shot().or_else(|b| portal().map_err(|c| format!("{a}; {b}; {c}")))
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -235,6 +257,17 @@ mod tests {
         fn name(&self) -> &'static str {
             "one"
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cancelled_kwin_pick_opens_no_portal() {
+        let fail = |e: &'static str| move || Err::<u8, String>(e.into());
+        let never = || -> Result<u8, String> { panic!("the portal after a cancelled pick") };
+        assert_eq!(auto(fail(crate::kwin_window::NOT_PICKED), fail("no stills"), never), Err(crate::kwin_window::NOT_PICKED.into()));
+        assert_eq!(auto(fail("no screencast"), fail("no stills"), || Ok(3)), Ok(3));
+        assert_eq!(auto(fail("a"), fail("b"), fail("c")), Err("a; b; c".into()));
+        assert_eq!(auto(|| Ok(1), never, never), Ok(1));
     }
 
     #[test]

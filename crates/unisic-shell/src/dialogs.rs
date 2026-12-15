@@ -306,28 +306,6 @@ pub fn screencast_portal() -> bool {
     true
 }
 
-/// App.capCursorMetadata: the X11 grabber always hands over the pointer as data; the
-/// ScreenCast portal only when its AvailableCursorModes has Metadata (4).
-#[cfg(target_os = "linux")]
-pub fn cursor_metadata() -> bool {
-    x11_session()
-        || zbus::blocking::Connection::session()
-            .and_then(|bus| {
-                let args = ("org.freedesktop.portal.ScreenCast", "AvailableCursorModes");
-                bus.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.DBus.Properties"), "Get", &args)
-            })
-            .ok()
-            .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
-            .and_then(|v| u32::try_from(v).ok())
-            .is_some_and(|modes| modes & 4 != 0)
-}
-
-// The Windows grabber hands over the pointer as data too.
-#[cfg(not(target_os = "linux"))]
-pub fn cursor_metadata() -> bool {
-    true
-}
-
 /// What the desktop can do, by the name a Developer pane row carries. Asked once.
 pub fn capable(what: &str) -> bool {
     static CAPS: OnceLock<[bool; 5]> = OnceLock::new();

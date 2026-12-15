@@ -4,12 +4,14 @@
 
 use crate::{game, osd, session};
 use gpui::{App, AppContext, Entity, Global};
-use unisic_kit::settings;
+use unisic_kit::{settings, theme::*};
+use page_capture::region::Place;
 use page_settings::previews::Tone;
 use std::{sync::Arc, time::Duration};
 use unisic_record::{
     Output, Phase, Recorder,
     audio::Audio,
+    overlay::OwnFrame,
     source::{self, Backend, Target},
 };
 
@@ -27,11 +29,21 @@ pub struct Replay {
     auto: bool,
     /// Counts the stops, so a start still waiting for its window knows it was cancelled.
     stops: u64,
+    /// The logical geometry of the screen the running ring records whole.
+    screen: Option<[i32; 4]>,
+    /// Where a recording's region frame shows: GifRecorder::setOwnFrame, kept across ring restarts.
+    frame: Option<Place>,
 }
 
 impl Replay {
     pub fn active(&self) -> bool {
         self.recorder.is_some() || self.starting
+    }
+
+    fn paint_frame(&self) {
+        if let Some(recorder) = &self.recorder {
+            recorder.set_own_frame(self.frame.as_ref().and_then(|place| own_frame(place, self.screen?)));
+        }
     }
 
     /// Started by the game detector or at launch, not by the user.
@@ -91,7 +103,7 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
     if let Some(handle) = cx.try_global::<Handle>() {
         return handle.0.clone();
     }
-    let replay = cx.new(|_| Replay { recorder: None, starting: false, saving: false, ring_seconds: 0, auto: false, stops: 0 });
+    let replay = cx.new(|_| Replay { recorder: None, starting: false, saving: false, ring_seconds: 0, auto: false, stops: 0, screen: None, frame: None });
     cx.set_global(Handle(replay.clone()));
     replay
 }
@@ -207,11 +219,15 @@ fn begin(auto: bool, cx: &mut App) {
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
             let mut options = options;
             options.keep_session = keep_session.then(|| sessions.unwrap_or_else(|| clips.clone()));
-            Ok::<_, String>(Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps), Output::Replay, clips, options))
+            let screen = match &target {
+                Target::Area { rect, screen, .. } if rect == screen => Some(*screen),
+                _ => None,
+            };
+            Ok::<_, String>((Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps), Output::Replay, clips, options), screen))
         }
         .await;
-        let recorder = match started {
-            Ok(recorder) => Arc::new(recorder),
+        let (recorder, screen) = match started {
+            Ok((recorder, screen)) => (Arc::new(recorder), screen),
             Err(e) => {
                 return cx.update(|cx| {
                     replay.update(cx, |r, cx| {
@@ -226,7 +242,8 @@ fn begin(auto: bool, cx: &mut App) {
             }
         };
         replay.update(cx, |r, cx| {
-            (r.starting, r.recorder, r.ring_seconds) = (false, Some(recorder.clone()), seconds.clamp(10, 3600));
+            (r.starting, r.recorder, r.ring_seconds, r.screen) = (false, Some(recorder.clone()), seconds.clamp(10, 3600), screen);
+            r.paint_frame();
             // Stop was pressed while the source opened.
             if r.stops != stops {
                 recorder.stop();
@@ -291,6 +308,28 @@ fn begin(auto: bool, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// AppContext::showRecordBorder and hideRecordBorder: a recorded region's frame is the
+/// app's own window, which KWin's screencast leaves out, so a ring of that screen paints
+/// it in. None when the frame closes.
+pub fn set_frame(place: Option<Place>, cx: &mut App) {
+    replay(cx).update(cx, |r, _| {
+        r.frame = place;
+        r.paint_frame();
+    });
+}
+
+/// GifRecorder::ownFrameInEncoded: the frame of the region at `place` in a ring of the
+/// whole screen `screen`, nothing on another screen.
+fn own_frame(place: &Place, screen: [i32; 4]) -> Option<OwnFrame> {
+    let [x, y, w, h] = place.rect;
+    (place.geometry == screen).then(|| OwnFrame {
+        rect: [x - screen[0], y - screen[1], w, h].map(f64::from),
+        screen_width: f64::from(screen[2]),
+        accent: crate::rgba8(rgb(ACCENT)),
+        contrast: crate::rgba8(RECORD_FRAME_CONTRAST.rgba()),
+    })
 }
 
 pub fn stop(cx: &mut App) {
@@ -375,4 +414,17 @@ pub fn dev(cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_region_frame_goes_into_a_ring_of_its_screen_only() {
+        let place = Place { screen: "B".into(), geometry: [1920, 0, 1280, 720], rect: [2020, 50, 300, 200], scale: 1.5 };
+        let own = own_frame(&place, [1920, 0, 1280, 720]).unwrap();
+        assert_eq!((own.rect, own.screen_width), ([100., 50., 300., 200.], 1280.));
+        assert_eq!(own_frame(&place, [0, 0, 1920, 1080]), None);
+    }
 }

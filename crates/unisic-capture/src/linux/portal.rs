@@ -8,36 +8,77 @@ use std::{
     fs,
     os::unix::ffi::OsStringExt,
     path::PathBuf,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc,
+    },
+    time::Duration,
 };
 use zbus::{
-    MatchRule,
-    blocking::{Connection, MessageIterator},
+    MatchRule, Message,
+    blocking::{Connection, MessageIterator, connection},
     message::Type,
     zvariant::{OwnedObjectPath, OwnedValue, Value},
 };
 
 const DEST: Option<&str> = Some("org.freedesktop.portal.Desktop");
 const PATH: &str = "/org/freedesktop/portal/desktop";
+/// PortalScreenshot's watchdog on the silent request: a hung backend keeps its bus name
+/// and never answers, which would hold the capture, and every one after it, for good.
+/// The dialog stays untimed: a user may take their time in it.
+const SILENT_LIMIT: Duration = Duration::from_secs(30);
+const TIMED_OUT: &str = "portal request timed out";
 
 /// With `dialog` false a failed silent shot stays failed: a region freeze must be the
 /// plain screen, not the dialog's pick (allowInteractive false in the original).
-pub fn capture(bus: &Connection, target: &Target, dialog: bool) -> Result<Image, String> {
+/// Each request has a connection of its own, which the watchdog may close.
+pub fn capture(target: &Target, dialog: bool) -> Result<Image, String> {
     let interactive = match target {
         Target::FullScreen | Target::ActiveScreen => false,
         // The portal has no "active window"; its dialog lets the user pick one.
         Target::ActiveWindow => true,
         Target::Screen(name) => return Err(format!("cannot capture one screen ({name}), only all of them")),
     };
-    // Without an id a terminal-launched app lands in the portal's "" bucket, whose
-    // permission every other unidentified host app shares. Older portals lack it.
-    let no_options = HashMap::<&str, Value>::new();
-    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::DESKTOP_ID, no_options));
-    match request(bus, interactive) {
-        Err(silent) if dialog && !interactive && silent != "cancelled" => {
-            request(bus, true).map_err(|e| format!("{silent}; with a dialog: {e}"))
+    match request(interactive) {
+        Err(silent) if dialog && !interactive && retries_with_dialog(&silent) => {
+            request(true).map_err(|e| format!("{silent}; with a dialog: {e}"))
         }
         result => result,
+    }
+}
+
+/// A closed dialog is the user's answer, and a hung backend would hang the untimed
+/// dialog too; any other failure of the silent shot is worth the dialog.
+fn retries_with_dialog(silent: &str) -> bool {
+    silent != "cancelled" && silent != TIMED_OUT
+}
+
+/// The next message of `responses`, or TIMED_OUT once `limit` passed. The watchdog
+/// closes `bus` to end the wait; it is one thread, gone with the answer or the limit.
+fn within(bus: &Connection, responses: &mut MessageIterator, limit: Duration) -> Result<Message, String> {
+    let (answered, heard) = mpsc::channel::<()>();
+    let fired = Arc::new(AtomicBool::new(false));
+    let watchdog = {
+        let (bus, fired) = (bus.clone(), fired.clone());
+        std::thread::Builder::new()
+            .name("portal-watchdog".into())
+            .spawn(move || {
+                if heard.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    fired.store(true, Ordering::Release);
+                    let _ = bus.close();
+                }
+            })
+            .map_err(|e| e.to_string())?
+    };
+    let next = responses.next();
+    drop(answered);
+    let _ = watchdog.join();
+    match next {
+        Some(Ok(message)) => Ok(message),
+        _ if fired.load(Ordering::Acquire) => Err(TIMED_OUT.into()),
+        None => Err("bus closed before the portal answered".into()),
+        Some(Err(e)) => Err(e.to_string()),
     }
 }
 
@@ -81,7 +122,17 @@ pub fn grant_silent(bus: &Connection) {
     }
 }
 
-fn request(bus: &Connection, interactive: bool) -> Result<Image, String> {
+fn request(interactive: bool) -> Result<Image, String> {
+    let bus = connection::Builder::session()
+        .map(|b| b.method_timeout(SILENT_LIMIT))
+        .and_then(|b| b.build())
+        .map_err(|e| format!("no D-Bus session bus: {e}"))?;
+    let bus = &bus;
+    // Without an id a terminal-launched app lands in the portal's "" bucket, whose
+    // permission every other unidentified host app shares. Older portals lack it.
+    // Per connection, so on the one the request goes out on.
+    let no_options = HashMap::<&str, Value>::new();
+    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::DESKTOP_ID, no_options));
     // Before each silent one: a refused dialog leaves a "no" that fails every later one.
     if !interactive {
         grant_silent(bus);
@@ -108,7 +159,10 @@ fn request(bus: &Connection, interactive: bool) -> Result<Image, String> {
     if returned.as_str() != handle {
         return Err(format!("portal answered on {}, not {handle}", returned.as_str()));
     }
-    let response = responses.next().ok_or("bus closed before the portal answered")?.map_err(|e| e.to_string())?;
+    let response = match interactive {
+        true => responses.next().ok_or("bus closed before the portal answered")?.map_err(|e| e.to_string())?,
+        false => within(bus, &mut responses, SILENT_LIMIT)?,
+    };
     let (code, results): (u32, HashMap<String, OwnedValue>) =
         response.body().deserialize().map_err(|e| e.to_string())?;
     match code {
@@ -143,5 +197,65 @@ mod tests {
         assert_eq!(ids, [crate::DESKTOP_ID, "", "org.gnome.Terminal"]);
         assert_eq!(app_ids(None, &format!("0::/user.slice/app-gnome-{}-9.scope", crate::DESKTOP_ID)).len(), 2);
         assert_eq!(app_ids(Some("app.unisic.Unisic".into()), "anything"), ["app.unisic.Unisic"]);
+    }
+
+    #[test]
+    fn neither_a_cancel_nor_a_hung_portal_gets_the_dialog() {
+        assert!(!retries_with_dialog("cancelled"));
+        assert!(!retries_with_dialog(TIMED_OUT));
+        assert!(retries_with_dialog("request failed (code 2)"));
+    }
+
+    /// A bus of the test's own: no portal and nobody else on it.
+    struct Bus(std::process::Child, String);
+
+    impl Bus {
+        fn start() -> Option<Bus> {
+            use std::io::{BufRead, BufReader};
+            let mut daemon = std::process::Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--print-address=1"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()?;
+            let mut address = String::new();
+            BufReader::new(daemon.stdout.take()?).read_line(&mut address).ok()?;
+            Some(Bus(daemon, address.trim().to_string()))
+        }
+
+        fn connect(&self) -> Connection {
+            connection::Builder::address(self.1.as_str()).and_then(|b| b.build()).expect("the test bus takes a connection")
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn a_response_that_never_comes_times_out_and_one_that_comes_is_taken() {
+        let Some(test_bus) = Bus::start() else {
+            return eprintln!("skipped: no dbus-daemon");
+        };
+        let rule = |path: &str| {
+            MatchRule::builder().msg_type(Type::Signal).member("Response").and_then(|b| b.path(path.to_string())).unwrap().build()
+        };
+        let bus = test_bus.connect();
+        let mut silence = MessageIterator::for_match_rule(rule("/silent"), &bus, Some(1)).unwrap();
+        let began = std::time::Instant::now();
+        assert_eq!(within(&bus, &mut silence, Duration::from_millis(200)).err().as_deref(), Some(TIMED_OUT));
+        assert!(began.elapsed() < Duration::from_secs(5), "the wait ended at the limit");
+
+        let bus = test_bus.connect();
+        let mut answer = MessageIterator::for_match_rule(rule("/answered"), &bus, Some(1)).unwrap();
+        let portal = test_bus.connect();
+        portal.emit_signal(None::<&str>, "/answered", "org.freedesktop.portal.Request", "Response", &(0u32, HashMap::<&str, Value>::new())).unwrap();
+        let began = std::time::Instant::now();
+        let message = within(&bus, &mut answer, Duration::from_secs(20)).expect("the answer is taken");
+        assert_eq!(message.header().member().map(|m| m.as_str()), Some("Response"));
+        assert!(began.elapsed() < Duration::from_secs(5), "the watchdog let go once answered");
     }
 }

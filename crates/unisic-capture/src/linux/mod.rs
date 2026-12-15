@@ -159,7 +159,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         (_, Backend::Screencopy) => screencopy::capture(target, cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
-        (Ok(bus), Backend::Portal) => portal::capture(bus, whole, true).and_then(cut),
+        (_, Backend::Portal) => portal::capture(whole, true).and_then(cut),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
     })
 }
@@ -189,7 +189,7 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
             })
             .collect(),
         (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, false).map(|image| split(image, &outputs)),
-        (Ok(bus), Backend::Portal) => portal::capture(bus, &whole, false).map(|image| split(image, &outputs)),
+        (_, Backend::Portal) => portal::capture(&whole, false).map(|image| split(image, &outputs)),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, false).map(|image| split(image, &outputs)),
     })
 }

@@ -61,6 +61,7 @@ wayland-client = "0.31.15"
 x11rb = "0.13"
 
 [dev-dependencies]
+# The headless test app, for what the shell keeps in its global.
 gpui = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

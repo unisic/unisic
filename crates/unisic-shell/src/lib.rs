@@ -281,6 +281,8 @@ pub struct Shell {
     /// the names as the combo wants them.
     themes: (Option<usize>, Vec<String>, &'static [&'static str]),
     dialog: Option<dialogs::Dialog>,
+    /// The System check's rows, as PATH was when it opened.
+    system_rows: Vec<(&'static str, bool, String)>,
     /// The open activity log and release notes: what they filter and show.
     log: Option<gpui::Entity<logview::LogView>>,
     notes: Option<gpui::Entity<notes::Notes>>,
@@ -313,6 +315,60 @@ pub struct Shell {
 }
 
 impl Global for Shell {}
+
+impl Shell {
+    fn new(
+        stored: store::Stored,
+        hotkeys: hotkeys::Hotkeys,
+        tray: Option<tray::Tray>,
+        (dialog, step): (Option<dialogs::Dialog>, usize),
+        supported: &'static [Action],
+        handler: Rc<dyn Fn(Action, &mut App)>,
+        cx: &mut App,
+    ) -> Self {
+        let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = stored;
+        Shell {
+            options,
+            hotkeys,
+            gamepad: gamepad::Gamepad::default(),
+            tray_shown: false,
+            welcome,
+            themes: (None, vec![], &[]),
+            dialog,
+            // UNISIC_GPUI_DIALOG=system-check opens it without `open`.
+            system_rows: if dialog == Some(dialogs::Dialog::SystemCheck) { dialogs::path_report() } else { Vec::new() },
+            log: None,
+            notes: None,
+            mark_seen: false,
+            show_welcome,
+            system_check_seen,
+            recording_available: true,
+            step,
+            dialog_focus: cx.focus_handle(),
+            picked_monitor: None,
+            next_delay_ms: None,
+            next_task: None,
+            shortcuts_installed,
+            manual_open: false,
+            toast: None,
+            tray,
+            dark: None,
+            handler,
+            supported,
+            from_tray: false,
+        }
+    }
+
+    /// A shell with no desktop behind it, over the settings file at `config`.
+    #[cfg(test)]
+    pub(crate) fn install_for_test(config: &std::path::Path, cx: &mut App) {
+        settings::init_with(cx, unisic_settings::Settings::open(config));
+        let stored = store::read(settings::get(cx));
+        let hotkeys = hotkeys::Hotkeys::start(false, cx);
+        let shell = Shell::new(stored, hotkeys, None, (None, 0), &[], Rc::new(|_, _| {}), cx);
+        cx.set_global(shell);
+    }
+}
 
 /// Puts what the shell changed in itself into the settings.
 pub(crate) fn save(cx: &mut App) {
@@ -408,7 +464,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     })
     .detach();
     settings::update(cx, store::migrate);
-    let store::Stored { options, prefs: welcome, show_welcome, system_check_seen, shortcuts_installed } = store::read(settings::get(cx));
+    let stored = store::read(settings::get(cx));
     // A run on another settings file is not the one login starts.
     #[cfg(any(target_os = "linux", windows))]
     if desktop_enabled("autostart")
@@ -417,37 +473,11 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     {
         eprintln!("unisic-gpui: autostart: {e}");
     }
-    let tray = desktop_enabled("tray").then(|| tray::Tray::start(&options.tray_hidden, supported)).flatten();
+    let tray = desktop_enabled("tray").then(|| tray::Tray::start(&stored.options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"), cx);
     let (dialog, step) = dialogs::from_env();
-    cx.set_global(Shell {
-        options,
-        hotkeys,
-        gamepad: gamepad::Gamepad::default(),
-        tray_shown: false,
-        welcome,
-        themes: (None, vec![], &[]),
-        dialog,
-        log: None,
-        notes: None,
-        mark_seen: false,
-        show_welcome,
-        system_check_seen,
-        recording_available: true,
-        step,
-        dialog_focus: cx.focus_handle(),
-        picked_monitor: None,
-        next_delay_ms: None,
-        next_task: None,
-        shortcuts_installed,
-        manual_open: false,
-        toast: None,
-        tray,
-        dark: None,
-        handler: Rc::new(handler),
-        supported,
-        from_tray: false,
-    });
+    let shell = Shell::new(stored, hotkeys, tray, (dialog, step), supported, Rc::new(handler), cx);
+    cx.set_global(shell);
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
     notify::start(cx);

@@ -4469,6 +4469,22 @@ mod tests {
         dev::LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
+    // The window hidden to the tray is closed, not hidden: the page, its application-audio
+    // poll and its microphone test must end with it, or they run on for nobody.
+    #[gpui::test]
+    fn closing_the_window_ends_the_page_and_its_microphone_test(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("closed", cx);
+        let test = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = test.id();
+        view.update(cx, |v, _| v.monitor = Some((test, v.tab, String::new(), 100)));
+        let page = view.downgrade();
+        drop(view);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        assert!(page.upgrade().is_none(), "the settings page outlived its window");
+        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "the microphone test outlived its window");
+    }
+
     #[test]
     fn a_tray_icon_is_copied_under_a_free_name_and_listed_by_its_stem() {
         let dir = std::env::temp_dir().join(format!("unisic-tray-icons-{}", std::process::id()));

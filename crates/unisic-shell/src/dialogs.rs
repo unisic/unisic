@@ -232,7 +232,18 @@ fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
     let recording = dialog != Dialog::Welcome || recording_available();
     let shell = cx.global_mut::<Shell>();
     (shell.dialog, shell.mark_seen, shell.step, shell.recording_available) = (Some(dialog), mark_seen, 0, recording);
+    if dialog == Dialog::SystemCheck {
+        shell.system_rows = path_report();
+    }
     cx.refresh_windows();
+}
+
+/// The main window went away (to the tray): the activity log stops reloading every
+/// second for nobody, and the open dialog builds it again when the window is back.
+pub fn window_closed(cx: &mut App) {
+    if cx.has_global::<Shell>() {
+        cx.global_mut::<Shell>().log = None;
+    }
 }
 
 /// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
@@ -281,8 +292,11 @@ pub(crate) fn close(cx: &mut App) {
         match closed {
             Some(Dialog::Welcome) => {
                 shell.show_welcome = false;
-                if !shell.system_check_seen && has_warnings() {
-                    shell.dialog = Some(Dialog::SystemCheck);
+                if !shell.system_check_seen {
+                    let rows = path_report();
+                    if rows.iter().any(|row| !row.1) {
+                        (shell.dialog, shell.system_rows) = (Some(Dialog::SystemCheck), rows);
+                    }
                 }
             }
             Some(Dialog::SystemCheck) => shell.system_check_seen = true,
@@ -294,7 +308,13 @@ pub(crate) fn close(cx: &mut App) {
 }
 
 fn has_warnings() -> bool {
-    report(&std::env::var_os("PATH").unwrap_or_default()).iter().any(|row| !row.1)
+    path_report().iter().any(|row| !row.1)
+}
+
+// Scanned when the check opens, not on every frame it is drawn: the rows stay as they
+// were found until it is opened again (USystemCheck's onAboutToShow).
+pub(crate) fn path_report() -> Vec<(&'static str, bool, String)> {
+    report(&std::env::var_os("PATH").unwrap_or_default())
 }
 
 /// App.recordingAvailable: the ScreenCast portal is there, or an X11 session the recorder
@@ -465,7 +485,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         window.focus(&focus, cx);
     }
     let body = match dialog {
-        Dialog::SystemCheck => system_check(),
+        Dialog::SystemCheck => system_check(&cx.global::<Shell>().system_rows),
         Dialog::Shortcuts => shortcuts(),
         Dialog::Update => update_prompt(&cx.try_global::<unisic_update::Updater>().map(|up| up.latest.clone()).unwrap_or_default()),
         Dialog::Welcome => {
@@ -523,9 +543,8 @@ fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
     }
 }
 
-fn system_check() -> AnyElement {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let rows = report(&path).into_iter().map(|(label, ok, detail)| {
+fn system_check(rows: &[(&'static str, bool, String)]) -> AnyElement {
+    let rows = rows.iter().cloned().map(|(label, ok, detail)| {
         div()
             .flex()
             .gap(px(SPACING_S))
@@ -783,6 +802,30 @@ mod tests {
         let bare = diagnostics(std::ffi::OsStr::new(""), "portal", std::path::Path::new("/cfg"), None, [false, true]);
         assert!(bare.contains("\nVideo playback: no\n") && bare.contains("\nKWin on bus: no\n\n[Capabilities]\n") && bare.contains("\nScreenshot cursor: no\nCursor metadata: yes\n"), "{bare}");
         assert!(text.contains("\nTesseract langpacks: ") && text.contains("\nOCR script-detect (osd): "), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn the_check_scans_when_it_opens_and_the_log_goes_with_the_window(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-dialogs-idle-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = cx.update(|cx| {
+            Shell::install_for_test(&dir.join("settings.json"), cx);
+            assert!(cx.global::<Shell>().system_rows.is_empty(), "scanned before anyone asked");
+            show(Dialog::SystemCheck, cx);
+            assert_eq!(cx.global::<Shell>().system_rows, path_report());
+            close(cx);
+            show(Dialog::Log, cx);
+            let view = cx.new(crate::logview::LogView::new);
+            cx.global_mut::<Shell>().log = Some(view.clone());
+            view.downgrade()
+        });
+        cx.run_until_parked();
+        assert!(log.upgrade().is_some());
+        cx.update(window_closed);
+        cx.run_until_parked();
+        assert!(log.upgrade().is_none(), "the log view outlived the window and keeps polling");
+        assert_eq!(cx.update(|cx| cx.global::<Shell>().dialog), Some(Dialog::Log), "the dialog is still open for the window's return");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1113,6 +1113,7 @@ fn main() {
             // may_close or Ctrl+W already chose to hide it rather than quit.
             if main.window.is_some_and(|w| w.window_id() == closed) {
                 main.window = None;
+                unisic_shell::dialogs::window_closed(cx);
                 return;
             }
             // With no tray icon, the last window gone would leave a program nobody can reach.

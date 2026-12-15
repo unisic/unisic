@@ -8,6 +8,8 @@ pub mod background;
 pub mod paddle;
 pub mod sensitive;
 pub mod tesseract;
+#[cfg(any(windows, test))]
+mod windows;
 
 use image::RgbaImage;
 use ort::environment::Environment;
@@ -179,13 +181,28 @@ pub fn paddle_usable() -> Result<(), String> {
     setup().map(|_| ())
 }
 
+/// Whether Windows OCR can run: an OCR language is installed for one of the user's Windows
+/// languages. Probed once per process; always false off Windows.
+pub fn windows_usable() -> bool {
+    #[cfg(windows)]
+    return windows::usable();
+    #[cfg(not(windows))]
+    false
+}
+
+// OcrEngines::available, the platform default first.
+const ENGINES: [&str; 2] = if cfg!(windows) { ["windows", "tesseract"] } else { ["paddle", "tesseract"] };
+
 /// The engine a stored `ocrEngine` id runs (OcrEngines::resolve and effective): an id this build
-/// cannot run means Tesseract, and so does "paddle" while ONNX Runtime or its model is missing.
-/// The stored id stays, so PaddleOCR comes back once it can run.
+/// cannot run means Tesseract, and so does "windows" with no OCR language installed in Windows
+/// or "paddle" while ONNX Runtime or its model is missing. The stored id stays, so the engine
+/// comes back once it can run.
 pub fn effective_engine(id: &str) -> &'static str {
-    // shortcut: Windows OCR is not ported, so its id runs PaddleOCR; give it its own engine with the Windows port.
-    let paddle = id == "paddle" || (cfg!(windows) && id == "windows");
-    if paddle && paddle_usable().is_ok() { "paddle" } else { "tesseract" }
+    match ENGINES.iter().find(|e| **e == id) {
+        Some(&"windows") if windows_usable() => "windows",
+        Some(&"paddle") if paddle_usable().is_ok() => "paddle",
+        _ => "tesseract",
+    }
 }
 
 /// What a recognition runs with: the settings `ocrEngine`, `ocrAutoLanguage` and `ocrLanguages`.
@@ -198,7 +215,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { engine: "paddle".into(), auto_language: true, languages: "eng".into() }
+        Options { engine: ENGINES[0].into(), auto_language: true, languages: "eng".into() }
     }
 }
 
@@ -216,11 +233,22 @@ pub(crate) fn engine_failed(engine: &str, why: &str) -> String {
     format!("Text recognition failed ({engine}: {why}). Please report this - Settings › General › Activity log has the details.")
 }
 
-// PaddleOCR when it is the engine, then Tesseract with PaddleOCR's failure standing in for an
-// empty or failed read, as the original falls back.
+// Windows OCR or PaddleOCR when it is the engine, then Tesseract with that engine's failure
+// standing in for an empty or failed read, as the original falls back.
 fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec<OcrWord>), String> {
     let mut failed = None;
-    if effective_engine(&options.engine) == "paddle" {
+    let engine = effective_engine(&options.engine);
+    #[cfg(windows)]
+    if engine == "windows" {
+        match windows::recognize(image, boxes) {
+            Ok(read) => return Ok(read),
+            Err(why) => {
+                eprintln!("unisic-gpui: OCR: Windows OCR cannot run ({why}), using Tesseract");
+                failed = Some(engine_failed("Windows OCR", &why));
+            }
+        }
+    }
+    if engine == "paddle" {
         // Four threads: the original measured 107 ms a screenshot against 144 ms with every core
         // and 197 ms with one.
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);

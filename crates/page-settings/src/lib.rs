@@ -309,7 +309,8 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
 }
 
 // OcrEngines::available, the default first.
-pub const OCR_ENGINES: &[&str] = &["paddle", "tesseract"];
+pub const OCR_ENGINES: &[&str] = if cfg!(windows) { &["windows", "tesseract"] } else { &["paddle", "tesseract"] };
+const WINDOWS_OCR_MISSING: &str = "No OCR language is installed in Windows. Tesseract reads the text instead.";
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 pub const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
@@ -1463,6 +1464,7 @@ impl SettingsPage {
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
                 "This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.".into()
             }
+            (_, Bind::Ids("ocrEngine", _)) if cfg!(windows) && !unisic_ocr::windows_usable() => WINDOWS_OCR_MISSING.into(),
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
@@ -3989,7 +3991,7 @@ const STAMP: &[&str] = &["Text", "Logo image"];
 const PATTERN: &[&str] = &["One stamp", "Tiled", "Diagonal tiled", "Four corners", "Diagonal band"];
 const WATERMARK_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right", "Center"];
 const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%", "250%", "300%", "400%"];
-const OCR: &[&str] = &["PaddleOCR", "Tesseract"];
+const OCR: &[&str] = if cfg!(windows) { &["Windows OCR", "Tesseract"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 const CHANNEL: &[&str] = &["Stable", "Beta"];
 const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];

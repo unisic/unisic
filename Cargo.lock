@@ -6166,6 +6166,9 @@ dependencies = [
  "libloading 0.9.1",
  "ort",
  "rxing",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "windows 0.62.2",
 ]
 
 [[package]]

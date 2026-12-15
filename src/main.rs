@@ -917,6 +917,15 @@ fn main() {
         Some(_) => return println!("{}", env!("CARGO_PKG_VERSION")),
         None => {}
     }
+    // A helper process of this app (page_capture::helper): it draws on the X server what
+    // its parent asks for and is no instance of its own.
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|flag| page_record::HELPERS.contains(&flag.as_str())) {
+        return application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+            unisic_kit::settings::init(cx);
+            page_record::run_helper(&args[0], &args[1..], cx);
+        });
+    }
     let bad = |e: String| -> ! {
         eprintln!("{e}\n\n{}", cli::HELP);
         std::process::exit(2)

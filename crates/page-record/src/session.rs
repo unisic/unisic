@@ -351,7 +351,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     });
     let open = async |place: region::Place, only, reference, cx: &mut AsyncApp| {
         let frame = border::open(place.clone(), only, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
-        if frame.is_some() && !only {
+        // A helper's frame is no window of ours: KWin's frames hold it already.
+        if frame.as_ref().is_some_and(border::Frame::own) && !only {
             cx.update(|cx| crate::replay::set_frame(Some(place), cx));
         }
         frame
@@ -422,7 +423,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 }
             }
             if let Some(over) = over {
-                let _ = over.update(cx, |_, window, _| window.remove_window());
+                over.remove(cx);
             }
             set(0, cx);
             // The compositor has to show a frame without the number before the first one is
@@ -457,7 +458,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         }
     }
     if let Some(frame) = frame {
-        let _ = frame.update(cx, |_, window, _| window.remove_window());
+        frame.remove(cx);
         cx.update(|cx| crate::replay::set_frame(None, cx));
     }
     let recorder = session.update(cx, |s, _| s.recorder.take());

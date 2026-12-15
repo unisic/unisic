@@ -187,6 +187,14 @@ pub fn countdown(cx: &mut App) -> u32 {
     session(cx).read(cx).countdown
 }
 
+/// The number the frame shows, for a countdown with no recording behind it.
+pub(crate) fn set_countdown(left: u32, cx: &mut App) {
+    session(cx).update(cx, |s, cx| {
+        s.countdown = left;
+        cx.notify();
+    });
+}
+
 /// Ends the running recording; its file is then encoded and `start`'s callback gets it.
 pub fn stop(cx: &mut App) {
     if let Some(recorder) = &session(cx).read(cx).recorder {

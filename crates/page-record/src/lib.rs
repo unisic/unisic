@@ -265,6 +265,37 @@ pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<AnyWin
     cx.spawn(async move |cx| border::open(place, false, None, session, cx).await.map(Into::into))
 }
 
+/// devTestCountdown and devTestFullscreenCountdown: the countdown of a recording with
+/// nothing recorded. It ticks inside the frame of `show_border`'s region, or (`whole`) as
+/// the number alone in the middle of the screen at `geometry`, and is gone 1.2 s after
+/// zero. False when no overlay could open, or a recording owns the countdown.
+pub fn dev_countdown(whole: bool, secs: u32, geometry: [i32; 4], cx: &mut App) -> gpui::Task<bool> {
+    if session::status(cx).is_some() || session::countdown(cx) > 0 {
+        return gpui::Task::ready(false);
+    }
+    let [x, y, w, h] = geometry;
+    let rect = if whole { geometry } else { [x + w * 3 / 10, y + h * 3 / 10, w * 2 / 5, h * 2 / 5] };
+    let place = page_capture::region::Place { screen: String::new(), geometry, rect, scale: 1. };
+    let session = session::session(cx);
+    session::set_countdown(secs, cx);
+    cx.spawn(async move |cx| {
+        let frame = border::open(place, whole, None, session, cx).await.ok();
+        for left in (0..secs).rev() {
+            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+            // A recording that began meanwhile counts for itself.
+            if cx.update(|cx| session::status(cx).is_some()) {
+                break;
+            }
+            cx.update(|cx| session::set_countdown(left, cx));
+        }
+        cx.background_executor().timer(std::time::Duration::from_millis(1200)).await;
+        if let Some(frame) = &frame {
+            let _ = frame.update(cx, |_, window, _| window.remove_window());
+        }
+        frame.is_some()
+    })
+}
+
 fn record_with(
     kind: Kind,
     gif: bool,
@@ -847,6 +878,23 @@ fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    async fn the_dev_countdown_ticks_to_zero_and_leaves_no_window(cx: &mut gpui::TestAppContext) {
+        let ran = cx.update(|cx| dev_countdown(true, 2, [0, 0, 800, 600], cx));
+        assert_eq!(cx.update(session::countdown), 2);
+        // A second one while the first counts is refused.
+        let second = cx.update(|cx| dev_countdown(false, 3, [0, 0, 800, 600], cx));
+        cx.run_until_parked();
+        assert_eq!(cx.update(session::countdown), 2);
+        cx.executor().advance_clock(std::time::Duration::from_millis(1100));
+        assert_eq!(cx.update(session::countdown), 1);
+        cx.executor().advance_clock(std::time::Duration::from_millis(2300));
+        cx.run_until_parked();
+        assert_eq!(cx.update(session::countdown), 0);
+        assert!(ran.await && !second.await);
+        assert!(cx.update(|cx| cx.windows().is_empty()));
+    }
 
     #[test]
     fn the_keystroke_badge_takes_the_theme_colours() {

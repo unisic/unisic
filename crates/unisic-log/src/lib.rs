@@ -29,6 +29,8 @@ const CRASH_FILE: &str = "last-crash.log";
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod crash;
+#[cfg(any(windows, test))]
+mod crash_win;
 
 #[derive(Default)]
 struct Log {
@@ -115,6 +117,8 @@ impl Log {
         let file = owner_only(&path)?;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         crash::LOG_FD.store(std::os::fd::AsRawFd::as_raw_fd(&file), std::sync::atomic::Ordering::Relaxed);
+        #[cfg(windows)]
+        crash_win::LOG.store(std::os::windows::io::AsRawHandle::as_raw_handle(&file), std::sync::atomic::Ordering::Relaxed);
         self.file = Some((file, path.clone()));
         self.written = 0;
         // What was logged before the file existed goes in first.
@@ -228,6 +232,8 @@ pub fn install() {
     let header = format!("unisic-gpui {} pid={}", env!("CARGO_PKG_VERSION"), std::process::id());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     crash::install(&dir().join(CRASH_FILE), header.clone());
+    #[cfg(windows)]
+    crash_win::install(&dir().join(CRASH_FILE), header.clone());
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default(info);
@@ -289,7 +295,12 @@ pub fn synthetic_crash_report(path: &Path) -> std::io::Result<String> {
         crash::report(std::os::fd::AsRawFd::as_raw_fd(&file), libc::SIGSEGV, 0, &frames[..count]);
         std::fs::read_to_string(path)
     }
-    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    #[cfg(windows)]
+    {
+        crash_win::synthetic(&owner_only(path)?);
+        std::fs::read_to_string(path)
+    }
+    #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), windows)))]
     {
         let _ = path;
         Err(std::io::ErrorKind::Unsupported.into())

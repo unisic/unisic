@@ -54,6 +54,7 @@ pub(crate) struct Spot {
     pub size: (u32, u32),
     pub rect: Rect,
     /// Every monitor's geometry: the portal's answer is checked against them.
+    #[cfg_attr(windows, allow(dead_code))]
     pub monitors: Vec<[i32; 4]>,
 }
 

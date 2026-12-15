@@ -29,6 +29,10 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # The print portal, as unisic-capture already talks to the screenshot one.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
+[target.'cfg(windows)'.dependencies]
+# The system print dialog and a GDI page.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Memory", "Win32_UI_Controls_Dialogs"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 unisic-settings = { path = "../unisic-settings" }

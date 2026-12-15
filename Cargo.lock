@@ -4135,6 +4135,7 @@ dependencies = [
  "unisic-shell",
  "unisic-tools",
  "unisic-upload",
+ "windows-sys 0.61.2",
  "zbus 5.19.0",
 ]
 
@@ -6151,6 +6152,7 @@ dependencies = [
  "jiff 0.2.46",
  "libc",
  "regex",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6164,6 +6166,9 @@ dependencies = [
  "libloading 0.9.1",
  "ort",
  "rxing",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6215,6 +6220,8 @@ dependencies = [
  "unisic-log",
  "unisic-settings",
  "wayland-client",
+ "windows-registry",
+ "windows-sys 0.61.2",
  "x11rb",
  "zbus 5.19.0",
 ]

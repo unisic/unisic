@@ -905,6 +905,11 @@ pub fn head(cx: &App) -> Div {
             "Apply hotkeys".into(),
             "Shortcuts apply immediately on this X11 session (grabbed straight from the X server).".into(),
         ),
+        Keys::Win32 => (
+            format!("Registered directly with Windows (RegisterHotKey). {several}"),
+            "Apply hotkeys".into(),
+            "Shortcuts apply immediately. A key another app already registered is reported as taken.".into(),
+        ),
         Keys::KGlobalAccel => (
             format!("Registered through KDE global shortcuts (KGlobalAccel). {several}"),
             "Apply hotkeys".into(),

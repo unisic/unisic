@@ -1209,10 +1209,11 @@ fn active_window() -> String {
 /// The screens an overlay can freeze: the compositor's, on X11 the server's.
 fn screens() -> Vec<(String, [i32; 4], f32)> {
     let layout = unisic_capture::screen_layout();
-    if !layout.is_empty() || !unisic_record::x11::session() {
-        return layout;
+    #[cfg(target_os = "linux")]
+    if layout.is_empty() && unisic_record::x11::session() {
+        return unisic_record::x11::monitors(None).unwrap_or_default().into_iter().map(|(name, rect)| (name, rect, 1.)).collect();
     }
-    unisic_record::x11::monitors(None).unwrap_or_default().into_iter().map(|(name, rect)| (name, rect, 1.)).collect()
+    layout
 }
 
 /// What the overlay's W key selects, in a doubled image of the screen under the window's

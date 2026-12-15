@@ -12,7 +12,7 @@ use std::{
 };
 use unisic_record::{
     Phase, audio, ffmpeg, overlay,
-    source::{Frame, FrameSource, PixelFormat},
+    source::{Frame, PixelFormat},
     trim,
 };
 
@@ -35,8 +35,14 @@ fn remove(files: &[&Path]) {
 
 /// x11RecordCheck: the X server hands over one whole frame of a screen within a second.
 /// The screen is the recorder's own first choice, the one under the pointer.
+#[cfg(not(target_os = "linux"))]
 pub fn x11_grab() -> String {
-    use unisic_record::x11;
+    "SKIP (not an X11 or Windows session)".into()
+}
+
+#[cfg(target_os = "linux")]
+pub fn x11_grab() -> String {
+    use unisic_record::{source::FrameSource, x11};
     if !x11::session() {
         return "SKIP (not an X11 or Windows session)".into();
     }
@@ -340,7 +346,7 @@ pub fn keystroke_access() -> String {
 /// The input access fix hint step: the settings offer the fix exactly when the
 /// recorder cannot read the keys.
 pub fn input_fix_hint() -> String {
-    let (offered, wanted) = (!unisic_shell::dialogs::input_readable(), !unisic_record::input::available());
+    let (offered, wanted) = (!unisic_shell::dialogs::input_readable(), !input_available());
     if offered != wanted {
         return format!("FAIL (offered={}, wanted={})", offered as u8, wanted as u8);
     }
@@ -399,13 +405,34 @@ fn pointer_paint_fail() -> Option<String> {
     (red < 110).then(|| format!("cursor alpha double-premultiplied: {red}, want ~128"))
 }
 
+#[cfg(target_os = "linux")]
+fn input_available() -> bool {
+    unisic_record::input::available()
+}
+
+#[cfg(target_os = "linux")]
+fn cursor_metadata() -> bool {
+    unisic_record::portal::cursor_metadata()
+}
+
+// Off Linux the recorder has no portal and no evdev reader, and the settings offer no fix.
+#[cfg(not(target_os = "linux"))]
+fn input_available() -> bool {
+    unisic_shell::dialogs::input_readable()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn cursor_metadata() -> bool {
+    false
+}
+
 /// cursorOverlayCheck.
 pub fn cursor_overlay() -> String {
     if let Some(fail) = pointer_paint_fail() {
         return format!("FAIL ({fail})");
     }
-    let metadata = if unisic_record::portal::cursor_metadata() { "yes" } else { "NO - would fall back to embedded" };
-    let clicks = if unisic_record::input::available() { "yes" } else { "no (needs the input group)" };
+    let metadata = if cursor_metadata() { "yes" } else { "NO - would fall back to embedded" };
+    let clicks = if input_available() { "yes" } else { "no (needs the input group)" };
     format!("PASS (portal metadata cursor: {metadata}, clicks: {clicks})")
 }
 

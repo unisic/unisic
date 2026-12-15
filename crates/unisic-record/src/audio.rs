@@ -219,7 +219,7 @@ pub(crate) fn plan(audio: &Audio, streams: &[AppStream], dir: &Path, shortest_bu
 /// output or a microphone that does not open fails the recording; an application that
 /// cannot be captured costs its track, not the recording, the same as a quiet one.
 #[cfg(windows)]
-pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<crate::win::audio::Capture>), String> {
+pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &std::sync::Mutex<Vec<String>>) -> Result<(Plan, Vec<crate::win::audio::Capture>), String> {
     use crate::win::{Sound, audio::Capture};
     let (mut plan, mut inputs, mut captures) = (Plan::default(), Vec::<Input>::new(), Vec::new());
     let mut add = |capture: Capture, title: String, gain: Option<f64>| {
@@ -237,8 +237,7 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<
     for (device, label) in crate::win::audio::application_targets(&audio.apps) {
         match Capture::open(Sound::Application, &device) {
             Ok(capture) => add(capture, label, None),
-            // shortcut: the original also shows this as a toast ("Recording without the sound of %1: %2"); the recorder has no channel for a warning yet.
-            Err(e) => eprintln!("unisic-record: recording without the sound of {label}: {e}"),
+            Err(e) => problems.lock().unwrap().push(format!("Recording without the sound of {label}: {e}")),
         }
     }
     Ok((lay(plan, inputs, audio.separate_tracks, shortest_buf), captures))

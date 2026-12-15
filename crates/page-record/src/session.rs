@@ -456,6 +456,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         if now.is_none_or(|s| s.phase == Phase::Done) {
             break;
         }
+        let problems = session.update(cx, |s, _| s.recorder.as_ref().map(Recorder::take_problems));
+        problems.into_iter().flatten().for_each(|text| cx.update(|cx| unisic_kit::feedback::show_toast(cx, text, true)));
         // The elapsed time shows whole seconds, so that is how often anything redraws.
         let shown = now.map(|s| (s.phase, s.elapsed.as_secs()));
         // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.

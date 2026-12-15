@@ -106,12 +106,15 @@ pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
     Err(format!("{caption}: no way to keep a window above here (asked for {on})"))
 }
 
-/// The active window's frame, x, y, width and height in logical desktop pixels. Only
-/// KWin can say (a KWin script); None anywhere else. Blocks for up to two seconds.
+/// The active window's frame, x, y, width and height in the desktop pixels
+/// `capture_monitors` reports a monitor's geometry in. KWin (a KWin script, blocks for
+/// up to two seconds) and Windows can say; None anywhere else.
 pub fn active_window() -> Option<[i32; 4]> {
     #[cfg(target_os = "linux")]
     return linux::active_window();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::active_window();
+    #[cfg(not(any(target_os = "linux", windows)))]
     None
 }
 
@@ -137,6 +140,9 @@ pub fn window_crop(window: [i32; 4], monitors: &[[i32; 4]]) -> Option<(usize, [i
 pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
     windows::window_area(of)
 }
+
+#[cfg(windows)]
+pub use windows::pointer_display;
 
 /// Name and logical size of each connected screen, for a menu of them. Empty where
 /// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.

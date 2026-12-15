@@ -1,7 +1,10 @@
 // One instance per user, after unisic/src/main.cpp: a local socket named after the UID
 // alone (session variables differ between a terminal, a .desktop launch and autostart,
 // and would give each its own "single" instance). A second launch hands its command to
-// the first and exits.
+// the first and exits. On Windows the socket is a named pipe, in instance/windows.rs.
+
+#[cfg(windows)]
+mod windows;
 
 use crate::{APP_ID, Action, Event};
 use std::{
@@ -137,7 +140,12 @@ pub fn busy() -> bool {
     crate::desktop_enabled("instance") && ask().unwrap_or(false)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn busy() -> bool {
+    crate::desktop_enabled("instance") && windows::ask("busy?".into()).is_some_and(|answer| answer == "busy")
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn busy() -> bool {
     false
 }
@@ -168,13 +176,16 @@ pub fn socket_path() -> PathBuf {
     dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(name())
 }
 
-pub struct Guard(Option<PathBuf>);
+/// The socket's path on Unix; on Windows the event that ends the pipe's thread.
+pub struct Guard(Option<PathBuf>, #[cfg(windows)] usize);
 
 impl Drop for Guard {
     fn drop(&mut self) {
         if let Some(path) = &self.0 {
             let _ = std::fs::remove_file(path);
         }
+        #[cfg(windows)]
+        windows::stop(self.1);
     }
 }
 
@@ -241,9 +252,12 @@ pub fn start(command: &Command) -> Start {
     Start::Primary(Guard(Some(path)))
 }
 
-// shortcut: no single instance on Windows (it needs a named pipe and a mutex), so a
-// second launch opens a second window there; port it with the Windows hotkey backend.
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn start(command: &Command) -> Start {
+    windows::start(command)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn start(_command: &Command) -> Start {
     Start::Primary(Guard(None))
 }
@@ -274,8 +288,33 @@ pub fn quit_on_signals() {
     }
 }
 
-#[cfg(not(unix))]
+/// Ctrl+C, Ctrl+Break and closing the console arrive on a thread the system starts for
+/// the handler; the quit is queued from there and the app thread tears down as on Linux.
+#[cfg(windows)]
+pub fn quit_on_signals() {
+    use windows_sys::Win32::System::{Console::{CTRL_CLOSE_EVENT, SetConsoleCtrlHandler}, Threading::Sleep};
+    unsafe extern "system" fn on(kind: u32) -> i32 {
+        unisic_log::set_quit_reason(&console_reason(kind));
+        crate::send(Event::Action(Action::Quit));
+        // The process is killed as soon as a close handler returns: wait out the
+        // system's grace period so the app can finish. main returning ends this thread.
+        if kind == CTRL_CLOSE_EVENT {
+            unsafe { Sleep(5000) };
+        }
+        1
+    }
+    unsafe { SetConsoleCtrlHandler(Some(on), 1) };
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn quit_on_signals() {}
+
+/// The log's clean exit reason for a console control event (CTRL_C_EVENT is 0,
+/// CTRL_BREAK_EVENT 1, CTRL_CLOSE_EVENT 2), as the original's.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn console_reason(kind: u32) -> String {
+    format!("console {}", ["CTRL_C", "CTRL_BREAK", "CTRL_CLOSE"].get(kind as usize).unwrap_or(&"other"))
+}
 
 /// The log's clean exit reason for a signal, as the original's.
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -315,6 +354,11 @@ mod tests {
     #[test]
     fn the_quit_reason_names_the_signal() {
         assert_eq!(signal_reason(15), if cfg!(unix) { "signal 15 (SIGTERM)" } else { "signal 15 (other)" });
+    }
+
+    #[test]
+    fn the_quit_reason_names_the_console_event() {
+        assert_eq!([0, 1, 2, 5, 6].map(console_reason), ["console CTRL_C", "console CTRL_BREAK", "console CTRL_CLOSE", "console other", "console other"]);
     }
 
     #[test]

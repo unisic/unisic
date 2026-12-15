@@ -276,6 +276,7 @@ fn begin(auto: bool, cx: &mut App) {
         // The ring ends by `stop`, or by itself when its source goes away.
         while recorder.phase() != Phase::Done {
             cx.background_executor().timer(Duration::from_millis(200)).await;
+            recorder.take_problems().into_iter().for_each(|text| cx.update(|cx| show_error(text, cx)));
         }
         replay.update(cx, |r, cx| {
             (r.recorder, r.ring_seconds) = (None, 0);

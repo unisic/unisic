@@ -260,6 +260,8 @@ struct Shared {
     size: AtomicU64,
     /// GifRecorder::setOwnFrame.
     own_frame: Mutex<Option<overlay::OwnFrame>>,
+    /// What a running recording has to say: an application whose sound it goes without.
+    problems: Mutex<Vec<String>>,
 }
 
 impl Shared {
@@ -277,6 +279,7 @@ impl Shared {
             kept: Mutex::default(),
             size: AtomicU64::new(0),
             own_frame: Mutex::new(None),
+            problems: Mutex::default(),
         }
     }
 
@@ -329,6 +332,11 @@ impl Recorder {
     pub fn size(&self) -> Option<(u32, u32)> {
         let size = self.shared.size.load(Relaxed);
         (size != 0).then_some(((size >> 32) as u32, size as u32))
+    }
+
+    /// GifRecorder::problem: what to tell the user while the recording goes on, each once.
+    pub fn take_problems(&self) -> Vec<String> {
+        std::mem::take(&mut *self.shared.problems.lock().unwrap())
     }
 
     /// GifRecorder::setOwnFrame: the region frame the app shows on the recorded screen,
@@ -712,7 +720,7 @@ fn run(
     // Declared before the encoder, so they outlive it: the audio ends when they do, and
     // ffmpeg would cut the file there (-shortest).
     #[cfg(windows)]
-    let (sound, _captures) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new()) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf())? };
+    let (sound, _captures) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new()) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf(), &shared.problems)? };
     #[cfg(not(windows))]
     let sound = if output == Output::Gif || !options.audio.any() {
         audio::Plan::default()

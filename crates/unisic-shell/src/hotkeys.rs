@@ -1,12 +1,9 @@
 // Global hotkeys, after unisic/src/hotkeys and AppContext::defineHotkeys: XGrabKey on an
 // X11 session without KGlobalAccel, KGlobalAccel over D-Bus under KWin, the
-// GlobalShortcuts portal elsewhere. The desktop's answer is the truth: what it reports
+// GlobalShortcuts portal elsewhere, RegisterHotKey on Windows. The desktop's answer is the truth: what it reports
 // bound is what the settings show and what gets stored, in the settings file under the
 // original's hotkey names (`Action::setting`). The defaults are the original's
 // (HotkeyDefaults.h); "" in the file is an action left unbound.
-//
-// shortcut: no RegisterHotKey on Windows; it reports Backend::None and the Hotkeys pane
-// says so. Add it with the Windows port.
 
 use crate::{Action, keys};
 use gpui::{App, FocusHandle};
@@ -24,6 +21,8 @@ pub enum Backend {
     X11,
     KGlobalAccel,
     Portal,
+    /// RegisterHotKey, the same define's "win32".
+    Win32,
 }
 
 #[derive(Debug)]
@@ -32,6 +31,9 @@ pub enum Update {
     /// The desktop's word on one action: the keys it holds now, and why a wished key
     /// is missing or dead.
     Bound { action: Action, keys: String, conflict: Option<String> },
+    /// A chord the listening recorder gets from outside the window's key events:
+    /// Print Screen on Windows, which has no key press there.
+    Recorded(String),
 }
 
 /// The add button of one row is listening for a chord.
@@ -50,6 +52,7 @@ pub fn backend_name(cx: &App) -> &'static str {
         Some(Backend::X11) => "x11",
         Some(Backend::KGlobalAccel) => "kglobalaccel",
         Some(Backend::Portal) => "portal",
+        Some(Backend::Win32) => "win32",
         _ => "(none)",
     }
 }
@@ -84,20 +87,25 @@ impl Hotkeys {
         let stored = Action::HOTKEYS.into_iter().filter_map(|a| Some((a, settings::text(cx, a.setting()?))));
         let bindings: HashMap<Action, String> = stored.filter(|(_, keys)| !keys.is_empty()).collect();
         let stop = settings::text(cx, STOP);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let tx = desktop.then(|| {
             let (tx, rx) = mpsc::channel();
             let mut stored = bindings.clone();
             if !stop.is_empty() {
                 stored.insert(Action::StopRecording, stop.clone());
             }
+            #[cfg(windows)]
+            std::thread::spawn(move || win32::run(stored, rx));
+            #[cfg(target_os = "linux")]
             let again = tx.clone();
             // The original's X11Hotkeys::isAvailable: the app itself runs on X11.
+            #[cfg(target_os = "linux")]
             let x11 = cx.compositor_name() == "X11";
+            #[cfg(target_os = "linux")]
             std::thread::spawn(move || linux::run(stored, x11, rx, again));
             tx
         });
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let tx = {
             let _ = desktop;
             None
@@ -121,7 +129,22 @@ impl Hotkeys {
                     None => self.conflicts.remove(&action),
                 };
             }
+            Update::Recorded(chord) => {
+                if self.recording.is_some() {
+                    self.recorded(&chord);
+                }
+            }
         }
+    }
+
+    /// The listening recorder's row takes `chord` and the recorder ends.
+    fn recorded(&mut self, chord: &str) {
+        if let Some(recording) = &self.recording
+            && let Some(list) = with_added(self.binding(recording.action), chord)
+        {
+            self.set(recording.action, list);
+        }
+        self.listen(None);
     }
 
     pub fn binding(&self, action: Action) -> &str {
@@ -153,6 +176,8 @@ impl Hotkeys {
         {
             let _ = tx.send(Cmd::Listening(recording.is_some()));
         }
+        #[cfg(windows)]
+        win32::relay_print(recording.is_some());
         self.recording = recording;
     }
 }
@@ -162,7 +187,7 @@ impl Hotkeys {
 pub(crate) fn applied(update: Update, cx: &mut App) {
     let action = match &update {
         Update::Bound { action, .. } => Some(*action),
-        Update::Backend(_) => None,
+        Update::Backend(_) | Update::Recorded(_) => None,
     };
     cx.global_mut::<crate::Shell>().hotkeys.apply(update);
     if let Some((action, name)) = action.and_then(|a| Some((a, a.setting()?))) {
@@ -211,8 +236,9 @@ pub fn without(list: &str, index: usize) -> String {
 pub(crate) fn observe_recording(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
         let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
-        let Some(recording) = &hotkeys.recording else { return };
-        let action = recording.action;
+        if hotkeys.recording.is_none() {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         let plain = !event.keystroke.modifiers.modified();
         if !(plain && matches!(key, "escape" | "backspace" | "delete")) {
@@ -220,11 +246,10 @@ pub(crate) fn observe_recording(cx: &mut App) {
                 // A key that cannot be bound: keep listening, like the original.
                 return cx.stop_propagation();
             };
-            if let Some(list) = with_added(hotkeys.binding(action), &chord) {
-                hotkeys.set(action, list);
-            }
+            hotkeys.recorded(&chord);
+        } else {
+            hotkeys.listen(None);
         }
-        hotkeys.listen(None);
         cx.stop_propagation();
         window.refresh();
     })
@@ -273,6 +298,211 @@ pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
     }
 }
 
+/// A key some other program holds, when the desktop cannot say which one.
+fn taken_elsewhere(action: Action, k: &str) -> String {
+    if action == Action::StopRecording {
+        format!("The emergency stop {k} is taken by another application and cannot be changed here. Free it in that application.")
+    } else {
+        format!("{k} is taken by another application. Pick another key.")
+    }
+}
+
+/// What is grabbed: everything, or the emergency stop alone while a recorder
+/// listens, so the chord it waits for reaches the window.
+fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
+    bindings.iter().filter(|(a, _)| !listening || **a == Action::StopRecording).map(|(a, k)| (*a, k.clone())).collect()
+}
+
+/// X11Hotkeys::bind on Windows: hands every chord of `bindings` to `register` under an
+/// id of its own, from 1 up. The ids by action, and the actions none of whose chords
+/// work: refused, or a bare Print Screen while the Snipping Tool owns that key (it
+/// registers and never fires, and starts to the moment the user turns the switch off).
+#[cfg(any(windows, test))]
+fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl Fn(char) -> Option<u32>, mut register: impl FnMut(i32, u32, u32) -> bool) -> (HashMap<i32, Action>, Vec<Action>) {
+    let (mut ids, mut refused) = (HashMap::new(), Vec::new());
+    for (&action, list) in bindings {
+        let (mut ok, mut taken) = (false, false);
+        for (vk, mods) in keys::win32(list, &layout) {
+            let id = ids.len() as i32 + 1;
+            if register(id, mods, vk) {
+                ids.insert(id, action);
+                let dead = mods == 0 && vk == keys::VK_SNAPSHOT && snipping;
+                taken |= dead;
+                ok |= !dead;
+            } else {
+                taken = true;
+            }
+        }
+        if taken && !ok {
+            refused.push(action);
+        }
+    }
+    (ids, refused)
+}
+
+#[cfg(windows)]
+mod win32 {
+    use super::{Backend, Cmd, Update, taken_elsewhere, wanted, win32_bind};
+    use crate::{Action, Event, keys, send};
+    use std::{
+        collections::HashMap,
+        ptr::null_mut,
+        sync::{
+            atomic::{AtomicPtr, Ordering},
+            mpsc::Receiver,
+        },
+    };
+    use windows_sys::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        System::Threading::GetCurrentThreadId,
+        UI::{
+            Input::KeyboardAndMouse::{GetKeyState, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VkKeyScanW},
+            WindowsAndMessaging::{
+                CallNextHookEx, GetMessageW, MSG, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_GETMESSAGE, WM_APP, WM_HOTKEY,
+                WM_KEYUP, WM_QUIT, WM_SYSKEYUP, WM_USER,
+            },
+        },
+    };
+
+    /// Windows 11 hands a bare Print Screen to the Snipping Tool ("Use the Print screen
+    /// key to open screen capture", on by default since 22H2, build 22621). The value is
+    /// absent until the user flips the switch once, so absent means the default.
+    fn snipping_tool_owns_print() -> bool {
+        use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+        let set = CURRENT_USER.open(r"Control Panel\Keyboard").and_then(|key| key.get_u32("PrintScreenKeyForSnippingEnabled"));
+        let build = || LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").and_then(|key| key.get_string("CurrentBuildNumber"));
+        match set {
+            Ok(on) => on != 0,
+            Err(_) => build().ok().and_then(|b| b.parse::<u32>().ok()).is_some_and(|b| b >= 22621),
+        }
+    }
+
+    /// The key that types `c` on the active layout, None when it needs a modifier there.
+    fn layout(c: char) -> Option<u32> {
+        let scan = unsafe { VkKeyScanW(c as u16) };
+        (scan != -1 && scan & !0xff == 0).then_some(scan as u32 & 0xff)
+    }
+
+    /// Registers on this thread and waits on its message queue, which the system posts
+    /// WM_HOTKEY to. No window: this thread runs no modal loop that could drop a thread
+    /// message, which is what the original's message-only window is for.
+    pub fn run(mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>) {
+        unsafe {
+            let mut message: MSG = std::mem::zeroed();
+            // The queue exists from the first call that looks at it.
+            PeekMessageW(&mut message, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+            let thread = GetCurrentThreadId();
+            // Commands come over a channel; each is posted here so one wait covers both.
+            std::thread::spawn(move || {
+                for command in commands {
+                    let boxed = Box::into_raw(Box::new(command));
+                    if PostThreadMessageW(thread, WM_APP, 0, boxed as LPARAM) == 0 {
+                        drop(Box::from_raw(boxed));
+                        break;
+                    }
+                }
+                PostThreadMessageW(thread, WM_QUIT, 0, 0);
+            });
+            let mut ids: HashMap<i32, Action> = HashMap::new();
+            let (mut listening, mut needed, mut first) = (false, true, true);
+            let mut changed = Vec::new();
+            'serve: loop {
+                if needed {
+                    for id in ids.keys() {
+                        UnregisterHotKey(null_mut(), *id);
+                    }
+                    // MOD_NOREPEAT: holding the key fires once, like a passive X grab.
+                    let register = |id, mods, vk| RegisterHotKey(null_mut(), id, mods | MOD_NOREPEAT, vk) != 0;
+                    let refused;
+                    (ids, refused) = win32_bind(&wanted(&bindings, listening), snipping_tool_owns_print(), layout, register);
+                    // bindX11Hotkeys: a listening recorder leaves the other rows' marks.
+                    let report: Vec<Action> = if listening { vec![Action::StopRecording] } else { bindings.keys().copied().chain(changed.drain(..)).collect() };
+                    for action in report {
+                        let keys = bindings.get(&action).cloned().unwrap_or_default();
+                        let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+                        send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
+                    }
+                    if first {
+                        send(Event::Hotkeys(Update::Backend(Backend::Win32)));
+                        first = false;
+                    }
+                    needed = false;
+                }
+                if GetMessageW(&mut message, null_mut(), 0, 0) <= 0 {
+                    break;
+                }
+                // Everything queued before the keys are registered again, as the X11 loop.
+                loop {
+                    match message.message {
+                        WM_HOTKEY => {
+                            if let Some(action) = ids.get(&(message.wParam as i32)) {
+                                send(Event::Run(crate::instance::Run::hotkey(*action)));
+                            }
+                        }
+                        WM_APP => match *Box::from_raw(message.lParam as *mut Cmd) {
+                            Cmd::Set(action, list) => {
+                                if list.is_empty() {
+                                    bindings.remove(&action);
+                                } else {
+                                    bindings.insert(action, list);
+                                }
+                                changed.push(action);
+                                needed = true;
+                            }
+                            Cmd::Listening(on) => {
+                                needed |= on != listening;
+                                listening = on;
+                            }
+                            Cmd::Pressed(..) | Cmd::Rebind(_) => {}
+                        },
+                        WM_QUIT => break 'serve,
+                        _ => {}
+                    }
+                    if PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) == 0 {
+                        break;
+                    }
+                }
+            }
+            for id in ids.keys() {
+                UnregisterHotKey(null_mut(), *id);
+            }
+        }
+    }
+
+    /// The hook that hands Print Screen to a listening recorder, null when none is set.
+    static RELAY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
+
+    /// PrintKeyRelay: Windows sends no key press for Print Screen, only its release, so
+    /// while a recorder listens the release is its chord. Called on the app thread, whose
+    /// messages the hook reads; the hook goes when the recorder ends.
+    pub fn relay_print(on: bool) {
+        unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            unsafe {
+                let message = &*(lparam as *const MSG);
+                // A peek that leaves the message would report it a second time.
+                if code >= 0 && wparam == PM_REMOVE as WPARAM && matches!(message.message, WM_KEYUP | WM_SYSKEYUP) && message.wParam == keys::VK_SNAPSHOT as WPARAM {
+                    // GetKeyState answers for the message being processed.
+                    let down = |key: u16| GetKeyState(key as i32) < 0;
+                    let chord = keys::print_chord(down(VK_SHIFT), down(VK_CONTROL), down(VK_MENU), down(VK_LWIN) || down(VK_RWIN));
+                    // Queued: the recorder ends on the app thread's next turn, not inside the hook.
+                    send(Event::Hotkeys(Update::Recorded(chord)));
+                }
+                CallNextHookEx(null_mut(), code, wparam, lparam)
+            }
+        }
+        unsafe {
+            if on && RELAY.load(Ordering::Relaxed).is_null() {
+                RELAY.store(SetWindowsHookExW(WH_GETMESSAGE, Some(hook), null_mut(), GetCurrentThreadId()), Ordering::Relaxed);
+            } else if !on {
+                let hook = RELAY.swap(null_mut(), Ordering::Relaxed);
+                if !hook.is_null() {
+                    UnhookWindowsHookEx(hook);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{PORTAL, PORTAL_PATH, request};
 #[cfg(target_os = "linux")]
@@ -280,7 +510,7 @@ pub use linux::alternates_check;
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Backend, Cmd, Update};
+    use super::{Backend, Cmd, Update, taken_elsewhere};
     use crate::{Action, Event, keys, send};
     use std::{
         collections::HashMap,
@@ -347,15 +577,6 @@ mod linux {
             }
         }
         portal(&bus, stored, commands, again);
-    }
-
-    /// A key some other program holds, when the desktop cannot say which one.
-    fn taken_elsewhere(action: Action, k: &str) -> String {
-        if action == Action::StopRecording {
-            format!("The emergency stop {k} is taken by another application and cannot be changed here. Free it in that application.")
-        } else {
-            format!("{k} is taken by another application. Pick another key.")
-        }
     }
 
     /// KGlobalAccel's canonical id: component, action, and their display names.
@@ -877,11 +1098,7 @@ mod linux {
             }
         }
 
-        /// What is grabbed: everything, or the emergency stop alone while a recorder
-        /// listens, so the chord it waits for reaches the window.
-        pub fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
-            bindings.iter().filter(|(a, _)| !listening || **a == Action::StopRecording).map(|(a, k)| (*a, k.clone())).collect()
-        }
+        use super::super::wanted;
 
         pub fn serve(mut grabs: Grabs, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
             let conn = grabs.conn.clone();
@@ -999,12 +1216,45 @@ mod tests {
         assert_eq!(h.binding(a), "Meta+Shift+2");
     }
 
+    #[test]
+    fn windows_registers_each_chord_and_reports_the_actions_left_without_one() {
+        let bindings = HashMap::from([
+            (Action::CaptureRegion, "Print, Ctrl+Print".to_owned()),
+            (Action::CaptureFullscreen, "Print".to_owned()),
+            (Action::CaptureWindow, "Alt+Print, Meta+F30".to_owned()),
+            (Action::StopRecording, "Ctrl+Alt+Esc".to_owned()),
+        ]);
+        let mut asked = Vec::new();
+        // Another program holds Alt+Print; the Snipping Tool owns the bare key.
+        let (ids, mut refused) = win32_bind(&bindings, true, |_| None, |id, mods, vk| {
+            asked.push((id, mods, vk));
+            (mods, vk) != (0x1, 0x2C)
+        });
+        refused.sort_by_key(|a| a.id());
+        // Bare Print stays registered though it is dead; Ctrl+Print keeps the region row alive.
+        assert_eq!(refused, [Action::CaptureFullscreen, Action::CaptureWindow]);
+        assert_eq!(ids.values().filter(|a| **a == Action::CaptureRegion).count(), 2);
+        assert_eq!((ids.len(), asked.len()), (4, 5));
+        assert!(asked.contains(&(ids.iter().find(|(_, a)| **a == Action::StopRecording).map(|(id, _)| *id).unwrap(), 0x3, 0x1B)));
+        assert!(ids.keys().all(|id| *id >= 1));
+        // With the Windows switch off the bare key works.
+        assert_eq!(win32_bind(&bindings, false, |_| None, |_, mods, vk| (mods, vk) != (0x1, 0x2C)).1, [Action::CaptureWindow]);
+    }
+
+    #[test]
+    fn a_chord_from_outside_is_dropped_when_no_recorder_listens() {
+        let mut h = Hotkeys { backend: Backend::Win32, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, stop: String::new(), tx: None };
+        // No recorder listens: a late Print Screen is nothing.
+        h.apply(Update::Recorded("Ctrl+Print".into()));
+        assert!(h.bindings.is_empty());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_listening_recorder_releases_every_grab_but_the_stop() {
         let bindings = HashMap::from([(Action::CaptureRegion, "F9".to_owned()), (Action::StopRecording, "Ctrl+Esc".to_owned())]);
-        assert_eq!(linux::x11::wanted(&bindings, false), bindings);
-        assert_eq!(linux::x11::wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]));
+        assert_eq!(wanted(&bindings, false), bindings);
+        assert_eq!(wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]));
     }
 
     #[cfg(target_os = "linux")]
@@ -1087,7 +1337,7 @@ mod tests {
         tap(&[0xff7f]);
 
         // A listening recorder: the chord goes to the window, the stop still works.
-        grabs.bind(&linux::x11::wanted(&bindings, true)).unwrap();
+        grabs.bind(&wanted(&bindings, true)).unwrap();
         tap(&[ctrl, alt, p]);
         assert_eq!(pressed(&grabs), None);
         tap(&[ctrl, 0xff1b]);

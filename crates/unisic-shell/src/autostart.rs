@@ -1,6 +1,7 @@
 // Start at login, after AppContext::setAutostart: an XDG autostart entry under our own
 // name that starts us in the tray. In a Flatpak the config folder is the sandbox's, which
 // the host never reads, so there the Background portal writes the entry instead.
+// On Windows (DesktopShell_win.cpp) it is a value under the user's Run key.
 
 use std::{io, path::PathBuf};
 use unisic_settings::Settings;
@@ -45,7 +46,10 @@ pub fn enabled(s: &Settings) -> bool {
     if sandboxed() {
         return s.portal_autostart_granted();
     }
-    cfg!(target_os = "linux") && path().is_ok_and(|p| p.exists())
+    #[cfg(windows)]
+    return windows::enabled();
+    #[cfg(not(windows))]
+    return cfg!(target_os = "linux") && path().is_ok_and(|p| p.exists());
 }
 
 /// requestPortalAutostart: the Response code (0 answered, 1 cancelled by the user) and
@@ -114,15 +118,89 @@ fn refresh_at(path: &std::path::Path, exe: &str) -> io::Result<()> {
     }
 }
 
-// shortcut: no autostart off Linux (Windows wants a Run registry value); the switch
-// is disabled there.
-#[cfg(not(target_os = "linux"))]
+/// autostartCommand: the quoted native path, started hidden in the tray.
+#[cfg(any(windows, test))]
+fn run_command(exe: &str) -> String {
+    format!("\"{}\" --tray-only", exe.replace('/', "\\"))
+}
+
+/// startupSwitchedOff: Task Manager and Settings leave the Run value alone and file their
+/// "off" as a binary value whose first byte is odd (03, 07; 02 and 06 are on).
+#[cfg(any(windows, test))]
+fn switched_off(approved: &[u8]) -> bool {
+    approved.first().is_some_and(|first| first & 1 == 1)
+}
+
+#[cfg(windows)]
+pub use windows::{refresh_if_stale, set};
+
+#[cfg(windows)]
+mod windows {
+    use super::{run_command, switched_off};
+    use crate::APP_ID;
+    use std::io;
+    use windows_registry::{CURRENT_USER, Type};
+
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+    // A staged update runs from the updates folder: the launcher that started it is the
+    // one to start at login, as $APPIMAGE is on Linux.
+    fn command() -> io::Result<String> {
+        let exe = match std::env::var("UNISIC_BOOTSTRAP_EXE") {
+            Ok(launcher) if !launcher.is_empty() => launcher,
+            _ => std::env::current_exe()?.to_string_lossy().into_owned(),
+        };
+        Ok(run_command(&exe))
+    }
+
+    /// A Run value Task Manager switched off does not start: the switch says so.
+    pub fn enabled() -> bool {
+        let has = CURRENT_USER.open(RUN).is_ok_and(|run| run.get_type(APP_ID).is_ok());
+        let off = CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(APP_ID)).is_ok_and(|v| v.ty() == Type::Bytes && v.len() <= 16 && switched_off(&v));
+        has && !off
+    }
+
+    fn write() -> io::Result<()> {
+        CURRENT_USER.create(RUN).and_then(|run| run.set_string(APP_ID, command()?)).map_err(io::Error::other)
+    }
+
+    /// The error is the toast's text. The keys are closed when they go out of scope.
+    pub fn set(on: bool) -> io::Result<()> {
+        // Our own switch is the one that counts: a Task Manager "off" left over from
+        // earlier would keep a fresh Run value from ever starting.
+        if let Ok(approved) = CURRENT_USER.options().write().open(APPROVED) {
+            let _ = approved.remove_value(APP_ID);
+        }
+        let place = format!(r"HKEY_CURRENT_USER\{RUN}\{APP_ID}");
+        if on {
+            return write().map_err(|_| io::Error::other(format!("Could not enable autostart: cannot write {place}")));
+        }
+        // Already gone is not a failure, as with QSettings::remove.
+        let run = CURRENT_USER.options().read().write().open(RUN);
+        let removed = run.and_then(|run| if run.get_type(APP_ID).is_ok() { run.remove_value(APP_ID) } else { Ok(()) });
+        removed.map_err(|_| io::Error::other(format!("Could not disable autostart: cannot remove {place}")))
+    }
+
+    /// refreshAutostartIfStale: a command that no longer names this program (the portable
+    /// folder moved, a reinstall elsewhere) is written again.
+    pub fn refresh_if_stale() -> io::Result<()> {
+        let stored = CURRENT_USER.open(RUN).and_then(|run| run.get_string(APP_ID));
+        match stored {
+            Ok(stored) if stored != command()? => write(),
+            _ => Ok(()),
+        }
+    }
+}
+
+// shortcut: no autostart off Linux and Windows; the switch is disabled there.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn set(_on: bool) -> io::Result<()> {
     Err(io::Error::other("start at login is not ported to this system"))
 }
 
 /// False where `set` cannot work: the Settings switch stays, disabled.
-pub const SUPPORTED: bool = cfg!(target_os = "linux");
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
 
 #[cfg(test)]
 mod tests {
@@ -131,6 +209,13 @@ mod tests {
         let text = super::entry("/home/a b/unisic \"x\" 100%");
         assert!(text.contains("Exec=\"/home/a b/unisic \\\"x\\\" 100%%\" --tray-only\n"), "{text}");
         assert!(text.starts_with("[Desktop Entry]\nType=Application\n"));
+    }
+
+    #[test]
+    fn the_run_value_quotes_the_native_path_and_an_odd_first_byte_is_off() {
+        assert_eq!(super::run_command("C:/Program Files/Unisic/unisic-gpui.exe"), "\"C:\\Program Files\\Unisic\\unisic-gpui.exe\" --tray-only");
+        assert!(super::switched_off(&[3, 0, 0, 0]) && super::switched_off(&[7]));
+        assert!(!super::switched_off(&[2, 0, 0, 0]) && !super::switched_off(&[6]) && !super::switched_off(&[]));
     }
 
     #[cfg(target_os = "linux")]

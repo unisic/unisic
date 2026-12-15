@@ -133,16 +133,57 @@ impl Settings {
     /// Recently played games, newest first: the name, when it was last played and the
     /// picture. An entry is "<epoch seconds>\t<name>[\t<cover path>]".
     pub fn games(&self) -> Vec<(String, String, String)> {
-        self.recent_games().iter().map(|e| game(e, &jiff::tz::TimeZone::system())).collect()
+        let tz = jiff::tz::TimeZone::system();
+        self.recent_games().iter().map(|e| game(e, &tz, short_format())).collect()
     }
 }
 
-fn game(entry: &str, tz: &jiff::tz::TimeZone) -> (String, String, String) {
+/// Qt's Locale.ShortFormat date and time in en_US, for a system with no usable locale.
+const EN_US_SHORT: &str = "%-m/%-d/%y, %-I:%M %p";
+
+fn game(entry: &str, tz: &jiff::tz::TimeZone, format: &str) -> (String, String, String) {
+    use jiff::fmt::strtime;
     let mut f = entry.split('\t');
     let when = f.next().and_then(|s| s.parse().ok()).and_then(|s| jiff::Timestamp::from_second(s).ok());
-    // shortcut: en_US short date for every locale, upgrade when the app is translated.
-    let when = when.map(|t| t.to_zoned(tz.clone()).strftime("%-m/%-d/%y, %-I:%M %p").to_string());
+    let when = when.map(|t| {
+        let t = t.to_zoned(tz.clone());
+        strtime::format(format, &t).or_else(|_| strtime::format(EN_US_SHORT, &t)).unwrap_or_default()
+    });
     (f.next().unwrap_or("").to_owned(), when.unwrap_or_default(), f.next().unwrap_or("").to_owned())
+}
+
+/// Locale.ShortFormat of the system locale (LC_ALL, LC_TIME, LANG) as a strftime format:
+/// glibc's date, then its time without seconds. Qt reads CLDR instead, so a pattern may
+/// differ (en_US: glibc 11/28/2026 09:42 PM, Qt 11/28/26 9:42 PM).
+fn short_format() -> &'static str {
+    static FORMAT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| system_short_format().unwrap_or_else(|| EN_US_SHORT.into()));
+    &FORMAT
+}
+
+#[cfg(target_os = "linux")]
+fn system_short_format() -> Option<String> {
+    use std::ffi::CStr;
+    // SAFETY: the locale object is this function's own, and its strings are copied before it is freed.
+    unsafe {
+        let locale = libc::newlocale(libc::LC_TIME_MASK, c"".as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return None;
+        }
+        let item = |i| CStr::from_ptr(libc::nl_langinfo_l(i, locale)).to_string_lossy().into_owned();
+        let (date, time) = (item(libc::D_FMT), item(libc::T_FMT));
+        libc::freelocale(locale);
+        (!date.is_empty()).then(|| format!("{date} {}", short_time(&time)))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn system_short_format() -> Option<String> {
+    None
+}
+
+/// A strftime time without its seconds, as Locale.ShortFormat shows it.
+fn short_time(time: &str) -> String {
+    time.replace("%r", "%I:%M %p").replace("%T", "%H:%M").replace(":%S", "")
 }
 
 #[cfg(test)]
@@ -174,8 +215,14 @@ mod tests {
     #[test]
     fn a_recent_game_is_split_into_name_and_time() {
         let utc = jiff::tz::TimeZone::UTC;
-        assert_eq!(game("1795902120\tHades II\t/c.jpg", &utc), ("Hades II".into(), "11/28/26, 9:42 PM".into(), "/c.jpg".into()));
-        assert_eq!(game("x", &utc), Default::default());
+        assert_eq!(game("1795902120\tHades II\t/c.jpg", &utc, EN_US_SHORT), ("Hades II".into(), "11/28/26, 9:42 PM".into(), "/c.jpg".into()));
+        assert_eq!(game("x", &utc, EN_US_SHORT), Default::default());
+        // pl_PL's glibc formats; a format jiff cannot write falls back to en_US.
+        let pl = format!("%d.%m.%Y {}", short_time("%T"));
+        assert_eq!(game("1795902120\tHades II", &utc, &pl).1, "28.11.2026 21:42");
+        assert_eq!(game("1795902120\tHades II", &utc, "%").1, "11/28/26, 9:42 PM");
+        assert_eq!(short_time("%r"), "%I:%M %p");
+        assert_eq!(short_time("%H:%M:%S"), "%H:%M");
     }
 
     #[test]

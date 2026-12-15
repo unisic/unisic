@@ -747,6 +747,7 @@ fn run(
     // Most users may not read the input devices: then there are no ripples and no badge, and that is no error.
     let input = if keys.is_some() || pointer.as_ref().is_some_and(|p| p.style.ripple) { input_capture() } else { None };
     let (mut painted, mut pointer_samples) = (Vec::new(), 0u64);
+    let mut incoming = Frame::default();
     // GifRecorder::buildReplayStamp: built for the frame's size, again when its version moves.
     let mut mark = None::<(u64, (u32, u32), Option<(overlay::Sprite, [i32; 2])>)>;
     let mut recorded = Duration::ZERO;
@@ -782,17 +783,18 @@ fn run(
         }
         // The first frame is the one the wait above already took; a paused recording repeats the last.
         if frames > 0 && !paused {
-            match source.latest(&mut frame) {
-                Ok(new) => fresh += u64::from(new),
+            match source.latest(&mut incoming) {
+                // GifRecorder::sampleFrame: the intermediate has one size, so a resized
+                // window holds the last good picture until it has that size again.
+                Ok(true) if (incoming.width, incoming.height, incoming.format) == (width, height, format) && incoming.data.len() == frame_bytes => {
+                    std::mem::swap(&mut frame, &mut incoming);
+                    fresh += 1;
+                }
+                Ok(_) => {}
                 Err(e) => {
                     note = Some(format!("{} ended: {e}", source.name()));
                     break;
                 }
-            }
-            if (frame.width, frame.height, frame.format) != (width, height, format) || frame.data.len() != frame_bytes {
-                // shortcut: the intermediate has one fixed size, so a resized window ends the recording; scale to the first size to go on.
-                note = Some(format!("the source changed size to {}x{}", frame.width, frame.height));
-                break;
             }
         }
         for event in input.iter().flat_map(|i| i.take()) {
@@ -980,6 +982,24 @@ mod tests {
         }
     }
 
+    /// Bars at half the size from the sixth frame on: a window resized while it is recorded.
+    struct Resized(Bars);
+
+    impl FrameSource for Resized {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            self.0.latest(frame)?;
+            if self.0.0 > 5 {
+                (frame.width, frame.height) = (32, 24);
+                frame.data.truncate(32 * 24 * 4);
+            }
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "resized"
+        }
+    }
+
     fn scratch_dirs() -> Vec<PathBuf> {
         let mine = format!("rec-{}-", std::process::id());
         fs::read_dir(cache_root().unwrap())
@@ -1051,6 +1071,14 @@ mod tests {
         assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
         assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // A source that changes size holds its last good picture and records on.
+        let rec = Recorder::start(|| Ok(Box::new(Resized(Bars(0)))), Output::Mp4, dir.join("r.mp4"), options.clone());
+        thread::sleep(Duration::from_millis(500));
+        rec.stop();
+        let done = rec.finish().unwrap().unwrap();
+        assert_eq!((done.width, done.height, done.note), (64, 48, None));
+        assert!(done.fresh <= 5 && done.duration >= Duration::from_millis(300), "{} new frames in {:?}", done.fresh, done.duration);
 
         // A pause counts from the request, however long the tick under way takes.
         let entered = Arc::new(AtomicBool::new(false));

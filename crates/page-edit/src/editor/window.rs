@@ -490,12 +490,9 @@ impl Editor {
             Command::Minimize => window.minimize_window(),
             Command::Maximize => window.zoom_window(),
             Command::Back => {
-                // shortcut: raises the main window when it is open; one closed to the tray
-                // stays there, since only the app shell can open it.
-                let own = window.window_handle();
-                if let Some(main) = cx.windows().into_iter().find(|w| *w != own && w.downcast::<Editor>().is_none()) {
-                    cx.defer(move |cx| _ = main.update(cx, |_, window, _| window.activate_window()));
-                }
+                // showMainWindowRequested: the shell raises the main window, or opens it again
+                // from the tray.
+                unisic_shell::dispatch(unisic_shell::Action::Show, cx);
                 return self.command(Command::Close, window, cx);
             }
             Command::Close => {

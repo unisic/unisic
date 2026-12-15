@@ -2,6 +2,7 @@
 //! and AnnotationCanvas::mouseDoubleClickEvent take them.
 
 use super::{Session, drawing::bounds};
+use crate::selection::{Rect, Selection};
 use gpui::{Context, Keystroke};
 use unisic_kit::{feedback::show_toast, settings};
 use unisic_tools::Tool;
@@ -116,22 +117,28 @@ impl Session {
             i64::from((r - l).max(0)) * i64::from((b - t).max(0))
         };
         let Some(best) = (0..self.screens.len()).filter(|&i| area(self.screens[i].geometry) > 0).max_by_key(|&i| area(self.screens[i].geometry)) else { return };
-        let screen = &self.screens[best];
-        let [gx, gy, gw, gh] = screen.geometry;
-        let (sx, sy) = (screen.size.0 as f64 / gw.max(1) as f64, screen.size.1 as f64 / gh.max(1) as f64);
-        let (l, t) = (f64::from(x - gx) * sx, f64::from(y - gy) * sy);
-        let (r, b) = (l + f64::from(w) * sx, t + f64::from(h) * sy);
+        let [left, top, right, bottom] = window_selection([x, y, w, h], self.screens[best].geometry, self.screens[best].size);
         for (i, screen) in self.screens.iter_mut().enumerate() {
-            if i == best { screen.selection.set((l, t), (r, b)) } else { screen.selection.clear() }
+            if i == best { screen.selection.rect = Rect { left, top, right, bottom } } else { screen.selection.clear() }
         }
     }
+}
+
+/// OverlayController::selectionForScreen: `window` in the pixels of a `size` image of the
+/// screen at `geometry`, cut to the image: left, top, right, bottom.
+pub fn window_selection([x, y, w, h]: [i32; 4], [gx, gy, gw, gh]: [i32; 4], size: (u32, u32)) -> [i32; 4] {
+    let (sx, sy) = (size.0 as f64 / gw.max(1) as f64, size.1 as f64 / gh.max(1) as f64);
+    let (l, t) = (f64::from(x - gx) * sx, f64::from(y - gy) * sy);
+    let mut selection = Selection::new(size.0, size.1);
+    selection.set((l, t), (l + f64::from(w) * sx, t + f64::from(h) * sy));
+    let r = selection.rect;
+    [r.left, r.top, r.right, r.bottom]
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{Picked, Purpose, Screen};
     use super::*;
-    use crate::selection::{Rect, Selection};
     use gpui::{AppContext, DisplayId, Entity, RenderImage, TestAppContext};
     use std::{cell::RefCell, rc::Rc, sync::Arc};
     use unisic_capture::image::Frame;

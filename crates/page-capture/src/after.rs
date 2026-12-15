@@ -231,6 +231,15 @@ struct LastCapture(Arc<[u8]>);
 
 impl gpui::Global for LastCapture {}
 
+/// The PNG "Copy last capture" copies, None before the first capture.
+pub fn last_capture(cx: &gpui::App) -> Option<Arc<[u8]>> {
+    cx.try_global::<LastCapture>().map(|last| last.0.clone())
+}
+
+pub fn set_last_capture(png: Arc<[u8]>, cx: &mut gpui::App) {
+    cx.set_global(LastCapture(png));
+}
+
 /// AppContext::copyLastCapture.
 pub fn copy_last(cx: &mut gpui::App) {
     let Some(png) = cx.try_global::<LastCapture>().map(|last| last.0.clone()) else {

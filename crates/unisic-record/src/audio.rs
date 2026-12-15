@@ -162,6 +162,12 @@ impl Plan {
     }
 }
 
+/// The ffmpeg input options of the system sound and the microphone alone, as a
+/// recording opens them.
+pub fn capture_input(audio: &Audio) -> Vec<String> {
+    plan(audio, &[], Path::new(""), false).inputs
+}
+
 const MAX_APP_STREAMS: usize = 8;
 
 /// `streams`: what plays now. `dir`: where the FIFOs go (they are only named here).

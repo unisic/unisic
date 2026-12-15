@@ -306,11 +306,13 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
         .to_vec()
 }
 
+// OcrEngines::available, the default first.
+pub const OCR_ENGINES: &[&str] = &["paddle", "tesseract"];
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
-const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
+pub const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 // InputPermission::fixHint.
-const INPUT_FIX: &str = "sudo usermod -aG input $USER";
+pub const INPUT_FIX: &str = "sudo usermod -aG input $USER";
 
 #[derive(Clone, Copy)]
 enum ShellOpt {
@@ -972,9 +974,8 @@ impl SettingsPage {
         let mut slot = self.stamps[replay as usize].borrow_mut();
         if slot.as_ref().is_none_or(|(was, _)| *was != key) {
             let logo = (kind == "image").then(|| watermark::load_logo(Path::new(&path))).flatten();
-            let painted = watermark::mock_capture(size.0, size.1).map(|mut picture| {
-                let mark = watermark::Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale: level };
-                watermark::stamp(&mut picture, &mark);
+            let mark = watermark::Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale: level };
+            let painted = watermark::preview(size, &mark).map(|picture| {
                 let (w, h) = (picture.width(), picture.height());
                 // The picture is opaque, so premultiplied is straight; BGRA for gpui.
                 let mut bytes = picture.take();
@@ -2849,7 +2850,7 @@ const CAPTURE: &[Group] = &[
                 "Which recognizer reads the text in your captures.",
                 Ctl::Combo(OCR, 0, 180.),
             )
-            .more().set(Bind::Ids("ocrEngine", &["paddle", "tesseract"])),
+            .more().set(Bind::Ids("ocrEngine", OCR_ENGINES)),
             row(
                 "line-globe",
                 "Detect languages automatically",

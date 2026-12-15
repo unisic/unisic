@@ -269,21 +269,62 @@ fn copied(cx: &App) -> Copied {
     }
 }
 
+/// The name a capture would get now, with a copied payload's own extension.
+pub fn upload_name(ext: &str, cx: &App) -> String {
+    Path::new(&settings::get(cx).next_file_name()).with_extension(ext).to_string_lossy().into_owned()
+}
+
+/// shareSourcesCheck, on made-up clipboards: `text_name` is what copied text goes up as.
+/// A link copied from a browser reaches the port as text only, so the original's remote
+/// url is a string here, and a file list holds local paths alone.
+pub fn share_check(text_name: &str) -> String {
+    let string = |text: &str| ClipboardEntry::String(gpui::ClipboardString::new(text.into()));
+    let item = |entries: Vec<ClipboardEntry>| Some(ClipboardItem { entries });
+    let file = item(vec![ClipboardEntry::ExternalPaths(gpui::ExternalPaths(vec![PathBuf::from("/nonexistent/a.zip")].into())), string("/nonexistent/a.zip")]);
+    let mut png = Vec::new();
+    let pixels = RgbaImage::from_pixel(4, 4, Rgba([255, 0, 0, 255]));
+    let _ = pixels.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    let image = item(vec![ClipboardEntry::Image(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)), string("caption")]);
+    if !matches!(classify(file), Copied::Files(_)) {
+        return "FAIL (a copied file is not sent as the file)".into();
+    }
+    if !matches!(classify(image), Copied::Image(..)) {
+        return "FAIL (copied pixels are not sent as an image)".into();
+    }
+    if !matches!(classify(item(vec![string("hello")])), Copied::Text(_)) {
+        return "FAIL (copied text is not sent as text)".into();
+    }
+    if !matches!(classify(item(vec![string("https://example.invalid/a.png")])), Copied::Text(_)) {
+        return "FAIL (a copied link is not sent as text)".into();
+    }
+    if classify(item(vec![string("  \n")])) != Copied::Nothing || classify(None) != Copied::Nothing {
+        return "FAIL (blank text or nothing would be uploaded)".into();
+    }
+    if !text_name.ends_with(".txt") {
+        return format!("FAIL (copied text goes up as {text_name})");
+    }
+    if qr_image("plain text, no link").is_err() {
+        return "FAIL (no QR code for plain text)".into();
+    }
+    if qr_image(&"x".repeat(QR_MAX_BYTES + 1)).is_ok() {
+        return format!("FAIL (QR code past the {QR_MAX_BYTES} byte cap)");
+    }
+    "PASS (file, image, text, link as text, refusals, .txt name, QR of text, QR cap)".into()
+}
+
 /// "Upload clipboard": the copied file, else the copied image, else the copied text.
 pub fn upload_clipboard(cx: &mut App) {
-    // The name a capture would get now, with the payload's own extension.
-    let name = |ext: &str, cx: &App| Path::new(&settings::get(cx).next_file_name()).with_extension(ext).to_string_lossy().into_owned();
     match copied(cx) {
         // One file per upload: every link is copied as it arrives, so a batch would
         // leave only the last one on the clipboard.
         Copied::Files(files) => upload_path(&files[0], cx),
         Copied::Image(bytes, ext, mime) => {
             show_toast("Uploading the copied image…", cx);
-            start(Payload::Data { bytes, name: name(&ext, cx), mime }, None, None, cx);
+            start(Payload::Data { bytes, name: upload_name(&ext, cx), mime }, None, None, cx);
         }
         Copied::Text(text) => {
             show_toast("Uploading the copied text…", cx);
-            start(Payload::Data { bytes: text.into_bytes(), name: name("txt", cx), mime: "text/plain".into() }, None, None, cx);
+            start(Payload::Data { bytes: text.into_bytes(), name: upload_name("txt", cx), mime: "text/plain".into() }, None, None, cx);
         }
         Copied::Nothing => show_toast("The clipboard is empty", cx),
     }
@@ -329,6 +370,12 @@ pub fn qr_image(text: &str) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_share_check_passes_and_names_a_wrong_text_name() {
+        assert_eq!(share_check("Capture.txt"), "PASS (file, image, text, link as text, refusals, .txt name, QR of text, QR cap)");
+        assert_eq!(share_check("Capture.png"), "FAIL (copied text goes up as Capture.png)");
+    }
 
     #[test]
     fn a_folder_or_a_missing_file_is_refused_by_name() {

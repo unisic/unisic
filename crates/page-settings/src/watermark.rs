@@ -273,6 +273,45 @@ pub fn stamp_image(image: &mut image::RgbaImage, mark: &Mark) {
     }
 }
 
+/// The smoke test's watermark step (watermarkCheck): every pattern stamps a capture's own
+/// pixels, as text and as a logo; a tiled pattern covers more than one stamp and the Size
+/// setting grows the stamp. `live` ends the PASS line. stamp_image works in place, so the
+/// original's "resized the image" lines cannot happen here.
+pub fn check(live: &str) -> String {
+    let base = image::RgbaImage::from_pixel(240, 140, image::Rgba([0, 0, 0, 255]));
+    let Some(mut logo) = Pixmap::new(80, 40) else { return "FAIL (no logo)".into() };
+    fill(&mut logo, [5, 5, 70, 30], 0xFFFFFF);
+    let stamped = |mark: &Mark| {
+        let mut out = base.clone();
+        stamp_image(&mut out, mark);
+        out
+    };
+    let marked = |out: &image::RgbaImage| out.pixels().zip(base.pixels()).filter(|(a, b)| a != b).count();
+    let text = |pattern, opacity, scale| Mark { text: "Unisic", logo: None, opacity, position: "bottom-right", pattern, scale };
+    let (mut single, mut tile) = (0, 0);
+    for pattern in ["single", "tile", "diagonal", "corners", "band"] {
+        let words = stamped(&text(pattern, 75, 100));
+        let with_logo = stamped(&Mark { logo: Some(&logo), position: "top-left", ..text(pattern, 75, 100) });
+        if words == base || with_logo == base {
+            return format!("FAIL ({pattern} painted nothing)");
+        }
+        match pattern {
+            "single" => single = marked(&words),
+            "tile" => tile = marked(&words),
+            _ => {}
+        }
+    }
+    if tile <= single {
+        return "FAIL (tiled covers no more than one stamp)".into();
+    }
+    let sized = |scale| marked(&stamped(&text("single", 100, scale)));
+    let (small, normal, large) = (sized(50), sized(100), sized(200));
+    if !(small < normal && normal < large) {
+        return format!("FAIL (size {small}/{normal}/{large} is not monotonic)");
+    }
+    format!("PASS (5 patterns x 3 sizes, text + logo in image pixels{live})")
+}
+
 /// The image at `path` (PNG, SVG, JPEG, WebP), at most 1024 px a side and never scaled up.
 /// shortcut: no EXIF rotation, which the original applies; add it with the capture pipeline.
 pub fn load_logo(path: &Path) -> Option<Pixmap> {
@@ -371,6 +410,31 @@ pub fn mock_capture(w: u32, h: u32) -> Option<Pixmap> {
     Some(out)
 }
 
+/// WatermarkPreviewProvider: the sample capture at `size` with `mark` on it.
+pub fn preview(size: (u32, u32), mark: &Mark) -> Option<Pixmap> {
+    let mut picture = mock_capture(size.0, size.1)?;
+    stamp(&mut picture, mark);
+    Some(picture)
+}
+
+/// The smoke test's watermark preview step (watermarkPreviewCheck): the sample exists at
+/// the size asked, the preview keeps it, and carries the mark while the watermark is on.
+// shortcut: the port hides the preview while the watermark is off instead of showing the
+// sample unmarked, and its card always asks a size, so neither of those lines is checked.
+pub fn preview_check(on: bool, pattern: &str, mark: &Mark) -> String {
+    let want = (440, 260);
+    let Some(mock) = mock_capture(want.0, want.1).filter(|m| (m.width(), m.height()) == want) else {
+        return "FAIL (mock capture missing)".into();
+    };
+    let Some(shown) = preview(want, mark).filter(|p| (p.width(), p.height()) == want) else {
+        return "FAIL (preview resized the mock)".into();
+    };
+    if on && shown.data() == mock.data() {
+        return "FAIL (watermark on, preview unmarked)".into();
+    }
+    format!("PASS ({}x{}, watermark {})", want.0, want.1, if on { pattern } else { "off" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,5 +528,14 @@ mod tests {
         assert_eq!((at(430, 40).red(), at(5, 5).red(), at(5, 200).red()), (0xF4, 0x17, 0x2E));
         assert!(at(410, 228).red() < 0x30 && at(136, 158).red() > 0x38);
         assert_eq!(mock_capture(1, 99999).map(|p| (p.width(), p.height())), Some((80, 1600)));
+    }
+
+    #[test]
+    fn the_watermark_checks_pass() {
+        assert_eq!(check(""), "PASS (5 patterns x 3 sizes, text + logo in image pixels)");
+        let mark = Mark { text: "Unisic", logo: None, opacity: 75, position: "bottom-right", pattern: "tile", scale: 100 };
+        assert_eq!(preview_check(true, "tile", &mark), "PASS (440x260, watermark tile)");
+        assert_eq!(preview_check(false, "tile", &mark), "PASS (440x260, watermark off)");
+        assert_eq!(preview_check(true, "single", &Mark { opacity: 0, ..mark }), "FAIL (watermark on, preview unmarked)");
     }
 }

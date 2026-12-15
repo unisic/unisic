@@ -52,6 +52,12 @@ page-edit = { path = "crates/page-edit" }
 page-history = { path = "crates/page-history" }
 page-servers = { path = "crates/page-servers" }
 page-settings = { path = "crates/page-settings" }
+unisic-after = { path = "crates/unisic-after" }
+unisic-annotate = { path = "crates/unisic-annotate" }
+unisic-ocr = { path = "crates/unisic-ocr" }
+unisic-record = { path = "crates/unisic-record" }
+unisic-tools = { path = "crates/unisic-tools" }
+serde_json = "1"
 
 [dev-dependencies]
 # Already in the tree through unisic-history: its Entry::new takes an RgbaImage.

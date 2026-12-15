@@ -92,6 +92,12 @@ pub fn dismiss(cx: &mut App) {
     }
 }
 
+/// The action order of the card on screen, None while none is up.
+pub fn shown_order(cx: &App) -> Option<String> {
+    let window = cx.try_global::<Shown>()?.0?.downcast::<Card>()?;
+    window.read(cx).ok().map(|card| card.order.clone())
+}
+
 /// Shows the card for `capture`, in place of the one before it.
 pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
     dismiss(cx);
@@ -316,9 +322,14 @@ fn dev_image() -> Arc<unisic_capture::Image> {
     Arc::new(unisic_capture::Image::from_pixel(320, 200, unisic_capture::image::Rgba([0x2E, 0x23, 0x6C, 255])))
 }
 
+/// forgetFile: a file the upload sent to the trash is gone from the card.
+pub fn keeps_file(capture: &Capture) -> bool {
+    capture.file.as_ref().is_some_and(|f| f.exists())
+}
+
 /// What the thumbnail hands a drop target: a saved capture its own file, one that was
 /// not saved a private scratch PNG.
-fn drag_payload_check() -> String {
+pub fn drag_payload_check() -> String {
     let image = dev_image();
     let path = std::env::temp_dir().join(format!("unisic drag test {}.png", std::process::id()));
     let saved = image.save(&path).is_ok()
@@ -408,9 +419,7 @@ impl Card {
 
     fn available(&self, id: &str, cx: &App) -> bool {
         let uploading = matches!(self.upload_status(cx), Some(Status::Uploading(_)));
-        // forgetFile: a file the upload sent to the trash is gone from the card.
-        let file = self.capture.file.as_ref().is_some_and(|f| f.exists());
-        offered(id, self.kind(), file, self.url(cx).is_some(), uploading)
+        offered(id, self.kind(), keeps_file(&self.capture), self.url(cx).is_some(), uploading)
     }
 
     /// popUploadMenu: the servers at the pointer, in a menu of the card's own that may

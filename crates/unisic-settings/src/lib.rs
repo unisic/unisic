@@ -221,7 +221,7 @@ pub fn config_dir() -> PathBuf {
 }
 
 /// VideoQuality.h percentFromCrf: old exports carry the raw CRF as `video/quality`.
-fn percent_from_crf(crf: i64) -> i64 {
+pub fn percent_from_crf(crf: i64) -> i64 {
     const WORST: i64 = 40;
     ((WORST - crf.clamp(0, WORST)) * 100 + WORST / 2) / WORST
 }

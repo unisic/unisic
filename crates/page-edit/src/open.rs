@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{App, ClipboardEntry, FontWeight, Global, PathPromptOptions, div, prelude::*, px};
+use gpui::{App, ClipboardEntry, ClipboardItem, FontWeight, Global, PathPromptOptions, div, prelude::*, px};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
 use unisic_kit::{kit::*, theme::*};
@@ -153,7 +153,13 @@ pub fn open_dropped(paths: &[PathBuf], remote: bool, cx: &mut App) {
 /// Ctrl+V and the Edit page's Paste: an image on the clipboard opens as a fresh capture (it
 /// has no file to overwrite), a copied file goes through `open_path`.
 pub fn paste(cx: &mut App) {
-    let Some(item) = cx.read_from_clipboard() else { return show_toast("The clipboard is empty", cx) };
+    let item = cx.read_from_clipboard();
+    paste_item(item, cx);
+}
+
+/// `paste` of what the clipboard held.
+pub fn paste_item(item: Option<ClipboardItem>, cx: &mut App) {
+    let Some(item) = item else { return show_toast("The clipboard is empty", cx) };
     let entries = item.entries();
     let image = entries.iter().find_map(|e| match e {
         ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),

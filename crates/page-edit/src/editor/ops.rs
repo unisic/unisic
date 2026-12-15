@@ -1,9 +1,11 @@
 //! What the editor does to the picture itself (AnnotationCanvas: applyCrop, rotateImage,
 //! flipImage, scaleImage, insertImageAnnot) and how it reads and writes files.
 
+use gpui::{ClipboardEntry, ClipboardItem};
 use image::{RgbaImage, imageops};
 use std::{io, path::Path, sync::Arc};
 use unisic_annotate::{Annotations, DEFAULT_COLOR, Item, Picture, Point, Shape};
+use unisic_tools::Drawing;
 
 /// The picture under the marks is part of the history: a crop or a turn undoes like a mark.
 pub type Marks = Annotations<Arc<RgbaImage>>;
@@ -143,6 +145,33 @@ pub fn insert(marks: &mut Marks, mut picture: RgbaImage, centre: Point) -> bool 
     let Some(picture) = Picture::new(w, h, picture.into_raw()) else { return false };
     let a = [(centre[0] - w as f32 / 2.).round(), (centre[1] - h as f32 / 2.).round()];
     marks.add(Item::new(Shape::Image { a, b: [a[0] + w as f32, a[1] + h as f32], picture: Arc::new(picture), src: None }, DEFAULT_COLOR, 1.))
+}
+
+/// pasteClipboard: the item's image goes over the picture as a mark centred on `at`;
+/// without one, its text does. False when it holds neither.
+pub fn paste(marks: &mut Marks, drawing: &mut Drawing, item: &ClipboardItem, at: Point) -> bool {
+    let picture = item.entries().iter().find_map(|e| match e {
+        ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
+        _ => None,
+    });
+    match picture {
+        Some(picture) => {
+            drawing.edit_commit(marks, bounds(marks));
+            insert(marks, picture, at)
+        }
+        None => paste_text(marks, drawing, item.text().unwrap_or_default(), at),
+    }
+}
+
+/// A pasted text as a mark at `at`, in the Text tool's style. Blank text is not one.
+pub fn paste_text(marks: &mut Marks, drawing: &mut Drawing, text: String, at: Point) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    drawing.edit_commit(marks, bounds(marks));
+    let mut mark = Item::new(Shape::Text { at, text }, drawing.color(), drawing.width);
+    (mark.size, mark.style) = (drawing.font_size, drawing.text_style.clone());
+    marks.add(mark)
 }
 
 /// insertImageFile: the picture in `path`, turned as its EXIF says, laid down by `insert`.

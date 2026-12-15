@@ -66,6 +66,64 @@ fn panel(p: (f32, f32), zoom: i32, view: (f32, f32)) -> [f32; 4] {
     [place(p.0, w, view.0), place(p.1, h, view.1), w, h]
 }
 
+/// The smoke test's pixel loupe step, on the overlay's own state: the pointer, the zoom
+/// and whether the wheel hid it. The panel and the colour C copies show only while the
+/// loupe does, as Overlay::render and loupe_colour have them.
+pub(super) fn check() -> String {
+    use unisic_capture::image::Rgba;
+    let (w, h) = (500, 400);
+    let mut base = unisic_capture::Image::from_pixel(w, h, Rgba([255; 4]));
+    base.put_pixel(50, 50, Rgba([0x12, 0xAB, 0xEF, 255]));
+    let mut bgra = base.clone();
+    bgra.pixels_mut().for_each(|p| p.0.swap(0, 2));
+    let image = RenderImage::new([unisic_capture::image::Frame::new(bgra)]);
+    let view = (w as f32, h as f32);
+    let (mut pointer, mut zoom, mut hidden) = (None::<(f32, f32)>, self::zoom(8), false);
+    let rect = |pointer: Option<(f32, f32)>, zoom, hidden: bool| pointer.filter(|_| !hidden).map(|p| panel(p, zoom, view));
+    let copies = |pointer: Option<(f32, f32)>, hidden: bool| pointer.filter(|_| !hidden).map(|p| hex(&image, w, pixel(p, (1., 1.), (w, h))));
+    if rect(pointer, zoom, hidden).is_some() || copies(pointer, hidden).is_some() {
+        return "FAIL (loupe visible before any hover)".into();
+    }
+    pointer = Some((50., 50.));
+    if !rect(pointer, zoom, hidden).is_some_and(|[x, y, ..]| x > 50. && y > 50.) {
+        return "FAIL (loupe not offset below-right of the cursor)".into();
+    }
+    let hovered = copies(pointer, hidden).unwrap_or_default();
+    if hovered != "#12ABEF" {
+        return format!("FAIL (C would copy {hovered}, not the hovered #12ABEF)");
+    }
+    pointer = Some((490., 390.));
+    if !rect(pointer, zoom, hidden).is_some_and(|[x, y, pw, ph]| x + pw < 490. && y + ph < 390.) {
+        return "FAIL (loupe does not flip away from the item edge)".into();
+    }
+    (zoom, hidden) = wheel(zoom, hidden, true);
+    if zoom != 9 {
+        return "FAIL (scroll did not raise the zoom by one)".into();
+    }
+    for _ in 0..20 {
+        (zoom, hidden) = wheel(zoom, hidden, false);
+    }
+    if zoom != 5 {
+        return "FAIL (zoom did not clamp at 5)".into();
+    }
+    if rect(pointer, zoom, hidden).is_some() {
+        return "FAIL (loupe did not collapse when scrolled out)".into();
+    }
+    if copies(pointer, hidden).is_some() {
+        return "FAIL (C still copies a colour with the loupe collapsed)".into();
+    }
+    (zoom, hidden) = wheel(zoom, hidden, true);
+    if rect(pointer, zoom, hidden).is_none() {
+        return "FAIL (scroll up did not revive the collapsed loupe)".into();
+    }
+    let mut all = crate::selection::Selection::new(w, h);
+    all.select_all();
+    if super::crop(&image, w, all.rect) != base {
+        return "FAIL (loupe leaked into the exported render)".into();
+    }
+    "PASS (follows hover, edge flip, scroll 5-16, collapse/revive, C copies hex, not exported)".into()
+}
+
 /// What one frame of the loupe shows.
 #[derive(Clone, Copy)]
 pub(super) struct Loupe {
@@ -128,6 +186,11 @@ impl Loupe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pixel_loupe_check_passes() {
+        assert_eq!(check(), "PASS (follows hover, edge flip, scroll 5-16, collapse/revive, C copies hex, not exported)");
+    }
 
     #[test]
     fn the_grid_is_odd_and_about_132_pixels_at_every_zoom() {

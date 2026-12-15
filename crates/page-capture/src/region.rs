@@ -22,6 +22,7 @@ mod mode;
 mod toolbar;
 
 pub use dev::freeze;
+pub use keys::window_selection;
 pub(crate) use keys::CopyAsked;
 pub use mode::Purpose;
 
@@ -126,7 +127,20 @@ pub fn open(
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
 ) {
-    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| match (picked, spot) {
+    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| hand_off(purpose, owner, picked, spot, cx, done))
+}
+
+/// How a session ends: a shot goes to `done`, a spot starts the scrolling capture, which
+/// calls `done` when it ends.
+fn hand_off(
+    purpose: Purpose,
+    owner: Option<WindowId>,
+    picked: Picked,
+    spot: Option<crate::scroll::Spot>,
+    cx: &mut App,
+    done: impl FnOnce(Picked, &mut App) + 'static,
+) {
+    match (picked, spot) {
         (Ok(_), Some(spot)) => {
             // A shot that switched to scrolling: the asking window is back on screen by
             // now and may lie over the region, so it stays down until the capture ends.
@@ -138,7 +152,41 @@ pub fn open(
             })
         }
         (picked, _) => done(picked, cx),
-    })
+    }
+}
+
+/// The smoke test's scrolling capture hand-off step, with no frozen screen: a shot and a
+/// selection the stitcher would refuse every frame of each call `done` once, the second
+/// with no capture started and `owner` back up.
+pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
+    use std::cell::RefCell;
+    use unisic_capture::stitch::ScrollStitcher;
+    if crate::in_flight(cx) {
+        return "SKIP (a capture is in progress)".into();
+    }
+    let calls: Rc<RefCell<Vec<Picked>>> = Rc::default();
+    let done = || {
+        let calls = calls.clone();
+        move |picked: Picked, _: &mut App| calls.borrow_mut().push(picked)
+    };
+    hand_off(Purpose::Shot, owner, Ok(Some(Image::new(300, 400))), None, cx, done());
+    let shot = calls.take();
+    if !matches!(shot.as_slice(), [Ok(Some(image))] if image.dimensions() == (300, 400)) {
+        return format!("FAIL (region callback called {} times)", shot.len());
+    }
+    let (narrow, short) = (ScrollStitcher::MIN_WIDTH as i32 - 1, ScrollStitcher::MIN_HEIGHT as i32 - 1);
+    for (width, height, what) in [(narrow, 400, "narrow"), (300, short, "short")] {
+        let rect = crate::selection::Rect { left: 10, top: 20, right: 10 + width, bottom: 20 + height };
+        let spot = crate::scroll::Spot { name: String::new(), geometry: [0, 0, 1920, 1080], size: (1920, 1080), rect, monitors: Vec::new() };
+        hand_off(Purpose::Shot, owner, Ok(None), Some(spot), cx, done());
+        if !matches!(calls.take().as_slice(), [Err(_)]) {
+            return format!("FAIL (a too-{what} selection started a scroll)");
+        }
+    }
+    if cx.try_global::<crate::HiddenForCapture>().is_some_and(|hidden| hidden.0) {
+        return "FAIL (refused scroll kept the window down)".into();
+    }
+    "PASS (one callback per path, tiny selection refused, window back up)".into()
 }
 
 /// `done` also gets where the selection was when the session ended on a spot, not a crop.
@@ -414,6 +462,36 @@ impl Session {
     }
 }
 
+/// captureOnRelease: a drag (or bare click) that made the selection captures it.
+fn confirms_on_release(selection: &mut Selection, purpose: Purpose, on: bool) -> bool {
+    selection.release() && purpose.tools() && on
+}
+
+/// The smoke test's pixel loupe step.
+pub fn loupe_check() -> String {
+    loupe::check()
+}
+
+/// The smoke test's capture on release step: a drag on a 100 by 100 screenshot overlay,
+/// then, with the toggle off, a fresh drag outside the first selection.
+pub fn release_check() -> String {
+    let mut selection = Selection::new(100, 100);
+    selection.click_selects_all = Purpose::Shot.tools();
+    let mut drag = |from, to, on| {
+        selection.press(from, REACH, false);
+        selection.drag_to(to);
+        confirms_on_release(&mut selection, Purpose::Shot, on)
+    };
+    let confirms = usize::from(drag((10., 10.), (80., 60.), true));
+    if confirms != 1 {
+        return format!("FAIL (drag release confirmed {confirms}x, expected once)");
+    }
+    if drag((85., 80.), (95., 95.), false) {
+        return "FAIL (confirmed with the toggle off)".into();
+    }
+    "PASS (release confirms once; off = no confirm)".into()
+}
+
 /// The selection out of the BGRA frozen image, back to RGBA.
 fn crop(image: &RenderImage, width: u32, r: crate::selection::Rect) -> Image {
     let bytes = image.as_bytes(0).unwrap_or_default();
@@ -633,8 +711,7 @@ impl Overlay {
             if s.draw_release(p, drawing::mods(&e.modifiers)) {
                 cx.notify();
             } else if s.screens[index].selection.dragging() {
-                // captureOnRelease: a drag (or bare click) that made the selection captures it.
-                if s.screens[index].selection.release() && s.purpose.tools() && settings::flag(cx, "captureOnRelease") {
+                if confirms_on_release(&mut s.screens[index].selection, s.purpose, settings::flag(cx, "captureOnRelease")) {
                     s.confirm(cx);
                 }
                 cx.notify();
@@ -889,6 +966,11 @@ fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_capture_on_release_check_passes() {
+        assert_eq!(super::release_check(), "PASS (release confirms once; off = no confirm)");
+    }
+
     use super::*;
 
     #[test]

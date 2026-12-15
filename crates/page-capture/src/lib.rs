@@ -150,7 +150,7 @@ fn crop_logical(monitor: &unisic_capture::Monitor, rect: [i32; 4]) -> Result<Ima
 }
 
 /// AppContext::recaptureLastRegion: the same rectangle of the same screen, no overlay.
-fn recapture(screen: &str, rect: [i32; 4]) -> Result<Image, String> {
+pub fn recapture(screen: &str, rect: [i32; 4]) -> Result<Image, String> {
     let monitors = region::freeze().map_err(|e| e.to_string())?;
     let monitor = monitors.iter().find(|m| m.name == screen).ok_or("The screen that region was on is no longer connected")?;
     crop_logical(monitor, rect)
@@ -379,7 +379,7 @@ impl CapturePage {
             // active one; unisic-capture picks the one under ours instead.
             let hide = cx
                 .update(|window, cx| {
-                    let hide = options.hide_window && shot != Shot::Now(Target::ActiveWindow) && window.is_window_active();
+                    let hide = hides(options.hide_window, Some(&shot), window.is_window_active());
                     if hide {
                         cx.set_global(HiddenForCapture(true));
                         window.refresh();
@@ -474,7 +474,7 @@ fn shot_of(action: Action, cx: &mut App) -> Option<Shot> {
 /// The wait before the capture starting now (a `--delay` given for it, else
 /// captureDelayMs) and the hotkey that started it, if one did. A refused capture takes
 /// them too, so they never carry over.
-fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
+pub fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
     let (once, task) = match cx.has_global::<unisic_shell::Shell>() {
         true => {
             let shell = cx.global_mut::<unisic_shell::Shell>();
@@ -487,7 +487,7 @@ fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
 
 /// AppContext::withDelay: under a second waits quietly; from a second up the toast counts
 /// down once a second, so the wait is rounded up to whole seconds.
-async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
+pub async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
     if delay_ms < 1000 {
         cx.background_executor().timer(Duration::from_millis(delay_ms.into())).await;
         return;
@@ -515,6 +515,39 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     let inhibited = unisic_shell::notify::capture_begins(cx);
     card::dismiss(cx);
     alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, inhibited, cx).await).detach());
+}
+
+/// AppContext::hideOwnWindowForCapture's condition: the setting, a shot that is not of the
+/// active window, and the main window in front, which says it is on screen, not minimized
+/// and that no other window of ours has the focus.
+fn hides(hide_window: bool, shot: Option<&Shot>, in_front: bool) -> bool {
+    hide_window && shot != Some(&Shot::Now(Target::ActiveWindow)) && in_front
+}
+
+/// The smoke test's hide while capturing step on `owner`, the open main window: left
+/// alone behind another window of ours, otherwise down for the settle time and back.
+pub fn hide_check(owner: AnyWindowHandle, cx: &mut App) -> gpui::Task<String> {
+    let hide_window = options(cx).hide_window;
+    if !hide_window {
+        return gpui::Task::ready("SKIP (hide while capturing is off)".into());
+    }
+    if hides(hide_window, None, false) {
+        return gpui::Task::ready("FAIL (window hidden while another Unisic window had focus)".into());
+    }
+    let down = |cx: &App| cx.try_global::<HiddenForCapture>().is_some_and(|hidden| hidden.0);
+    hide_owner(Some(owner), hides(hide_window, None, true), cx);
+    let went_down = down(cx);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(180)).await;
+        cx.update(|cx| {
+            hide_owner(Some(owner), false, cx);
+            let back = !down(cx);
+            match went_down && back {
+                true => "PASS (left alone while another Unisic window has focus; otherwise down and back)".into(),
+                false => format!("FAIL (down={} back={})", went_down as u8, back as u8),
+            }
+        })
+    })
 }
 
 /// Takes the main window off the screen for a capture, clicks passing through it, or
@@ -556,9 +589,8 @@ fn alone(
     let options = options(cx);
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
-        let hide = options.hide_window
-            && shot != Some(Shot::Now(Target::ActiveWindow))
-            && cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
+        let in_front = cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
+        let hide = hides(options.hide_window, shot.as_ref(), in_front);
         let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
         if hide {
             hidden(true, cx);

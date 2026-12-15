@@ -375,6 +375,38 @@ impl Preview {
     }
 }
 
+/// previewHopCheck: the layered preview that is open is carried to the middle of the
+/// next screen, by the path a drag takes, and has to be there alone a moment later.
+pub fn hop_check(cx: &mut App) -> Task<String> {
+    let layered = |cx: &App| cx.windows().into_iter().filter_map(|w| w.downcast::<Preview>()).find_map(|w| Some((w, w.read(cx).ok()?.s.layer.clone()?)));
+    let Some((window, l)) = layered(cx) else { return Task::ready("FAIL (no preview window)".into()) };
+    let Some(to) = (0..l.screens.len()).find(|&i| i != l.screen) else { return Task::ready("SKIP (one screen)".into()) };
+    let (from, [x, y, ..]) = l.screens[l.screen].clone();
+    let (name, [tx, ty, tw, th]) = l.screens[to].clone();
+    let at = point(px((tx + tw / 2 - x) as f32), px((ty + th / 2 - y) as f32));
+    let hopping = window.update(cx, |p, window, cx| {
+        p.carry(at, point(l.card.size.width / 2., px(BAR / 2.)), window, cx);
+        p.s.layer.as_ref().is_some_and(|l| l.hopping)
+    });
+    if !hopping.unwrap_or(false) {
+        return Task::ready(format!("FAIL (hopTo refused {from} -> {name})"));
+    }
+    cx.spawn(async move |cx| {
+        // The old surface goes once the new one is up.
+        for _ in 0..20 {
+            cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+            if !cx.update(|cx| cx.windows().contains(&window.into())) {
+                break;
+            }
+        }
+        match cx.update(|cx| layered(cx).map(|(_, l)| l.screens[l.screen].0.clone())) {
+            None => "FAIL (hop closed the preview)".into(),
+            Some(on) if on == name => format!("PASS ({from} -> {name})"),
+            Some(on) => format!("FAIL (still on {on})"),
+        }
+    })
+}
+
 impl Render for Preview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(l) = &mut self.s.layer

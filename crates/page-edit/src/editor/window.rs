@@ -13,7 +13,7 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, PathPromptOptions, Pixels, Point, RenderImage,
     SharedString, Window,
 };
 use image::RgbaImage;
@@ -23,7 +23,7 @@ use std::{
     time::Instant,
 };
 use unisic_after::{save, template};
-use unisic_annotate::{Arrange, Item, Shape};
+use unisic_annotate::Arrange;
 use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY, rgb};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
@@ -896,24 +896,13 @@ impl Editor {
     /// text does, in the Text tool's style.
     fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(item) = cx.read_from_clipboard() else { return };
-        let picture = item.entries().iter().find_map(|e| match e {
-            ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
-            _ => None,
-        });
-        if let Some(p) = picture {
-            return self.insert(p, None);
-        }
-        self.paste_text(item.text().unwrap_or_default());
+        let at = self.centre();
+        ops::paste(&mut self.marks, &mut self.drawing, &item, at);
     }
 
     pub(super) fn paste_text(&mut self, text: String) {
-        if text.trim().is_empty() {
-            return;
-        }
-        self.commit_text();
-        let mut mark = Item::new(Shape::Text { at: self.centre(), text }, self.drawing.color(), self.drawing.width);
-        (mark.size, mark.style) = (self.drawing.font_size, self.drawing.text_style.clone());
-        self.marks.add(mark);
+        let at = self.centre();
+        ops::paste_text(&mut self.marks, &mut self.drawing, text, at);
     }
 
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {

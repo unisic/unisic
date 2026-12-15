@@ -153,7 +153,7 @@ fn changed(game: Game, cx: &mut App) {
 }
 
 /// GameArt::dir: <app data>/game-art.
-fn art_dir() -> PathBuf {
+pub fn art_dir() -> PathBuf {
     unisic_upload::data_dir().unwrap_or_default().join("game-art")
 }
 

@@ -249,6 +249,83 @@ fn toolbar_at(o: &Overlay, (sx, sy, sw, sh): (f32, f32, f32, f32), (w, h): (f32,
     (x.round(), y.round())
 }
 
+/// The mock toolbar's size in a scene `w` wide: four 40 px chips.
+fn bar_size(w: f32) -> (f32, f32) {
+    ((4. * 40. + 3. * 5. + 24f32).min(w - 12.), 54.)
+}
+
+/// What the toolbar icons are drawn at: an odd size snaps to the even step, and one off
+/// the slider falls back to 24.
+fn icon_px(stored: i32) -> f32 {
+    if (16..=26).contains(&stored) { ((stored as f32) / 2.).round() * 2. } else { 24. }
+}
+
+/// Which mode indicator is drawn: the badge, the glyph, or neither with the badge off.
+fn indicator(o: &Overlay) -> (bool, bool) {
+    let glyph = o.badge && o.style == "icon";
+    (o.badge && !glyph, glyph)
+}
+
+/// UModeGlyph's box in a `w` by `h` scene: left, top and side.
+fn glyph_box(w: f32, h: f32) -> (f32, f32, f32) {
+    let side = (w.min(h) * 0.26).round();
+    (((w - side) / 2.).round(), ((h - side) / 2.).round(), side)
+}
+
+/// The smoke test's overlay preview step, past its mode entries: every toolbar position
+/// on the original's 400 by 200 mock screen, the icon sizes, and the two indicators.
+pub fn overlay_check() -> String {
+    let (w, h) = (400., 200.);
+    let look = |toolbar: &str, icon_size: i32, badge: bool, style: &str| Overlay {
+        mode: 0,
+        badge,
+        style: style.into(),
+        guides: true,
+        loupe: true,
+        toolbar: toolbar.into(),
+        icon_size,
+        custom_icons: false,
+    };
+    const POSITIONS: [&str; 10] =
+        ["follow", "top-left", "top-center", "top-right", "middle-left", "middle-center", "middle-right", "bottom-left", "bottom-center", "bottom-right"];
+    let bar = bar_size(w);
+    for pos in POSITIONS {
+        let o = look(pos, 24, true, "badge");
+        let (x, y) = toolbar_at(&o, selection(&o, w, h), (w, h), bar);
+        if x < 0. || y < 0. || x + bar.0 > w || y + bar.1 > h {
+            return format!("FAIL ('{pos}' puts the toolbar at {x},{y} outside the screen)");
+        }
+    }
+    for (stored, shown) in [(16, 16.), (24, 24.), (26, 26.), (19, 20.), (7, 24.), (40, 24.)] {
+        let drawn = icon_px(stored);
+        if drawn != shown {
+            return format!("FAIL (icon size {stored} draws {drawn} px, expected {shown})");
+        }
+    }
+    for style in ["badge", "icon"] {
+        let o = look("follow", 24, true, style);
+        let want_icon = style == "icon";
+        let (badge, glyph) = indicator(&o);
+        if badge == want_icon || glyph != want_icon {
+            return format!("FAIL ('{style}' draws badge={badge} icon={glyph})");
+        }
+        if !want_icon {
+            continue;
+        }
+        let (sx, sy, sw, sh) = selection(&o, w, h);
+        let (gx, gy, side) = glyph_box(w, h);
+        let meets = sx < gx + side && gx < sx + sw && sy < gy + side && gy < sy + sh;
+        let holds = sx <= gx && sy <= gy && gx + side <= sx + sw && gy + side <= sy + sh;
+        if !meets || holds {
+            return format!("FAIL (the mock selection {} the glyph instead of cutting it)", if meets { "swallows" } else { "misses" });
+        }
+    }
+    if indicator(&look("follow", 24, false, "icon")) != (false, false) {
+        return "FAIL (the mode indicator survives its own switch)".into();
+    }
+    format!("PASS (5 modes, {} toolbar positions on screen, 6 icon sizes, 2 indicator styles)", POSITIONS.len())
+}
+
 /// UOverlayPreview: a mock screen with the capture overlay as the settings have it.
 pub fn overlay(o: &Overlay, window: &Window) -> Div {
     let (w, h) = (CARD, (CARD * 0.5).round());
@@ -284,7 +361,7 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
             .gap(px(1.))
             .children((0..16).map(|i| div().size(px(5.)).bg(if i == 5 { rgb(ACCENT) } else { alpha(MEDIA_TEXT, 0.18 + 0.04 * (i % 5) as f32) })))
     });
-    let icon_size = if (16..=26).contains(&o.icon_size) { ((o.icon_size as f32) / 2.).round() * 2. } else { 24. };
+    let icon_size = icon_px(o.icon_size);
     let chips = BAR_TOOLS.iter().enumerate().map(|(i, (plain, line))| {
         let on = i == 0;
         div()
@@ -297,7 +374,7 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
             .when(on, |d| d.bg(rgb(ACCENT)))
             .child(icon(if o.custom_icons { line } else { plain }, icon_size).text_color(rgb(if on { TEXT_ON_ACCENT } else { TEXT_PRIMARY })))
     });
-    let bar = ((4. * 40. + 3. * 5. + 24f32).min(w - 12.), 54.);
+    let bar = bar_size(w);
     let (bx, by) = toolbar_at(o, sel, (w, h), bar);
     let toolbar = at(bx, by, bar.0, bar.1)
         .rounded(px(27.))
@@ -310,14 +387,13 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
         .justify_center()
         .gap(px(5.))
         .children(chips);
-    let as_glyph = o.badge && o.style == "icon";
+    let (as_badge, as_glyph) = indicator(o);
     let badge_w = text_width(window, name, 10., FontWeight::BOLD, None) + 11. + 4. + 16.;
     let ring = |inset: f32, width: f32, color: gpui::Rgba| {
         div().absolute().inset(px(inset)).rounded(px((RADIUS_M - inset).max(0.))).border(px(width)).border_color(color)
     };
     // UModeGlyph: one big glyph in the middle, cut out where the selection is.
-    let box_size = (w.min(h) * 0.26).round();
-    let (gx, gy) = (((w - box_size) / 2.).round(), ((h - box_size) / 2.).round());
+    let (gx, gy, box_size) = glyph_box(w, h);
     let glyphs = bands.map(|(x, y, bw, bh)| {
         at(x, y, bw.max(0.), bh.max(0.))
             .overflow_hidden()
@@ -359,7 +435,7 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
         .child(toolbar)
         .when(o.badge, |d| d.child(ring(0., 1., RECORD_FRAME_CONTRAST.rgba())).child(ring(1., 3., rgb(tint))).child(ring(4., 1., RECORD_FRAME_CONTRAST.rgba())))
         .when(as_glyph, |d| d.children(glyphs))
-        .when(o.badge && !as_glyph, |d| {
+        .when(as_badge, |d| {
             d.child(
                 at(((w - badge_w) / 2.).round(), 8., badge_w, 20.)
                     .rounded_full()
@@ -378,6 +454,11 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_overlay_preview_check_passes() {
+        assert_eq!(super::overlay_check(), "PASS (5 modes, 10 toolbar positions on screen, 6 icon sizes, 2 indicator styles)");
+    }
+
     use super::*;
 
     fn look(toolbar: &str, badge: bool, style: &str) -> Overlay {

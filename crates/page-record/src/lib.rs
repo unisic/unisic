@@ -247,10 +247,33 @@ fn plan(action: Action, tray: bool, phase: Option<Phase>, running: bool, active:
 
 /// Starts a recording with the recording settings: a GIF or the chosen video format.
 pub fn record(kind: Kind, gif: bool, owner: Option<AnyWindowHandle>, cx: &mut App) {
-    record_with(kind, gif, None, Backend::Auto, owner, cx)
+    record_with(kind, gif, None, Backend::Auto, owner, cx, |_, _| {})
 }
 
-fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owner: Option<AnyWindowHandle>, cx: &mut App) {
+/// `record` of the whole screen, with `then` told how it ended: the file, None when it
+/// was cancelled, or the failure. The smoke test's recordings.
+pub fn record_screen_then(gif: bool, cx: &mut App, then: impl FnOnce(Result<Option<std::path::PathBuf>, String>, &mut App) + 'static) {
+    record_with(Kind::Screen, gif, None, Backend::Auto, None, cx, then)
+}
+
+/// The smoke test's record border step: the frame a region recording shows, around the
+/// middle of the screen at `geometry`. The caller closes the window.
+pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<AnyWindowHandle, String>> {
+    let [x, y, w, h] = geometry;
+    let place = page_capture::region::Place { screen: String::new(), geometry, rect: [x + w * 3 / 10, y + h * 3 / 10, w * 2 / 5, h * 2 / 5], scale: 1. };
+    let session = session::session(cx);
+    cx.spawn(async move |cx| border::open(place, false, None, session, cx).await.map(Into::into))
+}
+
+fn record_with(
+    kind: Kind,
+    gif: bool,
+    limit: Option<u32>,
+    backend: Backend,
+    owner: Option<AnyWindowHandle>,
+    cx: &mut App,
+    then: impl FnOnce(Result<Option<std::path::PathBuf>, String>, &mut App) + 'static,
+) {
     // startVideoWindow: the tray and the hotkey reach here too, not only the disabled tile.
     if kind == Kind::Window && !portal(cx) {
         let text = "Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.";
@@ -262,24 +285,27 @@ fn record_with(kind: Kind, gif: bool, limit: Option<u32>, backend: Backend, owne
         (options.gif_max_secs, options.video_max_secs) = (secs, secs);
     }
     let request = Request { kind, output, options, path: None, backend, area: None, screen: None };
-    session::start(request, owner, cx, |ended, cx| match ended {
-        Ok(Some(done)) => {
-            eprintln!(
-                "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
-                done.path.display(),
-                done.width,
-                done.height,
-                done.frames,
-                done.duration.as_secs_f64(),
-                done.bytes,
-                done.note.as_deref().unwrap_or_default()
-            );
-            let kind = done.kind();
-            cx.spawn(async move |cx| session::finished(done.path, kind, "", cx).await).detach();
+    session::start(request, owner, cx, |ended, cx| {
+        then(ended.as_ref().map(|done| done.as_ref().map(|done| done.path.clone())).map_err(Clone::clone), cx);
+        match ended {
+            Ok(Some(done)) => {
+                eprintln!(
+                    "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
+                    done.path.display(),
+                    done.width,
+                    done.height,
+                    done.frames,
+                    done.duration.as_secs_f64(),
+                    done.bytes,
+                    done.note.as_deref().unwrap_or_default()
+                );
+                let kind = done.kind();
+                cx.spawn(async move |cx| session::finished(done.path, kind, "", cx).await).detach();
+            }
+            Ok(None) => {}
+            Err(e) if e == "cancelled" => {}
+            Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
         }
-        Ok(None) => {}
-        Err(e) if e == "cancelled" => {}
-        Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
     });
 }
 
@@ -385,7 +411,7 @@ impl RecordPage {
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
         let gif = settings::int(cx, "recordPageMode") == 1;
-        record_with(kind, gif, limit, backend, Some(window.window_handle()), cx);
+        record_with(kind, gif, limit, backend, Some(window.window_handle()), cx, |_, _| {});
     }
 
     // A switch over the bool setting `name`.

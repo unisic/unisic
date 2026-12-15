@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use unisic_annotate::{Color, Head};
-use unisic_kit::{anim::*, combo::combo_box, kit::*, theme::*};
+use unisic_kit::{anim::*, combo::{ComboBox, combo_box}, kit::*, theme::*};
 
 /// What a chip or an option asks of the drawing. `Drawing::act` carries out all of them
 /// but the two a host owns (`AllStickers`, `PictureFile`); after `Sticker` the host
@@ -292,6 +292,16 @@ fn rgb_of([r, g, b, _]: Color) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+/// UValueCombo in px: the field shows `value`, the list `labels` for `presets`, and its
+/// "Custom…" field takes a whole number, clamped to `range`.
+fn value_combo(id: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, (lo, hi): (i32, i32), action: fn(f32) -> Action, act: &Act) -> ComboBox {
+    let at = presets.iter().rposition(|&s| s <= value).unwrap_or(0);
+    let (pick, typed) = (act.clone(), act.clone());
+    combo_box(id, labels, at)
+        .on_select(move |&i, w, cx| pick(action(presets[i]), w, cx))
+        .value(format!("{value} px"), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
+}
+
 /// One control with its width and height.
 type Item = (AnyElement, f32, f32);
 
@@ -444,9 +454,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         (dot.into_any_element(), DOT, DOT)
     };
     // A value combo under its caption (UValueCombo, 86x28).
-    let captioned = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| -> Item {
-        let act = act.clone();
-        let combo = combo_box(id, labels, at).w(px(86.)).h(px(28.)).aria_label(name).on_select(move |&i, w, cx| act(action(i), w, cx));
+    let captioned = |id: &'static str, name: &'static str, caption: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, range: (i32, i32), action: fn(f32) -> Action| -> Item {
+        let combo = value_combo(id, labels, presets, value, range, action, act).w(px(86.)).h(px(28.)).aria_label(name);
         let caption = txt(10.).text_color(TEXT_TERTIARY).child(caption);
         let cell = div().flex().flex_col().flex_none().items_center().gap(px(2.)).child(caption).child(combo);
         (cell.into_any_element(), 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)
@@ -564,12 +573,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::BarStroke => {
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
-                // shortcut: the combo lists presets only (the kit's has no "Custom…" field), so a
-                // width between two of them, typed with the digit keys, shows in the caption over
-                // the preset below it; give the kit an editable combo to fix that.
-                let at = WIDTHS.iter().rposition(|&w| w <= state.width).unwrap_or(0);
-                let caption = if WIDTHS[at] == state.width { "Stroke".into() } else { format!("Stroke {} px", state.width) };
-                items.push(captioned("stroke-width", "Stroke width", caption, &WIDTH_LABELS, at, |i| Action::Width(WIDTHS[i])));
+                items.push(captioned("stroke-width", "Stroke width", "Stroke", &WIDTH_LABELS, &WIDTHS, state.width, (1, 64), Action::Width));
             }
             if props.contains(&Prop::Arrowhead) {
                 let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
@@ -581,8 +585,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             untitled(items)
         }
         Cell::StepSize => {
-            let at = STEP_SIZES.iter().rposition(|&s| s <= state.step_size).unwrap_or(0);
-            untitled(vec![captioned("step-size", "Step marker size", "Size".into(), &STEP_LABELS, at, |i| Action::StepSize(STEP_SIZES[i]))])
+            untitled(vec![captioned("step-size", "Step marker size", "Size", &STEP_LABELS, &STEP_SIZES, state.step_size, (16, 128), Action::StepSize)])
         }
         Cell::Fill => untitled(vec![
             chip("fill-color", "Fill shapes", state.fill, Action::Fill(!state.fill)),
@@ -594,9 +597,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let pick = act.clone();
             // shortcut: no search field and no rows in their own face; the kit's combo has neither.
             let family = combo_box("font-family", bar.fonts, at).w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
-            let at = FONT_SIZES.iter().rposition(|&s| s <= state.font_size).unwrap_or(0);
-            let pick = act.clone();
-            let size = combo_box("font-size", &FONT_LABELS, at).w(px(88.)).aria_label("Font size").on_select(move |&i, w, cx| pick(Action::FontSize(FONT_SIZES[i]), w, cx));
+            let size = value_combo("font-size", &FONT_LABELS, &FONT_SIZES, state.font_size, (8, 144), Action::FontSize, act).w(px(88.)).aria_label("Font size");
             untitled(vec![(family.into_any_element(), 150., 40.), (size.into_any_element(), 88., 40.)])
         }
         Cell::FontStyle => untitled(vec![
@@ -886,6 +887,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use crate::tools::context_props;
     use crate::draw::HighlightMode as Mode;
     use Cell::{HighlightMode as Modes, *};
@@ -917,6 +919,28 @@ mod tests {
             }
         }
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
+    }
+
+    struct Widths(f32, Rc<RefCell<Vec<Action>>>);
+
+    impl Render for Widths {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let log = self.1.clone();
+            let act: Act = Rc::new(move |a, _, _| log.borrow_mut().push(a));
+            div().size_full().child(value_combo("w", &WIDTH_LABELS, &WIDTHS, self.0, (1, 64), Action::Width, &act).w(px(86.)))
+        }
+    }
+
+    // A width between two presets sits on the one below it, so the closed combo's arrows
+    // step to the presets around it.
+    #[gpui::test]
+    fn a_width_between_presets_steps_to_the_presets_around_it(cx: &mut gpui::TestAppContext) {
+        let log = Rc::new(RefCell::new(vec![]));
+        let (_view, cx) = cx.add_window_view(|_, _| Widths(5., log.clone()));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.simulate_keystrokes("up");
+        cx.simulate_keystrokes("down");
+        assert_eq!(*log.borrow(), [Action::Width(6.), Action::Width(3.)]);
     }
 
     #[test]

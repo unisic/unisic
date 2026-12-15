@@ -438,6 +438,17 @@ mod linux {
             Ok(_) => kga_set(bus, Action::StopRecording, stored.get(&Action::StopRecording).map_or("", String::as_str)),
             Err(e) => eprintln!("unisic-gpui: hotkeys: doRegister stop-recording: {e}"),
         }
+        // Dev builds: F8 runs the smoke test, a fixed key the Hotkeys page does not list.
+        if cfg!(debug_assertions) {
+            let smoke = id(Action::SmokeTest);
+            let bound = bus
+                .call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(&smoke,))
+                .map_err(|e| e.to_string())
+                .and_then(|_| kga_keys(bus, "setShortcut", &(&smoke, keys::parse("F8"), SET_PRESENT_NO_AUTOLOADING)));
+            if let Err(e) = bound {
+                eprintln!("unisic-gpui: hotkeys: smoke-test F8: {e}");
+            }
+        }
         send(Event::Hotkeys(Update::Backend(Backend::KGlobalAccel)));
         for command in commands {
             if let Cmd::Set(action, list) = command {

@@ -4185,6 +4185,7 @@ dependencies = [
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
+ "unisic-record",
  "unisic-settings",
  "unisic-shell",
  "unisic-upload",

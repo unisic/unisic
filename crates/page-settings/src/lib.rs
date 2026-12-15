@@ -447,6 +447,8 @@ pub struct SettingsPage {
     monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
     apps: Vec<audio::App>,
+    // App.vaapiAvailable and App.nvencAvailable, off until the probe answers.
+    encoders: [bool; 2],
 }
 
 // The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
@@ -640,10 +642,12 @@ impl SettingsPage {
             apps: vec![],
             monitor: None,
             monitor_error: String::new(),
+            encoders: [false; 2],
         };
         cx.observe_global::<ReplayActive>(|_, cx| cx.notify()).detach();
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
+        page.probe_encoders(cx);
         page.watch_apps(cx);
         page.open_at(cx);
         cx.observe_global::<SettingsAt>(Self::open_at).detach();
@@ -673,6 +677,25 @@ impl SettingsPage {
             let mics = cx.background_spawn(async { audio::input_devices(&audio::nodes()) }).await;
             this.update(cx, |this, cx| {
                 this.mics = mic_list(mics);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // AppContext's encoder probe: ffmpeg's encoder list can take seconds on a cold disk,
+    // so it is read off the main thread, once per page.
+    fn probe_encoders(&mut self, cx: &mut Context<Self>) {
+        // A test sees the page as on a computer that can do everything.
+        if cfg!(test) {
+            self.encoders = [true; 2];
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async { ["vaapi", "nvenc"].map(unisic_record::ffmpeg::hw_available) }).await;
+            this.update(cx, |this, cx| {
+                this.encoders = found;
                 cx.notify();
             })
             .ok();
@@ -1979,6 +2002,7 @@ impl SettingsPage {
             Bind::Mic => self.mics.1,
             Bind::Dest(_) => self.dests.1,
             Bind::Sound(_) => self.sounds.1,
+            Bind::Ids("videoEncoder", _) => encoder_labels(self.encoders),
             _ => options,
         };
         let at = match bind {
@@ -1994,6 +2018,7 @@ impl SettingsPage {
         };
         combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
             match bind {
+                Bind::Ids("videoEncoder", _) if !encoder_pickable(this.encoders, ix) => {}
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
@@ -2891,7 +2916,7 @@ const RECORDING: &[Group] = &[
                 "line-cpu",
                 "MP4 encoder",
                 "Automatic picks a working hardware encoder; it is much faster than software.",
-                Ctl::Combo(ENCODER, 0, 240.),
+                Ctl::Combo(ENCODER[3], 0, 240.),
             )
             .more().set(Bind::Ids("videoEncoder", &["auto", "software", "vaapi", "nvenc"])),
             row(
@@ -3889,7 +3914,27 @@ const CHANNEL: &[&str] = &["Stable", "Beta"];
 const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
 const FPS: &[&str] = &["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
-const ENCODER: &[&str] = &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC (unavailable)"];
+// The MP4 encoder combo for each answer of the probe, VAAPI's in the low bit.
+const ENCODER: [&[&str]; 4] = [
+    &["Automatic (recommended)", "Software (portable)", "VAAPI (unavailable)", "NVENC (unavailable)"],
+    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC (unavailable)"],
+    &["Automatic (recommended)", "Software (portable)", "VAAPI (unavailable)", "NVENC"],
+    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC"],
+];
+
+fn encoder_labels([vaapi, nvenc]: [bool; 2]) -> &'static [&'static str] {
+    ENCODER[usize::from(vaapi) + 2 * usize::from(nvenc)]
+}
+
+// The original ignores a pick of a hardware encoder this ffmpeg cannot use.
+fn encoder_pickable([vaapi, nvenc]: [bool; 2], ix: usize) -> bool {
+    match ix {
+        2 => vaapi,
+        3 => nvenc,
+        _ => true,
+    }
+}
+
 const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
 const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const MIC: &[&str] = &["Default input"];
@@ -4313,6 +4358,17 @@ mod tests {
         assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
         assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
         assert_eq!(monitor_failure("  \n"), "The microphone stopped");
+    }
+
+    #[test]
+    fn an_encoder_the_probe_did_not_find_is_named_so_and_cannot_be_picked() {
+        assert_eq!(encoder_labels([true, false])[2..], ["VAAPI", "NVENC (unavailable)"]);
+        assert_eq!(encoder_labels([false, true])[2..], ["VAAPI (unavailable)", "NVENC"]);
+        assert_eq!(encoder_labels([false, false])[..2], ["Automatic (recommended)", "Software (portable)"]);
+        assert!(encoder_labels([true, true]).iter().all(|l| !l.contains("unavailable")));
+        assert!(encoder_pickable([false; 2], 0) && encoder_pickable([false; 2], 1));
+        assert!(!encoder_pickable([false, true], 2) && encoder_pickable([false, true], 3));
+        assert!(encoder_pickable([true, false], 2) && !encoder_pickable([true, false], 3));
     }
 
     #[test]

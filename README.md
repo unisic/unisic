@@ -25,7 +25,8 @@ cargo test --workspace
 Needs Rust 1.100.0, pinned in `rust-toolchain.toml` (rustup fetches it): the GPUI fork
 pins the same version and older ones fail on `str::trim_prefix`. GPUI comes from our fork,
 [unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
-`Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
+`Window::with_paint_scale`, which the pressed-button scale needs, and X11 pop-ups placed
+where asked instead of 2 px to the right), pinned by commit in
 `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
 fontconfig; on X11 that includes `libxkbcommon-x11`, whose `-devel` package the link needs)
 the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,

@@ -585,8 +585,13 @@ impl Render for Unisic {
                     let verdict = page_edit::open::verdict(e.drag(cx).paths());
                     page_edit::open::drag_over(verdict, cx)
                 })
-                // gpui hands over local files only, so there is never a remote url to report.
                 .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
+                // A drag with no local file: links from a browser, or bare image bytes.
+                .on_drag_move(|e: &gpui::DragMoveEvent<gpui::ExternalData>, _, cx| {
+                    let verdict = page_edit::open::data_verdict(e.drag(cx));
+                    page_edit::open::drag_over(verdict, cx)
+                })
+                .on_drop(|data: &gpui::ExternalData, _, cx| page_edit::open::open_dropped_data(data, cx))
                 .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
                     // Tab walks the window's stops (QML's activeFocusOnTab chain).
                     let m = e.keystroke.modifiers;

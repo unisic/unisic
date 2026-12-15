@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{App, ClipboardEntry, ClipboardItem, FontWeight, Global, div, prelude::*, px};
+use gpui::{App, ClipboardEntry, ClipboardItem, ExternalData, FontWeight, Global, div, prelude::*, px};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
 use unisic_kit::{kit::*, theme::*};
@@ -147,6 +147,34 @@ pub fn open_dropped(paths: &[PathBuf], remote: bool, cx: &mut App) {
     }
     if let Some(chosen) = chosen {
         open_path(chosen.clone(), cx);
+    }
+}
+
+/// Main.qml's payloadVerdict for a drag with no local file: links are never fetched,
+/// pixels always go to the editor.
+pub fn data_verdict(data: &ExternalData) -> Verdict {
+    match data {
+        ExternalData::RemoteUrls => Verdict::No,
+        ExternalData::Image(_) => Verdict::Image,
+    }
+}
+
+/// What a drop with no local file gives: the image to open, or the note saying why not.
+fn route_data(data: &ExternalData) -> Result<RgbaImage, &'static str> {
+    match data {
+        ExternalData::RemoteUrls => Err("Unisic can only open files from this computer"),
+        ExternalData::Image(bytes) => image::load_from_memory(bytes)
+            .map(|image| image.into_rgba8())
+            .map_err(|_| "Unisic cannot open what you dropped"),
+    }
+}
+
+/// A drop of links or of image bytes: the bytes open as a fresh capture, like a paste.
+pub fn open_dropped_data(data: &ExternalData, cx: &mut App) {
+    cx.default_global::<DragOver>().verdict = None;
+    match route_data(data) {
+        Ok(image) => editor::open_in_editor(image, None, cx),
+        Err(why) => show_toast(why, cx),
     }
 }
 
@@ -343,6 +371,21 @@ mod tests {
 
     fn still() -> RgbaImage {
         RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255]))
+    }
+
+    #[test]
+    fn a_drop_with_no_file_opens_its_pixels_and_refuses_links() {
+        assert_eq!(route_data(&ExternalData::RemoteUrls), Err("Unisic can only open files from this computer"));
+        assert_eq!(data_verdict(&ExternalData::RemoteUrls), Verdict::No);
+
+        let mut png = Vec::new();
+        still().write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let pixels = ExternalData::Image(png.into());
+        assert_eq!(route_data(&pixels), Ok(still()));
+        assert_eq!(data_verdict(&pixels), Verdict::Image);
+
+        let junk = ExternalData::Image(b"not an image".as_slice().into());
+        assert_eq!(route_data(&junk), Err("Unisic cannot open what you dropped"));
     }
 
     fn two_frames(path: &Path) {

@@ -921,9 +921,11 @@ mod linux {
         }
 
         /// What is grabbed: everything, or the emergency stop alone while a recorder
-        /// listens, so the chord it waits for reaches the window.
+        /// listens, so the chord it waits for reaches the window. Dev builds add F8 for the
+        /// smoke test, a fixed key the Hotkeys page does not list (bindX11Hotkeys).
         pub fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
-            bindings.iter().filter(|(a, _)| !listening || **a == Action::StopRecording).map(|(a, k)| (*a, k.clone())).collect()
+            let dev = cfg!(debug_assertions).then(|| (Action::SmokeTest, "F8".to_owned()));
+            bindings.iter().filter(|(a, _)| !listening || **a == Action::StopRecording).map(|(a, k)| (*a, k.clone())).chain(dev).collect()
         }
 
         pub fn serve(mut grabs: Grabs, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
@@ -1060,8 +1062,10 @@ mod tests {
     #[test]
     fn a_listening_recorder_releases_every_grab_but_the_stop() {
         let bindings = HashMap::from([(Action::CaptureRegion, "F9".to_owned()), (Action::StopRecording, "Ctrl+Esc".to_owned())]);
-        assert_eq!(linux::x11::wanted(&bindings, false), bindings);
-        assert_eq!(linux::x11::wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]));
+        // Dev builds keep F8 for the smoke test in both.
+        let dev = cfg!(debug_assertions).then(|| (Action::SmokeTest, "F8".to_owned()));
+        assert_eq!(linux::x11::wanted(&bindings, false), bindings.clone().into_iter().chain(dev.clone()).collect());
+        assert_eq!(linux::x11::wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]).into_iter().chain(dev).collect());
     }
 
     #[cfg(target_os = "linux")]
@@ -1149,6 +1153,9 @@ mod tests {
         assert_eq!(pressed(&grabs), None);
         tap(&[ctrl, 0xff1b]);
         assert_eq!(pressed(&grabs), Some((Some(Action::StopRecording), 0x4)));
+        // The dev build's F8 stays grabbed beside it.
+        tap(&[0xffc5]);
+        assert_eq!(pressed(&grabs), cfg!(debug_assertions).then_some((Some(Action::SmokeTest), 0)));
         drop(nested);
     }
 }

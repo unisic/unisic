@@ -14,13 +14,7 @@ use unisic_shell::{Action, dialogs};
 pub const BUILD: bool = cfg!(debug_assertions);
 
 /// What this desktop and build can do, for the pane's capability rows.
-pub fn capable(what: &str) -> bool {
-    match what {
-        // The trim window plays its preview through an ffmpeg child.
-        "video-preview" => unisic_record::ffmpeg::find().is_ok(),
-        _ => dialogs::capable(what),
-    }
-}
+pub use dialogs::capable;
 
 /// What a button of "Run a single action" does.
 #[derive(Clone, Copy)]
@@ -531,8 +525,17 @@ fn upload(_: &App, s: &Settings) -> String {
     format!("SKIP (active destination '{}'); run a real upload manually", s.active_destination())
 }
 
+// App.recordingAvailable: the portal, or the recorder's own grab of an X11 session.
 fn recording(_: &App, _: &Settings) -> String {
-    if dialogs::capable("screencast-portal") { "PASS (ScreenCast portal)".into() } else { "SKIP (no ScreenCast portal backend on this desktop)".into() }
+    recording_in(capable("screencast-portal"), capable("x11-capture")).into()
+}
+
+fn recording_in(portal: bool, grab: bool) -> &'static str {
+    match (portal, grab) {
+        (true, _) => "PASS (ScreenCast portal)",
+        (_, true) => "PASS (direct grab (XShm/DXGI) - no portal needed)",
+        _ => "SKIP (no ScreenCast portal backend on this desktop)",
+    }
 }
 
 fn kwin_record(_: &App, _: &Settings) -> String {
@@ -884,6 +887,13 @@ fn tally(log: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_passes_on_the_portal_or_on_the_x11_grab() {
+        assert_eq!(recording_in(true, true), "PASS (ScreenCast portal)");
+        assert_eq!(recording_in(false, true), "PASS (direct grab (XShm/DXGI) - no portal needed)");
+        assert!(recording_in(false, false).starts_with("SKIP"));
+    }
 
     #[gpui::test]
     fn the_checks_pass_and_every_named_check_exists(cx: &mut gpui::TestAppContext) {

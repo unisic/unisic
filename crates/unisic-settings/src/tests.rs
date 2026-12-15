@@ -125,6 +125,27 @@ fn a_fresh_process_reads_what_another_wrote() {
 }
 
 #[test]
+fn a_save_keeps_what_another_process_wrote_since() {
+    let path = temp("merge").join("settings.json");
+    let mut running = Settings::open(&path);
+    running.set_capture_delay_ms(1000);
+    running.save().unwrap();
+    // --import-settings beside the running app.
+    let mut import = Settings::open(&path);
+    import.set_auto_save(!import.auto_save());
+    import.set_capture_delay_ms(2000);
+    let auto_save = import.auto_save();
+    import.save().unwrap();
+    // The running app's save at quit, with nothing changed since its last one.
+    running.save().unwrap();
+    assert_eq!((Settings::open(&path).auto_save(), Settings::open(&path).capture_delay_ms()), (auto_save, 2000));
+    // What it sets after the import is its own to write, and only that.
+    running.set_capture_delay_ms(3000);
+    running.save().unwrap();
+    assert_eq!((Settings::open(&path).auto_save(), Settings::open(&path).capture_delay_ms()), (auto_save, 3000));
+}
+
+#[test]
 fn a_corrupt_file_is_kept_aside_and_reported() {
     let path = temp("corrupt").join("settings.json");
     let broken = "{ \"app\": \"unisic\", \"settings\": { \"autoSave\": fal";

@@ -31,6 +31,7 @@
 //! Inside the app the settings are a gpui global: `unisic_kit::settings`.
 use serde_json::Map;
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -231,7 +232,8 @@ pub struct Settings {
     // Only what was set; a getter falls back to the default. Names this build does
     // not know stay as they are, so a newer build's file survives an older one.
     values: Map<String, Value>,
-    dirty: bool,
+    // The names set since the file was read or written: all that a save puts over it.
+    changed: BTreeSet<String>,
     problem: Option<String>,
     // The file on disk could not be read and could not be moved aside: never write over it.
     locked: bool,
@@ -260,12 +262,12 @@ impl Settings {
     /// The defaults, kept nowhere: for code that runs with no settings file at hand.
     pub fn defaults() -> Self {
         let problem = Some("no settings file is in use".into());
-        Self { path: PathBuf::new(), values: Map::new(), dirty: false, problem, locked: true, corrupt_backup: None }
+        Self { path: PathBuf::new(), values: Map::new(), changed: BTreeSet::new(), problem, locked: true, corrupt_backup: None }
     }
 
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let mut s = Self { path, values: Map::new(), dirty: false, problem: None, locked: false, corrupt_backup: None };
+        let mut s = Self { path, values: Map::new(), changed: BTreeSet::new(), problem: None, locked: false, corrupt_backup: None };
         match fs::read_to_string(&s.path) {
             Ok(text) => match parse(&text) {
                 Ok((values, _)) => s.values = values,
@@ -326,7 +328,7 @@ impl Settings {
 
     /// Whether a change waits for [`Settings::save`].
     pub fn dirty(&self) -> bool {
-        self.dirty
+        !self.changed.is_empty()
     }
 
     /// The value of the setting named `name` (a property name of the original), the
@@ -348,19 +350,27 @@ impl Settings {
             return false;
         }
         self.values.insert(name.to_owned(), v);
-        self.dirty = true;
+        self.changed.insert(name.to_owned());
         true
     }
 
     /// Writes the file, through a temporary one so a crash leaves the old file whole.
+    /// As QSettings::sync does, only what was set here goes over what the file holds:
+    /// another process may have written it since (`--import-settings` beside a running
+    /// app), and its values are in force after a restart.
     pub fn save(&mut self) -> io::Result<()> {
         if self.locked {
             return Err(io::Error::other(self.problem.clone().unwrap_or_default()));
         }
-        let done = write_private(&self.path, &document(self.values.clone(), Value::Null));
+        let mut values = match fs::read_to_string(&self.path).map(|text| parse(&text)) {
+            Ok(Ok((on_disk, _))) => on_disk,
+            _ => self.values.clone(),
+        };
+        values.extend(self.changed.iter().filter_map(|name| Some((name.clone(), self.values.get(name)?.clone()))));
+        let done = write_private(&self.path, &document(values, Value::Null));
         self.problem = done.as_ref().err().map(|e| format!("cannot write {}: {e}", self.path.display()));
         if done.is_ok() {
-            self.dirty = false;
+            self.changed.clear();
         }
         done
     }
@@ -431,7 +441,7 @@ impl Settings {
 
 impl Drop for Settings {
     fn drop(&mut self) {
-        if self.dirty
+        if self.dirty()
             && let Err(e) = self.save()
         {
             eprintln!("settings were not saved: {e}");

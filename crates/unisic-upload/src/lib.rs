@@ -540,6 +540,7 @@ pub fn settings_cli(args: &[String]) -> Option<i32> {
                     .map_err(|e| format!("Couldn't save the upload servers: {e}"))?;
             }
             println!("Settings imported: {} applied, {} skipped", done.applied, done.skipped.len());
+            println!("Restart a running Unisic to apply them");
             if done.action_disarmed {
                 println!("The external action is off: check its command, then switch it on");
             }

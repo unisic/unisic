@@ -137,7 +137,7 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) 
     out += &format!("Native notifications: {}\n", yn(capable("notifications")));
     out += &format!("Custom notification card: {}{}\n", yn(card), if card { "" } else { why_no_card });
     out += &format!("Record region frame: {}\n", yn(capable("record-border")));
-    out += &format!("Video playback: {}\n", yn(capable("video-preview")));
+    out += &format!("Video playback: {}\n", yn(find("ffmpeg", path).is_some()));
     out += &format!("Do not disturb: {}\n", yn(crate::notify::can_hold()));
     out += &format!("Input device access (click/key overlays): {}\n", yn(input_readable()));
     out += &format!("Global hotkey backend: {backend}\n");
@@ -332,7 +332,8 @@ pub fn capable(what: &str) -> bool {
         "screencast-portal" => portal,
         // capX11Capture: the recorder's XShm grabber; Windows has no DXGI one yet.
         "x11-capture" => x11_session(),
-        // "video-preview": no video preview in a trim editor.
+        // capVideoPlayback: the trim window plays its preview through an ffmpeg child.
+        "video-preview" => find("ffmpeg", &std::env::var_os("PATH").unwrap_or_default()).is_some(),
         _ => false,
     }
 }
@@ -678,6 +679,9 @@ mod tests {
         assert!(text.contains("\n\n[Capabilities]\nRecording (ScreenCast): ") && text.contains("\nGlobal hotkey backend: portal\n\n[External tools]\n"), "{text}");
         #[cfg(unix)]
         assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", dir.join("ffmpeg").display())), "{text}");
+        #[cfg(unix)]
+        assert!(text.contains("\nVideo playback: yes\n"), "{text}");
+        assert!(diagnostics(std::ffi::OsStr::new(""), "portal", std::path::Path::new("/cfg")).contains("\nVideo playback: no\n"));
         assert!(text.contains("\nTesseract langpacks: ") && text.contains("\nOCR script-detect (osd): "), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }

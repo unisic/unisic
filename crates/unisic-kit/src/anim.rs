@@ -216,9 +216,7 @@ impl Animated<Stateful<Div>> {
                     // Keeps the keyboard where it is, except in a text field: a press on a
                     // control leaves that, as the window's own focus took it before.
                     window.prevent_default();
-                    if cx.try_global::<crate::input::Typing>().is_some_and(|t| t.0.is_focused(window)) {
-                        window.blur(cx);
-                    }
+                    crate::input::leave_text_field(window, cx);
                 })
                 .when(ring > 0., |d| d.child(focus_ring(inset, radius).opacity(ring)))
         }));

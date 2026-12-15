@@ -2456,6 +2456,14 @@ impl Render for SettingsPage {
             .px(px(40.))
             .pb(px(SPACING_L))
             .line_height(relative(1.3))
+            // Enter leaves a text field, and so does a press anywhere but on it: a press on
+            // the field focuses it again, and the variable bar occludes the page.
+            .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
+                if e.keystroke.key == "enter" {
+                    unisic_kit::input::leave_text_field(window, cx);
+                }
+            })
+            .capture_any_mouse_down(|_, window, cx| unisic_kit::input::leave_text_field(window, cx))
             .child(self.header(cx))
             // persistWarn: nothing sticks across launches, and where to fix it.
             .when(settings::get(cx).problem().is_some(), |d| {
@@ -4539,6 +4547,22 @@ mod tests {
             settings::update(cx, |s| s.set_watermark_type("image"));
             assert_eq!(search("logo image", cx).len(), 1);
         });
+    }
+
+    #[gpui::test]
+    fn enter_or_a_press_elsewhere_leaves_a_text_field(cx: &mut TestAppContext) {
+        let (_, cx, _) = page("leave", cx);
+        let typing = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx).is_some());
+        click("settings-search", cx);
+        assert!(typing(cx));
+        cx.simulate_keystrokes("enter");
+        assert!(!typing(cx), "Enter leaves the field");
+        click("settings-search", cx);
+        click("settings-search", cx);
+        assert!(typing(cx), "a press on the field keeps it");
+        cx.simulate_click(gpui::point(px(10.), px(10.)), Modifiers::default());
+        cx.run_until_parked();
+        assert!(!typing(cx), "a press on a blank spot leaves it");
     }
 
     #[gpui::test]

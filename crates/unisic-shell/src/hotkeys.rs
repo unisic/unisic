@@ -317,6 +317,7 @@ fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action
 /// id of its own, from 1 up. The ids by action, and the actions none of whose chords
 /// work: refused, or a bare Print Screen while the Snipping Tool owns that key (it
 /// registers and never fires, and starts to the moment the user turns the switch off).
+#[cfg(any(windows, test))]
 fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl Fn(char) -> Option<u32>, mut register: impl FnMut(i32, u32, u32) -> bool) -> (HashMap<i32, Action>, Vec<Action>) {
     let (mut ids, mut refused) = (HashMap::new(), Vec::new());
     for (&action, list) in bindings {

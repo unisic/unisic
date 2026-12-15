@@ -1369,10 +1369,10 @@ impl SettingsPage {
                     .when(!r.label.is_empty(), |d| {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
                     })
-                    .children(
-                        self.control(key, *c, r.bind, true, window, cx)
-                            .map(|c| mark(div().child(c), r.bind.setting().unwrap_or(r.label).to_owned())),
-                    )
+                    // Without a label the control has the row, as the template field's width: parent.width.
+                    .children(self.control(key, *c, r.bind, true, window, cx).map(|c| {
+                        mark(div().when(r.label.is_empty(), |d| d.flex_1()).child(c), r.bind.setting().unwrap_or(r.label).to_owned())
+                    }))
                     .into_any_element();
             }
             Ctl::Stack(rows, gap) => {
@@ -4496,6 +4496,7 @@ mod tests {
             p.template.update(cx, |i, cx| i.focus_all(window, cx))
         });
         cx.run_until_parked();
+        assert!(at("filenameTemplate", cx).size.width > px(400.), "the field fills its card");
         // The whole text is selected, so the first token replaces it and the second follows.
         click("var.%date%", cx);
         click("var.%i%", cx);

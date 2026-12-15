@@ -845,7 +845,7 @@ Covers `qml/pages/SettingsPage.qml` page chrome (lines 1-1296) and the Editor, A
 | "Run after capture" enabled only when the command is not blank | qml/pages/SettingsPage.qml:3452 | crates/page-settings/src/lib.rs:3122 (`.live("externalActionCommand")`) | done | none |
 | Save folder and recordings folder "Open" buttons | qml/pages/SettingsPage.qml:3548-3570 | crates/page-settings/src/lib.rs:1174-1186 | done | none |
 | Filename preview line (next file name) | qml/pages/SettingsPage.qml:3649-3660 | crates/page-settings/src/lib.rs:3193, crates/page-settings/src/lib.rs:1155-1157 | done | `a_template_becomes_a_safe_file_name` (crates/unisic-settings/src/filename.rs:182) |
-| Token bar for the template field | qml/pages/SettingsPage.qml:3625-3648 | crates/page-settings/src/lib.rs:1893, crates/page-settings/src/lib.rs:2106-2111 | done | `the_variable_bar_types_a_token_into_the_focused_template` (crates/page-settings/src/lib.rs:4044) |
+| Token bar for the template field | qml/pages/SettingsPage.qml:3611-3648 | crates/page-settings/src/lib.rs:1362-1376, crates/page-settings/src/lib.rs:2077-2123, crates/page-settings/src/lib.rs:2306 | done | `the_variable_bar_types_a_token_into_the_focused_template` (crates/page-settings/src/lib.rs:4490) |
 | "This is not a folder" warning under Watched folder | qml/pages/SettingsPage.qml:3722-3727 | crates/page-settings/src/lib.rs:3234 | done | `the_probes_and_the_monitor_follow_the_original` (crates/page-settings/src/lib.rs:3981) |
 | "Image conversion" note | qml/pages/SettingsPage.qml:3739-3742 | crates/page-settings/src/lib.rs:3239-3241 | done | none |
 

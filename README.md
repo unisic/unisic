@@ -22,7 +22,8 @@ cargo run                       # the window
 cargo test --workspace
 ```
 
-Needs a Rust toolchain with edition 2024. GPUI comes from our fork,
+Needs Rust 1.100.0, pinned in `rust-toolchain.toml` (rustup fetches it): the GPUI fork
+pins the same version and older ones fail on `str::trim_prefix`. GPUI comes from our fork,
 [unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
 `Window::with_paint_scale`, which the pressed-button scale needs), pinned by commit in
 `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,

@@ -7,7 +7,7 @@ use crate::{
     presets,
 };
 use gpui::{
-    AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
+    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::{
@@ -301,10 +301,25 @@ struct Built {
     title: Option<(&'static str, Option<String>)>,
 }
 
-/// Items laid where `flow` put them, lines `pitch` apart.
+/// Items laid where `flow` put them, lines `pitch` apart. DotGroup's keys: Left and Right
+/// walk the keyboard along the items and stop at the ends; Space picks, the item's own key.
 fn group(items: Vec<AnyElement>, flow: &Flow, item_h: f32) -> Item {
     let h = flow.lines as f32 * (item_h + PROPS_GAP) - PROPS_GAP;
-    let placed = items.into_iter().zip(&flow.at).map(|(el, &(line, x))| div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el));
+    let n = items.len();
+    let placed = items.into_iter().zip(&flow.at).enumerate().map(|(i, (el, &(line, x)))| {
+        div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el).on_key_down(move |e: &KeyDownEvent, window, cx| {
+            if e.keystroke.modifiers.modified() {
+                return;
+            }
+            match e.keystroke.key.as_str() {
+                "left" if i > 0 => window.focus_prev(cx),
+                "right" if i + 1 < n => window.focus_next(cx),
+                "left" | "right" => {}
+                _ => return,
+            }
+            cx.stop_propagation();
+        })
+    });
     (div().relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed).into_any_element(), flow.width, h.max(0.))
 }
 
@@ -879,6 +894,29 @@ mod tests {
 
     fn cells(tool: Tool, variant: Variant) -> Vec<Cell> {
         cell_list(context_props(tool, None), variant, TEXT)
+    }
+
+    struct Dots(Vec<usize>);
+
+    impl Render for Dots {
+        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let dots = (0..3).map(|i| color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))).into_any_element()).collect();
+            let after = color_dot("after", 0, false).on_click(cx.listener(|v: &mut Dots, _, _, _| v.0.push(9)));
+            div().size_full().child(group(dots, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+        }
+    }
+
+    #[gpui::test]
+    fn left_and_right_walk_a_group_and_stop_at_its_ends(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![]));
+        cx.update(|window, cx| window.focus_next(cx));
+        for keys in ["right right right space", "left space", "left left space"] {
+            for key in keys.split(' ') {
+                cx.simulate_keystrokes(key);
+                cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+            }
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
     }
 
     #[test]

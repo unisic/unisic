@@ -9,7 +9,7 @@ its subsystems one at a time.
 region with annotation tools, scrolling capture on KDE and X11), the editor, the after-capture
 pipeline with the capture card, uploads, History, recording to MP4, WebM or GIF with
 sound, trimming, instant replay, global hotkeys, the tray, notifications, sounds, themes
-and settings files. Of the 1782 features of the original listed in
+and settings files. Of the 1781 features of the original listed in
 `docs/feature-coverage.md`, 89% are done, 6% partly done and 2% missing (the rest do
 not apply); see [Gaps and plans](#gaps-and-plans). It is checked by tests and in an
 isolated KWin, barely on a real desktop. Do not use it in place of Unisic.

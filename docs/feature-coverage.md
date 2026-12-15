@@ -22,9 +22,9 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 
 | Part | Section | Rows | Done | Partial | Missing | Not applicable | Named test | Manual |
 |---|---|---|---|---|---|---|---|---|
-| CLI | Command line and batch modes | 126 | 94 | 0 | 4 | 28 | 83 | 9 |
+| CLI | Command line and batch modes | 126 | 95 | 0 | 3 | 28 | 84 | 9 |
 | Pages A | Main window and the Capture and Edit pages | 71 | 62 | 6 | 1 | 2 | 25 | 19 |
-| Pages B | Record and Clips pages | 87 | 82 | 4 | 0 | 1 | 22 | 23 |
+| Pages B | Record and Clips pages | 86 | 82 | 4 | 0 | 0 | 22 | 23 |
 | Settings A | Settings: General, Capture, Recording, Clips panes | 103 | 96 | 5 | 2 | 0 | 85 | 3 |
 | Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 152 | 4 | 0 | 0 | 112 | 16 |
 | Editor | Editor and annotation tools | 131 | 126 | 4 | 0 | 1 | 112 | 9 |
@@ -38,9 +38,9 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Notify | Capture card, notifications, toasts and sounds | 80 | 74 | 4 | 0 | 2 | 33 | 25 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 78 | 8 | 15 | 2 | 58 | 25 |
 | Developer | Developer pane and smoke tests | 203 | 146 | 52 | 3 | 2 | 124 | 83 |
-| **All parts** | | **1782** | **1582** | **108** | **41** | **51** | **1075** | **362** |
+| **All parts** | | **1781** | **1583** | **108** | **40** | **50** | **1076** | **362** |
 
-Of 1782 rows, 89% are done, 6% partial, 2% missing and 3% not applicable. 60% name a test and 20% need a manual run on a real desktop. The Developer part weighs on the partial count: 31 of its buttons are drawn disabled. Recounted on 2026-12-15 after the Developer pane's buttons were wired to the smoke test's probes; each row was updated by the change that touched it.
+Of 1781 rows, 89% are done, 6% partial, 2% missing and 3% not applicable. 60% name a test and 20% need a manual run on a real desktop. The Developer part weighs on the partial count: 31 of its buttons are drawn disabled. Recounted on 2026-12-15 after the Developer pane's buttons were wired to the smoke test's probes; each row was updated by the change that touched it.
 
 ## Prioritized gaps
 
@@ -50,7 +50,7 @@ Priority 1 is what a daily user of the original notices first. Each gap names th
 
 | # | Gap | Size | Depends on | Parts |
 |---|---|---|---|---|
-| 1 | Recording and instant replay from hotkeys, tray and the command line: done. The actions go to `page_record::run` (`src/main.rs:902-906`); a bare `--gif` or `--record` is a launch (`src/cli.rs:150-160`), with `--output` it goes to `page_record::cli`. | S to M | none | CLI, Hotkeys, Recording, Developer |
+| 1 | Recording and instant replay from hotkeys, tray and the command line: done. The actions go to `page_record::run` (`src/main.rs:903-907`); a bare `--gif` or `--record` is a launch (`src/cli.rs:150-160`), with `--output` it goes to `page_record::cli`. | S to M | none | CLI, Hotkeys, Recording, Developer |
 | 2 | Instant replay Start and Save clip in Settings are drawn disabled. | S | A hook registered from `src/main.rs`, because page-record depends on page-settings (`crates/page-record/Cargo.toml:19`). | Settings A |
 | 3 | Done: `captureDelayMs` is waited in milliseconds, with the toast countdown from 1 s (`crates/page-capture/src/lib.rs:490`). | S | None | Settings A, Capture |
 | 4 | Pinned (starred) History entries are dropped at the 500 entry cap like any other. | S | None | History |
@@ -154,7 +154,7 @@ Every command-line flag, batch mode, exit code and second-launch forwarding rule
 | `--screen`: a wrong name lists the connected monitors | src/AppContext.cpp:1695-1700 | crates/unisic-capture/src/linux/mod.rs:141-148, crates/unisic-capture/src/linux/mod.rs:167-171, crates/unisic-capture/src/windows.rs:118-125 | done | `one_screen_is_cut_from_the_workspace` (crates/unisic-capture/src/linux/mod.rs:351) |
 | `--recapture` (last region again) | src/main.cpp:62, src/main.cpp:279, src/main.cpp:397, src/main.cpp:1089 | src/cli.rs:74-82, crates/page-capture/src/lib.rs:469, with --output crates/page-capture/src/lib.rs:565-577 | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202), `output_takes_one_shot` (src/cli.rs:236) |
 | `--measure` | src/main.cpp:63, src/main.cpp:277, src/main.cpp:394, src/main.cpp:1087 | src/cli.rs:64-82, crates/page-capture/src/lib.rs:454-469 (`shot_of`: the region overlay with `Purpose::Measure`); with --output crates/page-capture/src/lib.rs:565 (`cli_shot`), src/main.rs:685 | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202), `output_takes_one_shot` (src/cli.rs:236) |
-| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | src/cli.rs:150-160 (a bare `--gif` or `--record` is a launch; with --output `records` hands it to page_record::cli, src/cli.rs:181), src/main.rs:902-906, crates/page-record/src/lib.rs:182-246 | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202), `recordings_go_to_their_own_parser` (src/cli.rs:275), `cli` (crates/page-record/src/cli.rs:198) |
+| `--gif` (record a selected region as a GIF in the app) | src/main.cpp:64, src/main.cpp:299, src/main.cpp:398, src/main.cpp:1092 | src/cli.rs:150-160 (a bare `--gif` or `--record` is a launch; with --output `records` hands it to page_record::cli, src/cli.rs:181), src/main.rs:903-907, crates/page-record/src/lib.rs:182-246 | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202), `recordings_go_to_their_own_parser` (src/cli.rs:275), `cli` (crates/page-record/src/cli.rs:198) |
 | `--tray-only`: start in the tray, no window | src/main.cpp:75, src/main.cpp:310, src/main.cpp:991-993 | src/cli.rs:176, src/main.rs:1090-1103 | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202) |
 | `--tray-only` with no tray host: window revealed after 30 s unless a tray appears | src/main.cpp:1104-1120 | src/main.rs:1090-1103 | done | manual: needs a tray host |
 | Fresh launch with a capture flag or --hotkey: the window opens too, the action runs, the app stays as the instance | src/main.cpp:991-993, src/main.cpp:1074-1095, qml/Main.qml:18 | src/main.rs:1082-1089 (the window opens, the action runs 300 ms later through `unisic_shell::launch`) | done | manual: needs a desktop (a window and a capture) |
@@ -188,7 +188,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | `upload-file` | src/AppContext.cpp:661 | src/main.rs:900 | done | none |
 | `upload-clipboard` | src/AppContext.cpp:662 | src/main.rs:901 | done | none |
 | `qr-clipboard` | src/AppContext.cpp:663 | src/main.rs:902 | done | none |
-| `smoke-test` (dev builds) | src/AppContext.cpp:664-666 | refused at crates/unisic-shell/src/instance.rs:43; the port's smoke test is F8 (src/main.rs:601-603) | missing | none |
+| `smoke-test` (dev builds) | src/AppContext.cpp:664-666 | src/cli.rs:172, src/main.rs:882, crates/page-settings/src/dev.rs:846 (a release build does nothing) | done | `launches_parse_as_the_original_reads_them` (src/cli.rs:202) |
 
 ### One-shot capture to a file or stdout
 
@@ -272,7 +272,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 | `--tray-only`: the running instance does nothing ("tray") | src/main.cpp:310, src/main.cpp:400 | crates/unisic-shell/src/instance.rs:56-60, crates/unisic-shell/src/instance.rs:101-105 | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
 | Capture flags forwarded: the running instance captures (fullscreen, region, scroll, window, monitor, recapture) | src/main.cpp:270-297, src/main.cpp:390-397, src/main.cpp:996-1016 | src/cli.rs:74-82, crates/unisic-shell/src/instance.rs:56-100, crates/unisic-shell/src/lib.rs:446, src/main.rs:869-908 | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
 | `--measure` forwarded | src/main.cpp:394 | crosses the wire (crates/unisic-shell/src/instance.rs:56-100), then crates/page-capture/src/lib.rs:467 (`Purpose::Measure`) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
-| `--gif` forwarded | src/main.cpp:398 | crosses the wire as `run record-gif`, then src/main.rs:902-906 (page_record::run) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
+| `--gif` forwarded | src/main.cpp:398 | crosses the wire as `run record-gif`, then src/main.rs:903-907 (page_record::run) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
 | `--screen NAME` forwarded (name in base64 on the wire) | src/main.cpp:280-282, src/main.cpp:340-342, src/main.cpp:396 | crates/unisic-shell/src/instance.rs:56-100 (`name=` last on the line, so a name with spaces arrives whole; no base64) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
 | `--delay` forwarded (delay in ms, bounded) | src/main.cpp:283-286, src/main.cpp:328-332, src/main.cpp:367-368 | crates/unisic-shell/src/instance.rs:56-100 (`delay=<ms>`, refused above 60000) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
 | `--hotkey ID` forwarded | src/main.cpp:303-307, src/main.cpp:399 | crates/unisic-shell/src/instance.rs:56-100 (`hotkey <id>`) | done | `commands_cross_the_wire` (crates/unisic-shell/src/instance.rs:300) |
@@ -298,7 +298,7 @@ All rows: original `src/main.cpp:74`, `src/main.cpp:303-307`, `src/main.cpp:399`
 
 ### Notes
 
-- **`--help`, `--version`, help text (missing, S):** two early checks before the settings batch mode in `src/main.rs:931`, and a help text in the original's layout (option, value name in capitals, description), which the completions need.
+- **`--help`, `--version`, help text (done):** both are answered before anything else starts (`src/main.rs:915-919`); the text is `cli::HELP` (`src/cli.rs:12-51`), in the original's layout (option, value name in capitals, description), which the completions read.
 - **Shell completions and man page (missing, S):** copy `unisic.bash` and `_unisic` once `--help` exists (they parse it), plus a man page; packaging decides where they install. The port has no install step yet, so a user decision is needed on shipping.
 - **Hotkey and forwarded actions without a handler (missing, M to L):** `src/main.rs:908` drops copy-last, every recording action, pause, stop and instant replay; the recording session exists in `crates/page-record/src/session.rs:207`, so recording verbs are M.
 - **Per-hotkey task presets (done):** a `--hotkey capture-*` run carries the action to `options_for` (`crates/page-capture/src/lib.rs:78`), which takes the task's four switches and its server, as `taskFromId`.
@@ -432,7 +432,6 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 | Video / GIF switch, kept in recordPageMode across navigation and restarts | qml/pages/RecordPage.qml:15-19, qml/pages/RecordPage.qml:124-135, src/Settings.h:832 | crates/page-record/src/lib.rs:440-441, crates/page-record/src/lib.rs:479-493 | done | none |
 | Hint line naming the tiles that start a recording, per mode | qml/pages/RecordPage.qml:107-112 | crates/page-record/src/lib.rs:469-477 | done | manual: a desktop without a ScreenCast portal shows the unavailable line in red (seen in a virtual KWin with no portal) |
 | Recording unavailable (no ScreenCast backend): red explanation, tiles and replay disabled | qml/pages/RecordPage.qml:28, qml/pages/RecordPage.qml:113-114, qml/pages/RecordPage.qml:253 | crates/page-record/src/lib.rs:41-52 (the probe at start, optimistic until it answers), crates/page-record/src/lib.rs:108-116, crates/page-record/src/lib.rs:449-450, crates/page-record/src/lib.rs:581-600 | done | manual: run where no ScreenCast portal answers; the line is red, the source tiles and Start replay are disabled |
-| Result line of the last recording (saved name or error) | none (port-only) | crates/page-record/src/lib.rs:197-221, crates/page-record/src/lib.rs:274-276 | not applicable (port-only addition) | none |
 
 ### Record page: sources
 
@@ -747,7 +746,7 @@ The first four Settings panes: every setting row (the setting, its default, the 
 - **Capture overlay settings (partial, M):** toolbar position, icon size and guides only drive the preview. Each one needs its feature in the region overlay (crates/page-capture/src/region.rs).
 - **Capture behavior switches (partial, S):** captureOnRelease, rememberRegion and measureCopyFormat are read by the overlay, doNotDisturbWhileCapturing by the capture (KDE's Inhibit, nothing elsewhere, as in the original). The includeCursor switch is greyed where the first screenshot backend is the portal (done); the Do not disturb switch still needs a capability check.
 - **Capture delay (partial, S):** wait `captureDelayMs` in milliseconds below 1 s and round up above it, as `withDelay` does.
-- **clipUpload (partial, S):** call the upload path after a clip is saved (crates/page-record/src/replay.rs:372-376).
+- **clipUpload (done):** a saved clip goes to `session::finished` (crates/page-record/src/replay.rs:372-376), which uploads it when the switch is on (crates/page-record/src/session.rs:102-104, crates/page-record/src/session.rs:148-151).
 - **Updater (partial and missing, L):** automatic checks, channel, Check now and the status, install and restart rows are all one subsystem; the original also has a script and self-update path per platform.
 - **Statistics (missing, M):** counting captures into unisic.stats and the row with its two buttons.
 - **Interface language (partial, L):** a translation system and catalogues for eight languages.
@@ -1701,7 +1700,7 @@ Covers `src/record/*`, `qml/RecordBorder.qml`, `qml/ClipOsd.qml`, `qml/ClipStatu
 ### Notes
 
 - **Recording hotkeys and tray entries (done):** `page_record::run` (`crates/page-record/src/lib.rs:198`) takes every recording action from `src/main.rs:903`; a hotkey toggles, a tray row only starts, as `dispatchHotkey` and `m_trayTrigger` do.
-- **`--gif` without `--output` (partial, S):** `page_record::cli::parse` takes every `--gif`; a plain `--gif` should fall through to the shell's `Command::Run(Action::RecordGif)` (`src/cli.rs:154`), which needs the hotkey wiring above.
+- **`--gif` without `--output` (done):** `page_record::cli::parse` leaves a `--gif` or `--record` with no more than a source to the app (`crates/page-record/src/cli.rs:25-28`); `cli::parse` makes it `Command::Run(Action::RecordGif)` (`src/cli.rs:150-162`), which `page_record::run` takes (`src/main.rs:903-907`).
 - **Monitor under the pointer (partial, S):** screen recordings and the screen ring take `monitors.first()`; the original takes the screen under the cursor.
 - **KWin click-to-pick window (partial, S):** `org.kde.KWin.queryWindowInfo` as in `src/record/GifRecorder.cpp:659-687`.
 - **Windows recording (missing, L):** DXGI duplication source, WASAPI audio, low-level click and key hooks, the Steam registry probe, the window-area recording, and topmost click-through frame and pill. Needs a decision on when Windows recording is in scope.

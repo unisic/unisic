@@ -402,6 +402,24 @@ fn replay_active(cx: &App) -> bool {
     cx.try_global::<ReplayActive>().is_some_and(|r| r.0)
 }
 
+/// A screenshot was counted into unisic.stats: an open Settings page reads it again, as
+/// the original's group does when the history grows.
+pub fn stats_changed(cx: &mut App) {
+    cx.set_global(StatsChanged);
+}
+
+struct StatsChanged;
+
+impl Global for StatsChanged {}
+
+// The Statistics row's help.
+fn stats_text(c: &unisic_history::stats::Counts) -> String {
+    match c.readable {
+        true => format!("{} today, {} this month, {} this year, {} in all.", c.today, c.month, c.year, c.total),
+        false => "The statistics file could not be read. The next screenshot starts a new count and keeps the old file beside it.".into(),
+    }
+}
+
 pub struct SettingsPage {
     tab: usize,
     // Kazdy panel trzyma swoje przewiniecie, jak Loader trzymany przy zyciu w QML.
@@ -458,6 +476,8 @@ pub struct SettingsPage {
     apps: Vec<audio::App>,
     // App.vaapiAvailable and App.nvencAvailable, off until the probe answers.
     encoders: [bool; 2],
+    // App.captureStats: the Statistics row's text and the file it is from, once read.
+    stats: Option<(SharedString, std::path::PathBuf)>,
 }
 
 // The editorToolIcons setting as its map of tool id to icon name; anything else is no overrides.
@@ -673,7 +693,10 @@ impl SettingsPage {
             monitor: None,
             monitor_error: String::new(),
             encoders: [false; 2],
+            stats: None,
         };
+        page.read_stats(cx);
+        cx.observe_global::<StatsChanged>(Self::read_stats).detach();
         cx.observe_global::<ReplayActive>(|_, cx| cx.notify()).detach();
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
@@ -682,6 +705,27 @@ impl SettingsPage {
         page.open_at(cx);
         cx.observe_global::<SettingsAt>(Self::open_at).detach();
         page
+    }
+
+    // One small file (under 100 KB after ten years), read off the UI thread.
+    fn read_stats(&mut self, cx: &mut Context<Self>) {
+        // A test stays off the user's own file.
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_spawn(async {
+                    let path = unisic_history::stats::file_path().ok()?;
+                    Some((stats_text(&unisic_history::stats::read(&path, jiff::Zoned::now().date())).into(), path))
+                })
+                .await;
+            _ = this.update(cx, |this, cx| {
+                this.stats = read;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // Main.qml openSettingsAt, from a "set one" or a Manage link: a pane, or a search.
@@ -1438,8 +1482,12 @@ impl SettingsPage {
         };
         let found = self.found == Some(key);
         let more = help::detail(r.label);
+        let summary: SharedString = match (r.label, &self.stats) {
+            ("Screenshots taken", Some((counts, _))) => counts.clone(),
+            _ => r.help.into(),
+        };
         // showHelp: the summary, the explanation, and why the row is grayed out.
-        let help_text: SharedString = [r.help, more]
+        let help_text: SharedString = [summary.as_ref(), more]
             .into_iter()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
@@ -1464,7 +1512,7 @@ impl SettingsPage {
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
-            _ => r.help.into(),
+            _ => summary,
         };
         let label = div()
             .flex_1()
@@ -2314,6 +2362,23 @@ impl SettingsPage {
                     tipped(button, tip, key * 10 + i)
                 }))
                 .into_any_element(),
+            // The statistics' two: show unisic.stats, open the page that charts it.
+            Ctl::Icons(names @ ["folder-open", "globe"]) => {
+                let file = self.stats.as_ref().map(|s| s.1.clone());
+                div()
+                    .flex()
+                    .gap(px(SPACING_S))
+                    .children(names.iter().zip(["Show statistics file", "Open unisic.app/stats"]).enumerate().map(|(i, (n, tip))| {
+                        let file = file.clone();
+                        let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).aria_label(tip).on_click(move |_, _, cx| match (i, &file) {
+                            (0, Some(file)) => cx.reveal_path(file),
+                            (0, None) => {}
+                            _ => cx.open_url("https://unisic.app/stats/"),
+                        });
+                        tipped(button, tip, key * 10 + i)
+                    }))
+                    .into_any_element()
+            }
             // A sound row's Preview, off while its cue is, and Add custom sound.
             Ctl::Icons(names @ ["play", "list-add"]) => {
                 let Bind::Sound(n) = bind else { return None };
@@ -2932,7 +2997,11 @@ const GENERAL: &[Group] = &[
             ),
         ],
     },
-    // No "Statistics" group: nothing counts screenshots into unisic.stats in this build yet.
+    Group {
+        title: "Statistics",
+        // The help is the counts, see `stats_text`.
+        rows: &[row("line-chart", "Screenshots taken", "", Ctl::Icons(&["folder-open", "globe"])).more()],
+    },
     Group {
         title: "Diagnostics",
         rows: &[
@@ -4268,6 +4337,30 @@ mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
+    #[gpui::test]
+    fn the_statistics_row_says_the_counts_or_that_the_file_is_unreadable(cx: &mut TestAppContext) {
+        use unisic_history::stats::Counts;
+        let counts = Counts { today: 2, month: 14, year: 310, total: 1204, readable: true };
+        assert_eq!(stats_text(&counts), "2 today, 14 this month, 310 this year, 1204 in all.");
+        assert!(stats_text(&Counts { readable: false, ..counts }).starts_with("The statistics file could not be read."));
+        // SettingsPage.qml puts the group after Updates.
+        let titles: Vec<&str> = GENERAL.iter().map(|g| g.title).collect();
+        assert_eq!(titles[titles.iter().position(|t| *t == "Updates").unwrap() + 1..][..2], ["Statistics", "Diagnostics"]);
+
+        let (view, cx, _) = page("stats", cx);
+        show(&view, "General", cx);
+        view.update(cx, |page, cx| {
+            page.stats = Some((stats_text(&counts).into(), "/nowhere/unisic.stats".into()));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("Screenshots taken").is_some());
+        // A count joins the list: the page is told, and reads the file again outside a test.
+        cx.update(|_, cx| stats_changed(cx));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |page, _| page.stats.is_some()));
+    }
+
     // HotkeyRow's visible hides the Save clip row, not the replay status above it.
     #[test]
     fn without_a_hotkey_backend_only_the_hotkey_rows_go() {
@@ -4433,9 +4526,8 @@ mod tests {
         for l in &labels {
             assert!(!help::detail(l).is_empty(), "no explanation for {l}");
         }
-        // The statistics row, whose group is not in this build.
         let unused: Vec<&str> = help::DETAILS.iter().map(|d| d.0).filter(|l| !rows().iter().any(|r| !help::detail(r.label).is_empty() && r.label.starts_with(l))).collect();
-        assert_eq!(unused, ["Screenshots taken"]);
+        assert_eq!(unused, [""; 0]);
         assert!(help::DETAILS.iter().all(|d| !d.1.contains('\u{2014}') && !d.2.contains('\u{2014}')));
     }
 

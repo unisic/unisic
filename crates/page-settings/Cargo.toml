@@ -8,6 +8,8 @@ gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
 unisic-settings = { path = "../unisic-settings" }
 unisic-shell = { path = "../unisic-shell" }
+# The Statistics group reads unisic.stats.
+unisic-history = { path = "../unisic-history" }
 # Read only: the destination names for the per-hotkey task presets.
 unisic-upload = { path = "../unisic-upload" }
 # Whether the screenshot backend draws the pointer, for the cursor switch.

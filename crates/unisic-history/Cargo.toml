@@ -5,6 +5,11 @@ edition.workspace = true
 
 [dependencies]
 dirs = "6"
+# unisic.stats is signed with HMAC-SHA256; both are in the tree already (sha2 through
+# unisic-record), and uuid through page-capture.
+hmac = "0.13"
+sha2 = "0.11"
+uuid = { version = "1", features = ["v4"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 jiff = { version = "0.2.46", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

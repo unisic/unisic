@@ -174,6 +174,9 @@ pub const PRINT_FILE: FileHook = Some(page_edit::print::print_file);
 /// entry, which an unsaved capture gets too. Err is the toast that says what failed.
 fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Entry, Vec<(String, bool)>) {
     let (file, said) = save_file(image, options, stem, chosen);
+    // Counted before the history entry: the Statistics row reads the file again when the
+    // capture lands in the history.
+    unisic_history::stats::count();
     // The thumbnail is made here too, while the picture is still in memory.
     (unisic_history::record(file.as_deref().unwrap_or(Path::new("")), image), said)
 }
@@ -327,6 +330,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         list.insert(0, entry);
         unisic_history::cap(list);
         cx.notify();
+        page_settings::stats_changed(cx);
         // %i% counts the captures, saved or not.
         if options.template.contains("%i%") {
             unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));

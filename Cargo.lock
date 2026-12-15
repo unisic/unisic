@@ -4196,6 +4196,7 @@ dependencies = [
  "serde_json",
  "unisic-after",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
@@ -6127,12 +6128,15 @@ name = "unisic-history"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "hmac",
  "image",
  "jiff 0.2.46",
  "libc",
  "serde",
  "serde_json",
+ "sha2",
  "trash",
+ "uuid",
 ]
 
 [[package]]

@@ -23,6 +23,7 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("tool letter shortcuts", |_| Task::ready(tool_letters())),
     ("history drag payload", |_| Task::ready(history_drag())),
     ("history search + filters", |cx| live(cx, |cx| bg(cx, desk::history_filters))),
+    ("screenshot statistics", |cx| live(cx, |cx| bg(cx, capture_stats))),
     ("Imgur Client-ID guard", |cx| bg(cx, imgur_guard)),
     ("vgy.me support", |cx| bg(cx, vgy_me)),
     ("curl destination", |_| Task::ready(curl_destination())),
@@ -207,6 +208,14 @@ fn live(cx: &mut App, probe: Probe) -> Task<String> {
 
 fn bg(cx: &mut App, check: fn() -> String) -> Task<String> {
     cx.background_spawn(async move { check() })
+}
+
+// captureStatsCheck: the app's own file is read, never written.
+fn capture_stats() -> String {
+    match unisic_history::stats::file_path() {
+        Ok(real) => unisic_history::stats::check(&real),
+        Err(e) => format!("FAIL (no data folder: {e})"),
+    }
 }
 
 fn word(ok: bool) -> String {

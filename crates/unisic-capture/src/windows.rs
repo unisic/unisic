@@ -26,7 +26,7 @@ use windows_sys::{
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
-                EnumWindows, GW_OWNER, GetCursorPos, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
+                CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumWindows, GW_OWNER, GetCursorInfo, GetCursorPos, GetIconInfo, ICONINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
                 GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
                 IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
                 WS_EX_TOOLWINDOW,
@@ -61,7 +61,7 @@ pub fn next_backend() -> (String, bool) {
     ("GDI".into(), false)
 }
 
-pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {
         Target::FullScreen => Ok(virtual_screen()),
@@ -69,7 +69,7 @@ pub fn capture(target: &Target, _cursor: bool) -> Result<Image, CaptureError> {
         Target::ActiveScreen => Ok(pointer_monitor()),
         Target::ActiveWindow => active_window_rect(),
     };
-    area.and_then(grab).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
+    area.and_then(|area| grab(area, cursor)).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
 }
 
 pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
@@ -78,7 +78,7 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
         .into_iter()
         .map(|(name, r)| {
             let geometry = [r.left, r.top, r.right - r.left, r.bottom - r.top];
-            grab(r).map(|image| Monitor { name, geometry, image })
+            grab(r, false).map(|image| Monitor { name, geometry, image })
         })
         .collect::<Result<_, _>>()
         .map_err(|why| CaptureError { tried: vec![("GDI", why)] })
@@ -235,9 +235,31 @@ unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
     }
 }
 
+/// drawCursor: the pointer as it shows now, its hot spot on its screen position. The
+/// two bitmaps GetIconInfo copies out are deleted; the cursor itself is the system's.
+unsafe fn draw_cursor(dc: HDC, area: &RECT) {
+    unsafe {
+        let mut cursor = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+        if GetCursorInfo(&mut cursor) == 0 || cursor.flags & CURSOR_SHOWING == 0 || cursor.hCursor.is_null() {
+            return;
+        }
+        let mut icon = ICONINFO::default();
+        if GetIconInfo(cursor.hCursor, &mut icon) == 0 {
+            return;
+        }
+        let (x, y) = (cursor.ptScreenPos.x - icon.xHotspot as i32 - area.left, cursor.ptScreenPos.y - icon.yHotspot as i32 - area.top);
+        DrawIconEx(dc, x, y, cursor.hCursor, 0, 0, 0, null_mut(), DI_NORMAL);
+        for bitmap in [icon.hbmMask, icon.hbmColor] {
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+        }
+    }
+}
+
 /// One BitBlt of a rect of the desktop. CAPTUREBLT takes in layered windows (tooltips,
 /// translucent popups) that a plain SRCCOPY skips.
-fn grab(area: RECT) -> Result<Image, String> {
+fn grab(area: RECT, cursor: bool) -> Result<Image, String> {
     let (w, h) = (area.right - area.left, area.bottom - area.top);
     if w <= 0 || h <= 0 {
         return Err("empty capture area".into());
@@ -263,6 +285,9 @@ fn grab(area: RECT) -> Result<Image, String> {
         if !screen.is_null() && !memory.is_null() && !bitmap.is_null() {
             let old = SelectObject(memory, bitmap);
             let blitted = BitBlt(memory, 0, 0, w, h, screen, area.left, area.top, SRCCOPY | CAPTUREBLT) != 0;
+            if blitted && cursor {
+                draw_cursor(memory, &area);
+            }
             // GetDIBits wants the bitmap out of any DC.
             SelectObject(memory, old);
             if blitted {

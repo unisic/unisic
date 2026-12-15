@@ -13,9 +13,12 @@ use crate::{
     upload::{self, Status},
 };
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, DispatchPhase, Entity, FileDropEvent, FontWeight, Global, MouseButton,
-    MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
-    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, ClickEvent, Context, DispatchPhase, Entity, FileDropEvent, FocusHandle, FontWeight, Global,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, Size, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, canvas, div, img, linear_color_stop, linear_gradient, point,
+    popup::{PopupAnchor, PopupConstraintAdjustment, PopupGravity, PopupOptions},
+    prelude::*,
+    px, relative, size,
 };
 use std::{
     sync::Arc,
@@ -65,6 +68,8 @@ struct Card {
     sent: Option<std::path::PathBuf>,
     /// The servers, while the Upload button's menu of them is up.
     menu: Option<Vec<String>>,
+    /// That menu as a popup window of the card, where the platform has popups.
+    popup: Option<AnyWindowHandle>,
     /// More than one server: Upload offers the choice on a right click.
     can_pick: bool,
 }
@@ -82,8 +87,8 @@ fn card_size(style: &str) -> (f32, f32) {
 
 /// Closes the card, if one is up. Not from inside the card: it closes itself.
 pub fn dismiss(cx: &mut App) {
-    if let Some(window) = cx.default_global::<Shown>().0.take() {
-        let _ = window.update(cx, |_, window, _| window.remove_window());
+    if let Some(window) = cx.default_global::<Shown>().0.take().and_then(|w| w.downcast::<Card>()) {
+        let _ = window.update(cx, |card, window, cx| card.close(window, cx));
     }
 }
 
@@ -119,7 +124,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
                 }
             })
             .detach();
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, can_pick }
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick }
         })
     };
     let options_for = |kind, origin| WindowOptions {
@@ -361,6 +366,8 @@ fn origin(position: &str, edge: f32, screen: Bounds<Pixels>, window: Size<Pixels
 
 impl Card {
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The menu goes with the card, before it.
+        self.close_menu(cx);
         cx.default_global::<Shown>().0.take_if(|w| w.window_id() == window.window_handle().window_id());
         window.remove_window();
     }
@@ -404,6 +411,85 @@ impl Card {
         // forgetFile: a file the upload sent to the trash is gone from the card.
         let file = self.capture.file.as_ref().is_some_and(|f| f.exists());
         offered(id, self.kind(), file, self.url(cx).is_some(), uploading)
+    }
+
+    /// popUploadMenu: the servers at the pointer, in a menu of the card's own that may
+    /// hang past its edge. A platform with no popups (X11) gets them listed over the card.
+    fn servers_menu(&mut self, servers: Vec<String>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let widest = servers.iter().map(|s| text_width(window, s, FONT_M, FontWeight::NORMAL, Some(FONT_FAMILY))).fold(0., f32::max);
+        let n = servers.len() as f32;
+        let popup_size = size(px((widest + 2. * (MENU_PAD + ROW_PAD) + 2.).ceil()), px(n * ROW_H + (n - 1.).max(0.) * ROW_GAP + 2. * MENU_PAD + 2.));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), popup_size))),
+            kind: WindowKind::AnchoredPopup(PopupOptions {
+                parent: window.window_handle(),
+                anchor_rect: Bounds::new(at, size(px(1.), px(1.))),
+                anchor: PopupAnchor::TopLeft,
+                gravity: PopupGravity::BottomRight,
+                constraint_adjustment: PopupConstraintAdjustment::SLIDE_X
+                    | PopupConstraintAdjustment::SLIDE_Y
+                    | PopupConstraintAdjustment::FLIP_X
+                    | PopupConstraintAdjustment::FLIP_Y
+                    | PopupConstraintAdjustment::RESIZE_Y,
+                offset: point(px(0.), px(0.)),
+                grab: true,
+            }),
+            window_background: WindowBackgroundAppearance::Transparent,
+            app_id: Some("app.unisic.UnisicGpui".into()),
+            titlebar: None,
+            ..Default::default()
+        };
+        let card = cx.weak_entity();
+        let listed = servers.clone();
+        let build = move |window: &mut Window, cx: &mut App| {
+            let own = window.window_handle();
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            let _ = card.update(cx, |card, cx| {
+                card.popup = Some(own);
+                card.menu = Some(listed.clone());
+                cx.notify();
+            });
+            cx.new(|cx: &mut Context<Servers>| {
+                // aboutToHide -> menuClosed, however it closes: a pick, Escape, a press
+                // elsewhere, or the card going.
+                cx.on_release(move |this: &mut Servers, cx| {
+                    let _ = this.card.update(cx, |card, cx| {
+                        if card.popup == Some(own) {
+                            card.popup = None;
+                            card.menu = None;
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+                Servers { card, servers: listed, focus }
+            })
+        };
+        let open = cx.open_window(options, build);
+        cx.spawn(async move |this, cx| match open.await {
+            Err(_) => {
+                let _ = this.update(cx, |card, cx| {
+                    card.menu = Some(servers);
+                    cx.notify();
+                });
+            }
+            // The card went while its menu was opening.
+            Ok(popup) if this.upgrade().is_none() => {
+                let _ = popup.update(cx, |_, window, _| window.remove_window());
+            }
+            Ok(_) => {}
+        })
+        .detach();
+    }
+
+    /// A press anywhere on the card closes the menu's popup, as a press outside a menu does.
+    fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(popup) = self.popup.take() {
+            self.menu = None;
+            let _ = popup.update(cx, |_, window, _| window.remove_window());
+            cx.notify();
+        }
     }
 
     /// The Upload button, or a server of its menu: `server` None is the active one.
@@ -517,10 +603,7 @@ impl Card {
                 .when(id == "upload" && self.can_pick, |d| {
                     d.on_mouse_down(
                         gpui::MouseButton::Right,
-                        cx.listener(|this, _, _, cx| {
-                            this.menu = Some(upload::servers());
-                            cx.notify();
-                        }),
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| this.servers_menu(upload::servers(), e.position, window, cx)),
                     )
                 })
         }))
@@ -797,9 +880,8 @@ impl Render for Card {
         };
         let paused = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now()) || progress.is_some();
         let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
-        // shortcut: the servers are listed over the card, not in a menu window of their
-        // own (a layer surface has no child popup in gpui); more than fit scroll.
-        let menu = self.menu.clone().map(|servers| {
+        // shortcut: with no popup (X11), the servers are listed over the card; more than fit scroll.
+        let menu = self.menu.clone().filter(|_| self.popup.is_none()).map(|servers| {
             div()
                 .id("servers")
                 .role(gpui::Role::Menu)
@@ -851,6 +933,7 @@ impl Render for Card {
             .border_color(DIVIDER)
             .shadow(drop_shadow(SHADOW, 4., 14.))
             .line_height(gpui::relative(1.36))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.close_menu(cx)))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
                 this.exited = (!*hovered).then(Instant::now);
@@ -895,6 +978,70 @@ impl Render for Card {
     }
 }
 
+/// The menu's rows, as the app's other menus: History's tile menu.
+const MENU_PAD: f32 = 5.;
+const ROW_PAD: f32 = 10.;
+const ROW_H: f32 = 36.;
+const ROW_GAP: f32 = 2.;
+
+/// The servers' menu in its popup window: a pick uploads the capture there.
+struct Servers {
+    card: WeakEntity<Card>,
+    servers: Vec<String>,
+    focus: FocusHandle,
+}
+
+impl Render for Servers {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("servers")
+            .role(gpui::Role::Menu)
+            .aria_label("Upload to")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|_, e: &KeyDownEvent, window, _| {
+                if e.keystroke.key == "escape" {
+                    window.remove_window();
+                }
+            }))
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(MENU_PAD))
+            .flex()
+            .flex_col()
+            .gap(px(ROW_GAP))
+            .rounded(px(RADIUS_M))
+            .bg(rgb(SURFACE_HI))
+            .border_1()
+            .border_color(DIVIDER)
+            .font_family(FONT_FAMILY)
+            .line_height(relative(1.36))
+            .children(self.servers.iter().enumerate().map(|(i, server)| {
+                let pick = server.clone();
+                div()
+                    .id(("server", i))
+                    .role(gpui::Role::MenuItem)
+                    .aria_label(server.clone())
+                    .flex_none()
+                    .h(px(ROW_H))
+                    .px(px(ROW_PAD))
+                    .flex()
+                    .items_center()
+                    .rounded(px(RADIUS_S))
+                    .cursor_pointer()
+                    .text_size(px(FONT_M))
+                    .text_color(rgb(TEXT_PRIMARY))
+                    .whitespace_nowrap()
+                    .hover_fade(|s| s.bg(rgb(TERTIARY)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let server = pick.clone();
+                        let _ = this.card.update(cx, |card, cx| card.upload(Some(server), cx));
+                        window.remove_window();
+                    }))
+                    .child(server.clone())
+            }))
+    }
+}
+
 /// NotificationPopup.autoHidePaused: the pointer on the card or gone for less than
 /// GRACE, the thumbnail held or dragged out, or the server menu up.
 fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now: Instant) -> bool {
@@ -904,6 +1051,59 @@ fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn the_servers_menu_is_a_popup_of_the_card_that_holds_the_countdown_until_it_closes(cx: &mut gpui::TestAppContext) {
+        let history = cx.new(|_| Vec::new());
+        let thumb = Arc::new(RenderImage::new([Frame::new((*dev_image()).clone())]));
+        let capture = Capture { image: dev_image(), file: None, entry: None, name: String::new() };
+        let (card, cx) = cx.add_window_view(|_, _| Card {
+            capture,
+            history,
+            thumb,
+            style: "casual".into(),
+            hidden: String::new(),
+            order: String::new(),
+            hide: Some((Duration::from_secs(6), Duration::from_secs(6))),
+            hovered: false,
+            exited: None,
+            dragging: false,
+            copied: 0,
+            linked: 0,
+            sent: None,
+            menu: None,
+            popup: None,
+            can_pick: true,
+        });
+        cx.run_until_parked();
+        let open = |cx: &mut gpui::VisualTestContext| {
+            card.update_in(cx, |card, window, cx| card.servers_menu(vec!["Imgur".into(), "Mine".into()], point(px(300.), px(60.)), window, cx));
+            cx.run_until_parked();
+            let popup = card.read_with(cx, |card, _| card.popup).expect("the menu is a popup window");
+            assert!(popup.downcast::<Servers>().is_some());
+            assert_eq!(card.read_with(cx, |card, _| card.menu.clone()), Some(vec!["Imgur".to_string(), "Mine".to_string()]));
+            assert_eq!(cx.update(|_, cx| cx.windows().len()), 2);
+            popup
+        };
+        let closed = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            assert_eq!(card.read_with(cx, |card, _| (card.popup, card.menu.clone())), (None, None));
+        };
+        // A press on the card closes the menu, as a press outside a menu does.
+        open(cx);
+        cx.simulate_mouse_down(point(px(PAD + 200.), px(PAD + 20.)), MouseButton::Right, gpui::Modifiers::none());
+        closed(cx);
+        assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+        // Dismissed by the compositor: a click in another program, or Escape.
+        let popup = open(cx);
+        let _ = cx.update(|_, cx| popup.update(cx, |_, window, _| window.remove_window()));
+        closed(cx);
+        // The card going takes its menu with it.
+        open(cx);
+        card.update_in(cx, |card, window, cx| card.close(window, cx));
+        cx.run_until_parked();
+        assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
+    }
 
     #[test]
     fn the_drag_payload_check_passes_and_leaves_nothing_behind() {

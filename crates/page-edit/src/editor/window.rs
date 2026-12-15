@@ -734,7 +734,10 @@ impl Editor {
                     },
                     true,
                 );
-                if !overwrote {
+                if overwrote {
+                    let file = to.clone();
+                    cx.background_spawn(async move { unisic_history::refresh(&file, &image) }).detach();
+                } else {
                     record(to.clone(), image, cx);
                 }
                 self.saved = Some(to);

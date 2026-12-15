@@ -508,6 +508,8 @@ impl Trim {
             let done = cx
                 .background_spawn(async move {
                     let save = crate::saves::Save::begin();
+                    // runTrimStep: the pill reads 0% from the start, not an unknown amount.
+                    save.set(0.);
                     let done = export.run(&file, &|f| {
                         progress.store((f * 100.) as u32, Relaxed);
                         save.set(f as f32);

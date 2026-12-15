@@ -16,11 +16,28 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
+    sync::{Mutex, OnceLock, PoisonError},
+    time::Duration,
 };
 
 /// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
 pub const LIMIT: usize = 500;
+
+static PROBLEM: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
+
+/// Where HistoryStore's problem and fileTrashFailed go: a damaged list set aside, a list
+/// that cannot be saved, a file the trash would not take. The window process toasts
+/// them; until it says so they go to stderr. The first call wins.
+pub fn on_problem(report: impl Fn(String) + Send + Sync + 'static) {
+    let _ = PROBLEM.set(Box::new(report));
+}
+
+fn problem(text: String) {
+    match PROBLEM.get() {
+        Some(report) => report(text),
+        None => eprintln!("unisic-gpui: {text}"),
+    }
+}
 
 /// Holds `entries` (newest first) to LIMIT the way HistoryStore::addEntry does: the oldest
 /// unstarred entry goes first, and a list of starred ones only may run past the cap.
@@ -45,7 +62,7 @@ pub struct Entry {
     pub time: jiff::Timestamp,
     pub width: u32,
     pub height: u32,
-    /// Bytes, when the capture was saved.
+    /// Bytes, when the capture was saved; `read_file` puts in what the file has now.
     pub size: u64,
     /// Starred: Delete and Clear all keep the entry and its file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -79,6 +96,21 @@ impl Entry {
             url: String::new(),
             origin: String::new(),
             delete_url: String::new(),
+        }
+    }
+
+    /// The size, and a picture's size in pixels, as the file is now: HistoryStore reads
+    /// both from the file when the tile asks, so a capture edited in place shows its new
+    /// ones. A file that is gone has neither; a picture whose header this build cannot
+    /// read keeps the size it was saved with.
+    pub fn read_file(&mut self) {
+        self.size = fs::metadata(&self.file).map_or(0, |m| m.len());
+        if self.kind == "image" {
+            match image::image_dimensions(&self.file) {
+                Ok((w, h)) => (self.width, self.height) = (w, h),
+                Err(_) if self.size == 0 => (self.width, self.height) = (0, 0),
+                Err(_) => {}
+            }
         }
     }
 
@@ -127,47 +159,142 @@ pub fn file_is_for_game(file: &Path, tag: &str) -> bool {
     is(game) || unnumbered(game).strip_suffix("-trimmed").or_else(|| game.strip_suffix("-trimmed")).is_some_and(is)
 }
 
-/// Tells when history.json is replaced, by this process or another. Sleeps in the
-/// kernel between changes.
+/// HistoryStore's validate timer: a capture folder that changed is looked at once it has
+/// been quiet this long, since a save fires a burst of changes.
+pub const SETTLE: Duration = Duration::from_millis(250);
+
+/// What woke a `Watch`.
+#[derive(Debug, PartialEq)]
+pub enum Change {
+    /// history.json was written.
+    List,
+    /// A file came, went or was written in a capture folder: entries may point at
+    /// files that are gone.
+    Folder,
+}
+
+/// Tells when history.json is replaced, by this process or another, and when a file in
+/// a folder that holds captures comes or goes, as HistoryStore's QFileSystemWatcher.
+/// Sleeps in the kernel between changes.
 pub struct Watch {
     #[cfg(target_os = "linux")]
     inotify: std::os::fd::OwnedFd,
+    // The data folder's watch.
+    #[cfg(target_os = "linux")]
+    list: i32,
+    // One per folder that holds a capture; the kernel drops them all with the descriptor.
+    #[cfg(target_os = "linux")]
+    folders: std::collections::HashMap<PathBuf, i32>,
 }
 
+#[cfg(target_os = "linux")]
 impl Watch {
-    /// Blocks until the list on disk was written again.
-    #[cfg(target_os = "linux")]
-    pub fn wait(&self) -> io::Result<()> {
-        use std::os::fd::AsRawFd;
-        // Room for a few events; each is a 16 byte header and the file's name.
-        let mut events = [0u8; 1024];
-        loop {
-            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
-            if n < 0 {
-                let e = io::Error::last_os_error();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(e);
+    /// HistoryStore::rebuildWatches: watches the folders the files of `entries` are in and
+    /// lets go of those no entry is in any more. A folder that is not there now (an
+    /// unmounted drive) is tried again on the next call.
+    pub fn follow(&mut self, entries: &[Entry]) {
+        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+        let fd = self.inotify.as_raw_fd();
+        let wanted: HashSet<&Path> = entries.iter().filter_map(|e| e.file.parent()).filter(|d| !d.as_os_str().is_empty()).collect();
+        self.folders.retain(|dir, wd| {
+            let keep = wanted.contains(dir.as_path());
+            if !keep {
+                unsafe { libc::inotify_rm_watch(fd, *wd) };
             }
-            let mut at = 0;
-            while at + 16 <= n as usize {
-                let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
-                let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
-                // The write is a rename onto history.json; the .tmp before it is not news.
-                if name.split(|&b| b == 0).next() == Some(b"history.json") {
-                    return Ok(());
-                }
-                at += 16 + len;
+            keep
+        });
+        let events = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ONLYDIR;
+        for dir in wanted {
+            if self.folders.contains_key(dir) {
+                continue;
+            }
+            let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { continue };
+            let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), events) };
+            // The data folder holding captures too keeps the one watch it has.
+            if wd >= 0 && wd != self.list {
+                self.folders.insert(dir.to_path_buf(), wd);
             }
         }
     }
 
-    // shortcut: a one second poll off Linux; ReadDirectoryChangesW when Windows is a target that runs.
-    #[cfg(not(target_os = "linux"))]
-    pub fn wait(&self) -> io::Result<()> {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        Ok(())
+    /// Blocks until the list on disk was written again, or a capture folder changed and
+    /// has then been quiet for SETTLE.
+    pub fn wait(&self) -> io::Result<Change> {
+        let mut folder = false;
+        loop {
+            if folder && !self.ready(SETTLE)? {
+                return Ok(Change::Folder);
+            }
+            let (list, changed) = self.read()?;
+            folder |= changed;
+            // The load the list brings checks the folders too.
+            if list {
+                return Ok(if folder { Change::Folder } else { Change::List });
+            }
+        }
+    }
+
+    // Whether an event is waiting, within `timeout`.
+    fn ready(&self, timeout: Duration) -> io::Result<bool> {
+        use std::os::fd::AsRawFd;
+        let mut poll = libc::pollfd { fd: self.inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        loop {
+            let n = unsafe { libc::poll(&mut poll, 1, timeout.as_millis() as i32) };
+            if n >= 0 {
+                return Ok(n > 0);
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+    }
+
+    // One read of the events waiting: whether history.json was written, whether a
+    // capture folder changed.
+    fn read(&self) -> io::Result<(bool, bool)> {
+        use std::os::fd::AsRawFd;
+        // Room for a few events; each is a 16 byte header and the file's name.
+        let mut events = [0u8; 4096];
+        let n = loop {
+            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+            if n >= 0 {
+                break n as usize;
+            }
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        };
+        let (mut list, mut folder) = (false, false);
+        let mut at = 0;
+        while at + 16 <= n {
+            let wd = i32::from_ne_bytes(events[at..at + 4].try_into().unwrap());
+            let mask = u32::from_ne_bytes(events[at + 4..at + 8].try_into().unwrap());
+            let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
+            let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
+            if wd == self.list {
+                // The write is a rename onto history.json; the .tmp before it is not news.
+                list |= name.split(|&b| b == 0).next() == Some(b"history.json");
+            } else {
+                // A watch let go in `follow` says so once; that is not a change.
+                folder |= mask & libc::IN_IGNORED == 0;
+            }
+            at += 16 + len;
+        }
+        Ok((list, folder))
+    }
+}
+
+// shortcut: a one second poll of the list off Linux, capture folders unwatched;
+// ReadDirectoryChangesW when Windows is a target that runs.
+#[cfg(not(target_os = "linux"))]
+impl Watch {
+    pub fn follow(&mut self, _entries: &[Entry]) {}
+
+    pub fn wait(&self) -> io::Result<Change> {
+        std::thread::sleep(Duration::from_secs(1));
+        Ok(Change::List)
     }
 }
 
@@ -211,8 +338,9 @@ impl Store {
     pub fn load(&self) -> io::Result<Vec<Entry>> {
         let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.read()?;
+        // A list that cannot be saved is said by `write`, and is still the one to show.
         if reconcile(&mut entries, &self.thumbs()) {
-            self.write(&entries)?;
+            let _ = self.write(&entries);
         }
         Ok(entries)
     }
@@ -229,10 +357,11 @@ impl Store {
                 return Err(io::Error::last_os_error());
             }
             let inotify = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
-            if unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE) } < 0 {
+            let list = unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE) };
+            if list < 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(Watch { inotify })
+            Ok(Watch { inotify, list, folders: Default::default() })
         }
         #[cfg(not(target_os = "linux"))]
         Ok(Watch {})
@@ -262,10 +391,38 @@ impl Store {
         self.add_entry(entry, poster)
     }
 
+    /// HistoryStore::refreshEntry, for a capture saved over in place: the newest entry of
+    /// `file` gets a thumbnail of `image` under a new name, so no image cache shows the
+    /// old one, and the old one goes. A file the history does not have is added.
+    pub fn refresh(&self, file: &Path, image: &RgbaImage) -> io::Result<Entry> {
+        let file = std::path::absolute(file)?;
+        let png = thumb_png(image)?;
+        let now = Entry::new(&file, image);
+        let thumbs = self.thumbs();
+        let found = self.change(|entries| -> io::Result<_> {
+            let Some(entry) = entries.iter_mut().find(|e| e.file == file) else { return Ok(None) };
+            // Written under the list's lock: a load in between would sweep it as a stray.
+            fs::create_dir_all(&thumbs)?;
+            let thumb = thumbs.join(format!("{}.png", jiff::Timestamp::now().as_nanosecond()));
+            fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
+            let old = entry.thumb.replace(thumb);
+            (entry.width, entry.height, entry.size) = (now.width, now.height, now.size);
+            Ok(Some((entry.clone(), old)))
+        })??;
+        match found {
+            Some((entry, old)) => {
+                if let Some(old) = old {
+                    let _ = fs::remove_file(old);
+                }
+                Ok(entry)
+            }
+            None => self.add(&file, image),
+        }
+    }
+
     fn add_entry(&self, mut entry: Entry, picture: Option<&RgbaImage>) -> io::Result<Entry> {
         if let Some(picture) = picture.filter(|p| p.width() > 0 && p.height() > 0) {
-            let mut png = Vec::new();
-            make_thumb(picture).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+            let png = thumb_png(picture)?;
             fs::create_dir_all(self.thumbs())?;
             let thumb = self.thumbs().join(format!("{}.png", entry.id()));
             fs::OpenOptions::new().write(true).create_new(true).open(&thumb)?.write_all(&png)?;
@@ -399,7 +556,8 @@ impl Store {
             // Set aside rather than overwritten with a list that has lost every entry.
             let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(self.json(), &aside)?;
-            eprintln!("unisic-gpui: history.json unreadable ({e}), kept as {}; a new history starts", aside.display());
+            eprintln!("unisic-gpui: history.json unreadable: {e}");
+            problem(format!("Your capture history was damaged. It was kept as {} and a new history started.", aside.display()));
             Ok(Vec::new())
         })
     }
@@ -412,8 +570,9 @@ impl Store {
         let written = fs::File::create(&tmp)
             .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
             .and_then(|()| fs::rename(&tmp, self.json()));
-        if written.is_err() {
+        if let Err(e) = &written {
             let _ = fs::remove_file(&tmp);
+            problem(format!("Couldn't save the capture history: {e}"));
         }
         written
     }
@@ -421,12 +580,13 @@ impl Store {
 
 /// Delete, as the History page and the capture card do it: the entries leave the
 /// default store and their files go to the trash. Returns the ids that went; a starred
-/// entry stays, and a file the trash will not take stays on disk, said on stderr.
+/// entry stays, and a file the trash will not take stays on disk, said as a problem.
 pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
     let removed = Store::default_location()?.remove(ids)?;
     for entry in removed.iter().filter(|e| e.file.exists()) {
         if let Err(e) = trash::delete(&entry.file) {
             eprintln!("unisic-gpui: {}: not moved to the trash: {e}", entry.file.display());
+            problem(format!("Could not move {} to trash; the file is still on disk", entry.file.display()));
         }
     }
     Ok(removed.iter().map(Entry::id).collect())
@@ -446,6 +606,14 @@ pub fn record(file: &Path, image: &RgbaImage) -> Entry {
         eprintln!("unisic-gpui: capture history: {e}");
         Entry::new(file, image)
     })
+}
+
+/// `Store::refresh` on the default store, for a capture the editor saved over. A failure
+/// is printed on stderr and leaves the old thumbnail.
+pub fn refresh(file: &Path, image: &RgbaImage) {
+    if let Err(e) = Store::default_location().and_then(|store| store.refresh(file, image)) {
+        eprintln!("unisic-gpui: capture history: {e}");
+    }
 }
 
 /// `record` for a recording, see `Store::add_recording`.
@@ -489,6 +657,12 @@ fn fit(w: u32, h: u32, box_w: u32, box_h: u32) -> (u32, u32) {
     (nw.max(1) as u32, nh.max(1) as u32)
 }
 
+fn thumb_png(picture: &RgbaImage) -> io::Result<Vec<u8>> {
+    let mut png = Vec::new();
+    make_thumb(picture).write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(io::Error::other)?;
+    Ok(png)
+}
+
 /// makeThumb: within 480x300, first a nearest-neighbour pass to within 960x600 so the
 /// smooth pass works on about half a megapixel instead of a whole screen.
 fn make_thumb(src: &RgbaImage) -> RgbaImage {
@@ -516,13 +690,53 @@ mod tests {
         let store = Store::new(dir.clone());
         let watch = store.watch().unwrap();
         let (woke, heard) = std::sync::mpsc::channel();
-        std::thread::spawn(move || woke.send(watch.wait().is_ok()));
+        std::thread::spawn(move || woke.send(watch.wait().ok()));
         // Another file in the folder is not the list.
         fs::write(dir.join("other.json"), "[]").unwrap();
         assert!(heard.recv_timeout(std::time::Duration::from_millis(200)).is_err());
         store.write(&[]).unwrap();
-        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
+        assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(Change::List)));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_capture_deleted_elsewhere_wakes_the_watch_once_its_folder_settles() {
+        let dir = temp("folder-watch");
+        let store = Store::new(dir.join("store"));
+        let shots = dir.join("shots");
+        fs::create_dir_all(&shots).unwrap();
+        let image = RgbaImage::new(4, 4);
+        let file = shots.join("a.png");
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        let mut watch = store.watch().unwrap();
+        let list = store.load().unwrap();
+        watch.follow(&list);
+        assert_eq!(watch.folders.len(), 1);
+        // Let go once no entry is in it, and taken again.
+        watch.follow(&[]);
+        assert!(watch.folders.is_empty());
+        watch.follow(&list);
+        let (woke, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || woke.send(watch.wait().ok()));
+        let at = std::time::Instant::now();
+        fs::remove_file(&file).unwrap();
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(Some(Change::Folder)));
+        assert!(at.elapsed() >= SETTLE);
+        assert!(store.load().unwrap().is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    // What reached on_problem in this run, from every test that listens.
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn listen() {
+        on_problem(|text| SAID.lock().unwrap_or_else(PoisonError::into_inner).push(text));
+    }
+
+    fn said(text: &str) -> bool {
+        SAID.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|t| t.starts_with(text))
     }
 
     fn temp(name: &str) -> PathBuf {
@@ -579,13 +793,82 @@ mod tests {
 
     #[test]
     fn unreadable_json_is_set_aside() {
+        listen();
         let dir = temp("broken");
         let store = Store::new(&dir);
         fs::write(store.json(), "[{\"file\": ").unwrap();
         let back = store.read().unwrap();
-        let aside = fs::read_dir(&dir).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("history.json.broken-"));
+        let aside = fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).find(|f| f.to_string_lossy().contains("history.json.broken-"));
         fs::remove_dir_all(&dir).unwrap();
-        assert!(back.is_empty() && aside);
+        assert!(back.is_empty());
+        let aside = aside.expect("set aside");
+        assert!(said(&format!("Your capture history was damaged. It was kept as {} and a new history started.", aside.display())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_that_cannot_be_saved_is_said_and_still_loads() {
+        use std::os::unix::fs::PermissionsExt;
+        listen();
+        let dir = temp("read-only");
+        let store = Store::new(&dir);
+        // Its folder is not there, so it stays; its thumbnail is gone, so a load would write.
+        let kept = entry(&dir.join("unmounted/a.png"), Some(&dir.join("thumbs/gone.png")));
+        store.write(std::slice::from_ref(&kept)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let loaded = store.load();
+        let starred = store.set_favorite(&[kept.id()], true);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(loaded.unwrap(), [Entry { thumb: None, ..kept }]);
+        assert!(starred.is_err());
+        assert!(said("Couldn't save the capture history: "));
+    }
+
+    #[test]
+    fn size_and_pixels_come_from_the_file_as_it_is_now() {
+        let dir = temp("live");
+        let file = dir.join("shot.png");
+        RgbaImage::new(5, 3).save(&file).unwrap();
+        let mut shot = entry(&file, None);
+        shot.read_file();
+        assert_eq!((shot.width, shot.height, shot.size), (5, 3, fs::metadata(&file).unwrap().len()));
+        // A recording keeps its poster's size in pixels.
+        let mut clip = Entry { kind: "video".into(), ..entry(&file, None) };
+        clip.read_file();
+        assert_eq!((clip.width, clip.height), (1920, 1080));
+        // A header this build cannot read keeps the saved pixels; a file that is gone has nothing.
+        fs::write(&file, b"not a png").unwrap();
+        let mut odd = entry(&file, None);
+        odd.read_file();
+        assert_eq!((odd.width, odd.height, odd.size), (1920, 1080, 9));
+        fs::remove_file(&file).unwrap();
+        shot.read_file();
+        assert_eq!((shot.width, shot.height, shot.size), (0, 0, 0));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_capture_saved_over_gets_a_new_thumbnail_and_an_unknown_file_an_entry() {
+        let dir = temp("refresh");
+        let store = Store::new(dir.join("store"));
+        let file = dir.join("shot.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        let old = store.add(&file, &image).unwrap().thumb.unwrap();
+        let wider = RgbaImage::new(8, 2);
+        wider.save(&file).unwrap();
+        let saved = store.refresh(&file, &wider).unwrap();
+        let thumb = saved.thumb.clone().unwrap();
+        assert!(thumb != old && thumb.exists() && !old.exists());
+        assert_eq!(image::image_dimensions(&thumb).unwrap(), fit(8, 2, 480, 300));
+        assert_eq!((saved.width, saved.height), (8, 2));
+        assert_eq!(store.load().unwrap(), [saved]);
+        let other = dir.join("other.png");
+        wider.save(&other).unwrap();
+        store.refresh(&other, &wider).unwrap();
+        assert_eq!(store.load().unwrap().len(), 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

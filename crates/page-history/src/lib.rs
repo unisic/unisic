@@ -22,6 +22,7 @@ use unisic_history::{
 };
 use unisic_kit::{
     feedback::{show_toast, tip},
+    flick::Flick,
     input::{TextInput, text_field},
     kit::*,
     theme::*,
@@ -30,27 +31,46 @@ use unisic_kit::{
 type Capture = unisic_history::Entry;
 
 /// Keeps `history` equal to the list on disk: loads it now, and again whenever the file
-/// is written, so a capture the command line took shows without a restart. Between
-/// writes nothing runs: a thread sleeps in the store's watch.
+/// is written, so a capture the command line took shows without a restart, or a file in
+/// a capture folder comes or goes, so a capture deleted elsewhere leaves. Sizes are read
+/// from the files at each load. Between changes nothing runs: a thread sleeps in the
+/// store's watch. The store's problems become toasts.
 pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
-    let (loaded, lists) = async_channel::unbounded();
+    let (said, problems) = async_channel::bounded::<String>(8);
+    unisic_history::on_problem(move |text| {
+        // More than a toast can show at once stays on stderr.
+        if let Err(e) = said.try_send(text) {
+            eprintln!("unisic-gpui: {}", e.into_inner());
+        }
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(text) = problems.recv().await {
+            cx.update(|cx| show_toast(cx, text, true));
+        }
+    })
+    .detach();
+    // One list waits at most: the loader blocks until the page took it, the kernel keeps the changes meanwhile.
+    let (loaded, lists) = async_channel::bounded(1);
     std::thread::spawn(move || {
         let run = || -> std::io::Result<()> {
             let store = unisic_history::Store::default_location()?;
-            let watch = store.watch()?;
+            let mut watch = store.watch()?;
             let mut seen = None;
+            let mut folder = false;
             loop {
                 // The time first: a write between the two is then picked up next round.
                 let at = store.modified();
-                if at != seen || seen.is_none() {
+                if folder || at != seen || seen.is_none() {
                     // load() tidies the file, which wakes the watch once more; the time says it is ours.
-                    let list = store.load()?;
+                    let mut list = store.load()?;
                     seen = store.modified();
+                    watch.follow(&list);
+                    list.iter_mut().for_each(unisic_history::Entry::read_file);
                     if loaded.send_blocking(list).is_err() {
                         return Ok(());
                     }
                 }
-                watch.wait()?;
+                folder = watch.wait()? == unisic_history::Change::Folder;
             }
         };
         if let Err(e) = run() {
@@ -145,6 +165,8 @@ pub struct HistoryPage {
     menu: Option<(Id, Option<usize>)>,
     confirm: Option<Confirm>,
     grid_scroll: ScrollHandle,
+    // WheelBoost and MiddleScroll on the grid.
+    flick: Flick,
     // Columns and cell height as last drawn, for the arrow keys.
     layout: (usize, f32),
     // The dev script, until the first frame starts it.
@@ -165,6 +187,7 @@ impl HistoryPage {
             cx.notify();
         })
         .detach();
+        let grid_scroll = ScrollHandle::new();
         Self {
             history,
             filter: Filter::default(),
@@ -175,7 +198,8 @@ impl HistoryPage {
             focus: cx.focus_handle().tab_stop(true),
             menu: None,
             confirm: None,
-            grid_scroll: ScrollHandle::new(),
+            flick: Flick::new(&grid_scroll),
+            grid_scroll,
             layout: (1, 1.),
             dev: std::env::var(DEV).ok(),
         }
@@ -1317,6 +1341,16 @@ impl Render for HistoryPage {
                     }))
                     .child(div().flex().flex_wrap().children(tiles)),
             )
+            .child(self.flick.layer({
+                let page = cx.weak_entity();
+                move |_, cx| {
+                    let _ = page.update(cx, |this, cx| {
+                        if this.menu.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                }
+            }))
             .children(empty);
 
         let dialog = self.confirm.map(|c| self.confirm_dialog(c, window, cx));
@@ -1393,18 +1427,22 @@ fn menu_button(id: impl Into<ElementId>, enabled: bool) -> unisic_kit::anim::Ani
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext};
 
     // The page in gpui's headless window over six captures with no files, and a data
     // folder of the tests' own, so a star or a delete never reaches the user's history.
     fn page(cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
+        page_of(6, cx)
+    }
+
+    fn page_of(n: u64, cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
         let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Every test sets the same value, so the race between them is harmless.
         unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
         cx.update(unisic_kit::input::bind_text_keys);
         let image = image::RgbaImage::new(4, 4);
-        let list: Vec<Capture> = (0..6u64)
+        let list: Vec<Capture> = (0..n)
             .map(|i| {
                 let mut e = Capture::new(&dir.join(format!("shot-{i}.png")), &image);
                 e.time = e.time - std::time::Duration::from_secs(i);
@@ -1427,6 +1465,35 @@ mod tests {
     // The selected rows of the list as shown, in order.
     fn picked(view: &Entity<HistoryPage>, cx: &mut VisualTestContext) -> Vec<usize> {
         view.update(cx, |v, cx| v.shown(cx).iter().enumerate().filter(|(_, e)| v.selection.contains(&e.id())).map(|(i, _)| i).collect())
+    }
+
+    #[gpui::test]
+    fn a_wheel_notch_glides_the_grid_one_step_and_a_held_middle_button_scrolls_it(cx: &mut TestAppContext) {
+        let (view, cx) = page_of(40, cx);
+        let none = Modifiers::default();
+        let top = |cx: &mut VisualTestContext| -f32::from(view.update(cx, |v, _| v.grid_scroll.offset().y));
+        // Frames 16 ms apart, as many as `n`.
+        let frames = |n: usize, cx: &mut VisualTestContext| {
+            for _ in 0..n {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+            }
+        };
+        let at = cx.debug_bounds("thumb-0").expect("a tile").center();
+        cx.simulate_event(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Lines(point(0., -3.)), ..Default::default() });
+        // Not gpui's own jump of three lines: the step glides in.
+        assert!(top(cx) < 220., "{}", top(cx));
+        frames(40, cx);
+        assert_eq!(top(cx), 220.);
+        cx.simulate_mouse_down(at, MouseButton::Middle, none);
+        cx.simulate_mouse_move(at + point(px(0.), px(40.)), MouseButton::Middle, none);
+        frames(5, cx);
+        let held = top(cx);
+        assert!(held > 240., "{held}");
+        cx.simulate_mouse_up(at, MouseButton::Middle, none);
+        frames(5, cx);
+        assert_eq!(top(cx), held);
     }
 
     #[gpui::test]

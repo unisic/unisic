@@ -1,6 +1,7 @@
 pub mod anim;
 pub mod combo;
 pub mod feedback;
+pub mod flick;
 pub mod input;
 pub mod kit;
 pub mod settings;

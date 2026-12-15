@@ -7,7 +7,10 @@
 
 use gpui::{Background, Fill, Hsla, Rgba};
 use std::{
-    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    sync::{
+        RwLock,
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use unisic_settings::themes::{self, Palette, TOKENS, Token};
@@ -67,6 +70,8 @@ static COLORS: [AtomicU32; SLOTS] = [
     AtomicU32::new(0xFFFF8A9B),
 ];
 static IS_DARK: AtomicBool = AtomicBool::new(true);
+// The theme's swatches; empty until `apply`, which reads as the default.
+static SWATCH_LIST: RwLock<Vec<u32>> = RwLock::new(Vec::new());
 
 /// Puts `palette` behind the tokens. The caller repaints the windows.
 pub fn apply(palette: &Palette) {
@@ -78,6 +83,15 @@ pub fn apply(palette: &Palette) {
         COLORS[TOKENS + i].store(themes::lighter(palette.get(t), 1.12), Relaxed);
     }
     IS_DARK.store(palette.is_dark, Relaxed);
+    if let Ok(mut list) = SWATCH_LIST.write() {
+        list.clone_from(&palette.swatches);
+    }
+}
+
+/// Theme.swatches: the editor's stroke colours in the theme in use, 0xRRGGBB, never empty.
+pub fn swatches() -> Vec<u32> {
+    let list = SWATCH_LIST.read().map(|l| l.clone()).unwrap_or_default();
+    if list.is_empty() { themes::SWATCHES.to_vec() } else { list }
 }
 
 /// Theme.isDark: whether the theme in use is a dark one.
@@ -168,7 +182,6 @@ pub const MODE_MEASURE: u32 = token(Token::ModeMeasure, 0x4FC3F7);
 pub const MODE_OCR: u32 = token(Token::ModeOcr, 0x5AD17A);
 pub const MODE_GIF: u32 = token(Token::ModeGif, 0xFFB020);
 pub const MODE_VIDEO: u32 = token(Token::ModeVideo, 0xFF4D4D);
-pub const SWATCHES: [u32; 7] = [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
 // Not Theme.qml: AppContext::trayContrastColor, the bundled tray icons' tint on a dark or light desktop.
 pub const TRAY_ON_DARK: u32 = 0xECECEC;
 pub const TRAY_ON_LIGHT: u32 = 0x2B2B2B;
@@ -390,15 +403,18 @@ mod tests {
         apply(&themes::palette("light", &system));
         assert!(!is_dark());
         assert_eq!(hex(rgb(ACCENT)), 0xFF4C6EF5);
-        assert_eq!(hex(rgb(SWATCHES[4])), 0xFFC8ACD6);
+        assert_eq!(hex(rgb(swatches()[4])), 0xFFC8ACD6);
         assert_eq!(hex(alpha(TEXT_PRIMARY, 0.5)), 0x801B1B1F);
         assert_eq!(hex(TEXT_SECONDARY.rgba()), 0x9E1B1B1F);
         assert_eq!(hex(SHADOW.rgba()), 0x29000000);
         assert_eq!(hex(rgb(ACCENT_LIGHTER)), hex(lighter(ACCENT, 1.12)));
         assert_eq!((hex(rgb(RELEASE_NEW)), hex(rgb(MODE_SHOT)), hex(REC_BADGE_BG.rgba())), (0xFF1A7F37, 0xFF4C6EF5, 0xC7000000));
+        apply(&themes::Palette { swatches: vec![0x123456], ..unisic.clone() });
+        assert_eq!(swatches(), [0x123456]);
         apply(&unisic);
         assert!(is_dark());
         assert_eq!(hex(rgb(ACCENT_LIGHTER)), 0xFFE0C1F0);
+        assert_eq!(swatches(), themes::SWATCHES);
     }
 
     #[test]

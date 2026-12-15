@@ -28,7 +28,7 @@ pub enum Variant {
 
 /// UIcon: the named SVG from assets/icons, tinted with the text colour (default
 /// textPrimary, override with `.text_color`).
-pub fn icon(name: &'static str, size: f32) -> Svg {
+pub fn icon(name: &str, size: f32) -> Svg {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(size))
@@ -412,13 +412,14 @@ fn tip_at(text: SharedString, h: f32, left: gpui::Length, ht: f32) -> impl IntoE
 /// ToolChip, 40x40: the editor and capture tool buttons. `label` is the spoken name and
 /// the hover tip. A chip that is not `enabled` is dimmed, takes no input and shows no tip.
 pub fn tool_chip(
-    icon_name: &'static str,
+    icon_name: impl Into<SharedString>,
     icon_size: f32,
     label: impl Into<SharedString>,
     active: bool,
     enabled: bool,
 ) -> Animated<Stateful<Div>> {
-    chip_of(icon_name.into(), icon(icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })), label.into(), active, enabled)
+    let icon_name = icon_name.into();
+    chip_of(icon_name.clone().into(), icon(&icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })), label.into(), active, enabled)
 }
 
 /// ToolChip with a glyph for its face instead of an icon: a letter ("B") or an emoji,

@@ -155,11 +155,18 @@ fn through_ffmpeg(image: &RgbaImage, args: &[&str]) -> Option<Vec<u8>> {
 /// saveImageAuto: into the save folder (`default_folder` when the options name none)
 /// under the template's name, never over an existing file.
 pub fn save_auto(image: &RgbaImage, options: &Options, default_folder: Option<&Path>, now: &Zoned) -> io::Result<Saved> {
-    let mut dir = options.folder.as_deref().or(default_folder).ok_or_else(|| io::Error::other("no save folder"))?.to_path_buf();
+    let dir = folder(options, default_folder, now).ok_or_else(|| io::Error::other("no save folder"))?;
+    save_named(image, &dir, &template::expand(&options.template, options.counter, now), &options.format, options.quality)
+}
+
+/// The folder saveImageAuto writes into: the save folder (`default_folder` when the
+/// options name none), in its yyyy-MM subfolder when dateSubfolders is on.
+pub fn folder(options: &Options, default_folder: Option<&Path>, now: &Zoned) -> Option<PathBuf> {
+    let mut dir = options.folder.as_deref().or(default_folder)?.to_path_buf();
     if options.date_subfolders {
         dir.push(now.strftime("%Y-%m").to_string());
     }
-    save_named(image, &dir, &template::expand(&options.template, options.counter, now), &options.format, options.quality)
+    Some(dir)
 }
 
 /// saveImageTo: `stem` in `dir`, in `format` or the PNG it fell back to, never over an
@@ -240,6 +247,14 @@ pub struct Converted {
     pub path: PathBuf,
     pub size: u64,
     pub was: u64,
+}
+
+impl Converted {
+    /// The toast that says so, for the rule "over `over_mb` MB, to `format`".
+    pub fn said(&self, over_mb: u32, format: &str) -> String {
+        let size = |bytes: u64| format!("{:.1} {}", bytes as f64 / 1024f64.powi(if bytes < 1 << 20 { 1 } else { 2 }), if bytes < 1 << 20 { "KiB" } else { "MiB" });
+        format!("Over {over_mb} MB, so it was converted to {} ({} instead of {})", format.to_uppercase(), size(self.size), size(self.was))
+    }
 }
 
 /// autoConvertIfLarge: a saved file over `over_mb` MB (of 1024 KB) is written again in
@@ -483,5 +498,7 @@ mod tests {
         assert_eq!((done.path, done.was, gone), (dir.join("big-1.jpg"), was, false));
         assert!(done.size < was && was > 1024 * 1024);
         assert!(bigger);
+        let said = Converted { path: PathBuf::new(), size: 512 * 1024, was: 3 << 20 }.said(2, "jpg");
+        assert_eq!(said, "Over 2 MB, so it was converted to JPG (512.0 KiB instead of 3.0 MiB)");
     }
 }

@@ -13,6 +13,8 @@ unisic-tools = { path = "../unisic-tools" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-after = { path = "../unisic-after" }
+# The clock the file name template reads; unisic-after builds it already.
+jiff = "0.2"
 unisic-ocr = { path = "../unisic-ocr" }
 unisic-upload = { path = "../unisic-upload" }
 # All three already built for the workspace. The sticker catalogue is JSON; resvg draws the
@@ -26,3 +28,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 [target.'cfg(target_os = "linux")'.dependencies]
 # The print portal, as unisic-capture already talks to the screenshot one.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+unisic-settings = { path = "../unisic-settings" }

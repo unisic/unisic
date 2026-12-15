@@ -236,6 +236,31 @@ impl Spec {
     }
 }
 
+/// The chips' icon set: editorIconStyle, and editorToolIcons (tool id to icon name) for the
+/// system style. Read once a frame by whoever draws chips.
+#[derive(Default)]
+pub struct Icons {
+    system: bool,
+    overrides: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Icons {
+    pub fn new(style: &str, overrides: &str) -> Icons {
+        Icons { system: style == "system", overrides: serde_json::from_str(overrides).unwrap_or_default() }
+    }
+
+    pub fn read(cx: &gpui::App) -> Icons {
+        let s = unisic_kit::settings::get(cx);
+        Icons::new(&s.editor_icon_style(), &s.editor_tool_icons())
+    }
+
+    /// toolIconName for `t`.
+    pub fn of(&self, t: Tool) -> gpui::SharedString {
+        let s = t.spec();
+        s.icon_for(self.system, self.overrides.get(s.id).and_then(|v| v.as_str())).to_owned().into()
+    }
+}
+
 impl Tool {
     pub fn spec(self) -> &'static Spec {
         TOOLS.iter().find(|s| s.tool == self).expect("every tool is in TOOLS")
@@ -396,6 +421,9 @@ mod tests {
         assert_eq!(context_props(Tool::Edit, Some(Tool::Step)), [Prop::Stroke, Prop::StepSize]);
         let pen = Tool::Pen.spec();
         assert_eq!((pen.icon_for(false, Some("x")), pen.icon_for(true, Some("x")), pen.icon_for(true, Some("")), pen.icon_for(true, None)), ("line-pen", "x", "draw-freehand", "draw-freehand"));
+        let icons = Icons::new("system", r#"{"pen":"x","arrow":""}"#);
+        assert_eq!([Tool::Pen, Tool::Arrow, Tool::Pen].map(|t| icons.of(t)), ["x", Tool::Arrow.spec().system_icon, "x"]);
+        assert_eq!((Icons::new("custom", r#"{"pen":"x"}"#).of(Tool::Pen), Icons::new("system", "not json").of(Tool::Pen)), ("line-pen".into(), "draw-freehand".into()));
         assert_eq!((pen.label_with_shortcut().as_str(), Tool::Select.spec().label_with_shortcut().as_str()), ("Pen (P)", "Select"));
         assert_eq!((editor_group_of(Tool::Line).map(|g| g.id), editor_group_of(Tool::Pen)), (Some("shapes"), None));
     }

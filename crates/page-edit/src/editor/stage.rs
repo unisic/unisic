@@ -3,7 +3,8 @@
 use super::{
     layout::Layout,
     ops,
-    window::{Editor, SessionCommand},
+    view::thumb,
+    window::Editor,
 };
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, ElementInputHandler, EntityInputHandler, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -44,16 +45,25 @@ impl Editor {
         let (p, bounds) = (self.at(e.position), self.bounds());
         match e.button {
             MouseButton::Middle => return self.pan = Some(e.position),
+            // A mark under a drawing tool gets its menu; anywhere else the picture is copied.
+            // Mid-gesture the press does nothing, so no half-drawn mark is copied.
             MouseButton::Right => {
-                let at = (f32::from(e.position.x), f32::from(e.position.y));
-                // The text mode has no shape menu: the right button copies what is selected.
-                if self.session.ocr_mode {
-                    return self.session(SessionCommand::CopyOcrSelection, window, cx);
+                if self.drawing.dragging() || self.crop_drag {
+                    return;
                 }
-                return self.shape_menu(at, p);
+                self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+                let tool = self.drawing.tools.active;
+                if !matches!(tool, Tool::Select | Tool::Crop) && !self.session.ocr_mode && self.drawing.mark_at(&self.marks, p).is_some() {
+                    return self.shape_menu((f32::from(e.position.x), f32::from(e.position.y)), p);
+                }
+                self.commit_text();
+                return self.copy(cx);
             }
             MouseButton::Left => {}
             _ => return,
+        }
+        if let Some(bar) = self.stage().bar_at(&self.view, self.local(e.position)) {
+            return self.bar = Some(bar);
         }
         if self.session.ocr_mode && !self.space {
             let ocr = &mut self.session.ocr;
@@ -85,6 +95,15 @@ impl Editor {
 
     fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let held = e.pressed_button == Some(MouseButton::Left);
+        if let Some(bar) = self.bar {
+            if held {
+                let at = self.local(e.position);
+                self.stage().bar_drag(&mut self.view, bar, at);
+            } else {
+                self.bar = None;
+            }
+            return cx.notify();
+        }
         if let Some(last) = self.pan {
             if e.pressed_button.is_none() {
                 self.pan = None;
@@ -120,6 +139,10 @@ impl Editor {
 
     fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
         cx.notify();
+        if let Some(bar) = self.bar.take() {
+            let at = self.local(e.position);
+            return self.stage().bar_drag(&mut self.view, bar, at);
+        }
         if self.pan.take().is_some() {
             return;
         }
@@ -157,9 +180,19 @@ impl Editor {
     /// The picture with its shadow, outline, crop frame and the selection's chrome. Presses
     /// and the wheel count where nothing lies over the stage; a drag goes on past its edge.
     pub(super) fn stage_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let key = (self.drawing.rev(), self.marks.changes());
+        let scrim = self.session.ocr_mode.then(|| {
+            let c = rgb(PRIMARY);
+            [c.r, c.g, c.b].map(|c| (c * 255.).round() as u8)
+        });
+        let key = (self.drawing.rev(), self.marks.changes(), scrim);
         let (marks, drawing) = (&self.marks, &self.drawing);
-        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || ops::rendered(marks, &drawing.pending().collect::<Vec<_>>()));
+        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || {
+            let mut image = ops::rendered(marks, &drawing.pending().collect::<Vec<_>>());
+            if let Some(scrim) = scrim {
+                ops::scrim_unmarked(&mut image, marks.base(), scrim);
+            }
+            image
+        });
         let (view, stage, crop, chrome) = (self.view, self.stage(), self.crop, self.drawing.chrome(&self.marks));
         let placed = stage.place(&view);
         let floating = self.layout == Layout::Floating;
@@ -275,10 +308,8 @@ impl Editor {
                             }
                             window.paint_quad(outline(Bounds::from_corners(to([l, t]), to([r, bt])), rgb(ACCENT), gpui::BorderStyle::Solid));
                         }
-                        // shortcut: the scrim also dims the marks, which the original draws
-                        // again over it; that needs the marks as a layer of their own.
+                        // The scrim is in the layer, see `ops::scrim_unmarked`.
                         if let Some((bands, hover, bars)) = &ocr {
-                            window.paint_quad(fill(at, alpha(PRIMARY, 90. / 255.)));
                             let grown = |[l, t, r, b]: [f32; 4], x: f32, y: f32| Bounds::from_corners(to([l - x, t - y]), to([r + x, b + y]));
                             for (k, band) in bands.iter().enumerate() {
                                 let (inside, edge) = if *hover == Some(k) { (55., 140.) } else { (22., 70.) };
@@ -292,14 +323,11 @@ impl Editor {
                             draw::paint_chrome(chrome, to, window);
                         }
                         // The scrollbars, where the picture runs past the stage.
-                        // shortcut: they show the place and take no drag; the wheel, the
-                        // hand and the middle button pan.
                         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                        let bar = |along: f32, length: f32, from: f32, whole: f32| (whole > along + 0.5).then(|| (from / whole * along, (along / whole * along).max(24.).min(length)));
-                        if let Some((x, len)) = bar(w, w, scroll.0, content.0) {
+                        if let Some((x, len)) = thumb(w, scroll.0, content.0) {
                             window.paint_quad(fill(Bounds::new(o + point(px(x), px(h - 7.)), size(px(len), px(5.))), ACCENT_32).corner_radii(px(2.5)));
                         }
-                        if let Some((y, len)) = bar(h, h, scroll.1, content.1) {
+                        if let Some((y, len)) = thumb(h, scroll.1, content.1) {
                             window.paint_quad(fill(Bounds::new(o + point(px(w - 7.), px(y)), size(px(5.), px(len))), ACCENT_32).corner_radii(px(2.5)));
                         }
                         let (e, over) = (this.clone(), hitbox.clone());
@@ -421,5 +449,34 @@ mod tests {
         let s = "a\u{e9}\u{1F600}b";
         assert_eq!([0, 1, 2, 4, 5].map(|i| super::from_utf16(s, i)), [0, 1, 3, 7, 8]);
         assert_eq!([0, 1, 3, 7, 8].map(|i| super::to_utf16(s, i)), [0, 1, 2, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn a_right_click_off_a_mark_or_with_crop_copies_the_picture(cx: &mut gpui::TestAppContext) {
+        use super::{super::menus::MenuKind, Editor, MouseButton, MouseDownEvent, Tool, ops, point, px};
+        use image::RgbaImage;
+        let dir = std::env::temp_dir().join(format!("unisic-edit-right-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |e, cx| {
+                ops::insert(&mut e.marks, RgbaImage::new(10, 10), [20., 15.]);
+                let mut right = |e: &mut Editor, tool, x: f32, y: f32| {
+                    let place = e.stage().place(&e.view);
+                    let position = point(px(e.frame.stage.x + place.origin.0 + x * place.scale), px(e.frame.stage.y + place.origin.1 + y * place.scale));
+                    (e.drawing.tools.active, e.menu) = (tool, None);
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+                    e.mouse_down(&MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }, window, cx);
+                    let copied = cx.read_from_clipboard().is_some_and(|c| c.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_))));
+                    (e.menu.map(|m| m.kind), copied)
+                };
+                assert_eq!(right(e, Tool::Pen, 20., 15.), (Some(MenuKind::Shape), false));
+                assert_eq!(right(e, Tool::Pen, 2., 2.), (None, true));
+                assert_eq!(e.session.status, "Copied to clipboard");
+                assert_eq!(right(e, Tool::Crop, 20., 15.), (None, true));
+                assert_eq!(right(e, Tool::Select, 20., 15.), (None, true));
+            })
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

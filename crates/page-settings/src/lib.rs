@@ -1741,7 +1741,7 @@ impl SettingsPage {
             .child(div().size_full().rounded(px(9.)).overflow_hidden().flex().children(runs))
             .child(ring(div()).left(px(h * PICKER_W - 3.)).top(px(-2.)).w(px(6.)).h(px(22.)).rounded(px(3.)))
             .child(self.picker_area(true, cx));
-        let swatches = div().flex().gap(px(6.)).children(SWATCHES.iter().enumerate().map(|(i, &c)| {
+        let swatches = div().flex().gap(px(6.)).children(swatches().into_iter().enumerate().map(|(i, c)| {
             let on = c == col;
             mark(
                 div().child(

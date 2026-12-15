@@ -7,7 +7,7 @@ use crate::{
     presets,
 };
 use gpui::{
-    AnyElement, App, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
+    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::{
@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use unisic_annotate::{Color, Head};
-use unisic_kit::{anim::*, combo::combo_box, kit::*, theme::*};
+use unisic_kit::{anim::*, combo::{ComboBox, combo_box}, kit::*, theme::*};
 
 /// What a chip or an option asks of the drawing. `Drawing::act` carries out all of them
 /// but the two a host owns (`AllStickers`, `PictureFile`); after `Sticker` the host
@@ -108,15 +108,15 @@ pub fn divider() -> Div {
     div().w(px(1.)).h(px(28.)).flex_none().bg(DIVIDER)
 }
 
-/// A tool's chip with an `icon` px glyph, its shortcut in the label.
-pub fn tool_chip_for(t: Tool, icon: f32, active: bool, act: &Act) -> AnyElement {
+/// A tool's chip with an `icon` px glyph from `icons`, its shortcut in the label.
+pub fn tool_chip_for(t: Tool, icons: &crate::tools::Icons, icon: f32, active: bool, act: &Act) -> AnyElement {
     let s = t.spec();
     let label = match s.key {
         Some(k) => format!("{} ({})", s.label, k.to_ascii_uppercase()),
         None => s.label.to_string(),
     };
     let act = act.clone();
-    tool_chip(s.icon, icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
+    tool_chip(icons.of(t), icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
 /// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.
@@ -292,6 +292,16 @@ fn rgb_of([r, g, b, _]: Color) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+/// UValueCombo in px: the field shows `value`, the list `labels` for `presets`, and its
+/// "Custom…" field takes a whole number, clamped to `range`.
+fn value_combo(id: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, (lo, hi): (i32, i32), action: fn(f32) -> Action, act: &Act) -> ComboBox {
+    let at = presets.iter().rposition(|&s| s <= value).unwrap_or(0);
+    let (pick, typed) = (act.clone(), act.clone());
+    combo_box(id, labels, at)
+        .on_select(move |&i, w, cx| pick(action(presets[i]), w, cx))
+        .value(format!("{value} px"), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
+}
+
 /// One control with its width and height.
 type Item = (AnyElement, f32, f32);
 
@@ -301,10 +311,25 @@ struct Built {
     title: Option<(&'static str, Option<String>)>,
 }
 
-/// Items laid where `flow` put them, lines `pitch` apart.
+/// Items laid where `flow` put them, lines `pitch` apart. DotGroup's keys: Left and Right
+/// walk the keyboard along the items and stop at the ends; Space picks, the item's own key.
 fn group(items: Vec<AnyElement>, flow: &Flow, item_h: f32) -> Item {
     let h = flow.lines as f32 * (item_h + PROPS_GAP) - PROPS_GAP;
-    let placed = items.into_iter().zip(&flow.at).map(|(el, &(line, x))| div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el));
+    let n = items.len();
+    let placed = items.into_iter().zip(&flow.at).enumerate().map(|(i, (el, &(line, x)))| {
+        div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el).on_key_down(move |e: &KeyDownEvent, window, cx| {
+            if e.keystroke.modifiers.modified() {
+                return;
+            }
+            match e.keystroke.key.as_str() {
+                "left" if i > 0 => window.focus_prev(cx),
+                "right" if i + 1 < n => window.focus_next(cx),
+                "left" | "right" => {}
+                _ => return,
+            }
+            cx.stop_propagation();
+        })
+    });
     (div().relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed).into_any_element(), flow.width, h.max(0.))
 }
 
@@ -429,9 +454,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         (dot.into_any_element(), DOT, DOT)
     };
     // A value combo under its caption (UValueCombo, 86x28).
-    let captioned = |id: &'static str, name: &'static str, caption: String, labels: &'static [&'static str], at: usize, action: fn(usize) -> Action| -> Item {
-        let act = act.clone();
-        let combo = combo_box(id, labels, at).w(px(86.)).h(px(28.)).aria_label(name).on_select(move |&i, w, cx| act(action(i), w, cx));
+    let captioned = |id: &'static str, name: &'static str, caption: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, range: (i32, i32), action: fn(f32) -> Action| -> Item {
+        let combo = value_combo(id, labels, presets, value, range, action, act).w(px(86.)).h(px(28.)).aria_label(name);
         let caption = txt(10.).text_color(TEXT_TERTIARY).child(caption);
         let cell = div().flex().flex_col().flex_none().items_center().gap(px(2.)).child(caption).child(combo);
         (cell.into_any_element(), 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)
@@ -472,8 +496,9 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::Color => {
             let color = rgb_of(state.color());
             let dot = if bar.variant == Variant::Pill { 24. } else { DOT };
-            let recent = if bar.recent { crate::color::shown_recent(&crate::color::recent(), &SWATCHES) } else { Vec::new() };
-            let mut widths = vec![dot; SWATCHES.len()];
+            let palette = swatches();
+            let recent = if bar.recent { crate::color::shown_recent(&crate::color::recent(), &palette) } else { Vec::new() };
+            let mut widths = vec![dot; palette.len()];
             if !recent.is_empty() {
                 widths.push(1.);
                 widths.extend(vec![dot; recent.len()]);
@@ -483,11 +508,11 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 let act = act.clone();
                 color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)).into_any_element()
             };
-            let mut dots: Vec<AnyElement> = SWATCHES.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
+            let mut dots: Vec<AnyElement> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
             if !recent.is_empty() {
                 // The line between the palette and the recent colours, gone where it would
                 // start a line or leave no room for a dot after it.
-                let x = flow.at[SWATCHES.len()].1;
+                let x = flow.at[palette.len()].1;
                 let shown = x > 0. && x + 1. + PROPS_GAP + dot <= flow.width;
                 dots.push(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element());
                 dots.extend(recent.iter().enumerate().map(|(i, &c)| a_dot(("recent", i), "Recent stroke color", c)));
@@ -549,12 +574,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::BarStroke => {
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
-                // shortcut: the combo lists presets only (the kit's has no "Custom…" field), so a
-                // width between two of them, typed with the digit keys, shows in the caption over
-                // the preset below it; give the kit an editable combo to fix that.
-                let at = WIDTHS.iter().rposition(|&w| w <= state.width).unwrap_or(0);
-                let caption = if WIDTHS[at] == state.width { "Stroke".into() } else { format!("Stroke {} px", state.width) };
-                items.push(captioned("stroke-width", "Stroke width", caption, &WIDTH_LABELS, at, |i| Action::Width(WIDTHS[i])));
+                items.push(captioned("stroke-width", "Stroke width", "Stroke", &WIDTH_LABELS, &WIDTHS, state.width, (1, 64), Action::Width));
             }
             if props.contains(&Prop::Arrowhead) {
                 let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
@@ -566,8 +586,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             untitled(items)
         }
         Cell::StepSize => {
-            let at = STEP_SIZES.iter().rposition(|&s| s <= state.step_size).unwrap_or(0);
-            untitled(vec![captioned("step-size", "Step marker size", "Size".into(), &STEP_LABELS, at, |i| Action::StepSize(STEP_SIZES[i]))])
+            untitled(vec![captioned("step-size", "Step marker size", "Size", &STEP_LABELS, &STEP_SIZES, state.step_size, (16, 128), Action::StepSize)])
         }
         Cell::Fill => untitled(vec![
             chip("fill-color", "Fill shapes", state.fill, Action::Fill(!state.fill)),
@@ -577,11 +596,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             // A family this system lacks shows as the default.
             let at = bar.fonts.iter().skip(1).position(|f| *f == text.family).map_or(0, |i| i + 1);
             let pick = act.clone();
-            // shortcut: no search field and no rows in their own face; the kit's combo has neither.
-            let family = combo_box("font-family", bar.fonts, at).w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
-            let at = FONT_SIZES.iter().rposition(|&s| s <= state.font_size).unwrap_or(0);
-            let pick = act.clone();
-            let size = combo_box("font-size", &FONT_LABELS, at).w(px(88.)).aria_label("Font size").on_select(move |&i, w, cx| pick(Action::FontSize(FONT_SIZES[i]), w, cx));
+            let family = combo_box("font-family", bar.fonts, at).searchable().font_preview().w(px(150.)).aria_label("Font").on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
+            let size = value_combo("font-size", &FONT_LABELS, &FONT_SIZES, state.font_size, (8, 144), Action::FontSize, act).w(px(88.)).aria_label("Font size");
             untitled(vec![(family.into_any_element(), 150., 40.), (size.into_any_element(), 88., 40.)])
         }
         Cell::FontStyle => untitled(vec![
@@ -603,7 +619,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                     .iter()
                     .enumerate()
                     .map(|(i, preset)| {
-                        let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(SWATCHES[0], rgb_of);
+                        let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(swatches()[0], rgb_of);
                         let width = preset.get("width").and_then(|v| v.as_f64()).unwrap_or(0.);
                         let (apply, remove) = (act.clone(), act.clone());
                         // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
@@ -701,6 +717,9 @@ const POPUP_GAP: f32 = 12.;
 const SV_H: f32 = 150.;
 const BAR_H: f32 = 18.;
 const SQUARE: f32 = 22.;
+// shortcut: the original widens the popup to a longer row of swatches; here the row
+// holds the ones that fit in POPUP_W, and the rest are on the tool bar.
+const SQUARES: usize = ((POPUP_W + 6.) / (SQUARE + 6.)) as usize;
 const ROW_H: f32 = 34.;
 const DONE_W: f32 = 66.;
 /// UColorPopup's own checkerboard under the opacity, not themed there either.
@@ -744,7 +763,7 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     }
     if within(squares, SQUARE) {
         let i = (x / (SQUARE + 6.)) as usize;
-        let [_, r, g, b] = SWATCHES.get(i).filter(|_| x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
+        let [_, r, g, b] = swatches().get(i).filter(|_| i < SQUARES && x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
         let [h, s, v] = crate::color::to_hsv([r, g, b, 255]);
         return Some(Action::Hsv(h, s, v));
     }
@@ -782,7 +801,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
     // The rainbow as six runs between the pure hues.
     let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| rgb(rgb_of(crate::color::from_hsv([h, 1., 1.]))));
     let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
-    let squares = SWATCHES.iter().map(|&c| {
+    let squares = swatches().into_iter().take(SQUARES).map(|c| {
         let on = c == rgb_of(color);
         div().size(px(SQUARE)).flex_none().rounded(px(RADIUS_S)).bg(rgb(c)).map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
     });
@@ -871,6 +890,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use crate::tools::context_props;
     use crate::draw::HighlightMode as Mode;
     use Cell::{HighlightMode as Modes, *};
@@ -879,6 +899,51 @@ mod tests {
 
     fn cells(tool: Tool, variant: Variant) -> Vec<Cell> {
         cell_list(context_props(tool, None), variant, TEXT)
+    }
+
+    struct Dots(Vec<usize>);
+
+    impl Render for Dots {
+        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let dots = (0..3).map(|i| color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))).into_any_element()).collect();
+            let after = color_dot("after", 0, false).on_click(cx.listener(|v: &mut Dots, _, _, _| v.0.push(9)));
+            div().size_full().child(group(dots, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+        }
+    }
+
+    #[gpui::test]
+    fn left_and_right_walk_a_group_and_stop_at_its_ends(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![]));
+        cx.update(|window, cx| window.focus_next(cx));
+        for keys in ["right right right space", "left space", "left left space"] {
+            for key in keys.split(' ') {
+                cx.simulate_keystrokes(key);
+                cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+            }
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
+    }
+
+    struct Widths(f32, Rc<RefCell<Vec<Action>>>);
+
+    impl Render for Widths {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let log = self.1.clone();
+            let act: Act = Rc::new(move |a, _, _| log.borrow_mut().push(a));
+            div().size_full().child(value_combo("w", &WIDTH_LABELS, &WIDTHS, self.0, (1, 64), Action::Width, &act).w(px(86.)))
+        }
+    }
+
+    // A width between two presets sits on the one below it, so the closed combo's arrows
+    // step to the presets around it.
+    #[gpui::test]
+    fn a_width_between_presets_steps_to_the_presets_around_it(cx: &mut gpui::TestAppContext) {
+        let log = Rc::new(RefCell::new(vec![]));
+        let (_view, cx) = cx.add_window_view(|_, _| Widths(5., log.clone()));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.simulate_keystrokes("up");
+        cx.simulate_keystrokes("down");
+        assert_eq!(*log.borrow(), [Action::Width(6.), Action::Width(3.)]);
     }
 
     #[test]

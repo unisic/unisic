@@ -210,8 +210,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
     if let (Some(path), Some((over_mb, format))) = (&file, &options.convert_large)
         && let Some(done) = save::convert_if_large(path, image, format, *over_mb, options.quality)
     {
-        let size = |bytes| format!("{:.1} {}", bytes as f64 / 1024f64.powi(if bytes < 1 << 20 { 1 } else { 2 }), if bytes < 1 << 20 { "KiB" } else { "MiB" });
-        said.push((format!("Over {over_mb} MB, so it was converted to {} ({} instead of {})", format.to_uppercase(), size(done.size), size(done.was)), false));
+        said.push((done.said(*over_mb, format), false));
         file = Some(done.path);
     }
     (file, said)

@@ -128,10 +128,12 @@ mod tests {
             settings::set(cx, "editorFillColor", "#80112233");
             settings::set(cx, "editorFontBold", false);
             settings::set(cx, "recentColors", "#123456,#abcdef");
+            settings::set(cx, "editorStylePresets", r#"[{"width":2},{"width":5}]"#);
             let mut d = Drawing::default();
             let mut memory = Memory::open(&mut d, cx);
             assert_eq!((d.color, d.width, d.fill_color, d.text_style.bold, d.highlight_mode), (None, 9., [0x11, 0x22, 0x33, 0x80], false, HighlightMode::Text));
             assert_eq!(crate::color::recent(), [0x123456, 0xABCDEF]);
+            assert_eq!(crate::presets::list().len(), 2);
             let mut marks = <Annotations>::default();
             d.set(&mut marks, Set::Width(12.));
             d.set(&mut marks, Set::Color([1, 2, 3, 255]));
@@ -151,6 +153,9 @@ mod tests {
             crate::color::remember([9, 9, 9, 255]);
             memory.follow(&d, cx);
             assert_eq!(settings::text(cx, "recentColors"), "#090909,#123456,#abcdef");
+            crate::presets::remove(0);
+            memory.follow(&d, cx);
+            assert_eq!(settings::text(cx, "editorStylePresets"), r#"[{"width":5}]"#);
         });
         let _ = std::fs::remove_dir_all(dir);
     }

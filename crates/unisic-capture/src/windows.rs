@@ -144,6 +144,13 @@ fn pointer_monitor() -> RECT {
     virtual_screen()
 }
 
+/// The handle of the monitor under the pointer, the number gpui names a display by.
+pub fn pointer_display() -> Option<u64> {
+    let _dpi = DpiAware::enter();
+    let mut at = POINT::default();
+    unsafe { (GetCursorPos(&raw mut at) != 0).then(|| MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) as u64) }
+}
+
 /// Every monitor's GDI device name and rect.
 fn monitors() -> Vec<(String, RECT)> {
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {

@@ -133,8 +133,16 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
             Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick }
         })
     };
+    // CardSurface_win.cpp: the pointer's screen, and its work area so the taskbar stays
+    // clear. gpui's pop-up is the tool window kept on top and shown without activation.
+    #[cfg(windows)]
+    let display = unisic_capture::pointer_display().and_then(|id| cx.find_display(gpui::DisplayId::new(id)));
+    #[cfg(not(windows))]
+    let display = None::<std::rc::Rc<dyn gpui::PlatformDisplay>>;
+    let display_id = display.as_ref().map(|d| d.id());
     let options_for = |kind, origin| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, window_size))),
+        display_id,
         kind,
         focus: false,
         show: true,
@@ -154,7 +162,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // which Windows and X11 place as asked and a Wayland compositor places where it
     // likes; a host of its own for GNOME (the original runs an X11 helper there) when
     // someone needs the card on it.
-    let screen = cx.primary_display().map(|d| d.bounds()).unwrap_or_default();
+    let screen = display.map(|d| d.visible_bounds()).or_else(|| cx.primary_display().map(|d| d.bounds())).unwrap_or_default();
     let at = origin(position, edge, screen, window_size);
     let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]

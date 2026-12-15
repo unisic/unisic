@@ -169,7 +169,7 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
     }
     if let Some(id) = value(args, "--hotkey") {
         // The original ignores an id it does not know; a typo here says so instead.
-        let action = Action::from_id(id).filter(|a| Action::HOTKEYS.contains(a) || *a == Action::StopRecording);
+        let action = Action::from_id(id).filter(|a| Action::HOTKEYS.contains(a) || matches!(a, Action::StopRecording | Action::SmokeTest));
         let action = action.ok_or_else(|| format!("--hotkey: no action {id:?}"))?;
         return Ok(Cli::Launch(Command::Run(Run { hotkey: true, ..Run::new(action) })));
     }
@@ -224,6 +224,8 @@ mod tests {
         assert_eq!(parse(&["--record", "--window"]), launch(Action::RecordWindow));
         let stop = Run { hotkey: true, ..Run::new(Action::StopRecording) };
         assert_eq!(parse(&["--hotkey", "stop-recording"]), Ok(Cli::Launch(Command::Run(stop))));
+        let smoke = Run { hotkey: true, ..Run::new(Action::SmokeTest) };
+        assert_eq!(parse(&["--hotkey", "smoke-test"]), Ok(Cli::Launch(Command::Run(smoke))));
         let delayed = Run { delay_ms: Some(3000), ..Run::new(Action::CaptureRegion) };
         assert_eq!(parse(&["--region", "--delay", "3"]), Ok(Cli::Launch(Command::Run(delayed.clone()))));
         assert_eq!(parse(&["--delay=3", "--region"]), Ok(Cli::Launch(Command::Run(delayed))));

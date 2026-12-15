@@ -62,6 +62,8 @@ pub enum Action {
     Recapture,
     Show,
     Quit,
+    /// Dev builds: F8 and `--hotkey smoke-test` run the Developer pane's smoke test.
+    SmokeTest,
 }
 
 impl Action {
@@ -118,8 +120,8 @@ impl Action {
         Action::QrClipboard,
     ];
 
-    const ALL: [Action; 26] = {
-        let mut all = [Action::Show; 26];
+    const ALL: [Action; 27] = {
+        let mut all = [Action::Show; 27];
         let mut i = 0;
         while i < 20 {
             all[i] = Action::HOTKEYS[i];
@@ -131,6 +133,7 @@ impl Action {
         all[23] = Action::Recapture;
         all[24] = Action::Show;
         all[25] = Action::Quit;
+        all[26] = Action::SmokeTest;
         all
     };
 
@@ -162,6 +165,7 @@ impl Action {
             Action::Recapture => "recapture",
             Action::Show => "show",
             Action::Quit => "quit",
+            Action::SmokeTest => "smoke-test",
         }
     }
 
@@ -198,6 +202,7 @@ impl Action {
             Action::Recapture => "Re-capture last region",
             Action::Show => "Open Unisic",
             Action::Quit => "Quit",
+            Action::SmokeTest => "Developer smoke test",
         }
     }
 }

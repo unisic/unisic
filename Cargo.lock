@@ -4190,6 +4190,7 @@ dependencies = [
  "jiff 0.2.46",
  "resvg",
  "serde_json",
+ "unisic-after",
  "unisic-capture",
  "unisic-kit",
  "unisic-log",

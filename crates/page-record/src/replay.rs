@@ -108,18 +108,20 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
     replay
 }
 
-/// Whether this desktop can look a window up at all (KWin).
+/// Whether this desktop can look a window up at all (KWin, Windows).
 fn windows_known() -> bool {
     #[cfg(target_os = "linux")]
     return unisic_record::kwin_window::available();
     #[cfg(not(target_os = "linux"))]
-    false
+    cfg!(windows)
 }
 
 fn window_exists(pids: &[u32]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     return unisic_record::kwin_window::query(pids, Some(std::process::id())).map(drop);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return unisic_capture::window_area(pids).map(drop);
+    #[cfg(not(any(target_os = "linux", windows)))]
     Err(format!("no window lookup for {} processes", pids.len()))
 }
 

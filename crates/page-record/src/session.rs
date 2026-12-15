@@ -286,10 +286,22 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     let mut whole = None;
     let target = match kind {
         // AppContext::startVideoWindow: the user picks it; the dev hook names its process instead.
+        #[cfg(not(windows))]
         Kind::Window => match dev_window_pids() {
             pids if pids.is_empty() => Target::Picked,
             of => Target::Window { of, skip: Some(std::process::id()) },
         },
+        // On Windows the window in front is not picked: its area is recorded as a region,
+        // with the frame around it.
+        #[cfg(windows)]
+        Kind::Window => {
+            let Ok((name, geometry, rect)) = cx.background_spawn(async { unisic_capture::window_area(&dev_window_pids()) }).await else {
+                cx.update(|cx| unisic_kit::feedback::show_toast(cx, "No window to record. Click the window first, then start the recording.", true));
+                return Ok(None);
+            };
+            place = Some(region::Place { screen: name.clone(), geometry, rect, scale: 1. });
+            Target::Area { rect, screen: geometry, scale: 1., name, monitors: vec![geometry] }
+        }
         Kind::Screen => {
             let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {

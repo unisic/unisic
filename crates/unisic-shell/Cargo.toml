@@ -18,6 +18,20 @@ serde_json = "1"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# In the tree already (unisic-capture). The single instance pipe, the console handler,
+# RegisterHotKey, the notification area icon and the Run key.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # gpui's own SVG renderer, here for the tray icon: StatusNotifierItem wants raw ARGB.
 # The features are gpui's too; text sets the GIF label of the tray menu's icon.

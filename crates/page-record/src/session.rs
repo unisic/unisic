@@ -161,6 +161,11 @@ struct Handle(Entity<Session>);
 
 impl Global for Handle {}
 
+/// devTestFreezeRecorder: whether a live recording's encoder was frozen.
+pub fn freeze_encoder(cx: &mut App) -> bool {
+    session(cx).read(cx).recorder.as_ref().is_some_and(Recorder::freeze_encoder)
+}
+
 /// The session's entity, to observe; it notifies on every change of `status`.
 pub fn session(cx: &mut App) -> Entity<Session> {
     if let Some(handle) = cx.try_global::<Handle>() {

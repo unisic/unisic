@@ -265,6 +265,8 @@ pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<AnyWin
     cx.spawn(async move |cx| border::open(place, false, None, session, cx).await.map(Into::into))
 }
 
+pub use session::freeze_encoder as dev_freeze_encoder;
+
 /// devTestCountdown and devTestFullscreenCountdown: the countdown of a recording with
 /// nothing recorded. It ticks inside the frame of `show_border`'s region, or (`whole`) as
 /// the number alone in the middle of the screen at `geometry`, and is gone 1.2 s after

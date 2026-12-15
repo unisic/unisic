@@ -21,9 +21,11 @@ pub const BUTTONS: &[(&str, Button)] = &[
     ("pin preview", pin_preview),
     ("watermark preview", watermark_preview),
     ("print", print),
+    ("first monitor", first_monitor),
     ("record border", record_border),
     #[cfg(target_os = "linux")]
     ("KWin record", kwin_record),
+    ("freeze recorder", freeze_recorder),
     ("trim recording", trim_recording),
     ("record countdown", |cx| countdown(false, cx)),
     ("full-screen countdown", |cx| countdown(true, cx)),
@@ -246,6 +248,22 @@ fn record_border(cx: &mut App) {
     .detach();
 }
 
+/// The pane's "Capture first monitor by name": captureScreenNamed of the first screen the
+/// compositor lists; where the session lists none, the screen under the pointer.
+fn first_monitor(cx: &mut App) {
+    let asked = cx.background_spawn(async { unisic_capture::screens().into_iter().next().map(|s| s.0) });
+    cx.spawn(async move |cx| {
+        let name = asked.await;
+        cx.update(|cx| {
+            if cx.has_global::<unisic_shell::Shell>() {
+                cx.global_mut::<unisic_shell::Shell>().picked_monitor = name;
+            }
+            unisic_shell::dispatch(unisic_shell::Action::CaptureMonitor, cx);
+        })
+    })
+    .detach();
+}
+
 /// devTestKWinRecord: one stream of the first screen, closed as soon as KWin answers.
 #[cfg(target_os = "linux")]
 fn kwin_record(cx: &mut App) {
@@ -285,6 +303,15 @@ fn trim_recording(cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// devTestFreezeRecorder.
+fn freeze_recorder(cx: &mut App) {
+    if page_record::dev_freeze_encoder(cx) {
+        toast("Dev: recording encoder frozen (SIGSTOP) - press Stop to exercise the watchdog", cx)
+    } else {
+        toast("Dev: no live recording encoder to freeze - start a recording first", cx)
+    }
 }
 
 /// devTestCountdown and devTestFullscreenCountdown.

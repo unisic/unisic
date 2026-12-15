@@ -696,10 +696,15 @@ impl Drawing {
     /// selectAnnotAt: what a right click does before its menu opens. `keep_group`: a mark
     /// that is already selected leaves the selection as it is.
     pub fn select_at<B: Clone>(&mut self, marks: &mut Annotations<B>, p: Point, keep_group: bool) {
-        let hit = marks.hit_within(p, self.px(6.));
+        let hit = self.mark_at(marks, p);
         if !(keep_group && hit.is_some_and(|i| self.selected.contains(&i))) {
             self.select(marks, hit);
         }
+    }
+
+    /// annotAt: the mark under `p`, within 6 screen pixels.
+    pub fn mark_at<B: Clone>(&self, marks: &Annotations<B>, p: Point) -> Option<usize> {
+        marks.hit_within(p, self.px(6.))
     }
 
     /// selectAnnotIndex: a row of the list clicked.

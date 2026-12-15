@@ -3,7 +3,7 @@
 use super::{
     layout::Layout,
     ops,
-    window::{Editor, SessionCommand},
+    window::Editor,
 };
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, ElementInputHandler, EntityInputHandler, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -44,13 +44,19 @@ impl Editor {
         let (p, bounds) = (self.at(e.position), self.bounds());
         match e.button {
             MouseButton::Middle => return self.pan = Some(e.position),
+            // A mark under a drawing tool gets its menu; anywhere else the picture is copied.
+            // Mid-gesture the press does nothing, so no half-drawn mark is copied.
             MouseButton::Right => {
-                let at = (f32::from(e.position.x), f32::from(e.position.y));
-                // The text mode has no shape menu: the right button copies what is selected.
-                if self.session.ocr_mode {
-                    return self.session(SessionCommand::CopyOcrSelection, window, cx);
+                if self.drawing.dragging() || self.crop_drag {
+                    return;
                 }
-                return self.shape_menu(at, p);
+                self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+                let tool = self.drawing.tools.active;
+                if !matches!(tool, Tool::Select | Tool::Crop) && !self.session.ocr_mode && self.drawing.mark_at(&self.marks, p).is_some() {
+                    return self.shape_menu((f32::from(e.position.x), f32::from(e.position.y)), p);
+                }
+                self.commit_text();
+                return self.copy(cx);
             }
             MouseButton::Left => {}
             _ => return,
@@ -429,5 +435,34 @@ mod tests {
         let s = "a\u{e9}\u{1F600}b";
         assert_eq!([0, 1, 2, 4, 5].map(|i| super::from_utf16(s, i)), [0, 1, 3, 7, 8]);
         assert_eq!([0, 1, 3, 7, 8].map(|i| super::to_utf16(s, i)), [0, 1, 2, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn a_right_click_off_a_mark_or_with_crop_copies_the_picture(cx: &mut gpui::TestAppContext) {
+        use super::{super::menus::MenuKind, Editor, MouseButton, MouseDownEvent, Tool, ops, point, px};
+        use image::RgbaImage;
+        let dir = std::env::temp_dir().join(format!("unisic-edit-right-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |e, cx| {
+                ops::insert(&mut e.marks, RgbaImage::new(10, 10), [20., 15.]);
+                let mut right = |e: &mut Editor, tool, x: f32, y: f32| {
+                    let place = e.stage().place(&e.view);
+                    let position = point(px(e.frame.stage.x + place.origin.0 + x * place.scale), px(e.frame.stage.y + place.origin.1 + y * place.scale));
+                    (e.drawing.tools.active, e.menu) = (tool, None);
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+                    e.mouse_down(&MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }, window, cx);
+                    let copied = cx.read_from_clipboard().is_some_and(|c| c.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_))));
+                    (e.menu.map(|m| m.kind), copied)
+                };
+                assert_eq!(right(e, Tool::Pen, 20., 15.), (Some(MenuKind::Shape), false));
+                assert_eq!(right(e, Tool::Pen, 2., 2.), (None, true));
+                assert_eq!(e.session.status, "Copied to clipboard");
+                assert_eq!(right(e, Tool::Crop, 20., 15.), (None, true));
+                assert_eq!(right(e, Tool::Select, 20., 15.), (None, true));
+            })
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

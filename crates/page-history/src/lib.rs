@@ -49,7 +49,8 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
         }
     })
     .detach();
-    let (loaded, lists) = async_channel::unbounded();
+    // One list waits at most: the loader blocks until the page took it, the kernel keeps the changes meanwhile.
+    let (loaded, lists) = async_channel::bounded(1);
     std::thread::spawn(move || {
         let run = || -> std::io::Result<()> {
             let store = unisic_history::Store::default_location()?;

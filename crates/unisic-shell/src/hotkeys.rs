@@ -971,63 +971,6 @@ mod tests {
         assert_eq!(linux::x11::wanted(&bindings, true), HashMap::from([(Action::StopRecording, "Ctrl+Esc".to_owned())]));
     }
 
-    /// A nested KWin with Xwayland on its own session bus, killed with its children on drop.
-    #[cfg(target_os = "linux")]
-    struct NestedX {
-        kwin: std::process::Child,
-        display: String,
-        dir: std::path::PathBuf,
-    }
-
-    #[cfg(target_os = "linux")]
-    impl NestedX {
-        fn start(name: &str) -> Option<Self> {
-            use std::os::unix::process::CommandExt;
-            std::process::Command::new("kwin_wayland").arg("--version").output().ok()?;
-            let dir = std::env::temp_dir().join(format!("unisic-test-{name}-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).ok()?;
-            // XTEST from an X client goes through KWin's EIS, which asks the user first, and
-            // a lone lock key reaches Xwayland without a focused X window only when it
-            // eavesdrops on every key.
-            std::fs::write(dir.join("kwinrc"), "[Xwayland]\nXwaylandEisNoPrompt=true\nXwaylandEavesdrops=All\n").ok()?;
-            let file = dir.join("display");
-            let session = format!("sh -c 'echo $DISPLAY > {}; exec sleep 60'", file.display());
-            let kwin = std::process::Command::new("dbus-run-session")
-                .args(["--", "kwin_wayland", "--virtual", "--xwayland", "--width", "640", "--height", "480", "--socket"])
-                .arg(format!("unisic-test-{name}-{}", std::process::id()))
-                .args(["--exit-with-session", &session])
-                .env_remove("WAYLAND_DISPLAY")
-                .env_remove("DISPLAY")
-                .env("XDG_CONFIG_HOME", &dir)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .process_group(0)
-                .spawn()
-                .ok()?;
-            let mut nested = Self { kwin, display: String::new(), dir };
-            for _ in 0..150 {
-                if let Ok(display) = std::fs::read_to_string(&file).map(|d| d.trim().to_owned())
-                    && !display.is_empty()
-                {
-                    nested.display = display;
-                    return Some(nested);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            None
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Drop for NestedX {
-        fn drop(&mut self) {
-            // SAFETY: a plain kill(2) of the process group this test started.
-            unsafe { libc::kill(-(self.kwin.id() as i32), libc::SIGTERM) };
-            let _ = self.kwin.wait();
-            let _ = std::fs::remove_dir_all(&self.dir);
-        }
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn x11_grabs_fire_under_the_lock_keys_and_report_a_held_key() {
@@ -1040,7 +983,7 @@ mod tests {
                 xtest::ConnectionExt as _,
             },
         };
-        let Some(nested) = NestedX::start("hk") else {
+        let Some(nested) = nested_kwin::NestedKwin::start("hk", 1) else {
             return eprintln!("skipped: no kwin_wayland --xwayland under dbus-run-session");
         };
         // Xwayland starts on the first client.

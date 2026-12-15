@@ -1,0 +1,9 @@
+[package]
+name = "nested-kwin"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# Test support only: a throwaway kwin_wayland with Xwayland for the X11 tests.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

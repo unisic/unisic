@@ -15,6 +15,14 @@ wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# In the tree already with these features (gpui, unisic-record): the monitors and the
+# pointer on an X11 session.
+x11rb = { version = "0.13", features = ["randr", "resource_manager"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Moves the pointer on a nested X server in the monitor test.
+x11rb = { version = "0.13", features = ["randr", "resource_manager", "xtest"] }
+nested-kwin = { path = "../nested-kwin" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [

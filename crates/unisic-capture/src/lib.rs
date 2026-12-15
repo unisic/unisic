@@ -134,8 +134,9 @@ pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
 }
 
 /// The monitor under the pointer: its connector name, logical [x, y, width, height] and
-/// device pixels per logical pixel. KWin says which; elsewhere the first, as
-/// `Target::ActiveScreen` takes it. None where no Wayland compositor lists its outputs.
+/// device pixels per logical pixel. KWin and an X11 server say which (on X11 in gpui's
+/// logical pixels); another Wayland compositor gives its first, as `Target::ActiveScreen`
+/// takes it. None where neither lists its monitors.
 pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     #[cfg(target_os = "linux")]
     return linux::pointer_screen();

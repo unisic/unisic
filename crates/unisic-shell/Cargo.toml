@@ -35,3 +35,4 @@ x11rb = "0.13"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Presses keys on a nested X server in the hotkey test.
 x11rb = { version = "0.13", features = ["xtest"] }
+nested-kwin = { path = "../nested-kwin" }

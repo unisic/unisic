@@ -16,7 +16,7 @@ pub mod window;
 pub use layout::Layout;
 pub use window::{Defaults, Editor};
 
-use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, px, size};
+use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, point, px, size};
 use image::RgbaImage;
 use std::path::PathBuf;
 
@@ -39,7 +39,7 @@ pub(crate) fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Tas
 
 fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i32; 4], f32)>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
     let layout = Defaults::get(cx).layout;
-    // Without a Wayland output list (X11), the primary display at scale 1.
+    // Without a monitor list, the primary display at scale 1.
     let display = cx.primary_display().or_else(|| cx.displays().into_iter().next());
     let (screen, dpr) = match pointer {
         Some((_, [_, _, w, h], dpr)) => ((w as f32, h as f32), dpr),
@@ -47,8 +47,14 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
     };
     let seps: Vec<bool> = unisic_tools::editor_sequence(layout.floating(), "").iter().map(|e| *e == unisic_tools::Entry::Sep).collect();
     let (w, h) = layout::window_size(image.dimensions(), dpr, screen, layout, &seps);
+    // A Wayland compositor places it itself; an X11 window manager is asked for the middle
+    // of the pointer's monitor, gpui's one display being the whole X screen.
+    let bounds = match &pointer {
+        Some((_, [x, y, sw, sh], _)) => Bounds::new(point(px(*x as f32 + (*sw as f32 - w) / 2.), px(*y as f32 + (*sh as f32 - h) / 2.)), size(px(w), px(h))),
+        None => Bounds::centered(None, size(px(w), px(h)), cx),
+    };
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(w), px(h)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(layout::MIN_W), px(layout::min_height(layout, &seps, screen.1)))),
         // Frameless like the main window; a compositor that refuses gets its own title bar.
         window_decorations: Some(WindowDecorations::Client),

@@ -3505,6 +3505,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nested-kwin"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6067,12 +6074,14 @@ dependencies = [
  "dirs",
  "image",
  "jiff 0.2.46",
+ "nested-kwin",
  "percent-encoding",
  "rustix",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
  "windows-sys 0.61.2",
+ "x11rb",
  "zbus 5.19.0",
 ]
 
@@ -6181,6 +6190,7 @@ dependencies = [
  "gpui",
  "image",
  "libc",
+ "nested-kwin",
  "regex",
  "resvg",
  "serde",

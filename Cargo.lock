@@ -6107,12 +6107,18 @@ dependencies = [
  "page-record",
  "page-servers",
  "page-settings",
+ "serde_json",
+ "unisic-after",
+ "unisic-annotate",
  "unisic-capture",
  "unisic-history",
  "unisic-kit",
  "unisic-log",
+ "unisic-ocr",
+ "unisic-record",
  "unisic-settings",
  "unisic-shell",
+ "unisic-tools",
  "unisic-upload",
 ]
 

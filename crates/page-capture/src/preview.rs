@@ -214,7 +214,9 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
             open_card(state, options, cx)
         });
         match opened.await {
-            Ok(_) => cx.update(|cx| keep_above(true, cx)),
+            Ok(card) => {
+                card.update(cx, |_, window, cx| keep_above(true, window, cx)).ok();
+            }
             Err(e) => eprintln!("unisic-gpui: preview: {e}"),
         }
     })
@@ -266,7 +268,11 @@ fn layer_options(_: &Layered, _: bool, _: &App) -> Option<WindowOptions> {
 
 // shortcut: every preview of ours follows the last pin pressed, as KWin is told by
 // title; give each window its own caption if two previews with different pins matter.
-fn keep_above(on: bool, cx: &mut App) {
+fn keep_above(on: bool, window: &Window, cx: &mut App) {
+    // A Wayland client has no say in its stacking, so there only KWin can be asked.
+    if cx.compositor_name() != "Wayland" {
+        return window.set_keep_above(on);
+    }
     let wait = cx.background_executor().timer(std::time::Duration::from_millis(300));
     cx.background_spawn(async move {
         // The window has to be mapped before KWin lists it.
@@ -453,7 +459,7 @@ impl Render for Preview {
                     return this.reopen(next, window, cx);
                 }
                 this.s.pinned ^= true;
-                keep_above(this.s.pinned, cx);
+                keep_above(this.s.pinned, window, cx);
                 cx.notify();
             }));
         let ratio = (self.s.opacity - OPACITY.0) / (OPACITY.1 - OPACITY.0);

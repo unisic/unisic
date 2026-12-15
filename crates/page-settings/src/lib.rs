@@ -17,7 +17,7 @@ use gpui::{
     anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, relative,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     path::Path,
     sync::{Arc, OnceLock},
@@ -417,8 +417,10 @@ pub struct SettingsPage {
     query: String,
     // Counts the searches done: a new search field, so an empty one, after each jump.
     searches: usize,
-    // The row a search result led to; its label is tinted for a moment.
+    // The row a search result led to; its frame and label are tinted for a moment.
     found: Option<usize>,
+    // Set by a jump: the found row scrolls the pane to itself when it is next laid out.
+    reveal: Cell<bool>,
     // What the last import or export did.
     notice: Option<(String, bool)>,
     // The file name template's text, kept here so the variable bar can type into it.
@@ -648,6 +650,7 @@ impl SettingsPage {
             query: String::new(),
             searches: 0,
             found: None,
+            reveal: Cell::new(false),
             notice: None,
             help: None,
             help_focus: cx.focus_handle(),
@@ -1018,15 +1021,13 @@ impl SettingsPage {
     }
 
     // A search result: open its pane at its group and tint its label for a moment.
-    fn jump(&mut self, tab: usize, group: usize, key: usize, cx: &mut Context<Self>) {
+    fn jump(&mut self, tab: usize, key: usize, cx: &mut Context<Self>) {
         self.tab = tab;
         self.pick = None;
         self.query.clear();
         self.searches += 1;
         self.found = Some(key);
-        // shortcut: scrolls to the row's group, not the row; a group taller than the
-        // pane can leave the row below the fold. Track the rows to scroll to one.
-        self.scroll[tab].scroll_to_top_of_item(group);
+        self.reveal.set(true);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(4)).await;
             this.update(cx, |this, cx| {
@@ -1571,6 +1572,27 @@ impl SettingsPage {
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
                 },
             )
+            // jumpTo: the row a result led to sits a little under the pane's top edge.
+            .when(found && self.reveal.take(), |d| {
+                let s = self.scroll[self.tab].clone();
+                d.child(
+                    canvas(
+                        move |row, window, _| {
+                            let y = (row.top() - s.bounds().top() - s.offset().y - px(SPACING_XL)).clamp(px(0.), s.max_offset().y);
+                            s.set_offset(point(px(0.), -y));
+                            window.request_animation_frame();
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
+            // searchHit: an accent frame on a lighter card, over a problem's danger frame.
+            .ease_to(("row-found", key), f32::from(u8::from(found)), ANIM_MED, LINEAR, move |d, t| {
+                let (bg, border): (Rgba, Rgba) = if problem { (alpha(DANGER, 0.08).into(), rgb(DANGER)) } else { (rgb(SURFACE), ACCENT_10.into()) };
+                if t > 0. { d.bg(unisic_kit::anim::mix(bg, rgb(SURFACE_HI), t)).border_color(unisic_kit::anim::mix(border, rgb(ACCENT), t)) } else { d }
+            })
             .ease_to(("row-problem", key), f32::from(u8::from(problem)), ANIM_MED, LINEAR, |d, t| {
                 d.bg(unisic_kit::anim::mix(rgb(SURFACE), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(ACCENT_10, rgb(DANGER), t))
             })
@@ -2381,7 +2403,7 @@ impl SettingsPage {
                         .child(format!("No settings match “{}”", self.query)),
                 )
             })
-            .children(found.into_iter().map(|(tab, group, key, label)| {
+            .children(found.into_iter().map(|(tab, _, key, label)| {
                 let (place, icon_name) = TABS[tab];
                 mark(div(), format!("result-{label}")).child(
                     div()
@@ -2413,7 +2435,7 @@ impl SettingsPage {
                         )
                         .child(icon(icon_name, 14.).text_color(TEXT_SECONDARY))
                         .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(place))
-                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, group, key, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.jump(tab, key, cx)))
                         .tab_stop(0., RADIUS_M - 1.),
                 )
             }))
@@ -4296,6 +4318,24 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         assert!(view.read_with(cx, |v, _| v.found.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_result_below_the_fold_scrolls_its_row_into_view(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("reveal", cx);
+        cx.simulate_resize(gpui::size(px(1060.), px(500.)));
+        show(&view, "Capture", cx);
+        let pane = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.scroll[v.tab].bounds());
+        assert!(at("watermarkOpacity", cx).top() > pane(cx).bottom(), "below the fold before the jump");
+        // The last row of a group taller than the pane: the group's top would leave it out of sight.
+        let (tab, _, key, _) = cx.update(|_, cx| search("Opacity: 75%", cx))[0];
+        view.update(cx, |v, cx| v.jump(tab, key, cx));
+        cx.run_until_parked();
+        // The row asks for the frame that shows the new offset; the test window draws one only when told.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let (row, pane) = (at("watermarkOpacity", cx), pane(cx));
+        assert!(row.top() > pane.top() + px(SPACING_XL) && row.top() < pane.top() + px(SPACING_XL + SPACING_M + 20.), "{row:?} in {pane:?}");
     }
 
     #[gpui::test]

@@ -617,8 +617,11 @@ pub fn verify(staging: &Path) -> Result<String, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::fetch::tests::serve;
+    #[cfg(unix)]
     use sha2::Digest;
+    #[cfg(unix)]
     use std::sync::atomic::Ordering;
 
     /// A folder under the build's target folder: the temp folder may be mounted noexec.
@@ -634,10 +637,12 @@ pub(crate) mod tests {
         Install { kind, exe: exe.into(), appimage: None, dev, staging: PathBuf::new() }
     }
 
+    #[cfg(unix)]
     fn sha(body: &[u8]) -> String {
         sha2::Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect()
     }
 
+    #[cfg(unix)]
     fn asset(name: &str, body: &[u8], served: &[u8]) -> Asset {
         Asset { name: name.into(), url: serve("200 OK", served.to_vec(), Some(served.len())), size: body.len() as u64, sha256: sha(body) }
     }

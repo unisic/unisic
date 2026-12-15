@@ -208,6 +208,9 @@ pub struct Drawing {
     /// The text or callout being typed into, and the caret as a byte offset into its words.
     /// Not a mark until committed.
     editing: Option<(Item, usize)>,
+    /// For the callout typed into: the image bounds it grows within, and its corners
+    /// before it grew, which Escape puts back.
+    grow: ([f32; 4], [Point; 2]),
     /// The input method's preedit inside `editing`'s words: shown as typed, replaced by
     /// whatever comes next.
     marked: Option<Range<usize>>,
@@ -261,6 +264,7 @@ impl Default for Drawing {
             armed: None,
             straight: None,
             editing: None,
+            grow: Default::default(),
             marked: None,
             anchor: None,
             text_drag: false,
@@ -885,6 +889,9 @@ impl Drawing {
                     return true;
                 }
                 text.clear();
+                if let Shape::Callout { a, b, .. } = &mut item.shape {
+                    [*a, *b] = self.grow.1;
+                }
                 (*caret, commit) = (0, true);
             }
             "enter" if m.control => commit = true,
@@ -1001,11 +1008,16 @@ impl Drawing {
         let at = self.marked.take().filter(|r| text.get(r.clone()).is_some()).or(selected).unwrap_or(*caret..*caret);
         text.replace_range(at.clone(), typed);
         *caret = at.start + typed.len();
+        // previewCalloutText: the bubble grows as its words are typed, not at commit.
+        unisic_annotate::fit_callout(item, self.grow.0);
         self.rev += 1;
         Some(at.start..*caret)
     }
 
-    fn start_typing(&mut self, item: Item, caret: usize) {
+    fn start_typing(&mut self, item: Item, caret: usize, bounds: [f32; 4]) {
+        if let Shape::Callout { a, b, .. } = &item.shape {
+            self.grow = (bounds, [*a, *b]);
+        }
         self.editing = Some((item, caret));
         (self.marked, self.anchor, self.text_drag) = (None, None, false);
     }
@@ -1053,7 +1065,7 @@ impl Drawing {
         let item = marks.edit_all(false).remove(i);
         let caret = item.shape.clone().text_mut().map_or(0, |t| t.len());
         self.reedit = Some((i, item.clone()));
-        self.start_typing(item, caret);
+        self.start_typing(item, caret, bounds);
         // Reopened words come back selected, so typing replaces them.
         self.anchor = Some(0);
         self.rev += 1;
@@ -1135,7 +1147,7 @@ impl Drawing {
             Tool::Text => {
                 let mut item = Item::new(Shape::Text { at: p, text: String::new() }, color, self.width);
                 (item.size, item.style) = (self.font_size, self.text_style.clone());
-                self.start_typing(item, 0);
+                self.start_typing(item, 0, bounds);
                 self.rev += 1;
                 return true;
             }
@@ -1351,7 +1363,7 @@ impl Drawing {
                         (*a, *b) = unisic_annotate::callout_at(start, item.width, item.size, bounds);
                     }
                     self.select(marks, None);
-                    self.start_typing(item, 0);
+                    self.start_typing(item, 0, bounds);
                     self.rev += 1;
                 }
                 (None, Tool::Sticker) => self.stamp(marks, bounds, start),
@@ -1398,7 +1410,7 @@ impl Drawing {
                     None => _ = marks.add(item),
                 }
             }
-            Shape::Callout { .. } if !item.is_tiny() => self.start_typing(item, 0),
+            Shape::Callout { .. } if !item.is_tiny() => self.start_typing(item, 0, bounds),
             _ => {
                 if marks.add(item) {
                     self.select_drawn(marks);
@@ -1606,6 +1618,21 @@ mod tests {
 
     fn key(k: &str) -> Keystroke {
         Keystroke { key: k.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_callout_grows_as_it_is_typed_into_and_escape_puts_its_size_back() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 300., 220.]);
+        let m = Mods::default();
+        d.act(Action::Pick(Tool::Callout), &mut marks, b);
+        d.press(&mut marks, b, [60., 200.], m, |_| None);
+        d.release(&mut marks, b, [60., 200.], m);
+        let placed = d.typing().unwrap().0.bounds();
+        "A note long enough that the bubble has to grow around it".split_inclusive(' ').for_each(|word| d.edit_type(word));
+        let grown = d.typing().unwrap().0.bounds();
+        assert!(grown[1] < placed[1] && grown[3] == placed[3], "up from {placed:?} to {grown:?}, the tail left on its target");
+        d.edit_key(&key("escape"), &mut marks, b);
+        assert_eq!(marks.items()[0].bounds(), placed);
     }
 
     #[test]

@@ -186,7 +186,8 @@ pub fn callout() -> String {
     if k.count() != 1 || !k.d.editing() {
         return "FAIL (a click placed no callout)".into();
     }
-    let covers = |k: &Canvas, p: Point| k.typed().is_some_and(|i| i.hit_within(p, 6.));
+    // selectAnnotAt: its outline, else anywhere inside it.
+    let covers = |k: &Canvas, p: Point| k.typed().is_some_and(|i| i.hit_within(p, 6.) || i.hit_inside(p));
     if covers(&k, [150., 60.]) {
         return "FAIL (the click-placed bubble is already too tall)".into();
     }
@@ -525,6 +526,7 @@ mod tests {
     fn the_editor_probes_pass() {
         for (name, result) in [
             ("text render", text_render()),
+            ("callout", callout()),
             ("clipboard paste", clipboard_paste()),
             ("shift snap", shift_snap()),
             ("pen line click", pen_line_click()),
@@ -539,12 +541,5 @@ mod tests {
         ] {
             assert!(result.starts_with("PASS"), "{name}: {result}");
         }
-    }
-
-    // A gap the step finds: the bubble being typed keeps its size and shrinks its letters,
-    // Drawing::edit_commit grows it (fit_callout). Once it grows under the caret, this is a PASS.
-    #[test]
-    fn the_callout_probe_finds_the_typed_bubble_grows_only_when_committed() {
-        assert_eq!(callout(), "FAIL (the bubble did not grow around its text)");
     }
 }

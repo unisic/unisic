@@ -90,6 +90,8 @@ pub struct ComboState {
     // the list has opened: each opening starts with an empty field.
     typed: String,
     opens: usize,
+    // A searchable list's filter, lower case; each opening starts with none.
+    filter: String,
 }
 
 impl ComboState {
@@ -110,6 +112,7 @@ impl ComboState {
             scroll: ScrollHandle::new(),
             typed: String::new(),
             opens: 0,
+            filter: String::new(),
             // UNISIC_GPUI_OPEN=<element id, e.g. video-quality or combo-1002003> opens that list once it is laid out.
             dev_open: std::env::var("UNISIC_GPUI_OPEN").is_ok_and(|v| v == id.to_string()),
         }
@@ -141,6 +144,7 @@ fn set_open(state: &Entity<ComboState>, open: bool, selected: usize, cx: &mut Ap
         if open {
             s.scroll.scroll_to_item(selected);
             s.typed.clear();
+            s.filter.clear();
             s.opens += 1;
         }
         cx.notify();
@@ -152,6 +156,9 @@ type OnCustom = Rc<dyn Fn(i32, &mut Window, &mut App)>;
 
 // The Custom field's row under the presets: a divider, the field and the gaps around them.
 const CUSTOM_H: f32 = 46.;
+// A searchable list's filter field and the gap under it, and the list's least width.
+const SEARCH_H: f32 = 40.;
+const SEARCH_W: f32 = 240.;
 
 /// The closed field plus its list; build it with `combo_box`.
 #[derive(IntoElement)]
@@ -164,6 +171,8 @@ pub struct ComboBox {
     face: Option<Face>,
     custom: Option<(SharedString, OnCustom)>,
     inert: bool,
+    search: bool,
+    font_preview: bool,
 }
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
@@ -197,6 +206,8 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         face: None,
         custom: None,
         inert: false,
+        search: false,
+        font_preview: false,
     }
 }
 
@@ -219,6 +230,21 @@ impl ComboBox {
     /// away and clamps it; it is never added to the presets.
     pub fn value(mut self, text: impl Into<SharedString>, on_custom: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
         self.custom = Some((text.into(), Rc::new(on_custom)));
+        self
+    }
+
+    /// `searchable`: a "Search…" field over the list filters it by name and takes the
+    /// keys while it is up, and the list is at least 240 wide. Enter in the field picks
+    /// the row the arrows reached, else the first match.
+    pub fn searchable(mut self) -> Self {
+        self.search = true;
+        self
+    }
+
+    /// `fontPreview`: each row is drawn in the family it names, but the first, which
+    /// names the default font.
+    pub fn font_preview(mut self) -> Self {
+        self.font_preview = true;
         self
     }
 
@@ -279,7 +305,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom, inert } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert, search, font_preview } = self;
         let (value_text, on_custom) = match custom {
             Some((t, f)) => (Some(t), Some(f)),
             None => (None, None),
@@ -297,10 +323,17 @@ impl RenderOnce for ComboBox {
         };
         let keyboard_now = window.last_input_was_keyboard();
         let viewport = window.viewport_size();
-        let len = options.len();
+        // The rows the filter keeps, as indices into `options`; a walk counts positions in it.
+        let entries: Rc<[usize]> = {
+            let filter = &state.read(cx).filter;
+            (0..options.len()).filter(|&i| filter.is_empty() || options[i].to_lowercase().contains(filter.as_str())).collect()
+        };
+        let len = entries.len();
         let calm = cx.reduce_motion();
         let custom_h = if on_custom.is_some() { CUSTOM_H } else { 0. };
-        let want_h = (len as f32 * ROW_H + 2. * LIST_PAD + custom_h).min(LIST_MAX_H);
+        let search_h = if search { SEARCH_H } else { 0. };
+        let want_h = (len as f32 * ROW_H + 2. * LIST_PAD + custom_h + search_h).min(LIST_MAX_H);
+        let want_w = if search { SEARCH_W } else { 0. };
         let (open, shown, hover, ring, place) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
                 s.keyboard = keyboard_now;
@@ -308,7 +341,7 @@ impl RenderOnce for ComboBox {
             s.was_focused = focused;
             s.hover.set(if s.hovered { 1. } else { 0. }, now, ANIM_FAST, LINEAR);
             s.ring.set(if focused && s.keyboard && !s.open { 1. } else { 0. }, now, ANIM_FAST, LINEAR);
-            let (place, above) = place_list(s.field, viewport, f32::from(s.field.size.width), want_h, s.above);
+            let (place, above) = place_list(s.field, viewport, f32::from(s.field.size.width).max(want_w), want_h, s.above);
             if s.open {
                 s.above = Some(above);
             }
@@ -326,6 +359,7 @@ impl RenderOnce for ComboBox {
         let key_select = on_select.clone();
         let text: SharedString = value_text.clone().unwrap_or_else(|| options.get(selected).copied().unwrap_or("").into());
         let key_custom = on_custom.clone();
+        let key_entries = entries.clone();
         let spinner = on_custom.is_some();
         let base = base
             .track_focus(&focus.clone().tab_stop(!inert))
@@ -358,7 +392,9 @@ impl RenderOnce for ComboBox {
                 }
                 let s = key_state.read(cx);
                 let (open, highlight) = (s.open, s.highlight);
-                if !s.focus.is_focused(window) {
+                // The search field's keys bubble here: the arrows walk, Enter picks.
+                let in_search = search && open && s.focus.contains_focused(window, cx);
+                if !s.focus.is_focused(window) && !in_search {
                     // The keys are the Custom field's; Enter applies what it holds.
                     if e.keystroke.key == "enter" && commit_custom(&key_state, &key_custom, window, cx) {
                         let focus = key_state.read(cx).focus.clone();
@@ -376,9 +412,16 @@ impl RenderOnce for ComboBox {
                     "pagedown" if open => 10,
                     "home" if open => isize::MIN,
                     "end" if open => isize::MAX,
+                    "space" if in_search && !s.focus.is_focused(window) => return,
                     "space" | "enter" => {
-                        match highlight.filter(|_| open) {
-                            Some(ix) => pick(&key_state, &key_select, ix, window, cx),
+                        let typing = in_search && !s.focus.is_focused(window);
+                        match highlight.filter(|_| open).or(typing.then_some(0)).and_then(|row| key_entries.get(row)) {
+                            Some(&ix) => {
+                                pick(&key_state, &key_select, ix, window, cx);
+                                let focus = key_state.read(cx).focus.clone();
+                                window.focus(&focus, cx);
+                            }
+                            None if typing => {}
                             None => set_open(&key_state, !open, selected, cx),
                         }
                         key_state.update(cx, |s, _| s.keyboard = true);
@@ -396,14 +439,19 @@ impl RenderOnce for ComboBox {
                 cx.stop_propagation();
                 if open {
                     // Walk the list; Enter picks the row the walk reached.
+                    let at = key_entries.iter().position(|&ix| ix == selected);
                     key_state.update(cx, |s, cx| {
-                        s.highlight = walk(highlight, selected, step, len);
+                        s.highlight = match (highlight, at) {
+                            // A filter hid the selection: the first arrow lands on an end.
+                            (None, None) if matches!(step, -1 | 1) => walk(None, if step > 0 { 0 } else { len.saturating_sub(1) }, 0, len),
+                            (h, at) => walk(h, at.unwrap_or(0), step, len),
+                        };
                         if let Some(ix) = s.highlight {
                             s.scroll.scroll_to_item(ix);
                         }
                         cx.notify();
                     });
-                } else if let Some(ix) = walk(None, selected, step, len).filter(|&ix| ix != selected)
+                } else if let Some(ix) = walk(None, selected, step, options.len()).filter(|&ix| ix != selected)
                     && let Some(f) = &key_select
                 {
                     // Closed, the arrows step the value in place.
@@ -455,10 +503,17 @@ impl RenderOnce for ComboBox {
         if !open && shown <= 0. {
             return base;
         }
+        // The search field's Escape only leaves it; the list keeps the keys, and a second
+        // Escape closes it.
+        if open && search && window.focused(cx).is_none() {
+            let focus = focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
         let list_state = state.clone();
         let scroll = state.read(cx).scroll.clone();
         let highlight = state.read(cx).highlight;
-        let rows = options.iter().enumerate().map(|(ix, &label)| {
+        let rows = entries.iter().enumerate().map(|(row, &ix)| {
+            let label = options[ix];
             let row_state = list_state.clone();
             let row_select = on_select.clone();
             // A value combo ticks the preset that is the value, none for a custom one.
@@ -473,7 +528,7 @@ impl RenderOnce for ComboBox {
                 .rounded(px(RADIUS_S))
                 .role(Role::ListItem)
                 .aria_label(label)
-                .when(highlight == Some(ix), |d| d.bg(lit()))
+                .when(highlight == Some(row), |d| d.bg(lit()))
                 .when(open, |d| d.cursor_pointer().on_click(move |_, window, cx| pick(&row_state, &row_select, ix, window, cx)))
                 // The original's rows have no colour animation: the highlight snaps.
                 .when(open, |d| d.hover(|s| s.bg(lit())))
@@ -485,6 +540,7 @@ impl RenderOnce for ComboBox {
                         .truncate()
                         .text_size(px(FONT_M))
                         .text_color(rgb(TEXT_PRIMARY))
+                        .when(font_preview && ix > 0, |d| d.font_family(label))
                         .child(label),
                 )
                 .child(
@@ -515,6 +571,24 @@ impl RenderOnce for ComboBox {
             .flex()
             .flex_col()
             .gap(px(6.))
+            .when(search, |d| {
+                let filter_state = state.clone();
+                d.child(
+                    text_field(("search", state.read(cx).opens), "", "Search…", "")
+                        .autofocus()
+                        .w_full()
+                        .h(px(34.))
+                        .flex_none()
+                        // A new filter renumbers the rows, so the walk starts over.
+                        .on_change(move |t, _, cx| {
+                            filter_state.update(cx, |s, cx| {
+                                s.filter = t.to_lowercase();
+                                s.highlight = None;
+                                cx.notify();
+                            })
+                        }),
+                )
+            })
             .child(
                 div()
                     .id("rows")
@@ -677,6 +751,50 @@ mod tests {
         cx.simulate_keystrokes("escape");
         cx.simulate_click(at(400., 400.), Modifiers::default());
         assert_eq!(value(cx), 7);
+    }
+
+    struct Fonts {
+        picked: usize,
+    }
+
+    impl Render for Fonts {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let pick = assign(cx, |this: &mut Self| &mut this.picked);
+            let fonts = &["Default font", "Alpha", "Beta", "Gamma", "Delta"];
+            div().size_full().child(combo_box("font", fonts, self.picked).searchable().font_preview().on_select(pick))
+        }
+    }
+
+    #[gpui::test]
+    fn a_searchable_list_filters_and_its_field_takes_the_keys(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::kit::bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, _| Fonts { picked: 0 });
+        let picked = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.picked);
+        let search = |text: &str, keys: &str, cx: &mut gpui::VisualTestContext| {
+            cx.simulate_click(point(px(60.), px(20.)), gpui::Modifiers::default());
+            cx.simulate_input(text);
+            cx.simulate_keystrokes(keys);
+        };
+        // Enter picks the first match; a space is typed, not a pick.
+        search("ta", "enter", cx);
+        assert_eq!(picked(cx), 2);
+        // With no match Enter does nothing; the first Escape leaves the field, the second
+        // closes the list.
+        search("a", "space down enter escape escape", cx);
+        assert_eq!(picked(cx), 2, "no row has \"a \"");
+        // The arrows walk the matches from the selection.
+        search("ta", "down enter", cx);
+        assert_eq!(picked(cx), 4);
+        // A filter that hides the selection: the first arrow lands on an end.
+        search("ph", "down enter", cx);
+        assert_eq!(picked(cx), 1);
+        search("t", "up enter", cx);
+        assert_eq!(picked(cx), 4);
+        // Open, Up walks the list; once Escape has closed it, Up steps the selection.
+        search("x", "escape up", cx);
+        assert_eq!(picked(cx), 4);
+        cx.simulate_keystrokes("escape up");
+        assert_eq!(picked(cx), 3);
     }
 
     struct Pair {

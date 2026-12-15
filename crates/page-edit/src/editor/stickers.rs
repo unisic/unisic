@@ -3,7 +3,7 @@
 //! picked under the grid.
 //! The art is Twemoji's (assets/stickers, CC BY 4.0), the same on every machine.
 
-use gpui::{AnyElement, App, FontWeight, IntoElement, RenderImage, img, KeyDownEvent, ScrollStrategy, SharedString, UniformListScrollHandle, Window, deferred, div, prelude::*, px, uniform_list};
+use gpui::{AnyElement, App, FontWeight, IntoElement, RenderImage, img, KeyDownEvent, MouseButton, ScrollStrategy, SharedString, UniformListScrollHandle, Window, deferred, div, prelude::*, px, uniform_list};
 use resvg::tiny_skia as sk;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -245,6 +245,8 @@ pub struct Library {
     pub query: String,
     /// The cell Return picks, an index into what is shown.
     pub current: usize,
+    /// The grid holds the keys, not the search field: the arrows walk the cells.
+    pub grid: bool,
     /// Changes when the search field is to start empty again.
     field: usize,
     scroll: UniformListScrollHandle,
@@ -260,6 +262,8 @@ pub enum StickerEvent {
     Tone(usize),
     /// A step of the current cell, in cells.
     Move(isize),
+    /// The keys go to the grid (Down from the search field) or back to the field (a click on it).
+    Grid(bool),
     /// A cell of what is shown; None is the current one.
     Pick(Option<usize>),
 }
@@ -275,7 +279,7 @@ impl Library {
         let at = catalog().index_of(sticker);
         let category = at.map_or(0, |i| catalog().group[i]);
         let current = at.and_then(|i| catalog().shown("", category).iter().position(|&s| s == i)).unwrap_or(0);
-        let library = Library { category, query: String::new(), current, field, scroll: UniformListScrollHandle::new(), tone: tone.min(5) };
+        let library = Library { category, query: String::new(), current, grid: false, field, scroll: UniformListScrollHandle::new(), tone: tone.min(5) };
         library.scroll.scroll_to_item(current / COLUMNS, ScrollStrategy::Center);
         library
     }
@@ -301,6 +305,7 @@ impl Library {
                 self.query = q.clone();
             }
             StickerEvent::Tone(t) => self.tone = (*t).min(5),
+            StickerEvent::Grid(on) => self.grid = *on,
             StickerEvent::Move(by) => {
                 let count = self.shown().len() as isize;
                 let to = self.current as isize + by;
@@ -310,7 +315,7 @@ impl Library {
             }
             StickerEvent::Pick(cell) => return self.shown().get(cell.unwrap_or(self.current)).map(|&i| catalog().sticker_at(i, self.tone).to_owned()),
         }
-        if !matches!(event, StickerEvent::Tone(_) | StickerEvent::Close) {
+        if !matches!(event, StickerEvent::Tone(_) | StickerEvent::Close | StickerEvent::Grid(_)) {
             self.scroll.scroll_to_item(self.current / COLUMNS, if matches!(event, StickerEvent::Move(_)) { ScrollStrategy::Nearest } else { ScrollStrategy::Top });
         }
         None
@@ -386,11 +391,12 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
     let searching = !library.query.trim().is_empty();
     let width = COLUMNS as f32 * CELL;
 
-    let typed = on.clone();
+    let (typed, clicked) = (on.clone(), on.clone());
     let search = text_field(("sticker-search", library.field), "", "Search stickers…", "line-search")
         .w(px(width))
         .autofocus()
         .on_change(move |text, window, cx| typed(StickerEvent::Query(text.to_owned()), window, cx));
+    let search = div().on_mouse_down(MouseButton::Left, move |_, window, cx| clicked(StickerEvent::Grid(false), window, cx)).child(search);
     let tabs = div().w(px(width)).flex().flex_wrap().gap(px(6.)).children(
         c.groups.iter().enumerate().map(|(i, g)| filter_chip(i, group_name(g), !searching && library.category == i, &on)),
     );
@@ -425,7 +431,7 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
         .child(txt(FONT_S).pr(px(SPACING_S)).text_color(TEXT_SECONDARY).child("Skin tone"))
         .children(hand.into_iter().flat_map(|hand| (0..6).map(move |t| (hand, t))).map(|(hand, t)| chip(("sticker-tone", t), c.sticker_at(hand, t), TONE_NAMES[t].into(), 32., 20., tone == t, false, StickerEvent::Tone(t), &on, window)).collect::<Vec<_>>());
 
-    let (close, keys) = (on.clone(), on.clone());
+    let (close, keys, walk, walking) = (on.clone(), on.clone(), on.clone(), library.grid);
     let card = div()
         .id("sticker-library")
         .role(gpui::Role::Group)
@@ -441,19 +447,34 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
         .border_1()
         .border_color(DIVIDER)
         .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-        // Return picks the current cell; Up and Down walk the rows from the search field.
-        // shortcut: Left and Right stay the field's caret keys; give the grid its own focus
-        // when the cells are to be walked one by one.
+        // In the search field Return picks the current cell and Down walks into the grid.
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
             let event = match e.keystroke.key.as_str() {
                 "enter" => StickerEvent::Pick(None),
-                "down" => StickerEvent::Move(COLUMNS as isize),
-                "up" => StickerEvent::Move(-(COLUMNS as isize)),
+                "down" => StickerEvent::Grid(true),
                 "escape" => StickerEvent::Close,
                 _ => return,
             };
             cx.stop_propagation();
             keys(event, window, cx);
+        })
+        // In the grid the arrows walk the cells and Space or Return picks; the field, which
+        // keeps the focus, gets no key.
+        .when(walking, |d| {
+            d.capture_key_down(move |e: &KeyDownEvent, window, cx| {
+                let event = match e.keystroke.key.as_str() {
+                    "left" => StickerEvent::Move(-1),
+                    "right" => StickerEvent::Move(1),
+                    "up" => StickerEvent::Move(-(COLUMNS as isize)),
+                    "down" => StickerEvent::Move(COLUMNS as isize),
+                    "space" | "enter" => StickerEvent::Pick(None),
+                    "escape" => StickerEvent::Close,
+                    "tab" => return,
+                    _ => return cx.stop_propagation(),
+                };
+                cx.stop_propagation();
+                walk(event, window, cx);
+            })
         })
         .child(search)
         .child(tabs)
@@ -526,6 +547,9 @@ mod tests {
         assert_eq!(l.current as isize, at + 9);
         l.handle(&StickerEvent::Move(-100));
         assert_eq!(l.current as isize, at + 9, "no step off the grid");
+        assert!(!l.grid);
+        l.handle(&StickerEvent::Grid(true));
+        assert_eq!((l.grid, l.current as isize), (true, at + 9), "Down from the field moves no cell");
         l.handle(&StickerEvent::Query("grinning face with big".into()));
         assert_eq!((l.current, l.shown().len()), (0, 1));
         assert_eq!(l.handle(&StickerEvent::Pick(None)).as_deref(), Some("😃"));

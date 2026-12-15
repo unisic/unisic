@@ -14,6 +14,12 @@ pub(crate) struct CopyAsked(pub bool);
 
 impl gpui::Global for CopyAsked {}
 
+/// The toolbar's Read text button (confirmAndReadText): the shot goes to the editor's
+/// text pick instead of the after-capture steps.
+pub(crate) struct ReadTextAsked(pub bool);
+
+impl gpui::Global for ReadTextAsked {}
+
 impl Session {
     /// The open text box takes every key and the waiting eyedropper only Escape; then the
     /// selected marks, the overlay's own keys and last the tool letters. `index` is the

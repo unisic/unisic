@@ -23,6 +23,8 @@ pub enum Action {
     Confirm,
     /// Capture the selection as a scrolling screenshot instead.
     Scroll,
+    /// Open the selection in the editor with its text selection started.
+    ReadText,
     Cancel,
     /// The selected marks go (the Delete shape chip).
     Delete,
@@ -48,6 +50,8 @@ pub struct State<'a> {
     pub scroll: bool,
     pub confirm: &'static str,
     pub can_scroll: bool,
+    /// A screenshot's Read text button (not for Measure, Read text or a scrolling pick).
+    pub read_text: bool,
     /// overlayIconSize, as `props::icon_size` reads it.
     pub icon: f32,
     /// editorIconStyle and editorToolIcons.
@@ -149,6 +153,7 @@ pub fn toolbar(
     let capture_w = (14. + 16. + 7. + text_width(window, confirm, FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();
     let max_bar = (screen.0 - 40.).max(200.);
     let ends = if state.scroll { ICON_BUTTON + capture_w + GAP } else { 2. * ICON_BUTTON + capture_w + 3. * GAP };
+    let ends = ends + if state.read_text && !state.scroll { ICON_BUTTON + GAP } else { 0. };
     let flow_w = if state.scroll { 0. } else { natural(&flow_items).min(max_bar - ends).max(45.) };
     let flow_lines = lines(&flow_items, flow_w);
     let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
@@ -238,6 +243,14 @@ pub fn toolbar(
                 .gap(px(GAP))
                 .when(!state.scroll, |d| {
                     d.child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
+                        .when(state.read_text, |d| {
+                            d.child(
+                                icon_button("read-text", "ocr", 15., false)
+                                    .aria_label("Read text")
+                                    .aria_description("Open the selection in the editor to select and copy its text")
+                                    .on_click(on(Action::ReadText)),
+                            )
+                        })
                         .child(if state.can_scroll {
                             icon_button("scroll", "chevron-down", 15., false)
                                 .aria_label(tr("Scrolling capture"))

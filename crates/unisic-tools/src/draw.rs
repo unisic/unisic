@@ -53,6 +53,18 @@ pub enum HighlightMode {
     /// A stroke over recognised text becomes bands on its lines; elsewhere it stays a stroke.
     #[default]
     Text,
+    /// The same snap, drawn as a solid line under each line (the band's `fill`).
+    Underline,
+}
+
+impl HighlightMode {
+    /// highlightMode's numbers, in its order.
+    pub const ALL: [HighlightMode; 4] = [HighlightMode::Freehand, HighlightMode::Rect, HighlightMode::Text, HighlightMode::Underline];
+
+    /// Whether a stroke snaps to the recognised text.
+    pub fn snaps(self) -> bool {
+        matches!(self, HighlightMode::Text | HighlightMode::Underline)
+    }
 }
 
 /// A style change (the canvas's property setters). With marks selected it goes to them.
@@ -1403,10 +1415,12 @@ impl Drawing {
                 marks.add(Item::new(Shape::Image { a: at, b: [at[0] + w, at[1] + h], picture: picture.clone(), src: None }, DEFAULT_COLOR, 1.));
             }
             Shape::Sticker { .. } => {}
-            Shape::Highlight(points) if self.highlight_mode == HighlightMode::Text => {
+            Shape::Highlight(points) if self.highlight_mode.snaps() => {
                 let lines = self.glyphs.as_deref().and_then(|g| text_highlight(g, points, item.width));
+                let underline = self.highlight_mode == HighlightMode::Underline;
+                let band = |[l, t, r, b]: [f32; 4]| Item { fill: underline, ..Item::new(Shape::Band([l, t], [r, b]), item.color, item.width) };
                 match lines {
-                    Some(lines) => marks.add_all(lines.into_iter().map(|[l, t, r, b]| Item::new(Shape::Band([l, t], [r, b]), item.color, item.width)).collect()),
+                    Some(lines) => marks.add_all(lines.into_iter().map(band).collect()),
                     None => _ = marks.add(item),
                 }
             }

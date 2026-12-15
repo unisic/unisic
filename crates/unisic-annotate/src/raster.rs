@@ -120,6 +120,13 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             let size = r.floor();
             text::draw(pixmap, at, &[([c[0], c[1] + 0.36 * size], &n.to_string())], size, [255; 4], true, false);
         }
+        // Underline: a solid line just below the snapped text line.
+        Shape::Band(a, b) if item.fill => {
+            let Some(r) = box_of(*a, *b) else { return };
+            let t = (r.height() * 0.1).max(2.);
+            let line = sk::Rect::from_xywh(r.left(), r.bottom() + t * 0.5, r.width(), t).map(PathBuilder::from_rect);
+            fill(pixmap, line, &self::paint([item.color[0], item.color[1], item.color[2], 255]), at);
+        }
         Shape::Band(a, b) => {
             let mut paint = self::paint([item.color[0], item.color[1], item.color[2], 255]);
             paint.blend_mode = BlendMode::Multiply;

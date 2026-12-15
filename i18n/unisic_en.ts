@@ -13366,6 +13366,10 @@ Applies to the next capture.</translation>
         <translation>Cannot read %1</translation>
     </message>
     <message>
+        <source>%1 is too large for a JSON-body server</source>
+        <translation>%1 is too large for a JSON-body server</translation>
+    </message>
+    <message>
         <location filename="../src/upload/UploadManager.cpp" line="964"/>
         <location filename="../src/upload/UploadManager.cpp" line="1035"/>
         <source>No upload server configured</source>

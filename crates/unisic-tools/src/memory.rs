@@ -9,7 +9,7 @@ use unisic_annotate::DEFAULT_COLOR;
 use unisic_kit::settings;
 use unisic_settings::Value;
 
-const MODES: [HighlightMode; 3] = [HighlightMode::Freehand, HighlightMode::Rect, HighlightMode::Text];
+const MODES: [HighlightMode; 4] = HighlightMode::ALL;
 
 /// Whether a key is a colour (pinned by editorResetColors) or a tool option (editorResetTools).
 const COLORS: [&str; 4] = ["editorStrokeColor", "editorFillColor", "editorTextOutlineColor", "editorTextBgColor"];
@@ -64,7 +64,7 @@ impl Memory {
         // The original's red stays unset, so the highlighter brings its yellow.
         d.color = parse_hex(&text("editorStrokeColor")).filter(|c| *c != DEFAULT_COLOR);
         d.width = int("editorStrokeWidth").clamp(1, 64) as f32;
-        d.highlight_mode = MODES[int("editorHighlightMode").clamp(0, 2) as usize];
+        d.highlight_mode = MODES[int("editorHighlightMode").clamp(0, 3) as usize];
         d.font_size = int("editorFontSize").clamp(8, 144) as f32;
         d.step_size = int("editorStepSize").max(1) as f32;
         d.fill_color = color("editorFillColor", d.fill_color);

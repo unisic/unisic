@@ -13363,6 +13363,10 @@ Applies to the next capture.</source>
         <translation>Не удалось прочитать %1</translation>
     </message>
     <message>
+        <source>%1 is too large for a JSON-body server</source>
+        <translation>%1 слишком велик для сервера с телом JSON</translation>
+    </message>
+    <message>
         <location filename="../src/upload/UploadManager.cpp" line="983"/>
         <location filename="../src/upload/UploadManager.cpp" line="1639"/>
         <source>Upload canceled</source>

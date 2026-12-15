@@ -277,7 +277,11 @@ pub(crate) fn build(dest: &Destination, file: &Path, name: &str, mime: &str, tes
             config += &config_line("request", &method);
         }
         if dest.body.eq_ignore_ascii_case("json") {
-            // $base64$ needs the bytes in memory, also for a file.
+            // $base64$ needs the bytes in memory, also for a file: the file, its base64
+            // and the payload are about 3.7 times its size, so a large one is refused.
+            if std::fs::metadata(file).is_ok_and(|m| m.len() > 64 * 1024 * 1024) {
+                return Err(arg(tr("%1 is too large for a JSON-body server"), &[&name]));
+            }
             let bytes = std::fs::read(file).map_err(|_| arg(tr("Cannot read %1"), &[&name]))?;
             let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
             let payload = dest

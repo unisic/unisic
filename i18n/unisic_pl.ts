@@ -13379,6 +13379,10 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Nie można odczytać %1</translation>
     </message>
     <message>
+        <source>%1 is too large for a JSON-body server</source>
+        <translation>%1 jest za duży dla serwera z treścią JSON</translation>
+    </message>
+    <message>
         <location filename="../src/upload/UploadManager.cpp" line="983"/>
         <location filename="../src/upload/UploadManager.cpp" line="1639"/>
         <source>Upload canceled</source>

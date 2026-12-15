@@ -109,7 +109,7 @@ fn num(v: f32) -> Value {
 }
 
 const HEADS: [Head; 3] = [Head::Filled, Head::Open, Head::Both];
-const MODES: [HighlightMode; 3] = [HighlightMode::Freehand, HighlightMode::Rect, HighlightMode::Text];
+const MODES: [HighlightMode; 4] = HighlightMode::ALL;
 
 impl Drawing {
     /// The sixteen options a preset holds, as they stand.
@@ -151,8 +151,8 @@ impl Drawing {
                 "fillOn" => v.as_bool().map(Set::Fill),
                 "arrowHead" => index().map(|i| Set::Head(HEADS[i])),
                 "hlMode" => {
-                    if let Some(i) = index() {
-                        self.highlight_mode = MODES[i];
+                    if let Some(i) = v.as_u64() {
+                        self.highlight_mode = MODES[(i as usize).min(MODES.len() - 1)];
                     }
                     None
                 }

@@ -30,6 +30,17 @@ pub fn open_in_editor(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) {
     open(image, path, cx).detach_and_log_err(cx);
 }
 
+/// The overlay's Read text button (openEditor with pickText): a fresh capture in the
+/// editor with the text selection already started.
+pub fn open_to_read_text(image: RgbaImage, cx: &mut App) {
+    let opened = open(image, None, cx);
+    cx.spawn(async move |cx| {
+        let window = opened.await?;
+        window.update(cx, |editor, window, cx| editor.session(window::SessionCommand::StartOcrPick, window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
 /// `open_in_editor`, with the window for a caller that goes on to drive it.
 pub(crate) fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
     // Sized for the screen the compositor will put it on, as openEditor's setScreen does.

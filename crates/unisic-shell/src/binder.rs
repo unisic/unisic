@@ -192,6 +192,15 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+/// The text a rewrite starts from: "" when the file is not there yet. One that cannot be
+/// read is an error, never replaced by our entries alone.
+fn read_existing(path: &Path) -> Result<String, Outcome> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Outcome { error: format!("Could not read {}", path.display()), ..Default::default() }),
+        text => Ok(text.unwrap_or_default()),
+    }
+}
+
 /// Whole file or none, like the original's QSaveFile.
 fn write(path: &Path, text: &str) -> Result<(), String> {
     let tmp = path.with_extension("unisic-gpui.tmp");
@@ -237,7 +246,10 @@ fn cosmic_strip_ours(text: &str) -> String {
 
 fn cosmic_install(bindings: &[Binding], config: &Path) -> Outcome {
     let path = cosmic_path(config);
-    let text = cosmic_strip_ours(&read(&path));
+    let text = match read_existing(&path) {
+        Ok(text) => cosmic_strip_ours(&text),
+        Err(outcome) => return outcome,
+    };
     let mut entries = String::new();
     let (mut written, mut skipped) = (0, Vec::new());
     for b in bindings.iter().filter(|b| !b.portable.trim().is_empty()) {
@@ -533,7 +545,10 @@ fn labwc_strip_ours(text: &str) -> String {
 
 fn singularity_install(bindings: &[Binding], config: &Path) -> Outcome {
     let path = labwc_path(config);
-    let text = labwc_strip_ours(&read(&path));
+    let text = match read_existing(&path) {
+        Ok(text) => labwc_strip_ours(&text),
+        Err(outcome) => return outcome,
+    };
     let mut entries = String::new();
     let (mut written, mut skipped) = (0, Vec::new());
     for b in bindings.iter().filter(|b| !b.portable.trim().is_empty()) {
@@ -1082,6 +1097,18 @@ mod tests {
         assert!(text.contains("System(Terminal)"));
         assert_eq!(text.matches("--hotkey capture-region").count(), 1);
         assert_eq!(text.matches("--hotkey capture-fullscreen").count(), 1);
+    }
+
+    #[test]
+    fn an_unreadable_store_is_left_alone() {
+        let config = temp("unreadable");
+        for (backend, path) in [(Backend::Cosmic, cosmic_path(&config)), (Backend::Singularity, labwc_path(&config))] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"\xff\xfe not text").unwrap();
+            let r = install_in(backend, &sample(), &config, &mut no_tools);
+            assert!(!r.ok && r.error.starts_with("Could not read"), "{backend:?}: {}", r.error);
+            assert_eq!(std::fs::read(&path).unwrap(), b"\xff\xfe not text");
+        }
     }
 
     #[test]

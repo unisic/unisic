@@ -534,7 +534,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         }
         Cell::HighlightMode => {
             let mode = |tool: Tool, label, m| chip(tool.spec().icon, label, state.highlight_mode == m, Action::HighlightMode(m));
-            untitled(vec![modes(vec![mode(Tool::Pen, tr("Freehand"), HighlightMode::Freehand), mode(Tool::Rect, tr("Rectangle"), HighlightMode::Rect), mode(Tool::Text, tr("Text"), HighlightMode::Text)])])
+            let under = glyph("U", tr("Underline"), state.highlight_mode == HighlightMode::Underline, Action::HighlightMode(HighlightMode::Underline));
+            untitled(vec![modes(vec![mode(Tool::Pen, tr("Freehand"), HighlightMode::Freehand), mode(Tool::Rect, tr("Rectangle"), HighlightMode::Rect), mode(Tool::Text, tr("Text"), HighlightMode::Text), under])])
         }
         Cell::Color => {
             let color = rgb_of(state.color());

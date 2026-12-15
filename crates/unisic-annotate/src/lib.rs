@@ -434,6 +434,8 @@ impl Item {
             Shape::Measure { .. } => pad = self.width / 2. + 4.,
             Shape::Callout { .. } => b += callout_tail_height(b - t),
             Shape::Step { .. } => pad = pad.max(4.),
+            // An underline's line runs up to 1.5 times its thickness below the band.
+            Shape::Band(..) if self.fill => b += ((b - t) * 0.1).max(2.) * 1.5,
             _ => {}
         }
         let (l, t, r, b) = (l - pad, t - pad, r + pad, b + pad);

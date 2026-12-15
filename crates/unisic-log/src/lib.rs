@@ -145,7 +145,8 @@ pub fn redact(line: &str, home: &str, user: &str) -> String {
         [
             rule(format!(r#"(?i)"?\b({NAMES})\b"?\s*[:=]\s*"([^"]*)""#), format!(r#""${{1}}": "{MARKER}""#)),
             rule(format!(r#"(?i)\b({NAMES})\b(\s*=\s*)([^\s,;&}}"]+)"#), format!("${{1}}${{2}}{MARKER}")),
-            rule(format!(r"(?i)\b({NAMES})(\s*:\s*).*$"), format!("${{1}}${{2}}{MARKER}")),
+            // (?m): a header on any line of a multi-line text, not only the last one.
+            rule(format!(r"(?im)\b({NAMES})(\s*:\s*).*$"), format!("${{1}}${{2}}{MARKER}")),
             rule(r"(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]{8,})".into(), format!("${{1}} {MARKER}")),
             rule(r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@".into(), format!("${{1}}{MARKER}@")),
             rule(r#"([a-zA-Z][a-zA-Z0-9+.-]*://[^\s?]+)\?[^\s"']*"#.into(), format!("${{1}}?{MARKER}")),
@@ -314,9 +315,16 @@ pub fn previous_run() -> &'static PreviousRun {
 }
 
 // The crash file is kept for the user to attach, so it is read again on every start;
-// `previous_run_key` is what keeps one crash from being announced twice.
+// `previous_run_key` is what keeps one crash from being announced twice. It only speaks
+// for the run right before this one: a report older than that run's log (unisic.log.1)
+// is stale, and the log's last line decides instead.
 fn previous_in(dir: &Path) -> PreviousRun {
-    if let Ok(report) = std::fs::read(dir.join(CRASH_FILE)) {
+    let modified = |name: &str| std::fs::metadata(dir.join(name)).and_then(|m| m.modified()).ok();
+    let stale = match (modified(CRASH_FILE), modified("unisic.log.1")) {
+        (Some(crash), Some(log)) => crash + std::time::Duration::from_secs(2) < log,
+        _ => false,
+    };
+    if let Some(report) = (!stale).then(|| std::fs::read(dir.join(CRASH_FILE)).ok()).flatten() {
         let report = redacted(&String::from_utf8_lossy(&report));
         let signal = report.lines().find_map(|l| l.strip_prefix("signal: ")).unwrap_or_default().trim().to_owned();
         return PreviousRun::Crashed { signal, report };
@@ -424,6 +432,9 @@ mod tests {
         assert!(!query.contains("abc123") && query.contains("https://api.test/upload"), "{query}");
         let plain = "portal ScreenCast: stream 42 ready 2560x1440";
         assert_eq!(r(plain), plain);
+        let lines = r("first\nAuthorization: Bearer s3cret\nlast");
+        assert!(!lines.contains("s3cret") && lines.contains(MARKER), "{lines}");
+        assert_eq!((lines.lines().count(), lines.lines().next(), lines.lines().last()), (3, Some("first"), Some("last")));
         let once = r("Authorization: Bearer abcdefghijkl and /home/tester/x");
         assert_eq!(r(&once), once);
     }
@@ -498,6 +509,11 @@ mod tests {
             assert!(report.contains("fault address: 0x10\n") && report.trim_end().ends_with("=== end crash report ==="), "{report}");
             assert!(report.lines().count() > 8, "no frames: {report}");
         }
+        // A report from before the previous run's log speaks for an older run.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::write(dir.join(CRASH_FILE), "signal: 11\n").unwrap();
+        std::fs::File::options().write(true).open(dir.join(CRASH_FILE)).unwrap().set_modified(old).unwrap();
+        assert_eq!(previous_in(&dir), PreviousRun::Killed);
         assert_eq!(key("a crash"), key("a crash"));
         assert_ne!(key("a crash"), key("another crash"));
         std::fs::remove_dir_all(&dir).unwrap();

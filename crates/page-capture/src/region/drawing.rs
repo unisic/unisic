@@ -36,6 +36,10 @@ impl Session {
             }
             Action::Confirm => return self.confirm(cx),
             Action::Scroll => return self.scroll_instead(cx),
+            Action::ReadText => {
+                cx.set_global(super::ReadTextAsked(true));
+                return self.confirm(cx);
+            }
             Action::Cancel => return self.finish(Ok(None), cx),
             Action::Delete => _ = self.delete_selected(),
         }
@@ -133,6 +137,7 @@ impl Overlay {
             scroll: !s.purpose.tools(),
             confirm: s.purpose.confirm(),
             can_scroll: s.scroll_ok,
+            read_text: s.purpose == super::Purpose::Shot,
             icon: unisic_tools::props::icon_size(settings::int(cx, "overlayIconSize")),
             icons: unisic_tools::tools::Icons::read(cx),
             hidden: &hidden,

@@ -435,7 +435,7 @@ impl CapturePage {
                         Ok(monitors) => {
                             AsyncApp::update(cx, |cx| {
                                 region::open(purpose, monitors, Some(owner), cx, move |picked, cx| {
-                                    let picked = read_text_of(purpose, picked, cx);
+                                    let picked = to_editor(read_text_of(purpose, picked, cx), cx);
                                     cx.spawn(async move |cx| keep(this, history, task, picked, inhibited, cx).await).detach()
                                 })
                             });
@@ -533,7 +533,10 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     set_in_flight(true, cx);
     let inhibited = unisic_shell::notify::capture_begins(cx);
     card::dismiss(cx);
-    alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, inhibited, cx).await).detach());
+    alone(action, shot, delay, owner, cx, move |picked, cx| {
+        let picked = to_editor(picked, cx);
+        cx.spawn(async move |cx| keep(page, history, task, picked, inhibited, cx).await).detach()
+    });
 }
 
 /// AppContext's m_otherWindowFocused and the exposed check: the main window is on screen
@@ -602,7 +605,9 @@ pub fn cli_shot(run: unisic_shell::instance::Run, cx: &mut App, done: impl FnOnc
     unisic_shell::notify::capture_begins(cx);
     alone(run.action, shot, delay, None, cx, |picked, cx| {
         unisic_shell::notify::capture_ends();
-        done(picked, cx)
+        // Read text has no editor to go to here; the run ends as a cancel, as the original's.
+        let asked = cx.try_global::<region::ReadTextAsked>().is_some_and(|r| r.0);
+        done(if asked { Ok(None) } else { picked }, cx)
     })
 }
 
@@ -703,6 +708,22 @@ fn read_text_of(purpose: region::Purpose, picked: region::Picked, cx: &mut App) 
     match picked {
         Ok(Some(image)) if purpose == region::Purpose::Ocr => {
             after::read_text(image, cx);
+            Ok(None)
+        }
+        picked => picked,
+    }
+}
+
+/// The overlay's Read text button (#159): the shot opens in the editor's text pick and
+/// none of the after-capture steps run.
+fn to_editor(picked: region::Picked, cx: &mut App) -> region::Picked {
+    if !cx.try_global::<region::ReadTextAsked>().is_some_and(|r| r.0) {
+        return picked;
+    }
+    cx.set_global(region::ReadTextAsked(false));
+    match picked {
+        Ok(Some(image)) => {
+            page_edit::editor::open_to_read_text(image, cx);
             Ok(None)
         }
         picked => picked,

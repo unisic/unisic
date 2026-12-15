@@ -130,6 +130,7 @@ fn parse_op(w: &str) -> Result<Option<Op>, String> {
             "freehand" => HighlightMode::Freehand,
             "rect" => HighlightMode::Rect,
             "text" => HighlightMode::Text,
+            "underline" => HighlightMode::Underline,
             _ => return Err(bad()),
         }),
         "fillcolor" => {

@@ -13355,6 +13355,10 @@ Si applica alla prossima cattura.</translation>
         <translation>Impossibile leggere %1</translation>
     </message>
     <message>
+        <source>%1 is too large for a JSON-body server</source>
+        <translation>%1 è troppo grande per un server con corpo JSON</translation>
+    </message>
+    <message>
         <location filename="../src/upload/UploadManager.cpp" line="983"/>
         <location filename="../src/upload/UploadManager.cpp" line="1639"/>
         <source>Upload canceled</source>

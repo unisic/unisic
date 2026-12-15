@@ -24,7 +24,7 @@ mod toolbar;
 
 pub use dev::freeze;
 pub use keys::window_selection;
-pub(crate) use keys::CopyAsked;
+pub(crate) use keys::{CopyAsked, ReadTextAsked};
 pub use mode::Purpose;
 
 /// The confirmed crop, None when cancelled.
@@ -224,6 +224,7 @@ fn open_with(
         Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), memory, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None }
     });
     cx.set_global(CopyAsked(false));
+    cx.set_global(ReadTextAsked(false));
     if let Some(asked) = ACTIVE_WINDOW.lock().ok().and_then(|mut slot| slot.take()) {
         let session = session.downgrade();
         cx.spawn(async move |cx| {

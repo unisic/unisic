@@ -12950,6 +12950,10 @@ Applies to the next capture.</source>
         <translation>无法读取 %1</translation>
     </message>
     <message>
+        <source>%1 is too large for a JSON-body server</source>
+        <translation>%1 太大，无法发送到 JSON 正文服务器</translation>
+    </message>
+    <message>
         <location line="-403"/>
         <location line="+71"/>
         <source>No upload server configured</source>

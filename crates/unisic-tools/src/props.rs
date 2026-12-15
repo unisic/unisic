@@ -496,8 +496,9 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::Color => {
             let color = rgb_of(state.color());
             let dot = if bar.variant == Variant::Pill { 24. } else { DOT };
-            let recent = if bar.recent { crate::color::shown_recent(&crate::color::recent(), &SWATCHES) } else { Vec::new() };
-            let mut widths = vec![dot; SWATCHES.len()];
+            let palette = swatches();
+            let recent = if bar.recent { crate::color::shown_recent(&crate::color::recent(), &palette) } else { Vec::new() };
+            let mut widths = vec![dot; palette.len()];
             if !recent.is_empty() {
                 widths.push(1.);
                 widths.extend(vec![dot; recent.len()]);
@@ -507,11 +508,11 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 let act = act.clone();
                 color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)).into_any_element()
             };
-            let mut dots: Vec<AnyElement> = SWATCHES.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
+            let mut dots: Vec<AnyElement> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
             if !recent.is_empty() {
                 // The line between the palette and the recent colours, gone where it would
                 // start a line or leave no room for a dot after it.
-                let x = flow.at[SWATCHES.len()].1;
+                let x = flow.at[palette.len()].1;
                 let shown = x > 0. && x + 1. + PROPS_GAP + dot <= flow.width;
                 dots.push(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element());
                 dots.extend(recent.iter().enumerate().map(|(i, &c)| a_dot(("recent", i), "Recent stroke color", c)));
@@ -618,7 +619,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                     .iter()
                     .enumerate()
                     .map(|(i, preset)| {
-                        let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(SWATCHES[0], rgb_of);
+                        let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(swatches()[0], rgb_of);
                         let width = preset.get("width").and_then(|v| v.as_f64()).unwrap_or(0.);
                         let (apply, remove) = (act.clone(), act.clone());
                         // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
@@ -716,6 +717,9 @@ const POPUP_GAP: f32 = 12.;
 const SV_H: f32 = 150.;
 const BAR_H: f32 = 18.;
 const SQUARE: f32 = 22.;
+// shortcut: the original widens the popup to a longer row of swatches; here the row
+// holds the ones that fit in POPUP_W, and the rest are on the tool bar.
+const SQUARES: usize = ((POPUP_W + 6.) / (SQUARE + 6.)) as usize;
 const ROW_H: f32 = 34.;
 const DONE_W: f32 = 66.;
 /// UColorPopup's own checkerboard under the opacity, not themed there either.
@@ -759,7 +763,7 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     }
     if within(squares, SQUARE) {
         let i = (x / (SQUARE + 6.)) as usize;
-        let [_, r, g, b] = SWATCHES.get(i).filter(|_| x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
+        let [_, r, g, b] = swatches().get(i).filter(|_| i < SQUARES && x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
         let [h, s, v] = crate::color::to_hsv([r, g, b, 255]);
         return Some(Action::Hsv(h, s, v));
     }
@@ -797,7 +801,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
     // The rainbow as six runs between the pure hues.
     let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| rgb(rgb_of(crate::color::from_hsv([h, 1., 1.]))));
     let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
-    let squares = SWATCHES.iter().map(|&c| {
+    let squares = swatches().into_iter().take(SQUARES).map(|c| {
         let on = c == rgb_of(color);
         div().size(px(SQUARE)).flex_none().rounded(px(RADIUS_S)).bg(rgb(c)).map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
     });

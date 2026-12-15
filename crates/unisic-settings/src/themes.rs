@@ -4,8 +4,7 @@
 //! has put them there.
 //!
 //! [`palette`] gives the colours of a theme; `unisic_kit::theme` puts them behind
-//! its tokens. shortcut: a theme file cannot set `swatches`, which the editor stores
-//! as stroke colours from a fixed list; that needs the list read at run time.
+//! its tokens.
 use serde_json::Value;
 use std::{
     fs,
@@ -76,11 +75,15 @@ const KEYS: [&str; TOKENS] = [
 ];
 const REQUIRED: [Token; 8] = [Primary, Secondary, Tertiary, Accent, Background, Surface, TextPrimary, TextOnAccent];
 
-/// The colours of one theme, each 0xAARRGGBB.
+/// Theme.qml's `swatches` when a theme gives none: the editor's stroke colours, 0xRRGGBB.
+pub const SWATCHES: [u32; 7] = [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
+
+/// The colours of one theme, each 0xAARRGGBB, and its swatches, each 0xRRGGBB.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Palette {
     pub is_dark: bool,
     pub colors: [u32; TOKENS],
+    pub swatches: Vec<u32>,
 }
 
 impl Palette {
@@ -95,11 +98,13 @@ pub struct Def {
     pub name: String,
     pub is_dark: bool,
     colors: [Option<u32>; TOKENS],
+    // Empty when the file gives none.
+    swatches: Vec<u32>,
 }
 
 impl Default for Def {
     fn default() -> Self {
-        Def { name: String::new(), is_dark: false, colors: [None; TOKENS] }
+        Def { name: String::new(), is_dark: false, colors: [None; TOKENS], swatches: Vec::new() }
     }
 }
 
@@ -194,7 +199,9 @@ impl Def {
         for (i, c) in colors.iter_mut().enumerate() {
             *c = self.colors[i].unwrap_or_else(|| derived(ALL[i]));
         }
-        Palette { is_dark: dark, colors }
+        // The editor keeps a stroke colour as 0xRRGGBB, so a swatch's alpha is dropped.
+        let swatches = if self.swatches.is_empty() { SWATCHES.to_vec() } else { self.swatches.iter().map(|c| c & 0xFF_FFFF).collect() };
+        Palette { is_dark: dark, colors, swatches }
     }
 }
 
@@ -304,6 +311,10 @@ pub fn parse(text: &str, fallback_name: &str) -> Result<Def, String> {
         }
     }
     def.is_dark = obj.get("isDark").and_then(Value::as_bool).ok_or("missing required boolean \"isDark\"")?;
+    if let Some(v) = obj.get("swatches") {
+        let list = v.as_array().ok_or("\"swatches\" must be an array of colors")?;
+        def.swatches = list.iter().map(|c| c.as_str().and_then(color).ok_or("\"swatches\" entry is not a color")).collect::<Result<_, _>>()?;
+    }
     let name = obj.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
     def.name = if name.is_empty() { fallback_name } else { name }.into();
     Ok(def)
@@ -644,6 +655,17 @@ mod tests {
         seed(&dir, all);
         assert!(dir.join("nord.json").exists());
         assert_eq!(palette("custom:gone", &System::default()), palette("unisic", &System::default()));
+    }
+
+    #[test]
+    fn a_theme_may_give_its_own_swatches() {
+        let base = r##""primary": "#111111", "secondary": "#222222", "tertiary": "#333333", "accent": "#444444", "bg": "#555555", "surface": "#666666", "text": "#777777", "textOnAccent": "#888888", "isDark": true"##;
+        let theme = |swatches: &str| parse(&format!("{{{base}{swatches}}}"), "t").map(|def| def.expand().swatches);
+        assert_eq!(theme(""), Ok(SWATCHES.to_vec()));
+        assert_eq!(theme(r##", "swatches": []"##), Ok(SWATCHES.to_vec()), "an empty list is the default");
+        assert_eq!(theme(r##", "swatches": ["#F00", "#80123456"]"##), Ok(vec![0xFF0000, 0x123456]));
+        assert_eq!(theme(r##", "swatches": "#F00""##), Err("\"swatches\" must be an array of colors".into()));
+        assert_eq!(theme(r##", "swatches": ["#F00", 5]"##), Err("\"swatches\" entry is not a color".into()));
     }
 
     #[test]

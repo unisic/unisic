@@ -66,7 +66,7 @@ impl EditPage {
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
         // Qt.colorEqual: "#ff4757" and "#FF4757" are one colour.
         let stroke = settings::text(cx, "editorStrokeColor").to_lowercase();
-        let dots = SWATCHES[..5].iter().enumerate().map(|(i, &c)| {
+        let dots = swatches().into_iter().take(5).enumerate().map(|(i, c)| {
             let hex = format!("#{c:06x}");
             color_dot(("swatch", i), c, stroke == hex)
                 .on_click(move |_: &ClickEvent, _, cx| settings::set(cx, "editorStrokeColor", hex.to_uppercase()))

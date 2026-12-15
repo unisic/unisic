@@ -559,8 +559,11 @@ mod linux {
     use unisic_i18n::{arg, tr};
     use std::{
         collections::HashMap,
-        sync::mpsc::{Receiver, Sender},
-        time::Duration,
+        sync::{
+            Arc, Mutex,
+            mpsc::{Receiver, Sender},
+        },
+        time::{Duration, Instant},
     };
     use zbus::{
         MatchRule,
@@ -817,7 +820,8 @@ mod linux {
     const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
     pub(crate) const PORTAL: Option<&str> = Some(PORTAL_NAME);
     pub(crate) const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
-    const SHORTCUTS: Option<&str> = Some("org.freedesktop.portal.GlobalShortcuts");
+    const SHORTCUTS_IFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
+    const SHORTCUTS: Option<&str> = Some(SHORTCUTS_IFACE);
 
     /// One portal request: listens for the Response before `call` sends it. The code is
     /// the Response's: 0 success, 1 cancelled by the user, 2 anything else.
@@ -828,17 +832,75 @@ mod linux {
     ) -> Result<(u32, HashMap<String, OwnedValue>), String> {
         let sender = bus.unique_name().ok_or("no unique bus name")?.trim_start_matches(':').replace('.', "_");
         let handle = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
-        let rule = MatchRule::builder()
+        let response = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface("org.freedesktop.portal.Request")
             .and_then(|b| b.member("Response"))
             .and_then(|b| b.path(handle.as_str()))
             .map_err(|e| e.to_string())?
             .build();
-        let mut responses = MessageIterator::for_match_rule(rule, bus, Some(1)).map_err(|e| e.to_string())?;
-        call().map_err(|e| e.to_string())?;
-        let response = responses.next().ok_or("bus closed before the portal answered")?.map_err(|e| e.to_string())?;
-        response.body().deserialize().map_err(|e| e.to_string())
+        let gone = owner_changes().map_err(|e| e.to_string())?;
+        // One queue for both: the answer, or the portal leaving the bus without one (a crash
+        // while its dialog is up), which would otherwise hold this thread for good and with it
+        // the re-bind for the portal that comes next (PortalGlobalShortcuts' m_needRebind).
+        let dbus = zbus::blocking::fdo::DBusProxy::new(bus).map_err(|e| e.to_string())?;
+        let messages = MessageIterator::from(bus);
+        for rule in [&response, &gone] {
+            dbus.add_match_rule(rule.clone()).map_err(|e| e.to_string())?;
+        }
+        let answer = (|| {
+            call().map_err(|e| e.to_string())?;
+            for message in messages {
+                let message = message.map_err(|e| e.to_string())?;
+                if response.matches(&message).unwrap_or(false) {
+                    return message.body().deserialize().map_err(|e| e.to_string());
+                }
+                if gone.matches(&message).unwrap_or(false) && left(&message) {
+                    return Err("the portal left the bus before it answered".into());
+                }
+            }
+            Err("bus closed before the portal answered".into())
+        })();
+        for rule in [response, gone] {
+            let _ = dbus.remove_match_rule(rule);
+        }
+        answer
+    }
+
+    /// NameOwnerChanged for the portal's name.
+    fn owner_changes() -> zbus::Result<MatchRule<'static>> {
+        Ok(MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.arg(0, PORTAL_NAME)?.build())
+    }
+
+    /// A NameOwnerChanged that leaves the name with no owner.
+    fn left(message: &zbus::Message) -> bool {
+        message.body().deserialize::<(String, String, String)>().is_ok_and(|(_, _, new)| new.is_empty())
+    }
+
+    /// Whether `e` is a call that ran out of time rather than one refused: the portal may
+    /// still be starting.
+    fn timed_out(e: &zbus::Error) -> bool {
+        const NAMES: [&str; 2] = ["org.freedesktop.DBus.Error.TimedOut", "org.freedesktop.DBus.Error.NoReply"];
+        match e {
+            zbus::Error::InputOutput(io) => io.kind() == std::io::ErrorKind::TimedOut,
+            zbus::Error::MethodError(name, ..) => NAMES.contains(&name.as_str()),
+            zbus::Error::FDO(e) => matches!(**e, zbus::fdo::Error::TimedOut(_) | zbus::fdo::Error::NoReply(_)),
+            _ => false,
+        }
+    }
+
+    /// probeInterface: GlobalShortcuts is there. The first call can D-Bus-activate the
+    /// portal, which at login takes longer than one call's 2 s, and a timeout here would
+    /// leave the run with no hotkeys; so a timed-out call is asked again, up to `patience`.
+    fn portal_present(bus: &Connection, patience: Duration) -> bool {
+        let started = Instant::now();
+        loop {
+            match bus.call_method(PORTAL, PORTAL_PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(SHORTCUTS_IFACE, "version")) {
+                Ok(_) => return true,
+                Err(e) if timed_out(&e) && started.elapsed() < patience => eprintln!("unisic-gpui: hotkeys: the portal is slow to answer, asking again"),
+                Err(_) => return false,
+            }
+        }
     }
 
     /// PortalGlobalShortcuts::registerAppId: our desktop id for the host portal, the
@@ -897,12 +959,7 @@ mod linux {
     /// A restarted portal forgets our sessions and, on a crash, closes none of them:
     /// its owner change and each session's Closed come back as `Cmd::Rebind`.
     fn watch_portal(bus: &Connection, again: Sender<Cmd>) {
-        let owner = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")
-            .and_then(|b| b.member("NameOwnerChanged"))
-            .and_then(|b| b.arg(0, PORTAL_NAME))
-            .map(|b| b.build());
+        let owner = owner_changes();
         let closed = MatchRule::builder().msg_type(Type::Signal).interface("org.freedesktop.portal.Session").and_then(|b| b.member("Closed")).map(|b| b.build());
         for rule in [owner, closed] {
             let signals = match rule.and_then(|rule| MessageIterator::for_match_rule(rule, bus, Some(16))) {
@@ -931,12 +988,58 @@ mod linux {
         }
     }
 
+    /// One bind of every assigned action through a fresh session, the rows told what came
+    /// of it; true when the portal took the set.
+    fn bind_again(bus: &Connection, session: &mut Option<OwnedObjectPath>, serial: &mut u32, bindings: &HashMap<Action, String>, changed: &[Action]) -> bool {
+        // A session's shortcuts cannot be changed: close it and bind a new one.
+        if let Some(old) = session.take() {
+            let _ = bus.call_method(PORTAL, old.as_str(), Some("org.freedesktop.portal.Session"), "Close", &());
+        }
+        // A failed bind is tried once more through a fresh session: the old one may
+        // be stale, and GNOME allows one BindShortcuts per session.
+        let mut taken = Err(String::new());
+        for _ in 0..2 {
+            *serial += 1;
+            taken = portal_bind(bus, bindings, *serial).map(|(path, taken)| {
+                *session = Some(path);
+                taken
+            });
+            match &taken {
+                Ok(_) => break,
+                Err(e) => eprintln!("unisic-gpui: hotkeys: portal: {e}"),
+            }
+        }
+        let failed = taken.is_err();
+        let taken = taken.unwrap_or_default();
+        for &action in bindings.keys().chain(changed) {
+            let keys = bindings.get(&action).cloned().unwrap_or_default();
+            let conflict = (!keys.is_empty() && !taken.iter().any(|id| id == action.id()))
+                .then(|| format!("{keys} was not bound by the desktop's shortcut portal."));
+            send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
+        }
+        !failed
+    }
+
     // The interface can be there and backed by a broken implementation, so the bind
     // response is the test, not the interface's presence.
     // shortcut: the portal picks the real trigger and may ask the user; the chord shown
     // is our wish, not the portal's `trigger_description`. Show that once it matters.
-    fn portal(bus: &Connection, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
+    fn portal(bus: &Connection, bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
+        portal_with(bus, bindings, commands, again, PROBE_PATIENCE)
+    }
+
+    // probeInterface's 15 s, for a portal D-Bus starts at login.
+    const PROBE_PATIENCE: Duration = Duration::from_secs(15);
+
+    /// Whether an Activated from `session` is ours: only the session bound last fires, as
+    /// PortalGlobalShortcuts::onActivated, not one a restart or a re-bind left behind.
+    fn current(session: &str, ours: &Mutex<Option<String>>) -> bool {
+        ours.lock().is_ok_and(|ours| ours.as_deref() == Some(session))
+    }
+
+    fn portal_with(bus: &Connection, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>, patience: Duration) {
         register_app_id(bus);
+        let ours: Arc<Mutex<Option<String>>> = Arc::default();
         let activated = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface("org.freedesktop.portal.GlobalShortcuts")
@@ -944,10 +1047,12 @@ mod linux {
             .map(|b| b.build());
         match activated.and_then(|rule| MessageIterator::for_match_rule(rule, bus, Some(64))) {
             Ok(signals) => {
+                let ours = ours.clone();
                 std::thread::spawn(move || {
                     for message in signals.flatten() {
                         type Activated = (OwnedObjectPath, String, u64, HashMap<String, OwnedValue>);
-                        if let Ok((_, id, _, _)) = message.body().deserialize::<Activated>()
+                        if let Ok((session, id, _, _)) = message.body().deserialize::<Activated>()
+                            && current(session.as_str(), &ours)
                             && let Some(action) = Action::from_id(&id)
                         {
                             send(Event::Run(crate::instance::Run::hotkey(action)));
@@ -960,46 +1065,23 @@ mod linux {
         let mut session: Option<OwnedObjectPath> = None;
         let mut serial = 0;
         let rebind = |session: &mut Option<OwnedObjectPath>, serial: &mut u32, bindings: &HashMap<Action, String>, changed: &[Action]| {
-            // A session's shortcuts cannot be changed: close it and bind a new one.
-            if let Some(old) = session.take() {
-                let _ = bus.call_method(PORTAL, old.as_str(), Some("org.freedesktop.portal.Session"), "Close", &());
+            let bound = bind_again(bus, session, serial, bindings, changed);
+            if let Ok(mut ours) = ours.lock() {
+                *ours = session.as_ref().map(|s| s.to_string());
             }
-            // A failed bind is tried once more through a fresh session: the old one may
-            // be stale, and GNOME allows one BindShortcuts per session.
-            let mut taken = Err(String::new());
-            for _ in 0..2 {
-                *serial += 1;
-                taken = portal_bind(bus, bindings, *serial).map(|(path, taken)| {
-                    *session = Some(path);
-                    taken
-                });
-                match &taken {
-                    Ok(_) => break,
-                    Err(e) => eprintln!("unisic-gpui: hotkeys: portal: {e}"),
-                }
-            }
-            let failed = taken.is_err();
-            let taken = taken.unwrap_or_default();
-            for &action in bindings.keys().chain(changed) {
-                let keys = bindings.get(&action).cloned().unwrap_or_default();
-                let conflict = (!keys.is_empty() && !taken.iter().any(|id| id == action.id()))
-                    .then(|| format!("{keys} was not bound by the desktop's shortcut portal."));
-                send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
-            }
-            !failed
+            bound
         };
-        let present = bus
-            .call_method(PORTAL, PORTAL_PATH, Some("org.freedesktop.DBus.Properties"), "Get", &("org.freedesktop.portal.GlobalShortcuts", "version"))
-            .is_ok();
-        if !present {
+        if !portal_present(bus, patience) {
             return;
         }
         // Counted as the backend while the first bind runs: no "unavailable" flash.
         send(Event::Hotkeys(Update::Backend(Backend::Portal)));
-        if !rebind(&mut session, &mut serial, &bindings, &[]) {
-            return send(Event::Hotkeys(Update::Backend(Backend::None)));
-        }
+        // Watched before the first bind: a portal that restarts during it is bound again.
         watch_portal(bus, again);
+        let mut bound = rebind(&mut session, &mut serial, &bindings, &[]);
+        if !bound {
+            send(Event::Hotkeys(Update::Backend(Backend::None)));
+        }
         while let Ok(command) = commands.recv() {
             // One bind for a burst of edits ("Apply hotkeys", an import): each bind can
             // raise the desktop's dialog.
@@ -1011,10 +1093,16 @@ mod linux {
                         if list.is_empty() {
                             bindings.remove(&action);
                         } else {
-                            bindings.insert(action, list);
+                            bindings.insert(action, list.clone());
                         }
-                        changed.push(action);
-                        needed = true;
+                        // A portal that refused the set gets no new dialog for each edit: the
+                        // chord is stored as recorded, and bound when a new portal comes.
+                        if bound {
+                            changed.push(action);
+                            needed = true;
+                        } else {
+                            send(Event::Hotkeys(Update::Bound { action, keys: list, conflict: None }));
+                        }
                     }
                     Cmd::Listening(_) | Cmd::Pressed(..) => {}
                     Cmd::Rebind(closed) => {
@@ -1032,7 +1120,11 @@ mod linux {
                 }
             }
             if needed {
-                rebind(&mut session, &mut serial, &bindings, &changed);
+                let now = rebind(&mut session, &mut serial, &bindings, &changed);
+                if now != bound {
+                    send(Event::Hotkeys(Update::Backend(if now { Backend::Portal } else { Backend::None })));
+                }
+                bound = now;
             }
         }
     }
@@ -1216,6 +1308,208 @@ mod linux {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod portal_tests {
+        use super::*;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        };
+        use zbus::zvariant::ObjectPath;
+
+        /// What a fake portal was asked.
+        #[derive(Default)]
+        struct Counts {
+            registers: AtomicUsize,
+            attempts: AtomicUsize,
+            binds: AtomicUsize,
+        }
+
+        #[derive(Clone, Copy, Default)]
+        struct Fake {
+            /// The first Get is answered after the client gave up on it: a portal starting.
+            slow_start: bool,
+            /// Binds refused with code 2 before one is taken.
+            refuse: usize,
+            /// A dialog nobody answers: BindShortcuts gets no Response.
+            silent: bool,
+        }
+
+        /// A private bus with its own config: nothing on it can be activated, so no real
+        /// portal ever starts there.
+        struct Bus {
+            daemon: std::process::Child,
+            address: String,
+            dir: std::path::PathBuf,
+        }
+
+        impl Bus {
+            fn start() -> Option<Bus> {
+                let dir = std::env::temp_dir().join(format!("unisic-portal-bus-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).ok()?;
+                let socket = dir.join("bus");
+                let config = format!(
+                    r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:path={}</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#,
+                    socket.display()
+                );
+                std::fs::write(dir.join("bus.conf"), config).ok()?;
+                let daemon = std::process::Command::new("dbus-daemon")
+                    .arg(format!("--config-file={}", dir.join("bus.conf").display()))
+                    .arg("--nofork")
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .ok()?;
+                let bus = Bus { daemon, address: format!("unix:path={}", socket.display()), dir };
+                until(|| socket.exists()).then_some(bus)
+            }
+
+            fn connect(&self) -> Connection {
+                connection::Builder::address(self.address.as_str()).unwrap().method_timeout(Duration::from_secs(2)).build().unwrap()
+            }
+        }
+
+        impl Drop for Bus {
+            fn drop(&mut self) {
+                let _ = self.daemon.kill();
+                let _ = self.daemon.wait();
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        fn until(done: impl Fn() -> bool) -> bool {
+            let end = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < end {
+                if done() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done()
+        }
+
+        /// A GlobalShortcuts portal owning the portal's name until `quit`.
+        fn portal(bus: &Bus, fake: Fake) -> (Arc<Counts>, std::thread::JoinHandle<()>) {
+            let counts = Arc::new(Counts::default());
+            let conn = connection::Builder::address(bus.address.as_str()).unwrap().name(PORTAL_NAME).unwrap().build().unwrap();
+            let seen = counts.clone();
+            let serve = std::thread::spawn(move || {
+                let (mut refuse, mut sessions, mut slow) = (fake.refuse, 0, fake.slow_start);
+                for message in MessageIterator::from(&conn) {
+                    let Ok(message) = message else { break };
+                    let header = message.header();
+                    if header.message_type() != Type::MethodCall {
+                        continue;
+                    }
+                    let caller = header.sender().map(|s| s.to_string()).unwrap_or_default();
+                    let handle = |token: &str| format!("/org/freedesktop/portal/desktop/request/{}/{token}", caller.trim_start_matches(':').replace('.', "_"));
+                    let token = |options: &HashMap<String, OwnedValue>| options.get("handle_token").and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default().to_owned();
+                    let respond = |path: &str, code: u32, results: HashMap<&str, Value>| {
+                        conn.emit_signal(Some(caller.as_str()), path, "org.freedesktop.portal.Request", "Response", &(code, results)).unwrap();
+                    };
+                    match header.member().map(|m| m.as_str()).unwrap_or_default() {
+                        "Get" if std::mem::take(&mut slow) => std::thread::sleep(Duration::from_millis(2500)),
+                        "Get" => conn.reply(&header, &Value::from(1u32)).unwrap(),
+                        "Register" => {
+                            seen.registers.fetch_add(1, Ordering::SeqCst);
+                            conn.reply(&header, &()).unwrap();
+                        }
+                        "CreateSession" => {
+                            let (options,): (HashMap<String, OwnedValue>,) = message.body().deserialize().unwrap();
+                            let path = handle(&token(&options));
+                            conn.reply(&header, &ObjectPath::try_from(path.as_str()).unwrap()).unwrap();
+                            sessions += 1;
+                            let session = format!("/org/freedesktop/portal/desktop/session/test/s{sessions}");
+                            respond(&path, 0, HashMap::from([("session_handle", Value::from(session))]));
+                        }
+                        "BindShortcuts" => {
+                            type Bind = (OwnedObjectPath, Vec<(String, HashMap<String, OwnedValue>)>, String, HashMap<String, OwnedValue>);
+                            let (_, shortcuts, _, options): Bind = message.body().deserialize().unwrap();
+                            let path = handle(&token(&options));
+                            conn.reply(&header, &ObjectPath::try_from(path.as_str()).unwrap()).unwrap();
+                            seen.attempts.fetch_add(1, Ordering::SeqCst);
+                            if fake.silent {
+                            } else if refuse > 0 {
+                                refuse -= 1;
+                                respond(&path, 2, HashMap::new());
+                            } else {
+                                seen.binds.fetch_add(1, Ordering::SeqCst);
+                                let taken: Vec<(String, HashMap<String, Value>)> = shortcuts.into_iter().map(|(id, _)| (id, HashMap::new())).collect();
+                                respond(&path, 0, HashMap::from([("shortcuts", Value::from(taken))]));
+                            }
+                        }
+                        "Quit" => break,
+                        _ => conn.reply(&header, &()).unwrap(),
+                    }
+                }
+            });
+            (counts, serve)
+        }
+
+        /// The portal process goes away, its name with it.
+        fn quit(bus: &Bus, serve: std::thread::JoinHandle<()>) {
+            let _ = bus.connect().call_method(PORTAL, "/test", Some("test.Fake"), "Quit", &());
+            serve.join().unwrap();
+        }
+
+        #[test]
+        fn the_portal_is_waited_for_retried_and_bound_again_after_a_restart() {
+            let Some(bus) = Bus::start() else {
+                return eprintln!("skipped: no dbus-daemon to run a private bus");
+            };
+            let (first, serve) = portal(&bus, Fake { slow_start: true, refuse: 2, ..Fake::default() });
+            let (tx, rx) = mpsc::channel();
+            let (client, again) = (bus.connect(), tx.clone());
+            let bindings = HashMap::from([(Action::CaptureRegion, "Meta+Shift+F9".to_owned())]);
+            std::thread::spawn(move || portal_with(&client, bindings, rx, again, Duration::from_secs(10)));
+
+            // A Get that timed out is asked again; a refused bind once more, then given up.
+            assert!(until(|| first.attempts.load(Ordering::SeqCst) == 2), "the refused bind was not retried");
+            assert_eq!(first.binds.load(Ordering::SeqCst), 0);
+            assert!(first.registers.load(Ordering::SeqCst) >= 1, "no host Registry call before the first bind");
+            quit(&bus, serve);
+
+            // A new portal on the bus: registered with and bound again, though the last bind failed.
+            let (second, serve) = portal(&bus, Fake::default());
+            assert!(until(|| second.binds.load(Ordering::SeqCst) == 1), "a restarted portal was not bound");
+            assert!(second.registers.load(Ordering::SeqCst) >= 1, "the restarted portal does not know our app id");
+            // An edit binds the set again through the live portal.
+            tx.send(Cmd::Set(Action::CaptureFullscreen, "Meta+Shift+F10".into())).unwrap();
+            assert!(until(|| second.binds.load(Ordering::SeqCst) == 2), "an edit was not bound");
+            quit(&bus, serve);
+
+            // The portal dies with its dialog up: the request gives up instead of waiting forever,
+            // and the next portal gets the set.
+            let (third, serve) = portal(&bus, Fake { silent: true, ..Fake::default() });
+            assert!(until(|| third.attempts.load(Ordering::SeqCst) == 1), "the restart was not bound");
+            quit(&bus, serve);
+            let (fourth, serve) = portal(&bus, Fake::default());
+            assert!(until(|| fourth.binds.load(Ordering::SeqCst) >= 1), "a bind left waiting on a dead portal held the thread");
+            quit(&bus, serve);
+
+        }
+
+        #[test]
+        fn only_the_session_bound_last_fires() {
+            let ours = Mutex::new(Some("/org/freedesktop/portal/desktop/session/1_42/b".to_owned()));
+            assert!(current("/org/freedesktop/portal/desktop/session/1_42/b", &ours));
+            assert!(!current("/org/freedesktop/portal/desktop/session/1_42/a", &ours));
+            assert!(!current("/org/freedesktop/portal/desktop/session/1_42/b", &Mutex::new(None)));
+        }
+
+        #[test]
+        fn a_slow_call_is_asked_again_and_a_refused_one_is_not() {
+            let io = |kind| zbus::Error::InputOutput(Arc::new(std::io::Error::from(kind)));
+            assert!(timed_out(&io(std::io::ErrorKind::TimedOut)));
+            assert!(!timed_out(&io(std::io::ErrorKind::ConnectionRefused)));
+            assert!(timed_out(&zbus::Error::FDO(Box::new(zbus::fdo::Error::NoReply("slow".into())))));
+            assert!(!timed_out(&zbus::Error::FDO(Box::new(zbus::fdo::Error::ServiceUnknown("gone".into())))));
+            assert!(!timed_out(&zbus::Error::InterfaceNotFound));
         }
     }
 }

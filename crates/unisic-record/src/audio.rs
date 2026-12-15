@@ -54,13 +54,32 @@ pub struct AppEntry {
     pub streams: u32,
 }
 
+#[cfg(not(windows))]
 fn on_path(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// Whether `applications` can list anything and a recording can capture it.
 pub fn app_list_available() -> bool {
-    cfg!(target_os = "linux") && on_path("pw-record") && on_path("pw-dump")
+    #[cfg(windows)]
+    return crate::win::audio::process_loopback_supported();
+    #[cfg(not(windows))]
+    return cfg!(target_os = "linux") && on_path("pw-record") && on_path("pw-dump");
+}
+
+/// The picker's model: the applications with audio open now. Blocking: call it off the
+/// UI thread.
+pub fn playing() -> Vec<AppEntry> {
+    #[cfg(windows)]
+    return crate::win::audio::applications();
+    #[cfg(not(windows))]
+    return applications(&app_streams(&nodes()));
+}
+
+/// The capture endpoints of Windows, as (id, label). Blocking: call it off the UI thread.
+#[cfg(windows)]
+pub fn microphones() -> Vec<(String, String)> {
+    crate::win::audio::input_devices()
 }
 
 /// The PipeWire graph as pw-dump prints it; empty when the helper is missing, fails or
@@ -175,10 +194,7 @@ const MAX_APP_STREAMS: usize = 8;
 pub(crate) fn plan(audio: &Audio, streams: &[AppStream], dir: &Path, shortest_buf: bool) -> Plan {
     let mut plan = Plan::default();
     let push = |to: &mut Vec<String>, args: &[&str]| to.extend(args.iter().map(|a| a.to_string()));
-    // (ffmpeg input index, track title, whether it is a FIFO, the gain when not 1)
-    let mut inputs: Vec<(usize, String, bool, Option<f64>)> = Vec::new();
-    let gain = |volume: Option<u32>| volume.filter(|v| *v != 100).map(|v| f64::from(v.min(200)) / 100.);
-    let volume = |input: usize, gain: f64| format!("[{input}:a]volume={gain:.2}");
+    let mut inputs: Vec<Input> = Vec::new();
     if audio.system {
         push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", "@DEFAULT_MONITOR@"]);
         inputs.push((inputs.len() + 1, "System audio".into(), false, gain(audio.system_volume)));
@@ -196,11 +212,54 @@ pub(crate) fn plan(audio: &Audio, streams: &[AppStream], dir: &Path, shortest_bu
         plan.fifos.push((fifo, stream.serial.clone()));
         inputs.push((inputs.len() + 1, stream.label.clone(), true, None));
     }
+    lay(plan, inputs, audio.separate_tracks, shortest_buf)
+}
+
+/// The sources of a Windows recording, opened now, and the plan that reads them. A system
+/// output or a microphone that does not open fails the recording; an application that
+/// cannot be captured costs its track, not the recording, the same as a quiet one.
+#[cfg(windows)]
+pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<crate::win::audio::Capture>), String> {
+    use crate::win::{Sound, audio::Capture};
+    let (mut plan, mut inputs, mut captures) = (Plan::default(), Vec::<Input>::new(), Vec::new());
+    let mut add = |capture: Capture, title: String, gain: Option<f64>| {
+        plan.inputs.extend_from_slice(capture.ffmpeg_input());
+        inputs.push((inputs.len() + 1, title, false, gain));
+        captures.push(capture);
+    };
+    if audio.system {
+        add(Capture::open(Sound::System, "")?, "System audio".into(), gain(audio.system_volume));
+    }
+    if audio.microphone {
+        add(Capture::open(Sound::Microphone, &audio.mic_source)?, "Microphone".into(), gain(audio.mic_volume));
+    }
+    // These never end before the recording does, so they are plain inputs, not FIFOs.
+    for (device, label) in crate::win::audio::application_targets(&audio.apps) {
+        match Capture::open(Sound::Application, &device) {
+            Ok(capture) => add(capture, label, None),
+            // shortcut: the original also shows this as a toast ("Recording without the sound of %1: %2"); the recorder has no channel for a warning yet.
+            Err(e) => eprintln!("unisic-record: recording without the sound of {label}: {e}"),
+        }
+    }
+    Ok((lay(plan, inputs, audio.separate_tracks, shortest_buf), captures))
+}
+
+/// (ffmpeg input index, track title, whether it is a FIFO, the gain when not 1)
+type Input = (usize, String, bool, Option<f64>);
+
+fn gain(volume: Option<u32>) -> Option<f64> {
+    volume.filter(|v| *v != 100).map(|v| f64::from(v.min(200)) / 100.)
+}
+
+/// The filters and the output options over `inputs`, whose input options `plan` holds.
+fn lay(mut plan: Plan, inputs: Vec<Input>, separate_tracks: bool, shortest_buf: bool) -> Plan {
+    let push = |to: &mut Vec<String>, args: &[&str]| to.extend(args.iter().map(|a| a.to_string()));
+    let volume = |input: usize, gain: f64| format!("[{input}:a]volume={gain:.2}");
     if inputs.is_empty() {
         return plan;
     }
 
-    let separate = audio.separate_tracks && inputs.len() >= 2;
+    let separate = separate_tracks && inputs.len() >= 2;
     if separate {
         // Players play only the first track, so the stems follow a full mix.
         let (mut mix, mut maps) = (String::new(), vec!["[mix]".to_string()]);

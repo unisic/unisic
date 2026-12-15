@@ -700,6 +700,8 @@ impl Render for RecordPage {
             let picker = if entries.is_empty() {
                 txt(12.).text_color(TEXT_TERTIARY).child(if self.app_audio {
                     "No application is playing audio. Start playback and it appears here."
+                } else if cfg!(windows) {
+                    "Requires Windows 10 version 2004 or later."
                 } else {
                     "Requires the pw-dump and pw-record helpers."
                 })
@@ -752,7 +754,7 @@ impl Render for RecordPage {
 /// One UAppAudioPicker refresh: merges what plays now into `seen`, then reads the icons
 /// of names not met yet. False once the page is gone.
 async fn poll_apps(page: &WeakEntity<RecordPage>, cx: &mut AsyncApp) -> bool {
-    let live = cx.background_spawn(async { audio::applications(&audio::app_streams(&audio::nodes())) }).await;
+    let live = cx.background_spawn(async { audio::playing() }).await;
     let Ok(unread) = page.update(cx, |page, cx| {
         // An answer that comes after the picker hid is dropped with the rest.
         if !page.picker_shown {

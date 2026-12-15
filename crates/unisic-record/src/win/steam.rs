@@ -57,7 +57,7 @@ pub fn processes() -> Vec<(u32, u32)> {
 }
 
 /// The executable of `pid`; "" for an elevated or protected process, not ours to look at.
-fn image_path(pid: u32) -> String {
+pub(super) fn image_path(pid: u32) -> String {
     // SAFETY: the handle is closed below; `len` is the buffer's length in characters.
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };

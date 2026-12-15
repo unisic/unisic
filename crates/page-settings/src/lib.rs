@@ -704,7 +704,7 @@ impl SettingsPage {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let mics = cx.background_spawn(async { audio::input_devices(&audio::nodes()) }).await;
+            let mics = cx.background_spawn(async { audio::microphones() }).await;
             this.update(cx, |this, cx| {
                 this.mics = mic_list(mics);
                 cx.notify();
@@ -815,7 +815,7 @@ impl SettingsPage {
                     asked = None;
                 } else if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
                     asked = Some(std::time::Instant::now());
-                    let live = cx.background_spawn(async { audio::applications(&audio::nodes()) }).await;
+                    let live = cx.background_spawn(async { audio::playing() }).await;
                     let merged = this.update(cx, |this, cx| {
                         if TABS[this.tab].0 == "Recording" {
                             audio::merge(&mut this.apps, live);
@@ -845,7 +845,7 @@ impl SettingsPage {
         }
         if entries.is_empty() {
             return small_text(
-                if can { "No application is playing audio. Start playback and it appears here." } else { "Requires the pw-dump and pw-record helpers." },
+                if can { "No application is playing audio. Start playback and it appears here." } else { audio::application_list_missing() },
                 TEXT_TERTIARY.rgba(),
             );
         }
@@ -1452,7 +1452,7 @@ impl SettingsPage {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
             (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
-            (Ctl::AppAudio, _) if !audio::application_list_available() => "Requires the pw-dump and pw-record helpers.".into(),
+            (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
             _ if warn => r.hint.into(),
             _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
                 "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()

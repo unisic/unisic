@@ -709,6 +709,11 @@ fn run(
     let (intermediate, palette, log) = (scratch.0.join("rec.mkv"), scratch.0.join("palette.png"), scratch.0.join("ffmpeg.log"));
     let fps = options.fps(output);
     let limit = options.max_duration(output);
+    // Declared before the encoder, so they outlive it: the audio ends when they do, and
+    // ffmpeg would cut the file there (-shortest).
+    #[cfg(windows)]
+    let (sound, _captures) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new()) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf())? };
+    #[cfg(not(windows))]
     let sound = if output == Output::Gif || !options.audio.any() {
         audio::Plan::default()
     } else {

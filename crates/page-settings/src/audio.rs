@@ -1,9 +1,7 @@
-// What PipeWire has to record from, read out of pw-dump (unisic/src/record/PwDump.cpp):
-// the microphones for "Microphone input" and the applications playing audio for
-// "Application audio only".
-//
-// shortcut: Linux only; the original lists WASAPI devices and sessions on Windows. Add
-// that with the Windows recorder, which is what would record from them.
+// What there is to record from: the microphones for "Microphone input" and the
+// applications playing audio for "Application audio only". On Linux read out of pw-dump
+// (unisic/src/record/PwDump.cpp), on Windows from the recorder's WASAPI lists
+// (unisic/src/record/AudioCapture_win.cpp).
 
 use serde_json::Value;
 use std::{
@@ -27,16 +25,41 @@ pub(crate) fn on_path(tool: &str) -> bool {
 
 /// Whether the microphones can be listed here.
 pub fn input_list_available() -> bool {
-    on_path("pw-dump")
+    cfg!(windows) || on_path("pw-dump")
 }
 
 /// Whether single applications can be listed and recorded here.
 pub fn application_list_available() -> bool {
-    on_path("pw-record") && on_path("pw-dump")
+    #[cfg(windows)]
+    return unisic_record::audio::app_list_available();
+    #[cfg(not(windows))]
+    return on_path("pw-record") && on_path("pw-dump");
+}
+
+/// Why the applications cannot be listed here, in the picker's words.
+pub fn application_list_missing() -> &'static str {
+    if cfg!(windows) { "Requires Windows 10 version 2004 or later." } else { "Requires the pw-dump and pw-record helpers." }
+}
+
+/// The microphones, as (id, label). Blocks: call it off the main thread.
+pub fn microphones() -> Vec<(String, String)> {
+    #[cfg(windows)]
+    return unisic_record::audio::microphones();
+    #[cfg(not(windows))]
+    return input_devices(&nodes());
+}
+
+/// The applications playing audio now. Blocks: call it off the main thread.
+pub fn playing() -> Vec<App> {
+    #[cfg(windows)]
+    return unisic_record::audio::playing().into_iter().map(|e| App { id: e.id, label: e.label, streams: e.streams as usize }).collect();
+    #[cfg(not(windows))]
+    return applications(&nodes());
 }
 
 /// pw-dump's node list, empty when it is missing, fails or takes over 2.5 s (a cold or
 /// heavy graph). Blocks: call it off the main thread.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn nodes() -> Value {
     let Ok(mut child) = Command::new("pw-dump").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
         return Value::Null;
@@ -59,6 +82,7 @@ pub fn nodes() -> Value {
     reader.join().ok().and_then(Result::ok).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null)
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn props(nodes: &Value) -> impl Iterator<Item = &Value> {
     nodes
         .as_array()
@@ -68,11 +92,13 @@ fn props(nodes: &Value) -> impl Iterator<Item = &Value> {
         .map(|node| &node["info"]["props"])
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn first_of<'a>(props: &'a Value, keys: &[&str]) -> &'a str {
     keys.iter().filter_map(|k| props[*k].as_str()).find(|v| !v.is_empty()).unwrap_or("")
 }
 
 /// The applications playing audio, one entry each however many streams they have open.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn applications(nodes: &Value) -> Vec<App> {
     let mut out: Vec<App> = Vec::new();
     for p in props(nodes).filter(|p| p["media.class"] == "Stream/Output/Audio") {
@@ -92,6 +118,7 @@ pub fn applications(nodes: &Value) -> Vec<App> {
 
 /// Real microphones and virtual sources (a processed EasyEffects one), as (id, label).
 /// The id is node.name: the source's pulse name, and it survives a reboot.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn input_devices(nodes: &Value) -> Vec<(String, String)> {
     props(nodes)
         .filter(|p| p["media.class"] == "Audio/Source" || p["media.class"] == "Audio/Source/Virtual")

@@ -4,6 +4,8 @@
 // GetCursorInfo speak on a per-monitor DPI aware thread.
 
 #[cfg(windows)]
+pub mod audio;
+#[cfg(windows)]
 pub mod grab;
 #[cfg(windows)]
 pub mod hooks;
@@ -196,9 +198,210 @@ impl Held {
     }
 }
 
+/// What one audio capture records.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sound {
+    /// The default output, in loopback.
+    System,
+    Microphone,
+    /// What one process tree plays (process loopback).
+    Application,
+}
+
+/// WASAPI's time unit: 100 ns.
+pub(crate) const TICKS: i64 = 10_000_000;
+
+pub(crate) const ACCESS_DENIED: u32 = 0x8007_0005;
+pub(crate) const NOT_FOUND: u32 = 0x8007_0490;
+pub(crate) const DEVICE_INVALIDATED: u32 = 0x8889_0004;
+
+/// ffmpeg's raw demuxer for a device mix format (the plain format tag and the sample
+/// size); None when it has none.
+pub(crate) fn raw_format(tag: u32, bits: u16) -> Option<&'static str> {
+    match (tag, bits) {
+        (3, 32) => Some("f32le"),
+        (1, 16) => Some("s16le"),
+        (1, 24) => Some("s24le"),
+        (1, 32) => Some("s32le"),
+        _ => None,
+    }
+}
+
+/// A QueryPerformanceCounter reading in 100 ns ticks, split so the multiply cannot
+/// overflow after days of uptime.
+pub(crate) fn qpc_ticks(counter: i64, freq: i64) -> i64 {
+    counter / freq * TICKS + counter % freq * TICKS / freq
+}
+
+/// The frame the clock reading `ticks` names in a stream that began at `t0`.
+pub(crate) fn frame_at(ticks: i64, t0: i64, rate: i64) -> i64 {
+    (ticks - t0) * rate / TICKS
+}
+
+/// Where a packet stamped for frame `at` goes when `written` frames are out: the frame
+/// to fill with silence up to first (None inside the tolerance) and how many of its
+/// `frames` to skip because their place is taken.
+pub(crate) fn place(at: i64, written: i64, tolerance: i64, frames: i64) -> (Option<i64>, i64) {
+    if at > written + tolerance {
+        (Some(at), 0)
+    } else if at < written - tolerance {
+        (None, (written - at).min(frames))
+    } else {
+        (None, 0)
+    }
+}
+
+/// Raw PCM waiting for the pipe. With the write in flight it is bounded at `cap` bytes
+/// (two seconds of audio); past that ffmpeg has stopped reading, and new audio is dropped
+/// instead of queued.
+pub(crate) struct Pending {
+    pub bytes: Vec<u8>,
+    pub cap: usize,
+    warned: bool,
+}
+
+impl Pending {
+    pub fn new(cap: usize) -> Self {
+        Self { bytes: Vec::new(), cap, warned: false }
+    }
+
+    /// Queues up to `frames` frames of `data` (silence when None) beside `inflight` bytes
+    /// being written, and returns how many fit.
+    pub fn append(&mut self, data: Option<&[u8]>, frames: i64, frame_bytes: usize, inflight: usize) -> i64 {
+        let room = (self.cap.saturating_sub(self.bytes.len() + inflight) / frame_bytes) as i64;
+        let n = frames.clamp(0, room);
+        if n < frames && !self.warned {
+            self.warned = true;
+            eprintln!("unisic-record: ffmpeg is not reading the audio pipe, dropping audio");
+        }
+        let bytes = n as usize * frame_bytes;
+        match data {
+            Some(data) => self.bytes.extend_from_slice(&data[..bytes.min(data.len())]),
+            None => self.bytes.resize(self.bytes.len() + bytes, 0),
+        }
+        n
+    }
+}
+
+/// The ffmpeg input that reads raw PCM from the pipe `url`.
+pub(crate) fn pcm_input(format: &str, rate: u32, channels: u16, url: &str) -> Vec<String> {
+    ["-thread_queue_size", "1024", "-f", format, "-ar", &rate.to_string(), "-ac", &channels.to_string(), "-i", url].map(String::from).to_vec()
+}
+
+/// Why a source did not open, in AudioCapture_win.cpp's words.
+pub(crate) fn open_error(source: Sound, default_input: bool, hr: u32) -> String {
+    match (hr, source) {
+        (ACCESS_DENIED, Sound::Microphone) => "Windows does not let desktop apps use the microphone. Allow it in Settings > Privacy & security > Microphone.".into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::System) => "There is no playback device to record system audio from".into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) if default_input => "No microphone is connected".into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) => "The selected microphone is not connected".into(),
+        _ => format!("Could not open the audio device (error 0x{hr:08x})"),
+    }
+}
+
+/// Process loopback arrived in Windows 10 version 2004, build 19041.
+pub(crate) fn loopback_supported(major: u32, build: u32) -> bool {
+    major > 10 || (major == 10 && build >= 19041)
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The id an application is stored under: its executable's file name without ".exe",
+/// lowercased, so a session and a process list agree on it.
+pub(crate) fn app_id(exe: &str) -> String {
+    let id = file_name(exe).to_lowercase();
+    id.strip_suffix(".exe").map(str::to_string).unwrap_or(id)
+}
+
+/// QFileInfo::completeBaseName: the file name up to its last dot.
+pub(crate) fn base_name(path: &str) -> &str {
+    let name = file_name(path);
+    name.rsplit_once('.').map_or(name, |(base, _)| base)
+}
+
+/// One capture per process tree of `app`, at its topmost process of the same executable:
+/// the capture takes in every child, so a browser whose audio runs in a helper process is
+/// one capture. `processes` is (pid, parent, app id); sorted by pid, so the tracks of two
+/// recordings line up.
+pub(crate) fn app_roots(processes: &[(u32, u32, String)], app: &str, own: u32) -> Vec<u32> {
+    let by_pid: std::collections::HashMap<u32, (u32, &str)> = processes.iter().map(|(pid, parent, id)| (*pid, (*parent, id.as_str()))).collect();
+    let mut roots = Vec::new();
+    for (pid, _, id) in processes {
+        if id != app || *pid == own {
+            continue;
+        }
+        let mut root = *pid;
+        // Bounded: a parent id the snapshot holds can be a reused one.
+        for _ in 0..64 {
+            let parent = by_pid[&root].0;
+            match by_pid.get(&parent) {
+                Some((_, id)) if parent != root && *id == app => root = parent,
+                _ => break,
+            }
+        }
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots.sort_unstable();
+    roots
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packet_is_laid_where_its_timestamp_names() {
+        // 48 kHz: 20 ms of tolerance is 960 frames.
+        assert_eq!(frame_at(TICKS + TICKS / 2, TICKS, 48000), 24000);
+        assert_eq!(place(1000, 500, 960, 480), (None, 0));
+        assert_eq!(place(48000, 500, 960, 480), (Some(48000), 0));
+        assert_eq!(place(0, 1200, 960, 480), (None, 480));
+        assert_eq!(place(1000, 2200, 960, 4800), (None, 1200));
+        // 30 days of uptime at 10 MHz stay exact.
+        let (freq, counter) = (10_000_000i64, 30 * 86400 * 10_000_000i64 + 7);
+        assert_eq!(qpc_ticks(counter, freq), counter);
+        assert_eq!(qpc_ticks(3_000_000, 3_000_000), TICKS);
+    }
+
+    #[test]
+    fn the_pipe_queue_holds_two_seconds_and_drops_the_rest() {
+        let mut pending = Pending::new(48000 * 4 * 2);
+        assert_eq!(pending.append(None, 48000, 4, 0), 48000);
+        assert_eq!(pending.append(Some(&[7; 400]), 100, 4, 0), 100);
+        assert_eq!((pending.bytes.len(), pending.bytes[48000 * 4]), (48100 * 4, 7));
+        // A write in flight counts: 96000 frames of room, 48100 queued, 40000 in flight.
+        assert_eq!(pending.append(None, 48000, 4, 40000 * 4), 7900);
+        assert_eq!(pending.append(None, 10, 4, 40000 * 4), 0);
+        assert_eq!(pending.append(None, -5, 4, 0), 0);
+    }
+
+    #[test]
+    fn audio_sources_are_named_as_the_original_names_them() {
+        assert_eq!((raw_format(3, 32), raw_format(1, 24), raw_format(1, 8), raw_format(3, 64)), (Some("f32le"), Some("s24le"), None, None));
+        assert_eq!(pcm_input("s16le", 48000, 2, r"\\.\pipe\a").join(" "), r"-thread_queue_size 1024 -f s16le -ar 48000 -ac 2 -i \\.\pipe\a");
+        assert!(open_error(Sound::Microphone, true, ACCESS_DENIED).starts_with("Windows does not let desktop apps use the microphone."));
+        assert_eq!(open_error(Sound::System, true, NOT_FOUND), "There is no playback device to record system audio from");
+        assert_eq!(open_error(Sound::Microphone, true, DEVICE_INVALIDATED), "No microphone is connected");
+        assert_eq!(open_error(Sound::Microphone, false, NOT_FOUND), "The selected microphone is not connected");
+        assert_eq!(open_error(Sound::Application, false, NOT_FOUND), "Could not open the audio device (error 0x80070490)");
+        assert_eq!(open_error(Sound::System, false, 0x5), "Could not open the audio device (error 0x00000005)");
+        assert!(loopback_supported(10, 19041) && loopback_supported(11, 0) && !loopback_supported(10, 18363) && !loopback_supported(6, 99999));
+    }
+
+    #[test]
+    fn an_application_is_captured_at_the_top_of_its_own_tree() {
+        assert_eq!((app_id(r"C:\Program Files\Google\Chrome.EXE"), app_id("mpv"), base_name(r"C:\a\b.c.exe")), ("chrome".into(), "mpv".into(), "b.c"));
+        let p = |pid, parent, id: &str| (pid, parent, id.to_string());
+        // explorer(10) > chrome(20) > chrome(21), chrome(22); a second tree at 40; ours at 50.
+        let all = [p(10, 1, "explorer"), p(21, 20, "chrome"), p(20, 10, "chrome"), p(22, 20, "chrome"), p(40, 10, "chrome"), p(50, 10, "chrome"), p(60, 60, "loop")];
+        assert_eq!(app_roots(&all, "chrome", 50), [20, 40]);
+        assert_eq!(app_roots(&all, "loop", 50), [60]);
+        assert!(app_roots(&all, "mpv", 50).is_empty());
+    }
 
     #[test]
     fn the_recorded_area_is_clipped_to_the_desktop_and_scaled_from_the_monitor() {

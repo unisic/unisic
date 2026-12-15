@@ -29,7 +29,7 @@ use unisic_capture::{
     stitch::{self, Outcome, ScrollStitcher},
 };
 use unisic_kit::{kit, theme::*};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use unisic_record::source::{Frame as Received, FrameSource, PixelFormat};
 
 pub use region::Picked;
@@ -40,8 +40,9 @@ const BADGE_ROOM: i32 = 58;
 const TICK: Duration = Duration::from_millis(33);
 const BORDER: f32 = 3.;
 /// The stream sources' rate, the original's for them.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 const FPS: u32 = 30;
+#[cfg(not(windows))]
 const UNSUPPORTED: &str = "scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet";
 
 /// Where the selection was confirmed: its monitor, and the rectangle in that monitor's
@@ -69,7 +70,8 @@ pub fn supported(cx: &App) -> Task<bool> {
         match compositor {
             "X11" => cfg!(target_os = "linux"),
             "Wayland" => AreaGrabber::open().is_ok() || portal(),
-            _ => false,
+            // capX11Capture: the desktop grabber is always there on Windows.
+            _ => cfg!(windows),
         }
     })
 }
@@ -327,8 +329,9 @@ impl Stats {
 /// Where the stills come from: KWin's ScreenShot2, or one of the recorder's frame sources
 /// (an X11 session's screen, the ScreenCast portal's stream) with the frame it gave last.
 enum Frames {
+    #[cfg_attr(windows, allow(dead_code))]
     Kwin(AreaGrabber),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Stream(Box<dyn FrameSource>, Received),
 }
 
@@ -357,7 +360,13 @@ impl Frames {
                 Err(e) => Err(e),
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        // The recorder's grabber at its 30 fps, without the pointer, as the original's.
+        #[cfg(windows)]
+        {
+            let _ = (x11, spot);
+            unisic_record::win::grab::Grab::open(area, false, FPS).map(|g| Some(Frames::Stream(Box::new(g), Received::default())))
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = (x11, spot);
             AreaGrabber::open().map(|g| Some(Frames::Kwin(g))).map_err(|_| UNSUPPORTED.into())
@@ -369,14 +378,14 @@ impl Frames {
     fn grab(&mut self, area: [i32; 4], again: bool) -> Result<Option<Image>, String> {
         match self {
             Frames::Kwin(grabber) => grabber.grab(area).map(Some),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Frames::Stream(source, frame) => Ok(if source.latest(frame)? || again { still(frame) } else { None }),
         }
     }
 }
 
 /// The recorder's frame as an opaque RGBA still; None before the first one.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn still(frame: &Received) -> Option<Image> {
     let len = frame.width as usize * frame.height as usize * 4;
     let mut data = frame.data.get(..len).filter(|_| len > 0)?.to_vec();
@@ -816,7 +825,7 @@ impl Render for Overlay {
             // Last, so the parts above are laid out by now.
             .child(
                 canvas(
-                    move |_, window, _| {
+                    move |_, window, _cx| {
                         let now: Vec<_> = parts.get().into_iter().flatten().collect();
                         if input.borrow().as_ref().is_some_and(|(c, n)| *c == controls && *n == now) {
                             return;
@@ -830,6 +839,11 @@ impl Render for Overlay {
                         };
                         if !shaped {
                             window.set_input_region(Some(&now));
+                        }
+                        #[cfg(windows)]
+                        if input.borrow().is_none() {
+                            let input = input.clone();
+                            crate::through::watch(window, _cx, move || input.borrow().as_ref().map(|(_, now)| now.clone()).unwrap_or_default());
                         }
                         *input.borrow_mut() = Some((controls, now));
                     },

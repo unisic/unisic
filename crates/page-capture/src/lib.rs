@@ -7,6 +7,7 @@ pub mod files;
 pub mod preview;
 pub mod region;
 pub mod scroll;
+pub mod through;
 mod selection;
 
 use unisic_capture::{Image, Target};

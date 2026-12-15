@@ -59,6 +59,8 @@ pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session
         cx.open_window(options, move |window, cx| {
             // Nothing until the badge is laid out: the frame must never eat a click.
             window.set_input_region(Some(&[]));
+            #[cfg(windows)]
+            page_capture::through::pass(window);
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
                 Border { place, only, reference, input: Default::default() }
@@ -164,9 +166,15 @@ impl Render for Border {
             // Laid out over the badge, so its bounds are the badge's: the only place that takes clicks.
             .child(
                 canvas(
-                    move |bounds, window, _| {
+                    move |bounds, window, _cx| {
                         if input.get() != Some(bounds) {
                             window.set_input_region(Some(&[bounds]));
+                            // The poll starts with the badge, and reads where it is now.
+                            #[cfg(windows)]
+                            if input.get().is_none() {
+                                let input = input.clone();
+                                page_capture::through::watch(window, _cx, move || input.get().into_iter().collect());
+                            }
                             input.set(Some(bounds));
                         }
                     },

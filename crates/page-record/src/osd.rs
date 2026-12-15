@@ -135,6 +135,8 @@ pub fn show(title: &str, detail: &str, tone: Tone, ms: u64, cx: &mut App) {
                     let options = options("top", TOP, SIZE, cx);
                     cx.open_window(options, move |window, cx| {
                         window.set_input_region(Some(&[]));
+                        #[cfg(windows)]
+                        page_capture::through::pass(window);
                         cx.new(|_| Pill { title, detail, tone, look, fade: Fade::In, seq: 0 })
                     })
                 });
@@ -187,6 +189,8 @@ pub fn set_status_dot(on: bool, corner: &str, cx: &mut App) {
     let options = options(&corner, DOT_EDGE, (DOT_SIZE, DOT_SIZE), cx);
     let opened = cx.open_window(options, |window, cx| {
         window.set_input_region(Some(&[]));
+        #[cfg(windows)]
+        page_capture::through::pass(window);
         cx.new(|_| Dot)
     });
     cx.spawn(async move |cx| {

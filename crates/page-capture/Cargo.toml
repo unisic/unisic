@@ -31,6 +31,11 @@ unisic-record = { path = "../unisic-record" }
 x11rb = { version = "0.13", features = ["shape"] }
 raw-window-handle = "0.6"
 
+[target.'cfg(windows)'.dependencies]
+# The scrolling capture's stills (the recorder's DXGI grabber) and the overlays' click-through.
+unisic-record = { path = "../unisic-record" }
+raw-window-handle = "0.6"
+
 [dev-dependencies]
 # The headless test app, and a settings file of the test's own.
 gpui = { workspace = true, features = ["test-support"] }

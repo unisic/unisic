@@ -18,7 +18,7 @@ pub use redact::{MARKER, redact, redact_with};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use unisic_i18n::{arg, tr};
+use unisic_i18n::{arg, tr, trc};
 use std::{
     fs, io,
     io::Write,
@@ -595,12 +595,12 @@ impl Links {
         }
         let (from, to, why, link) = (&self.fell_back_from, &self.server, &self.fell_back_why, self.link());
         match (link.is_empty(), copied, from.is_empty()) {
-            (true, _, true) => "Uploaded".into(),
-            (true, _, false) => format!("{from} failed, uploaded to {to}. {why}"),
-            (false, true, true) => "Uploaded, link copied".into(),
-            (false, true, false) => format!("{from} failed, uploaded to {to}, link copied. {why}"),
-            (false, false, true) => format!("Uploaded: {link}"),
-            (false, false, false) => format!("{from} failed, uploaded to {to}: {link}. {why}"),
+            (true, _, true) => trc("AppContext", "Uploaded").into(),
+            (true, _, false) => arg(tr("%1 failed, uploaded to %2. %3"), &[from, to, why]),
+            (false, true, true) => tr("Uploaded, link copied").into(),
+            (false, true, false) => arg(tr("%1 failed, uploaded to %2, link copied. %3"), &[from, to, why]),
+            (false, false, true) => arg(tr("Uploaded: %1"), &[&link]),
+            (false, false, false) => arg(tr("%1 failed, uploaded to %2: %3. %4"), &[from, to, &link, why]),
         }
     }
 
@@ -663,7 +663,7 @@ pub fn upload_payload_to(uploads: &Uploads, primary: &str, payload: &Payload, jo
             // Costs only the short form: the full link goes on.
             Err(e) => {
                 links.shorten_error =
-                    format!("Uploaded, but {} could not shorten the link ({e}). The full link is used.", shortener_name(service));
+                    arg(tr("Uploaded, but %1 could not shorten the link (%2). The full link is used."), &[&shortener_name(service), &e]);
                 let sep = if links.note.is_empty() { "" } else { " " };
                 links.note += &format!("{sep}{} could not shorten the link ({e}). The full link is used.", shortener_name(service));
             }

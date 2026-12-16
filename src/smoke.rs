@@ -451,12 +451,12 @@ fn vgy_me() -> String {
     let dest = scratch_destination("unisic-smoke-vgy", "https://vgy.me/upload", "file", "$json:image$");
     match unisic_upload::upload_to(std::slice::from_ref(&dest), &["unisic-smoke-vgy".into()], &data_payload(), &Default::default()) {
         Ok(_) => fails.push("no user key: upload was attempted, not refused".into()),
-        Err(e) if !e.contains("user key") => fails.push(format!("unhelpful error on missing user key: {e}")),
+        Err(e) if !e.contains("vgy.me/account/details#userkeys") => fails.push(format!("unhelpful error on missing user key: {e}")),
         Err(_) => {}
     }
     match unisic_upload::test_destination(&dest, &Default::default()) {
         Ok(_) => fails.push("testDestination succeeded without user key".into()),
-        Err(e) if !e.contains("user key") => fails.push(format!("unhelpful test error on missing user key: {e}")),
+        Err(e) if e != unisic_i18n::tr("vgy.me requires a user key. Paste it into the field above, then test again.") => fails.push(format!("unhelpful test error on missing user key: {e}")),
         Err(_) => {}
     }
     if fails.is_empty() {

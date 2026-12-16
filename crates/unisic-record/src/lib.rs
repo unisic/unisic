@@ -1097,8 +1097,10 @@ mod tests {
     }
 
     /// Noise the lossless intermediate cannot shrink: ffmpeg writes to the file within a few frames.
+    #[cfg(target_os = "linux")]
     struct Noise(u64);
 
+    #[cfg(target_os = "linux")]
     impl FrameSource for Noise {
         fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
             (frame.width, frame.height, frame.format) = (320, 240, PixelFormat::Bgrx);

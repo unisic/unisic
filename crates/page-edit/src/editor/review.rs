@@ -164,7 +164,7 @@ pub fn render(
     let pad = SPACING_M - 1.;
     let inner = WIDTH.min(ww - 2. * MARGIN) - 2. * SPACING_M;
     let line = (FONT_S * LINE_HEIGHT).ceil();
-    let lines = |text: &str| (text_width(window, text, FONT_S, FontWeight::NORMAL, None) / inner.max(1.)).ceil().max(1.) * line;
+    let lines = |text: &str| (text_width(window, text, FONT_S, FontWeight::NORMAL, Some(FONT_FAMILY)) / inner.max(1.)).ceil().max(1.) * line;
     let status = if busy { tr("Recognizing…") } else { status };
     let head = 24. + if status.is_empty() { 0. } else { SPACING_XS + lines(status) } + if busy { 0. } else { SPACING_XS + lines(tr(HINT)) };
     let list: f32 = rows.iter().map(|r| if matches!(r, Row::Kind { .. }) { KIND_H } else { FINDING_H }).sum();
@@ -216,7 +216,7 @@ pub fn render(
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_color(if *covered { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY.rgba() })
-                    .child(elide_middle(window, text, inner - SPACING_L - SPACING_S - SPACING_M - SWITCH_W, FONT_S, FontWeight::NORMAL, None)),
+                    .child(elide_middle(window, text, inner - SPACING_L - SPACING_S - SPACING_M - SWITCH_W, FONT_S, FontWeight::NORMAL, Some(FONT_FAMILY))),
             )
             .child(switch_for(("redact-finding", *group), *covered, true, format!("{}: {text}", kind_name(kind)), ReviewEvent::Finding(*group, !covered))),
     };

@@ -78,7 +78,7 @@ fn pill(r: Rect) -> Div {
 /// A compact UButton's width: its padding, the icon and the label.
 fn button_width(window: &Window, label: &str, icon: bool, variant: Variant) -> f32 {
     let (weight, glyph) = if variant == Variant::Outline { (MEDIUM, 15.) } else { (SEMI, 16.) };
-    28. + if icon { glyph + 7. } else { 0. } + text_width(window, label, FONT_S + 1., weight, None)
+    28. + if icon { glyph + 7. } else { 0. } + text_width(window, label, FONT_S + 1., weight, Some(FONT_FAMILY))
 }
 
 /// The redaction kinds' singular names.
@@ -340,7 +340,7 @@ impl Editor {
         let mut items: Vec<Sized> = Vec::new();
         if floating {
             let name = self.focus_info().0;
-            let w = text_width(window, &name, FONT_S + 1., BOLD, None).ceil() + 14.;
+            let w = text_width(window, &name, FONT_S + 1., BOLD, Some(FONT_FAMILY)).ceil() + 14.;
             items.push((txt(FONT_S + 1.).h(px(CHIP)).pl(px(10.)).pr(px(4.)).flex().flex_none().items_center().whitespace_nowrap().font_weight(BOLD).child(name).into_any_element(), w, CHIP));
         }
         if let Some((_, members)) = &group {
@@ -576,7 +576,7 @@ impl Editor {
 
     /// wholePill's row with its labels, and icon only.
     fn whole_widths(&self, window: &Window) -> (f32, f32) {
-        let text = |t| text_width(window, t, FONT_S + 1., BOLD, None).ceil() + 52.;
+        let text = |t| text_width(window, t, FONT_S + 1., BOLD, Some(FONT_FAMILY)).ceil() + 52.;
         let (labelled, bare) = (text(tr("Copy text")) + 2. + text(tr("Auto-redact")), 2. * CHIP + 2.);
         if background::available() { (labelled + 2. + text(tr("Remove background")), bare + 2. + CHIP) } else { (labelled, bare) }
     }
@@ -584,7 +584,7 @@ impl Editor {
     /// The panels' header: the app, the file, and the cluster on the right.
     fn header(&self, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let w = self.frame.size.0;
-        let width = |t: &str, size, weight| text_width(window, t, size, weight, None);
+        let width = |t: &str, size, weight| text_width(window, t, size, weight, Some(FONT_FAMILY));
         let edited = self.edited();
         let fixed = 16. + 20. + 10. + width(tr("Editor"), FONT_S + 1., SEMI) + 10. + width("/", FONT_S + 1., FontWeight::NORMAL) + 10.;
         let mark = if edited { 10. + 6. + 10. + width(tr("Edited"), FONT_S, FontWeight::NORMAL) } else { 0. };
@@ -643,7 +643,7 @@ impl Editor {
     }
 
     fn status_bar(&self, r: Rect, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let zoom = 30. + 2. + self.percent_width(cx) + 2. + 30. + 2. + 9. + 2. + text_width(window, tr("Fit"), FONT_S, MEDIUM, None) + 20. + 2. + text_width(window, tr("1:1"), FONT_S, MEDIUM, None) + 20.;
+        let zoom = 30. + 2. + self.percent_width(cx) + 2. + 30. + 2. + 9. + 2. + text_width(window, tr("Fit"), FONT_S, MEDIUM, Some(FONT_FAMILY)) + 20. + 2. + text_width(window, tr("1:1"), FONT_S, MEDIUM, Some(FONT_FAMILY)) + 20.;
         let text = elide_middle(window, &self.status_line(cx), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
         let label = txt(FONT_S - 1.).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().whitespace_nowrap().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(text);
         let row = div().absolute().right(px(12.)).top_0().bottom_0().flex().items_center().child(self.zoom_row(cx));
@@ -760,8 +760,8 @@ impl Editor {
         let f = self.frame.clone();
         let (sub, dot) = self.sub_line();
         let room = (f.title.w - PILL_PAD - CHIP - 12. - 18.).max(0.);
-        let name = elide_middle(window, &self.file_name(), room, 16., BOLD, None);
-        let sub = elide_middle(window, &sub, room - if dot { 12. } else { 0. }, FONT_S, SEMI, None);
+        let name = elide_middle(window, &self.file_name(), room, 16., BOLD, Some(FONT_FAMILY));
+        let sub = elide_middle(window, &sub, room - if dot { 12. } else { 0. }, FONT_S, SEMI, Some(FONT_FAMILY));
         let title = self
             .drag(pill(f.title), frameless, cx)
             .child(div().absolute().left(px(PILL_PAD)).top(px(PILL_PAD)).child(self.chip("line-back", 20., tr("Back to Unisic"), false, true, (CHIP, CHIP), 14., Command::Back, cx)))
@@ -829,10 +829,10 @@ impl Render for Editor {
         self.dpr = window.scale_factor();
         let options = if floating {
             let (title, dot) = self.sub_line();
-            let sub = text_width(window, &title, FONT_S, SEMI, None) + if dot { 12. } else { 0. };
+            let sub = text_width(window, &title, FONT_S, SEMI, Some(FONT_FAMILY)) + if dot { 12. } else { 0. };
             let mut parts = Parts {
                 seps,
-                title: text_width(window, &self.file_name(), 16., BOLD, None).max(sub),
+                title: text_width(window, &self.file_name(), 16., BOLD, Some(FONT_FAMILY)).max(sub),
                 cluster: self.cluster_width(frameless, window),
                 whole: self.whole_widths(window),
                 zoom: self.zoom_width(cx),

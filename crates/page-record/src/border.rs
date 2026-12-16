@@ -1,14 +1,25 @@
 // The frame around a region being recorded, after unisic/qml/RecordBorder.qml: a layer
 // surface over the region's monitor that draws only outside the region, so no source
-// records it, and takes input only on its badge.
+// records it, and takes input only on its badge. With no layer shell (GNOME) or on X11
+// the helper process draws it, as the original's --record-border-helper: the same view in
+// an override-redirect window, cut down by XShape to what it draws.
+// ponytail: one shaped window over the monitor, where the original has four bar windows
+// because mutter picks a drag's target by a window's allocation; split it if a drop into
+// the recorded region must work on GNOME.
 
 use crate::session::{self, Session};
 use gpui::{
-    Animation, AnimationExt, AsyncApp, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, Render, Window,
+    Animation, AnimationExt, App, AsyncApp, Bounds, ClickEvent, Context, Entity, FontWeight, Pixels, Render, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, canvas, div, point, prelude::*, px, size,
 };
+#[cfg(target_os = "linux")]
+use page_capture::helper::{self, Helper, Shape};
 use page_capture::region::{self, Place};
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_record::Phase;
 
@@ -21,10 +32,180 @@ pub struct Border {
     reference: Option<[f32; 2]>,
     /// The badge's bounds, as last given to the compositor as the input region.
     input: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// In a helper process: what the parent last said, in place of the session.
+    remote: Option<Remote>,
+    /// In a helper process: the X11 window's shape, and the parts it last showed.
+    #[cfg(target_os = "linux")]
+    shape: Option<Rc<Shape>>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    shown: Rc<RefCell<Vec<Bounds<Pixels>>>>,
 }
 
-pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<WindowHandle<Border>, String> {
+/// The countdown, the pause and the clock, as the parent's lines give them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Remote {
+    counting: u32,
+    paused: bool,
+    secs: u64,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl Remote {
+    /// `c<N>` the countdown (0: the recording runs), `p0` and `p1` the pause, `t<secs>` the clock.
+    fn line(&mut self, line: &str) {
+        let Some((kind, value)) = line.split_at_checked(1) else { return };
+        match kind {
+            "c" => self.counting = value.parse().unwrap_or(self.counting),
+            "p" => self.paused = value == "1",
+            "t" => self.secs = value.parse().unwrap_or(self.secs),
+            _ => {}
+        }
+    }
+
+    /// The lines that turn `old` into `self`; all of them for no `old`.
+    fn lines(self, old: Option<Remote>) -> Vec<String> {
+        let mut lines = Vec::new();
+        if old.is_none_or(|o| o.counting != self.counting) {
+            lines.push(format!("c{}", self.counting));
+        }
+        if old.is_none_or(|o| o.paused != self.paused) {
+            lines.push(format!("p{}", self.paused as u8));
+        }
+        if old.is_none_or(|o| o.secs != self.secs) {
+            lines.push(format!("t{}", self.secs));
+        }
+        lines
+    }
+}
+
+/// The frame on screen: a window of this process, or the helper's, which lives as long
+/// as the task that feeds it.
+pub enum Frame {
+    Window(WindowHandle<Border>),
+    Helper(Task<()>),
+}
+
+impl Frame {
+    pub fn remove(self, cx: &mut AsyncApp) {
+        if let Frame::Window(window) = self {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    /// Whether this process draws it: then the replay's rings paint it over KWin's frames.
+    pub fn own(&self) -> bool {
+        matches!(self, Frame::Window(_))
+    }
+}
+
+/// The helper's flag, as the original's.
+pub const HELPER: &str = "--record-border-helper";
+
+/// The region as fractions of its monitor: the helper's monitor has its own pixels.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn fractions(place: &Place) -> [f64; 4] {
+    let [gx, gy, gw, gh] = place.geometry.map(f64::from);
+    let [x, y, w, h] = place.rect.map(f64::from);
+    [(x - gx) / gw.max(1.), (y - gy) / gh.max(1.), w / gw.max(1.), h / gh.max(1.)]
+}
+
+/// The region `fractions` gives on a monitor `w` by `h`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn region_on(fractions: [f64; 4], w: f64, h: f64) -> [i32; 4] {
+    let [fx, fy, fw, fh] = fractions;
+    [fx * w, fy * h, fw * w, fh * h].map(|v| v.round() as i32)
+}
+
+/// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|only
+/// <reference w> <reference h>`, then the session's countdown, pause and clock as lines;
+/// its badge answers `pause` and `stop`.
+#[cfg(target_os = "linux")]
+fn in_helper(place: &Place, only: bool, reference: Option<[f32; 2]>, cx: &mut AsyncApp) -> Result<Frame, String> {
+    let [rw, rh] = reference.unwrap_or_default();
+    let args = std::iter::once(HELPER.to_string())
+        .chain(helper::screen_args(Some((&place.screen, place.geometry))))
+        .chain(fractions(place).map(|f| f.to_string()))
+        .chain([if only { "only" } else { "frame" }.to_string(), rw.to_string(), rh.to_string()]);
+    let mut helper = Helper::spawn(args)?;
+    let feed = cx.spawn(async move |cx| {
+        let mut sent = None;
+        loop {
+            let now = cx.update(|cx| {
+                let status = session::status(cx);
+                Remote { counting: session::countdown(cx), paused: status.is_some_and(|s| s.phase == Phase::Paused), secs: status.map_or(0, |s| s.elapsed.as_secs()) }
+            });
+            if !now.lines(sent).iter().all(|line| helper.send(line)) {
+                break;
+            }
+            sent = Some(now);
+            let (tokens, alive) = helper.poll();
+            for token in tokens {
+                cx.update(|cx| match token.as_str() {
+                    "pause" => session::toggle_pause(cx),
+                    "stop" => session::stop(cx),
+                    _ => {}
+                });
+            }
+            if !alive {
+                break;
+            }
+            cx.background_executor().timer(helper::POLL).await;
+        }
+    });
+    Ok(Frame::Helper(feed))
+}
+
+/// `--record-border-helper`'s process: the frame on its monitor, fed by stdin.
+#[cfg(target_os = "linux")]
+pub fn run_helper(args: &[String], cx: &mut App) {
+    let number = |i: usize| args.get(i).and_then(|a| a.parse::<f64>().ok());
+    let parsed = helper::monitor(args).and_then(|monitor| {
+        let fractions = [number(5), number(6), number(7), number(8)].map(|f| f.filter(|f| f.is_finite()));
+        let [Some(fx), Some(fy), Some(fw), Some(fh)] = fractions else { return Err("the frame's region is missing".to_string()) };
+        Ok((monitor, [fx, fy, fw, fh]))
+    });
+    let (monitor, fractions) = match parsed {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("unisic-gpui: helper: {e}");
+            return cx.quit();
+        }
+    };
+    let only = args.get(9).is_some_and(|a| a == "only");
+    let reference = number(10).zip(number(11)).map(|(w, h)| [w as f32, h as f32]).filter(|[w, h]| *w > 0. && *h > 0.);
+    let opened = helper::open(
+        cx,
+        move |_| monitor,
+        move |shape, [_, _, w, h], window, cx| {
+            // The view's own pixels: gpui's logical ones, with the monitor at their origin.
+            let k = f64::from(window.scale_factor());
+            let (w, h) = (f64::from(w) / k, f64::from(h) / k);
+            let place = Place { screen: String::new(), geometry: [0, 0, w.round() as i32, h.round() as i32], rect: region_on(fractions, w, h), scale: k };
+            cx.new(|_| Border { place, only, reference, input: Default::default(), remote: Some(Remote::default()), shape: Some(shape), shown: Default::default() })
+        },
+    );
+    cx.spawn(async move |cx| {
+        let Some(window) = opened.await else { return };
+        cx.update(|cx| {
+            helper::lifeline(cx, move |line, cx| {
+                let _ = window.update(cx, |border, _, cx| {
+                    if let Some(remote) = &mut border.remote {
+                        remote.line(line);
+                        cx.notify();
+                    }
+                });
+            })
+        });
+    })
+    .detach();
+}
+
+pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<Frame, String> {
     unisic_shell::forceblur::note();
+    #[cfg(target_os = "linux")]
+    if helper::wanted(cx.update(|cx| cx.compositor_name())) {
+        return in_helper(&place, only, reference, cx);
+    }
     let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
@@ -64,11 +245,20 @@ pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session
             page_capture::through::pass(window);
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Border { place, only, reference, input: Default::default() }
+                Border {
+                    place,
+                    only,
+                    reference,
+                    input: Default::default(),
+                    remote: None,
+                    #[cfg(target_os = "linux")]
+                    shape: None,
+                    shown: Default::default(),
+                }
             })
         })
     });
-    opened.await.map_err(|e| e.to_string())
+    opened.await.map(Frame::Window).map_err(|e| e.to_string())
 }
 
 /// RecordBorder.qml's disc: 0.42 of the target's short side. A region's, or a window's
@@ -105,12 +295,20 @@ fn badge_button(id: &'static str, icon: &'static str, label: &'static str) -> un
 impl Render for Border {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let [gx, gy, _, gh] = self.place.geometry;
-        let counting = session::countdown(cx);
         let [x, y, w, h] = self.place.rect;
         let (x, y, w, h) = ((x - gx) as f32, (y - gy) as f32, w as f32, h as f32);
-        let status = session::status(cx);
-        let paused = status.is_some_and(|s| s.phase == Phase::Paused);
-        let secs = status.map_or(0, |s| s.elapsed.as_secs());
+        let remote = self.remote;
+        let Remote { counting, paused, secs } = remote.unwrap_or_else(|| {
+            let status = session::status(cx);
+            Remote { counting: session::countdown(cx), paused: status.is_some_and(|s| s.phase == Phase::Paused), secs: status.map_or(0, |s| s.elapsed.as_secs()) }
+        });
+        // A helper's clicks go to the parent, which has the recorder.
+        let ask = move |token: &'static str, cx: &mut App| match (remote.is_some(), token) {
+            #[cfg(target_os = "linux")]
+            (true, token) => helper::say(token),
+            (_, "pause") => session::toggle_pause(cx),
+            _ => session::stop(cx),
+        };
 
         // Contrast, accent, contrast: 4 px in all, the innermost row touching the region.
         let frame = div()
@@ -161,9 +359,9 @@ impl Render for Border {
             .child(div().w(px(1.)).h(px(16.)).bg(alpha(REC_BADGE_TEXT, 0.22)))
             .child(
                 badge_button("rec-pause", if paused { "play" } else { "pause" }, if paused { "Resume recording" } else { "Pause recording" })
-                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| ask("pause", cx))),
             )
-            .child(badge_button("rec-stop", "stop", "Stop recording").on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))))
+            .child(badge_button("rec-stop", "stop", "Stop recording").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| ask("stop", cx))))
             // Laid out over the badge, so its bounds are the badge's: the only place that takes clicks.
             .child(
                 canvas(
@@ -210,12 +408,40 @@ impl Render for Border {
                 ),
             )
         });
+        let badged = badge_row.is_some() && counting == 0 && !self.only;
+        // In a helper the window shows only what is drawn and takes clicks only on the
+        // badge. Last, so the badge is laid out by now.
+        #[cfg(target_os = "linux")]
+        let shaped = self.shape.clone().map(|shape| {
+            let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h)));
+            let bars = [rect(x - 4., y - 4., w + 8., 4.), rect(x - 4., y + h, w + 8., 4.), rect(x - 4., y, 4., h), rect(x + w, y, 4., h)];
+            let mut drawn: Vec<_> = bars.into_iter().filter(|_| !self.only).collect();
+            if counting > 0 {
+                drawn.push(rect(x + (w - disc) / 2., y + (h - disc) / 2., disc, disc));
+            }
+            let (badge, shown) = (self.input.clone(), self.shown.clone());
+            canvas(
+                move |_, window, _| {
+                    let input: Vec<_> = badge.get().into_iter().filter(|_| badged).collect();
+                    let visible = [&drawn[..], &input[..]].concat();
+                    if *shown.borrow() != visible {
+                        shape.set(&visible, &input, window.scale_factor());
+                        *shown.borrow_mut() = visible;
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+        });
+        #[cfg(not(target_os = "linux"))]
+        let shaped = None::<gpui::Empty>;
         div()
             .size_full()
             .children((!self.only).then_some(frame))
             // The badge only once the recording runs: during the countdown nothing here takes a click.
-            .children(badge_row.filter(|_| counting == 0 && !self.only))
+            .children(badge_row.filter(|_| badged))
             .children(number)
+            .children(shaped)
     }
 }
 
@@ -226,6 +452,35 @@ mod tests {
         assert_eq!(super::clock(0), "00:00");
         assert_eq!(super::clock(75), "01:15");
         assert_eq!(super::clock(3723), "1:02:03");
+    }
+
+    #[test]
+    fn the_helper_follows_the_session_by_lines() {
+        use super::Remote;
+        let mut there = Remote::default();
+        let first = Remote { counting: 3, paused: false, secs: 0 };
+        assert_eq!(first.lines(None), ["c3", "p0", "t0"], "everything to a helper that just started");
+        first.lines(None).iter().for_each(|l| there.line(l));
+        assert_eq!(there, first);
+        let running = Remote { counting: 0, paused: true, secs: 75 };
+        assert_eq!(running.lines(Some(first)), ["c0", "p1", "t75"]);
+        running.lines(Some(first)).iter().for_each(|l| there.line(l));
+        assert_eq!(there, running);
+        assert!(running.lines(Some(running)).is_empty(), "nothing while nothing changes");
+        there.line("");
+        there.line("cx");
+        there.line("ż");
+        assert_eq!(there, running, "a broken line changes nothing");
+    }
+
+    #[test]
+    fn the_region_keeps_its_place_on_the_helpers_monitor() {
+        use super::{Place, fractions, region_on};
+        let place = Place { screen: "DP-2".into(), geometry: [1920, 0, 1280, 720], rect: [2240, 180, 640, 360], scale: 1. };
+        let f = fractions(&place);
+        assert_eq!(f, [0.25, 0.25, 0.5, 0.5]);
+        assert_eq!(region_on(f, 1280., 720.), [320, 180, 640, 360]);
+        assert_eq!(region_on(f, 2560., 1440.), [640, 360, 1280, 720], "an X server at twice the pixels");
     }
 
     #[test]

@@ -7,6 +7,10 @@
 // floating preview on a thumbnail click, the drag of the file out, and the upload with
 // its progress, its link and the choice of a server, the QR code and OCR, and for a
 // recording its kind badge, Copy file and Trim.
+//
+// Where the helper process draws it (crate::helper: X11, and GNOME through XWayland),
+// the card of that process shows what the app's lines tell it and writes the original's
+// token for every click; the app runs the action on the capture, which only it holds.
 
 use crate::{
     after::{self, Capture},
@@ -40,9 +44,14 @@ const GRACE: Duration = Duration::from_millis(140);
 /// that button half a second after the card is up.
 const DEV_CARD: &str = "UNISIC_GPUI_CARD";
 
-/// The card on screen: one at a time, a new capture replaces it.
+/// `--notification-helper <screen> <x> <y> <w> <h> <style> <hidden> <order> <secs>
+/// <position> <margin> <kind> <thumbPath>`: the card in the helper process.
+pub const HELPER: &str = "--notification-helper";
+
+/// The card on screen: one at a time, a new capture replaces it. Its window, or the
+/// card that stands behind the helper's.
 #[derive(Default)]
-struct Shown(Option<AnyWindowHandle>);
+struct Shown(Option<AnyWindowHandle>, Option<Entity<Card>>);
 
 impl Global for Shown {}
 
@@ -72,6 +81,103 @@ struct Card {
     popup: Option<AnyWindowHandle>,
     /// More than one server: Upload offers the choice on a right click.
     can_pick: bool,
+    /// In the helper process: what the app said of the capture.
+    remote: Option<Remote>,
+}
+
+struct Remote {
+    kind: String,
+    status: Option<Status>,
+}
+
+/// The helper's token for each action, as NotificationHelper.cpp writes them.
+const TOKENS: [(&str, &str); 9] = [
+    ("edit", "edit"),
+    ("copy", "copy-image"),
+    ("link", "copy-url"),
+    ("qr", "qr"),
+    ("folder", "folder"),
+    ("upload", "upload"),
+    ("ocr", "ocr"),
+    ("trim", "trim"),
+    ("delete", "delete"),
+];
+
+fn say(token: &str) {
+    #[cfg(target_os = "linux")]
+    crate::helper::say(token);
+    #[cfg(not(target_os = "linux"))]
+    let _ = token;
+}
+
+/// A field of the state line: no bar and no line end inside it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn escape(text: &str) -> String {
+    text.replace('%', "%25").replace('|', "%7C").replace('\n', "%0A")
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn unescape(text: &str) -> String {
+    text.replace("%0A", "\n").replace("%7C", "|").replace("%25", "%")
+}
+
+/// `state:<uploading>|<url>|<uploadError>|<filePath>`, the original's line; `uploading`
+/// is 0, 1, or 1:<fraction> once curl says how far it is.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn state_line(status: Option<&Status>, file: Option<&std::path::Path>) -> String {
+    let (uploading, url, error) = match status {
+        Some(Status::Uploading(done)) => (done.map_or("1".into(), |d| format!("1:{d}")), String::new(), String::new()),
+        Some(Status::Done(url)) => ("0".into(), escape(url), String::new()),
+        // An error with no text is still an error.
+        Some(Status::Failed(e)) => ("0".into(), String::new(), if e.is_empty() { " ".into() } else { escape(e) }),
+        None => ("0".into(), String::new(), String::new()),
+    };
+    format!("state:{uploading}|{url}|{error}|{}", file.map(|f| f.display().to_string()).unwrap_or_default())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_state(line: &str) -> Option<(Option<Status>, Option<std::path::PathBuf>)> {
+    let mut fields = line.strip_prefix("state:")?.splitn(4, '|');
+    let (uploading, url, error, file) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+    let status = if let Some(done) = uploading.strip_prefix('1') {
+        Some(Status::Uploading(done.strip_prefix(':').and_then(|d| d.parse().ok())))
+    } else if !error.is_empty() {
+        Some(Status::Failed(unescape(error).trim().to_string()))
+    } else {
+        (!url.is_empty()).then(|| Status::Done(unescape(url)))
+    };
+    Some((status, (!file.is_empty()).then(|| file.into())))
+}
+
+/// The countdown and the checkmarks, ten times a second while the card is up.
+fn ticking(dev: Option<String>, window: &mut Window, cx: &mut Context<Card>) {
+    cx.spawn_in(window, async move |this, cx| {
+        let mut ticks = 0;
+        loop {
+            cx.background_executor().timer(TICK).await;
+            ticks += 1;
+            let click = dev.clone().filter(|_| ticks == 5);
+            if this.update_in(cx, |this, window, cx| this.tick(click, window, cx)).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// The picture as gpui draws it.
+fn rendered(mut image: unisic_capture::Image) -> Arc<RenderImage> {
+    image.pixels_mut().for_each(|p| p.0.swap(0, 2));
+    Arc::new(RenderImage::new([Frame::new(image)]))
+}
+
+/// What the card on screen says of itself, None while none is up.
+fn shown<R>(cx: &App, read: impl FnOnce(&Card) -> R) -> Option<R> {
+    let shown = cx.try_global::<Shown>()?;
+    match &shown.1 {
+        Some(card) => Some(read(card.read(cx))),
+        None => shown.0?.downcast::<Card>()?.read(cx).ok().map(read),
+    }
 }
 
 /// Style -> card size, NotifCard::sizeForStyle.
@@ -87,27 +193,32 @@ fn card_size(style: &str) -> (f32, f32) {
 
 /// Closes the card, if one is up. Not from inside the card: it closes itself.
 pub fn dismiss(cx: &mut App) {
-    if let Some(window) = cx.default_global::<Shown>().0.take().and_then(|w| w.downcast::<Card>()) {
+    let shown = cx.default_global::<Shown>();
+    // Dropped, its loop ends and the helper with it.
+    shown.1 = None;
+    if let Some(window) = shown.0.take().and_then(|w| w.downcast::<Card>()) {
         let _ = window.update(cx, |card, window, cx| card.close(window, cx));
     }
 }
 
 /// The action order of the card on screen, None while none is up.
 pub fn shown_order(cx: &App) -> Option<String> {
-    let window = cx.try_global::<Shown>()?.0?.downcast::<Card>()?;
-    window.read(cx).ok().map(|card| card.order.clone())
+    shown(cx, |card| card.order.clone())
 }
 
 /// Shows the card for `capture`, in place of the one before it.
 pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
     dismiss(cx);
+    let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
+    #[cfg(target_os = "linux")]
+    if !plain && crate::helper::wanted(cx.compositor_name()) && show_in_helper(&capture, &history, options, cx) {
+        return;
+    }
     let (style, hidden, order) = (options.popup_style.clone(), options.popup_hidden_actions.clone(), options.popup_action_order.clone());
     let (w, h) = card_size(&style);
     let window_size = size(px(w + 2. * PAD), px(h + 2. * PAD));
     // Twice the thumbnail box, so it stays sharp on a 2x screen.
-    let mut small = imageops::thumbnail(&*capture.image, 244.min(capture.image.width()), 264.min(capture.image.height()));
-    small.pixels_mut().for_each(|p| p.0.swap(0, 2));
-    let thumb = Arc::new(RenderImage::new([Frame::new(small)]));
+    let thumb = rendered(imageops::thumbnail(&*capture.image, 244.min(capture.image.width()), 264.min(capture.image.height())));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
     // "Upload to the server" has sent the capture already: the card follows that one.
@@ -118,19 +229,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
         cx.new(|cx: &mut Context<Card>| {
-            cx.spawn_in(window, async move |this, cx| {
-                let mut ticks = 0;
-                loop {
-                    cx.background_executor().timer(TICK).await;
-                    ticks += 1;
-                    let click = dev.clone().filter(|_| ticks == 5);
-                    if this.update_in(cx, |this, window, cx| this.tick(click, window, cx)).is_err() {
-                        break;
-                    }
-                }
-            })
-            .detach();
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick }
+            ticking(dev, window, cx);
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick, remote: None }
         })
     };
     // CardSurface_win.cpp: the pointer's screen, and its work area so the taskbar stays
@@ -156,17 +256,14 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     };
     let position = options.popup_position.as_str();
     let edge = options.popup_margin as f32;
-    let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
     let layer = cfg!(target_os = "linux") && cx.compositor_name() == "Wayland" && !plain;
-    // shortcut: without layer shell, a pop-up window in the corner of the first screen,
-    // which Windows and X11 place as asked and a Wayland compositor places where it
-    // likes; a host of its own for GNOME (the original runs an X11 helper there) when
-    // someone needs the card on it.
+    // Without layer shell and without the helper, a pop-up window in the screen's corner,
+    // which Windows and X11 place as asked and a Wayland compositor places where it likes.
     let screen = display.map(|d| d.visible_bounds()).or_else(|| cx.primary_display().map(|d| d.bounds())).unwrap_or_default();
     let at = origin(position, edge, screen, window_size);
-    let fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
+    let mut fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]
-    let layered = {
+    let mut layered = {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
         let (top, left, right) = (position.starts_with("top"), position.ends_with("left"), position.ends_with("right"));
         let kind = WindowKind::LayerShell(LayerShellOptions {
@@ -185,8 +282,16 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         options_for(kind, point(px(0.), px(0.)))
     };
     #[cfg(not(target_os = "linux"))]
-    let layered = options_for(WindowKind::PopUp, at);
+    let mut layered = options_for(WindowKind::PopUp, at);
+    let position = position.to_string();
     cx.spawn(async move |cx| {
+        // NotificationManager::screenUnderCursor: the card comes up where the pointer is.
+        let spot = cx.background_spawn(async { unisic_capture::pointer_screen() }).await;
+        if let Some(display) = spot.and_then(|(name, geometry, _)| cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()))) {
+            layered.display_id = Some(display.id());
+            fallback.display_id = layered.display_id;
+            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, display.bounds(), window_size), window_size)));
+        }
         let mut opened = Err(None);
         if layer {
             opened = cx.update(|cx| cx.open_window(layered, build.clone())).await.map_err(Some);
@@ -211,6 +316,153 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
             }),
             Err(e) => eprintln!("unisic-gpui: the capture card: {}", e.map(|e| e.to_string()).unwrap_or_default()),
         }
+    })
+    .detach();
+}
+
+/// The card in the helper process, and behind it a card with no window that runs what
+/// the helper's is asked to do. False when the helper did not start.
+#[cfg(target_os = "linux")]
+fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Options, cx: &mut App) -> bool {
+    use crate::helper::{Helper, screen_args};
+    let Some(thumb) = thumb_file(capture) else { return false };
+    let kind = capture.entry.as_ref().map_or("image", |e| e.kind.as_str()).to_string();
+    let card = [&options.popup_style, &options.popup_hidden_actions, &options.popup_action_order, &options.popup_secs.to_string(), &options.popup_position, &options.popup_margin.to_string(), &kind, &thumb.display().to_string()];
+    // No screen named: the helper takes the one under the pointer.
+    let args = std::iter::once(HELPER.to_string()).chain(screen_args(None)).chain(card.map(String::clone));
+    let mut helper = match Helper::spawn(args) {
+        Ok(helper) => helper,
+        Err(e) => {
+            eprintln!("unisic-gpui: {e}");
+            let _ = std::fs::remove_file(thumb);
+            return false;
+        }
+    };
+    let (capture, history, options) = (capture.clone(), history.clone(), options.clone());
+    let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
+    let card = cx.new(|cx: &mut Context<Card>| {
+        cx.spawn(async move |this, cx| {
+            let mut state = String::new();
+            loop {
+                let (tokens, alive) = helper.poll();
+                let heard = this.update(cx, |card, cx| {
+                    let mut open = tokens.iter().fold(alive, |open, token| open && card.heard(token, cx));
+                    let line = state_line(card.upload_status(cx).as_ref(), card.capture.file.as_deref().filter(|f| f.exists()));
+                    if open && line != state {
+                        open = helper.send(&line);
+                        state = line;
+                    }
+                    if !open {
+                        let own = cx.entity();
+                        cx.default_global::<Shown>().1.take_if(|card| *card == own);
+                    }
+                    open
+                });
+                if !heard.is_ok_and(|open| open) {
+                    break;
+                }
+                cx.background_executor().timer(TICK).await;
+            }
+            let _ = std::fs::remove_file(thumb);
+        })
+        .detach();
+        Card {
+            capture,
+            history,
+            thumb: rendered(unisic_capture::Image::new(1, 1)),
+            style: options.popup_style,
+            hidden: options.popup_hidden_actions,
+            order: options.popup_action_order,
+            hide: None,
+            hovered: false,
+            exited: None,
+            dragging: false,
+            copied: 0,
+            linked: 0,
+            sent,
+            menu: None,
+            popup: None,
+            can_pick: false,
+            remote: None,
+        }
+    });
+    cx.default_global::<Shown>().1 = Some(card);
+    true
+}
+
+/// `--notification-helper`: the card of `args` on the screen they name, until the app
+/// says `close`, the card is dismissed, or stdin ends.
+#[cfg(target_os = "linux")]
+pub fn run_helper(args: &[String], cx: &mut App) {
+    use crate::helper;
+    let fail = |e: String, cx: &mut App| {
+        eprintln!("unisic-gpui: helper: {e}");
+        cx.quit()
+    };
+    let monitor = match helper::monitor(args) {
+        Ok(monitor) => monitor.map(|v| px(v as f32)),
+        Err(e) => return fail(e, cx),
+    };
+    let Some([style, hidden, order, secs, position, margin, kind, thumb]) = args.get(5..13).and_then(|a| <[String; 8]>::try_from(a.to_vec()).ok()) else {
+        return fail("the card's arguments are short".into(), cx);
+    };
+    let image = match unisic_capture::image::open(&thumb) {
+        Ok(image) => Arc::new(image.to_rgba8()),
+        Err(e) => return fail(format!("the card's thumbnail: {e}"), cx),
+    };
+    let (w, h) = card_size(&style);
+    let margin = margin.parse().unwrap_or(0.);
+    let hide = secs.parse().ok().filter(|s| *s > 0).map(|s| (Duration::from_secs(s), Duration::from_secs(s)));
+    let place = move |k: f32| {
+        let window = size(px((w + 2. * PAD) * k), px((h + 2. * PAD) * k));
+        let screen = Bounds::new(point(monitor[0], monitor[1]), size(monitor[2], monitor[3]));
+        let at = origin(&position, margin * k, screen, window);
+        [at.x, at.y, window.width, window.height].map(|v| f32::from(v).round() as i32)
+    };
+    let opened = helper::open(cx, place, move |shape, geometry, window, cx| {
+        let k = window.scale_factor();
+        // The gutter shows the shadow and lets clicks through.
+        shape.set(&[helper::whole(geometry)], &[Bounds::new(point(px(PAD * k), px(PAD * k)), size(px(w * k), px(h * k)))], 1.);
+        cx.new(|cx: &mut Context<Card>| {
+            ticking(None, window, cx);
+            Card {
+                capture: Capture { image: image.clone(), file: None, entry: None, name: String::new() },
+                history: cx.new(|_| Vec::new()),
+                thumb: rendered((*image).clone()),
+                style,
+                hidden,
+                order,
+                hide,
+                hovered: false,
+                exited: None,
+                dragging: false,
+                copied: 0,
+                linked: 0,
+                sent: None,
+                menu: None,
+                popup: None,
+                can_pick: upload::servers().len() > 1,
+                remote: Some(Remote { kind, status: None }),
+            }
+        })
+    });
+    cx.spawn(async move |cx| {
+        let Some(window) = opened.await else { return };
+        cx.update(|cx| {
+            helper::lifeline(cx, move |line, cx| {
+                if line == "close" {
+                    return cx.quit();
+                }
+                let Some((status, file)) = parse_state(line) else { return };
+                let _ = window.update(cx, |card, _, cx| {
+                    card.capture.file = file;
+                    if let Some(remote) = &mut card.remote {
+                        remote.status = status;
+                    }
+                    cx.notify();
+                });
+            })
+        });
     })
     .detach();
 }
@@ -310,8 +562,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_secs(secs)).await;
                 cx.update(|cx| {
-                    let shown = cx.default_global::<Shown>().0.and_then(|w| w.downcast::<Card>());
-                    if shown.is_some_and(|w| w.read(cx).is_ok_and(|card| Arc::ptr_eq(&card.capture.image, &image))) {
+                    if shown(cx, |card| Arc::ptr_eq(&card.capture.image, &image)) == Some(true) {
                         dismiss(cx);
                     }
                 })
@@ -389,13 +640,49 @@ impl Card {
         self.close_menu(cx);
         cx.default_global::<Shown>().0.take_if(|w| w.window_id() == window.window_handle().window_id());
         window.remove_window();
+        if self.remote.is_some() {
+            say("dismiss");
+            cx.quit();
+        }
+    }
+
+    /// A token of the helper's card, run on the capture. False when the card is over.
+    #[cfg(target_os = "linux")]
+    fn heard(&mut self, token: &str, cx: &mut Context<Self>) -> bool {
+        if let Some(server) = token.strip_prefix("upload-to:") {
+            self.upload(Some(server.to_string()), cx);
+            return true;
+        }
+        match token {
+            "dismiss" => false,
+            "preview" => {
+                self.preview(cx);
+                true
+            }
+            _ => !TOKENS.iter().any(|(id, name)| *name == token && self.act(id, cx)),
+        }
+    }
+
+    /// The floating preview of a still, on a click on its thumbnail.
+    fn preview(&mut self, cx: &mut Context<Self>) {
+        if self.kind() != "image" {
+            return;
+        }
+        if self.remote.is_some() {
+            return say("preview");
+        }
+        if let Some((file, own)) = self.file_for_handover() {
+            crate::preview::open_with(&file, own, cx);
+        }
     }
 
     fn tick(&mut self, dev_click: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.copied = self.copied.saturating_sub(1);
         self.linked = self.linked.saturating_sub(1);
-        if let Some(id) = dev_click {
-            self.act(&id, window, cx);
+        if let Some(id) = dev_click
+            && self.act(&id, cx)
+        {
+            return self.close(window, cx);
         }
         let waits = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now());
         if let Some((_, left)) = &mut self.hide
@@ -410,6 +697,9 @@ impl Card {
     }
 
     fn upload_status(&self, cx: &App) -> Option<Status> {
+        if let Some(remote) = &self.remote {
+            return remote.status.clone();
+        }
         upload::status(self.sent.as_deref()?, cx)
     }
 
@@ -422,6 +712,9 @@ impl Card {
 
     /// "image", or "video" and "gif" for a recording.
     fn kind(&self) -> &str {
+        if let Some(remote) = &self.remote {
+            return &remote.kind;
+        }
         self.capture.entry.as_ref().map_or("image", |e| e.kind.as_str())
     }
 
@@ -512,19 +805,36 @@ impl Card {
     /// The Upload button, or a server of its menu: `server` None is the active one.
     fn upload(&mut self, server: Option<String>, cx: &mut Context<Self>) {
         self.menu = None;
+        cx.notify();
+        if self.remote.is_some() {
+            return say(&server.map_or("upload".into(), |name| format!("upload-to:{name}")));
+        }
         self.sent = Some(self.capture.key());
         after::upload(&self.capture, server, cx);
-        cx.notify();
     }
 
-    fn act(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Runs the action `id`; true when the card closes after it.
+    fn act(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         if !self.available(id, cx) {
-            return;
+            return false;
+        }
+        if self.remote.is_some() {
+            if let Some((_, token)) = TOKENS.iter().find(|(known, _)| *known == id) {
+                say(token);
+            }
+            // The checkmark is the card's own; the app shows the toast.
+            match id {
+                "copy" => self.copied = 9,
+                "link" => self.linked = 9,
+                _ => {}
+            }
+            cx.notify();
+            return false;
         }
         match id {
             "edit" => {
                 after::open_in_editor(&self.capture, cx);
-                self.close(window, cx);
+                return true;
             }
             "copy" if self.kind() != "image" => {
                 crate::files::copy_file(self.capture.file.clone().unwrap_or_default(), cx);
@@ -576,18 +886,20 @@ impl Card {
                 if let (Some(trim), Some(file)) = (after::TRIM_FILE, &self.capture.file) {
                     trim(file, cx);
                 }
-                self.close(window, cx);
+                return true;
             }
-            "delete" => {
-                if self.capture.delete(&self.history, cx) {
-                    self.close(window, cx);
-                }
-            }
+            "delete" => return self.capture.delete(&self.history, cx),
             _ => {}
         }
+        false
     }
 
+    /// The helper holds no capture, only the file of a saved one: one that was not
+    /// saved is not dragged out of it, as in the original.
     fn file_for_handover(&self) -> Option<(std::path::PathBuf, bool)> {
+        if self.remote.is_some() {
+            return self.capture.file.clone().filter(|f| f.exists()).map(|f| (f, true));
+        }
         self.capture.handover_file()
     }
 
@@ -614,7 +926,11 @@ impl Card {
                 .size(px(button))
                 .aria_label(name)
                 .tooltip(unisic_kit::feedback::tip(name))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(id, window, cx)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if this.act(id, cx) {
+                        this.close(window, cx);
+                    }
+                }))
                 // Right-click: the servers as a menu; the one picked gets the capture,
                 // with no failure chain behind it.
                 .when(id == "upload" && self.can_pick, |d| {
@@ -728,14 +1044,7 @@ impl Render for Card {
                         cx.notify();
                     }),
                 )
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if !still {
-                        return;
-                    }
-                    if let Some((file, own)) = this.file_for_handover() {
-                        crate::preview::open_with(&file, own, cx);
-                    }
-                }))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview(cx)))
                 .on_drag((), move |_: &(), _, _, cx| cx.new(|_| Ghost(ghost.clone())))
                 .external_drag_payload(move |_: &(), _, cx| {
                     let card = card.read(cx);
@@ -811,14 +1120,7 @@ impl Render for Card {
                         .when(still, |d| d.cursor_pointer())
                         .role(gpui::Role::Button)
                         .aria_label("Open the floating preview")
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if !still {
-                                return;
-                            }
-                            if let Some((file, own)) = this.file_for_handover() {
-                                crate::preview::open_with(&file, own, cx);
-                            }
-                        }))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview(cx)))
                         .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(if uploading { DANGER } else { ACCENT })))
                         .child(div().w(px(8.)).flex_none())
                         .child(status(w - 12. - 12. - 8. - 6. - 20., secondary, window))
@@ -1091,6 +1393,7 @@ mod tests {
             menu: None,
             popup: None,
             can_pick: true,
+            remote: None,
         });
         cx.run_until_parked();
         let open = |cx: &mut gpui::VisualTestContext| {
@@ -1120,6 +1423,29 @@ mod tests {
         card.update_in(cx, |card, window, cx| card.close(window, cx));
         cx.run_until_parked();
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
+    }
+
+    #[test]
+    fn the_state_line_carries_the_upload_and_the_file() {
+        let file = std::path::Path::new("/tmp/a|b.png");
+        for status in [None, Some(Status::Uploading(None)), Some(Status::Uploading(Some(0.5))), Some(Status::Done("https://x.test/a|b%20c".into())), Some(Status::Failed("no route\n100% lost".into()))] {
+            let line = state_line(status.as_ref(), Some(file));
+            assert!(!line.contains('\n'), "{line}");
+            assert_eq!(parse_state(&line), Some((status, Some(file.to_path_buf()))), "{line}");
+        }
+        assert_eq!(state_line(Some(&Status::Done("https://x.test/a".into())), None), "state:0|https://x.test/a||");
+        assert_eq!(parse_state("state:0|||"), Some((None, None)));
+        assert_eq!(parse_state("state:0|"), None);
+        assert_eq!(parse_state("close"), None);
+    }
+
+    #[test]
+    fn every_action_has_a_token_of_its_own() {
+        assert_eq!(TOKENS.map(|(id, _)| id), ACTIONS);
+        let mut tokens = TOKENS.map(|(_, token)| token).to_vec();
+        tokens.sort();
+        tokens.dedup();
+        assert_eq!(tokens.len(), ACTIONS.len());
     }
 
     #[test]

@@ -296,9 +296,10 @@ pub fn record_border(cx: &mut App) -> Task<String> {
     let host = if unisic_shell::dialogs::capable("layer-shell") { "layer-shell" } else { "pop-up window" };
     let shown = page_record::show_border(geometry, cx);
     cx.spawn(async move |cx| match shown.await {
-        Ok(window) => {
+        Ok(frame) => {
             pause(cx, 1200).await;
-            let _ = cx.update(|cx| window.update(cx, |_, window, _| window.remove_window()));
+            let host = if frame.own() { host } else { "helper" };
+            frame.remove(cx);
             format!("PASS ({host})")
         }
         Err(e) => format!("FAIL ({e})"),

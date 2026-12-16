@@ -14,6 +14,7 @@ pub mod view;
 pub mod window;
 
 pub use layout::Layout;
+pub use parts::resize_zones;
 pub use window::{Defaults, Editor};
 
 use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, point, px, size};
@@ -74,8 +75,8 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
     })
 }
 
-/// The editor window's flags: the frameless title bar unless the user opted into the
-/// system's (useSystemDecoration).
-fn decorations(system: bool) -> WindowDecorations {
+/// The editor and trim windows' flags: the frameless title bar unless the user opted into
+/// the system's (useSystemDecoration).
+pub fn decorations(system: bool) -> WindowDecorations {
     if system { WindowDecorations::Server } else { WindowDecorations::Client }
 }

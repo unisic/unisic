@@ -12,6 +12,21 @@ pub mod session;
 mod stamp;
 pub mod trim;
 
+/// The helper processes' flags, the first argument of each.
+pub const HELPERS: [&str; 3] = [osd::HELPER, border::HELPER, page_capture::card::HELPER];
+
+/// A helper process: `flag` with its arguments. See `page_capture::helper`.
+#[cfg(target_os = "linux")]
+pub fn run_helper(flag: &str, args: &[String], cx: &mut gpui::App) {
+    page_capture::helper::enter();
+    match flag {
+        osd::HELPER => osd::run_helper(args, cx),
+        border::HELPER if args.get(9).is_some_and(|a| a == "scroll") => page_capture::scroll::run_helper(args, cx),
+        border::HELPER => border::run_helper(args, cx),
+        _ => page_capture::card::run_helper(args, cx),
+    }
+}
+
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
@@ -257,12 +272,12 @@ pub fn record_screen_then(gif: bool, cx: &mut App, then: impl FnOnce(Result<Opti
 }
 
 /// The smoke test's record border step: the frame a region recording shows, around the
-/// middle of the screen at `geometry`. The caller closes the window.
-pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<AnyWindowHandle, String>> {
+/// middle of the screen at `geometry`. The caller removes it.
+pub fn show_border(geometry: [i32; 4], cx: &mut App) -> gpui::Task<Result<border::Frame, String>> {
     let [x, y, w, h] = geometry;
     let place = page_capture::region::Place { screen: String::new(), geometry, rect: [x + w * 3 / 10, y + h * 3 / 10, w * 2 / 5, h * 2 / 5], scale: 1. };
     let session = session::session(cx);
-    cx.spawn(async move |cx| border::open(place, false, None, session, cx).await.map(Into::into))
+    cx.spawn(async move |cx| border::open(place, false, None, session, cx).await)
 }
 
 fn record_with(

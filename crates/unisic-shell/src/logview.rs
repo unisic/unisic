@@ -1,6 +1,7 @@
 // The Activity log dialog, after ULogViewer.qml: the lines of unisic_log, a filter, and
 // a tail that follows new lines until the user scrolls up.
 
+use unisic_i18n::{arg, tr, trc};
 use gpui::{ClipboardItem, Context, FontWeight, MouseButton, ScrollHandle, SharedString, Task, Window, div, prelude::*, px};
 use unisic_kit::input::text_field;
 use unisic_kit::kit::{AnimateExt, Variant, button, disabled};
@@ -42,7 +43,7 @@ pub fn diagnostics_with_log(cx: &gpui::App) -> String {
 pub fn show_log_file(cx: &mut gpui::App) {
     match unisic_log::file_path() {
         Some(path) => cx.reveal_path(&path),
-        None => crate::toast("No log file was opened for this run", cx),
+        None => crate::toast(tr("No log file was opened for this run"), cx),
     }
 }
 
@@ -107,7 +108,7 @@ impl Render for LogView {
         let lines = shown(&self.lines, &self.query, self.problems_only);
         let count = lines.len();
         let copy: String = lines.iter().map(|l| l.as_ref()).collect::<Vec<_>>().join("\n");
-        let empty = if self.lines.is_empty() { "Nothing logged yet." } else { "No line matches the filter." };
+        let empty = if self.lines.is_empty() { tr("Nothing logged yet.") } else { tr("No line matches the filter.") };
         let me = cx.entity().downgrade();
         let on = self.problems_only;
 
@@ -115,7 +116,7 @@ impl Render for LogView {
             .flex()
             .items_center()
             .gap(px(SPACING_S))
-            .child(text_field("log-filter", self.query.clone(), "Filter lines", "magnify").flex_1().min_w_0().on_change(move |t, _, cx| {
+            .child(text_field("log-filter", self.query.clone(), tr("Filter lines"), "magnify").flex_1().min_w_0().on_change(move |t, _, cx| {
                 let _ = me.update(cx, |this, cx| {
                     this.query = t.to_owned();
                     cx.notify();
@@ -143,10 +144,10 @@ impl Render for LogView {
                         this.problems_only = !this.problems_only;
                         cx.notify();
                     }))
-                    .child("Warnings and errors"),
+                    .child(tr("Warnings and errors")),
             )
             // As wide as "500 of 500", so the field does not move while the count changes.
-            .child(div().w(px(64.)).flex_none().flex().justify_end().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(format!("{count} of {}", self.lines.len())));
+            .child(div().w(px(64.)).flex_none().flex().justify_end().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(arg(tr("%1 of %2"), &[&count, &self.lines.len()])));
 
         let list = div()
             .id("log-lines")
@@ -173,16 +174,16 @@ impl Render for LogView {
                     .truncate()
                     .text_size(px(FONT_S))
                     .text_color(TEXT_TERTIARY)
-                    .child(if self.following { "Live" } else { "Paused while scrolled up. Press End to follow." }),
+                    .child(if self.following { tr("Live") } else { tr("Paused while scrolled up. Press End to follow.") }),
             )
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .gap(px(SPACING_S))
-                    .child(button("log-show-file", "Show log file", "folder-open", Variant::Ghost, true).on_click(|_, _, cx| show_log_file(cx)))
+                    .child(button("log-show-file", tr("Show log file"), "folder-open", Variant::Ghost, true).on_click(|_, _, cx| show_log_file(cx)))
                     .child({
-                        let b = button("log-copy", "Copy shown lines", "edit-copy", Variant::Tonal, true);
+                        let b = button("log-copy", tr("Copy shown lines"), "edit-copy", Variant::Tonal, true);
                         if count == 0 {
                             disabled(b, 0.4).into_any_element()
                         } else {
@@ -193,7 +194,7 @@ impl Render for LogView {
                             .into_any_element()
                         }
                     })
-                    .child(button("log-close", "Close", "", Variant::Filled, true).on_click(|_, _, cx| crate::dialogs::close(cx))),
+                    .child(button("log-close", tr("Close"), "", Variant::Filled, true).on_click(|_, _, cx| crate::dialogs::close(cx))),
             );
 
         let card = div()
@@ -212,9 +213,9 @@ impl Render for LogView {
             .border_color(DIVIDER)
             // A press on the card must not reach the scrim, which closes.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).child("Activity log"))
+            .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).child(trc("SettingsPage", "Activity log")))
             .child(div().text_color(TEXT_SECONDARY).child(
-                "The last few hundred lines from this run, with passwords, tokens and your home folder already removed. Nothing here is sent anywhere.",
+                tr("The last few hundred lines from this run, with passwords, tokens and your home folder already removed. Nothing here is sent anywhere."),
             ))
             .child(filter)
             .child(

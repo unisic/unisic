@@ -10,6 +10,7 @@
 // and both programs may sit in one store. We never strip the original's entries; the
 // original, matching on "unisic" alone, does strip ours when it installs.
 
+use unisic_i18n::{arg, tr, trc};
 use crate::{Action, Shell};
 use gpui::{App, Div, StyledText, TextRun, div, font, prelude::*, px};
 use regex::Regex;
@@ -812,11 +813,11 @@ fn install_message(desktop: &str, r: &Outcome) -> String {
 fn install_now(cx: &mut App) {
     let b = backend();
     if !b.auto_installable() {
-        return crate::toast("This desktop can't be set up automatically - use the commands below.", cx);
+        return crate::toast(tr("This desktop can't be set up automatically - use the commands below."), cx);
     }
     let r = install(b, &bindings(cx));
     if !r.ok {
-        return crate::toast(format!("Could not add shortcuts: {}", r.error), cx);
+        return crate::toast(arg(tr("Could not add shortcuts: %1"), &[&r.error]), cx);
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = true;
@@ -828,12 +829,12 @@ fn remove_now(cx: &mut App) {
     let b = backend();
     let r = remove(b);
     if !r.ok {
-        return crate::toast(format!("Could not remove shortcuts: {}", r.error), cx);
+        return crate::toast(arg(tr("Could not remove shortcuts: %1"), &[&r.error]), cx);
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = false;
     crate::save(cx);
-    crate::toast(format!("Removed Unisic shortcuts from {}", b.desktop_name()), cx);
+    crate::toast(arg(tr("Removed Unisic shortcuts from %1"), &[&b.desktop_name()]), cx);
 }
 
 /// Singularity regenerates rc.xml from its template on login and on any shortcut edit,
@@ -866,7 +867,7 @@ pub(crate) fn arm_reassert(cx: &mut App) {
                     if r.ok {
                         eprintln!("unisic-gpui: re-asserted {} shortcuts in {}", r.written, b.desktop_name());
                     } else if !std::mem::replace(&mut told, true) {
-                        cx.update(|cx| crate::toast(format!("Couldn't restore the Unisic shortcuts in {}: {}", b.desktop_name(), r.error), cx));
+                        cx.update(|cx| crate::toast(arg(tr("Couldn't restore the Unisic shortcuts in %1: %2"), &[&b.desktop_name(), &r.error]), cx));
                     }
                     seen = Some(stamp());
                 }
@@ -888,32 +889,31 @@ pub fn head(cx: &App) -> Div {
     use crate::hotkeys::Backend as Keys;
     let backend = cx.try_global::<Shell>().map_or(Keys::None, |s| s.hotkeys.backend);
     let desktop = self::backend().desktop_name();
-    let several = "Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.";
     let (how, label, after) = match backend {
         Keys::None => (
-            format!("Record the key you want for each action, then use “Add shortcuts to {desktop}” below - Unisic binds each one as a command in {desktop}'s keyboard settings."),
-            format!("Add shortcuts to {desktop}"),
-            format!("Changing a key here updates the stored shortcut; press “Add shortcuts to {desktop}” to write it into the desktop."),
+            arg(tr("Record the key you want for each action, then use “Add shortcuts to %1” below - Unisic binds each one as a command in %1's keyboard settings."), &[&desktop]),
+            arg(tr("Add shortcuts to %1"), &[&desktop]),
+            arg(tr("Changing a key here updates the stored shortcut; press “Add shortcuts to %1” to write it into the desktop."), &[&desktop]),
         ),
         Keys::Portal => (
-            "Registered through the system GlobalShortcuts portal. Your desktop may show a one-time confirmation dialog; the binding it decides on is final (on Hyprland bind the ids in hyprland.conf).".into(),
-            "Apply hotkeys".into(),
-            "Keys recorded here are suggestions passed to the portal; the system dialog confirms or adjusts them.".into(),
+            tr("Registered through the system GlobalShortcuts portal. Your desktop may show a one-time confirmation dialog; the binding it decides on is final (on Hyprland bind the ids in hyprland.conf).").into(),
+            tr("Apply hotkeys").into(),
+            tr("Keys recorded here are suggestions passed to the portal; the system dialog confirms or adjusts them.").into(),
         ),
         Keys::X11 => (
-            format!("Registered directly with the X server (XGrabKey) for this X11 session. {several}"),
-            "Apply hotkeys".into(),
-            "Shortcuts apply immediately on this X11 session (grabbed straight from the X server).".into(),
+            trc("SettingsPage", "Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.").into(),
+            tr("Apply hotkeys").into(),
+            tr("Shortcuts apply immediately on this X11 session (grabbed straight from the X server).").into(),
         ),
         Keys::Win32 => (
-            format!("Registered directly with Windows (RegisterHotKey). {several}"),
-            "Apply hotkeys".into(),
-            "Shortcuts apply immediately. A key another app already registered is reported as taken.".into(),
+            trc("SettingsPage", "Registered directly with Windows (RegisterHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.").into(),
+            tr("Apply hotkeys").into(),
+            tr("Shortcuts apply immediately. A key another app already registered is reported as taken.").into(),
         ),
         Keys::KGlobalAccel => (
-            format!("Registered through KDE global shortcuts (KGlobalAccel). {several}"),
-            "Apply hotkeys".into(),
-            "Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.".into(),
+            trc("SettingsPage", "Registered through KDE global shortcuts (KGlobalAccel). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.").into(),
+            tr("Apply hotkeys").into(),
+            tr("Shortcuts apply immediately and stay in sync with KDE System Settings; an edit made there shows up here too.").into(),
         ),
     };
     let apply = button("hotkeys-apply", label, "", Variant::Filled, true).on_click(move |_, _, cx| {
@@ -921,7 +921,7 @@ pub fn head(cx: &App) -> Div {
             install_now(cx);
         } else {
             cx.global::<Shell>().hotkeys.apply_all();
-            crate::toast("Hotkeys re-registered", cx);
+            crate::toast(tr("Hotkeys re-registered"), cx);
         }
     });
     // The emergency stop has no row of its own to mark.
@@ -971,13 +971,13 @@ pub fn card(cx: &App) -> Div {
     let manual = if cx.has_global::<Shell>() { manual_text(b, &bindings(cx)) } else { String::new() };
     let mut col = div().flex().flex_col().gap(px(SPACING_M)).child(
         div().w_full().text_size(px(FONT_S + 1.)).text_color(TEXT_SECONDARY).child(
-            "This desktop offers neither KGlobalAccel nor a working GlobalShortcuts portal, so Unisic cannot register global shortcuts itself. Instead each capture action can be bound to a command in your desktop's own shortcut settings; a running Unisic instance then picks it up.",
+            tr("This desktop offers neither KGlobalAccel nor a working GlobalShortcuts portal, so Unisic cannot register global shortcuts itself. Instead each capture action can be bound to a command in your desktop's own shortcut settings; a running Unisic instance then picks it up."),
         ),
     );
     if auto {
-        let add = button("shortcuts-add", format!("Add shortcuts to {desktop}"), "", Variant::Filled, false).on_click(|_, _, cx| install_now(cx));
-        let remove = button("shortcuts-remove", "Remove", "", Variant::Ghost, true).on_click(|_, _, cx| remove_now(cx));
-        let toggle = button("shortcuts-commands", if open { "Hide commands" } else { "Show commands" }, "", Variant::Ghost, true).on_click(|_, _, cx| {
+        let add = button("shortcuts-add", arg(tr("Add shortcuts to %1"), &[&desktop]), "", Variant::Filled, false).on_click(|_, _, cx| install_now(cx));
+        let remove = button("shortcuts-remove", tr("Remove"), "", Variant::Ghost, true).on_click(|_, _, cx| remove_now(cx));
+        let toggle = button("shortcuts-commands", if open { tr("Hide commands") } else { tr("Show commands") }, "", Variant::Ghost, true).on_click(|_, _, cx| {
             let shell = cx.global_mut::<Shell>();
             shell.manual_open = !shell.manual_open;
             cx.refresh_windows();
@@ -995,7 +995,7 @@ pub fn card(cx: &App) -> Div {
             .child(div().flex().child(toggle));
     }
     if !auto || open {
-        let lead = if auto { "" } else { "Bind these commands in your desktop:\n\n" };
+        let lead = if auto { String::new() } else { format!("{}\n\n", trc("SettingsPage", "Bind these commands in your desktop:")) };
         col = col.child(markdown(&format!("{lead}{manual}")));
     }
     surface_card().child(col)

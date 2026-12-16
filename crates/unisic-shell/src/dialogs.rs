@@ -3,6 +3,7 @@
 // activity log's in logview.rs and the release notes' in notes.rs; all share the overlay
 // and its keys.
 
+use unisic_i18n::{arg, tr, trc};
 use std::sync::OnceLock;
 
 use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
@@ -70,23 +71,23 @@ fn find(name: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
 pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
     let row = |(label, tools): (&'static str, &[&str])| {
         let missing: Vec<&str> = tools.iter().copied().filter(|t| find(t, path).is_none()).collect();
-        let detail = if missing.is_empty() { "Found.".into() } else { format!("Missing from this install: {}.", missing.join(", ")) };
+        let detail = if missing.is_empty() { tr("Found.").into() } else { arg(tr("Missing from this install: %1."), &[&missing.join(", ")]) };
         (label, missing.is_empty(), detail)
     };
     let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
     let packs = tessdata();
     let langs = packs.iter().any(|p| p != "osd" && p != "equ");
     rows.push((
-        "OCR language pack",
+        tr("OCR language pack"),
         langs,
-        if langs { "Found - text recognition (OCR) is ready." } else { "Missing. OCR is built in but no Tesseract language pack is installed. Install one, e.g. \"tesseract-langpack-eng\"." }.into(),
+        if langs { tr("Found - text recognition (OCR) is ready.") } else { tr("Missing. OCR is built in but no Tesseract language pack is installed. Install one, e.g. \"tesseract-langpack-eng\".") }.into(),
     ));
     if langs {
         let osd = packs.iter().any(|p| p == "osd");
         rows.push((
-            "OCR auto-language (osd)",
+            tr("OCR auto-language (osd)"),
             osd,
-            if osd { "Found - OCR detects the script of each capture automatically." } else { "Missing from this install. The Tesseract \"osd\" pack is required for OCR script detection." }.into(),
+            if osd { tr("Found - OCR detects the script of each capture automatically.") } else { tr("Missing from this install. The Tesseract \"osd\" pack is required for OCR script detection.") }.into(),
         ));
     }
     rows
@@ -256,7 +257,7 @@ pub(crate) fn first_run(cx: &mut App) {
                 let key = unisic_log::previous_run_key();
                 // A toast, not a dialog: the run is over and there is nothing to decide.
                 if !key.is_empty() && unisic_kit::settings::get(cx).crash_notice_seen() != key {
-                    let text = "Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.";
+                    let text = tr("Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.");
                     unisic_kit::feedback::show_toast(cx, text, true);
                     unisic_kit::settings::update(cx, |s| s.set_crash_notice_seen(&key));
                 }
@@ -506,14 +507,14 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
 /// The screen reader's name for the dialog, and for the tour where it is.
 fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
     match dialog {
-        Dialog::SystemCheck => ("System check".into(), None),
-        Dialog::Shortcuts => ("Keyboard shortcuts".into(), None),
-        Dialog::Update => ("Update available".into(), None),
-        Dialog::Log => ("Activity log".into(), None),
-        Dialog::Notes => (format!("What's new in Unisic {}", crate::notes::version()), None),
+        Dialog::SystemCheck => (tr("System check").into(), None),
+        Dialog::Shortcuts => (tr("Keyboard shortcuts").into(), None),
+        Dialog::Update => (tr("Update available").into(), None),
+        Dialog::Log => (trc("SettingsPage", "Activity log").into(), None),
+        Dialog::Notes => (arg(tr("What's new in Unisic %1"), &[&crate::notes::version()]), None),
         Dialog::Welcome => {
-            let (n, title) = (crate::welcome::STEPS, crate::welcome::TITLES[step]);
-            ("Welcome to Unisic".into(), Some(format!("Setup step {} of {n}: {title}", step + 1)))
+            let (n, title) = (crate::welcome::STEPS, trc("UWelcome", crate::welcome::TITLES[step]));
+            (tr("Welcome to Unisic").into(), Some(arg(tr("Setup step %1 of %2: %3"), &[&(step + 1), &n, &title])))
         }
     }
 }
@@ -556,11 +557,11 @@ fn system_check() -> AnyElement {
         .border_color(DIVIDER)
         // A press on the card must not reach the scrim, which closes.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("System check"))
+        .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr("System check")))
         .child(
             div()
                 .text_color(TEXT_SECONDARY)
-                .child("Every packaged tool should be present. A missing item means this install is incomplete."),
+                .child(tr("Every packaged tool should be present. A missing item means this install is incomplete.")),
         )
         .child(
             div()
@@ -569,7 +570,7 @@ fn system_check() -> AnyElement {
                 .text_color(rgb(ACCENT))
                 .cursor_pointer()
                 .on_click(|_, _, cx| cx.open_url("https://unisic.app/docs/dependencies"))
-                .child("How to install these →"),
+                .child(tr("How to install these →")),
         )
         .child(div().flex().flex_col().gap(px(SPACING_S)).children(rows))
         .child(
@@ -578,11 +579,11 @@ fn system_check() -> AnyElement {
                 .flex()
                 .justify_end()
                 .gap(px(SPACING_S))
-                .child(button("system-check-copy", "Copy diagnostics", "", Variant::Ghost, true).on_click(|_, _, cx| {
+                .child(button("system-check-copy", tr("Copy diagnostics"), "", Variant::Ghost, true).on_click(|_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(diagnostics_text(Some(cx))));
-                    crate::toast("Diagnostics copied", cx);
+                    crate::toast(tr("Diagnostics copied"), cx);
                 }))
-                .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
+                .child(button("system-check-close", tr("Got it"), "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
         );
     div()
         .size_full()
@@ -632,23 +633,23 @@ fn update_prompt(version: &str) -> AnyElement {
                 .items_center()
                 .gap(px(SPACING_M))
                 .child(badge.child(icon("star-filled", 20.).text_color(rgb(ACCENT))))
-                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("Update available"))
-                .child(pill.child(format!("v{version}"))),
+                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Update available")))
+                .child(pill.child(arg(tr("v%1"), &[&version]))),
         )
-        .child(div().text_color(TEXT_SECONDARY).child(format!("Unisic {version} is available. Install it now?")))
+        .child(div().text_color(TEXT_SECONDARY).child(arg(tr("Unisic %1 is available. Install it now?"), &[&version])))
         .child(
             div()
                 .text_size(px(FONT_S))
                 .text_color(TEXT_TERTIARY)
-                .child("A terminal window will open and ask for your login password to update the installed package."),
+                .child(tr("A terminal window will open and ask for your login password to update the installed package.")),
         )
         .child(
             div()
                 .flex()
                 .justify_end()
                 .gap(px(SPACING_M))
-                .child(button("update-later", "Later", "", Variant::Tonal, true).on_click(|_, _, cx| close(cx)))
-                .child(button("update-install", "Install now", "", Variant::Filled, true).on_click(|_, _, cx| {
+                .child(button("update-later", tr("Later"), "", Variant::Tonal, true).on_click(|_, _, cx| close(cx)))
+                .child(button("update-install", tr("Install now"), "", Variant::Filled, true).on_click(|_, _, cx| {
                     unisic_update::install_via_script(cx);
                     close(cx);
                 })),
@@ -667,6 +668,7 @@ fn update_prompt(version: &str) -> AnyElement {
 
 fn shortcuts() -> AnyElement {
     let rows = SHORTCUTS.into_iter().map(|(keys, label)| {
+        let label = trc("Main", label);
         let caps = keys.iter().enumerate().flat_map(|(i, key)| {
             let plus = (i > 0).then(|| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("+").into_any_element());
             let cap = div()
@@ -714,7 +716,7 @@ fn shortcuts() -> AnyElement {
                 .items_center()
                 .gap(px(SPACING_S))
                 .child(icon("keyboard", 20.).text_color(rgb(ACCENT)))
-                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("Keyboard shortcuts")),
+                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Keyboard shortcuts"))),
         )
         .child(div().h(px(1.)).flex_none().bg(DIVIDER))
         .child(div().flex().flex_col().gap(px(SPACING_S)).children(rows))
@@ -724,7 +726,7 @@ fn shortcuts() -> AnyElement {
                 .text_center()
                 .text_size(px(FONT_S))
                 .text_color(TEXT_TERTIARY)
-                .child("Press Ctrl+/ or Esc to close"),
+                .child(tr("Press Ctrl+/ or Esc to close")),
         );
     div()
         .size_full()

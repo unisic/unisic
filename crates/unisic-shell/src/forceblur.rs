@@ -96,7 +96,7 @@ pub fn note() {
 /// AppContext::warnForceBlur, after a capture landed.
 pub fn warn(cx: &mut App) {
     if NOTED.lock().is_ok_and(|mut noted| due(&mut noted)) {
-        unisic_kit::feedback::show_toast(cx, WARNING, true);
+        unisic_kit::feedback::show_toast(cx, unisic_i18n::tr(WARNING), true);
     }
 }
 

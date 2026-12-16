@@ -103,6 +103,13 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
     items
 }
 
+/// A row's label in the interface language. Rows are laid out in English: the update
+/// entry arrives translated and a screen's name is the desktop's, so both pass as they are.
+#[cfg(any(target_os = "linux", windows))]
+fn shown(label: &str) -> &str {
+    unisic_i18n::translation("AppContext", "", label).unwrap_or(label)
+}
+
 /// The update entry's row. It is not in MENU, so the hide list cannot reach it: an
 /// update is news, not a shortcut.
 const UPDATE_ID: i32 = 3000;
@@ -166,6 +173,7 @@ impl Tray {
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
     pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
     pub(crate) fn set_update(&self, _label: Option<String>) {}
+    pub(crate) fn relabel(&self) {}
     pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
@@ -377,6 +385,8 @@ mod linux {
         /// The update entry's label, while there is one.
         update: Option<String>,
         revision: u32,
+        /// The language the desktop last read the labels in.
+        language: &'static str,
         /// The menu's icons as PNG, drawn on the first menu request after a scheme change.
         pngs: Option<Arc<Pngs>>,
         dark: bool,
@@ -455,7 +465,7 @@ mod linux {
         if item.id == 0 {
             props.insert("type".into(), "separator".into());
         } else {
-            props.insert("label".into(), item.label.clone().into());
+            props.insert("label".into(), super::shown(&item.label).to_string().into());
             props.insert("enabled".into(), item.enabled.into());
             // QDBusMenu sends a QIcon with no theme name as icon-data.
             if let Some(png) = pngs.get(item.icon) {
@@ -677,7 +687,7 @@ mod linux {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
             let shown = Arc::new(Mutex::new(icons("", true, false)));
-            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), update: None, revision: 1, pngs: None, dark: true }));
+            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), update: None, revision: 1, language: unisic_i18n::language(), pngs: None, dark: true }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
@@ -741,6 +751,14 @@ mod linux {
 
         /// Rebuilt only when the entry changes: the updater's state also moves with
         /// every step of a download.
+        /// The interface language changed: the desktop reads the menu again.
+        pub(crate) fn relabel(&self) {
+            let language = unisic_i18n::language();
+            if self.state.lock().unwrap().language != language {
+                self.update(|state| state.language = language);
+            }
+        }
+
         pub(crate) fn set_update(&self, label: Option<String>) {
             if self.state.lock().unwrap().update != label {
                 self.update(|state| state.update = label);

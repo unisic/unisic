@@ -2088,7 +2088,7 @@ impl SettingsPage {
                                     .text_size(px(FONT_M))
                                     .text_color(rgb(TEXT_PRIMARY))
                                     .when(!shown, |d| d.line_through().opacity(0.4))
-                                    .child(label),
+                                    .child(trc("AppContext", label)),
                             )
                             .when(shown, |d| d.child(icon(if locked { "lock" } else { "checkmark" }, 16.)))
                             .hover_fade(move |d| if locked { d } else { d.bg(ACCENT_18) })

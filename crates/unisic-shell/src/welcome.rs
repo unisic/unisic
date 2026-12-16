@@ -1,6 +1,7 @@
 // The first-run tour, after UWelcome.qml: seven steps over the whole window.
 // shortcut: a new step fades in without the old one fading out.
 
+use unisic_i18n::{arg, tr, trc};
 use gpui::{AnyElement, AnyView, App, Div, FontWeight, Global, SharedString, div, img, prelude::*, px};
 use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
@@ -125,7 +126,9 @@ fn pref(id: &'static str, label: &'static str, detail: impl Into<SharedString>, 
 }
 
 fn picker(id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field: fn(&mut Prefs) -> &mut usize) -> Div {
-    let combo = combo_box(id, options, at).on_select(move |&ix: &usize, _, cx| edit(cx, |s| *field(&mut s.welcome) = ix));
+    // The languages name themselves; only "System" is the interface's.
+    let ours = move |ix: usize| ix == 0 || !std::ptr::eq(options, LANGUAGES);
+    let combo = combo_box(id, options, at).label(move |ix, option| if ours(ix) { trc("UWelcome", option) } else { option }).on_select(move |&ix: &usize, _, cx| edit(cx, |s| *field(&mut s.welcome) = ix));
     div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label).child(combo.w_full())
 }
 
@@ -139,79 +142,80 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     match shell.step {
         0 => {
             add(div().flex().justify_center().child(img("unisic.svg").size(px(112.))));
-            add(title(TITLES[0], 30.).text_center());
-            add(sub("Screenshots and screen recording, built for Wayland.").text_size(px(FONT_L)).text_center());
+            add(title(trc("UWelcome", TITLES[0]), 30.).text_center());
+            add(sub(tr("Screenshots and screen recording, built for Wayland.")).text_size(px(FONT_L)).text_center());
             add(gap());
             add(div().text_center().text_color(TEXT_TERTIARY).child(
-                "Unisic already works with the settings it ships with. The next few steps just let you make it yours - skip them and the defaults stay, or change everything later in Settings.",
+                tr("Unisic already works with the settings it ships with. The next few steps just let you make it yours - skip them and the defaults stay, or change everything later in Settings."),
             ));
         }
         1 => {
-            add(title(TITLES[1], FONT_XL));
-            add(sub("Both apply as you pick them, so you can see the result right away."));
+            add(title(trc("UWelcome", TITLES[1]), FONT_XL));
+            add(sub(tr("Both apply as you pick them, so you can see the result right away.")));
             add(gap());
             let (ids, names) = (&shell.themes.1, shell.themes.2);
             // Math.max(0, indexOf): a theme whose file is gone shows as the first entry.
             let at = ids.iter().position(|id| *id == p.theme).unwrap_or(0);
             let ids = ids.clone();
             let combo = combo_box("welcome-theme", names, at)
+                .label(|ix, name| if ix < 4 { trc("UWelcome", name) } else { name })
                 .on_select(move |&ix: &usize, _, cx| edit(cx, |s| s.welcome.theme = ids[ix].clone()));
-            add(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child("Theme").child(combo.w_full())
-                .child(note("Write your own as a small .json file - Settings › Appearance opens the folder.")));
-            add(picker("welcome-language", "Language", LANGUAGES, p.language, |p| &mut p.language));
+            add(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(tr("Theme")).child(combo.w_full())
+                .child(note(tr("Write your own as a small .json file - Settings › Appearance opens the folder."))));
+            add(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language));
             add(pref(
                 "welcome-decoration",
-                "Use the system window decoration",
-                "On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme.",
+                tr("Use the system window decoration"),
+                tr("On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme."),
                 p.system_decoration,
                 |p| &mut p.system_decoration,
             ));
         }
         2 => {
-            add(title(TITLES[2], FONT_XL));
-            add(sub("Each of these runs on its own, so you can have several at once."));
+            add(title(trc("UWelcome", TITLES[2]), FONT_XL));
+            add(sub(tr("Each of these runs on its own, so you can have several at once.")));
             add(gap());
             let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
-            add(pref("welcome-save", "Save it to a file", folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save));
+            add(pref("welcome-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save));
             add(pref(
                 "welcome-copy",
-                "Copy it to the clipboard",
-                "Ready to paste straight into a chat or document.",
+                tr("Copy it to the clipboard"),
+                tr("Ready to paste straight into a chat or document."),
                 p.copy_to_clipboard,
                 |p| &mut p.copy_to_clipboard,
             ));
             add(pref(
                 "welcome-editor",
-                "Open the editor",
-                "Annotate with arrows, text, blur and more before you share it.",
+                trc("UWelcome", "Open the editor"),
+                tr("Annotate with arrows, text, blur and more before you share it."),
                 p.open_editor,
                 |p| &mut p.open_editor,
             ));
         }
         3 => {
-            add(title(TITLES[3], FONT_XL));
-            add(sub("The few habits worth deciding on now."));
+            add(title(trc("UWelcome", TITLES[3]), FONT_XL));
+            add(sub(tr("The few habits worth deciding on now.")));
             add(gap());
             add(pref(
                 "welcome-ask",
-                "Ask where to save every capture",
-                "Off: files go straight to your captures folder with a generated name.",
+                tr("Ask where to save every capture"),
+                tr("Off: files go straight to your captures folder with a generated name."),
                 p.ask_where_to_save,
                 |p| &mut p.ask_where_to_save,
             ));
             let options = o.clone();
             add(toggle(
                 "welcome-tray",
-                "Closing the window keeps Unisic in the tray",
-                "Off: closing the window quits, and the hotkeys stop working.",
+                tr("Closing the window keeps Unisic in the tray"),
+                tr("Off: closing the window quits, and the hotkeys stop working."),
                 o.close_to_tray,
                 move |v, cx| crate::set_options(crate::Options { close_to_tray: v, ..options.clone() }, cx),
             ));
             let options = o.clone();
             let autostart = toggle(
                 "welcome-autostart",
-                "Start Unisic at login",
-                "Starts hidden in the tray, so the capture hotkeys work right after you log in.",
+                tr("Start Unisic at login"),
+                tr("Starts hidden in the tray, so the capture hotkeys work right after you log in."),
                 o.autostart,
                 move |v, cx| {
                     if crate::autostart::SUPPORTED {
@@ -222,8 +226,8 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             add(if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) });
         }
         4 => {
-            add(title(TITLES[4], FONT_XL));
-            add(sub("What pops up after each capture. The preview below is empty - nothing is being captured."));
+            add(title(trc("UWelcome", TITLES[4]), FONT_XL));
+            add(sub(tr("What pops up after each capture. The preview below is empty - nothing is being captured.")));
             // App.capCustomNotification: a desktop with neither places the notification itself.
             let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
             if let Some(preview) = preview {
@@ -231,39 +235,40 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 add(div().child(div().child(preview).ease_to("welcome-preview", shown, Duration::from_millis(140), LINEAR, |d, o| d.opacity(o))));
             }
             add(note(if p.popup_style != 3 {
-                "Hover an action to see what it does. Click one to remove it, click the faded one to put it back, or hold and drag to reorder. A button still only shows up when the capture can back it."
+                tr("Hover an action to see what it does. Click one to remove it, click the faded one to put it back, or hold and drag to reorder. A button still only shows up when the capture can back it.")
             } else {
-                "This style is just the filename, so it carries no action buttons."
+                tr("This style is just the filename, so it carries no action buttons.")
             }));
             add(pref(
                 "welcome-card",
-                "Show the card after each capture",
-                "Its thumbnail drags straight into another app, and it carries actions like save, upload and edit.",
+                tr("Show the card after each capture"),
+                tr("Its thumbnail drags straight into another app, and it carries actions like save, upload and edit."),
                 p.show_capture_popup,
                 |p| &mut p.show_capture_popup,
             ));
             let row = div()
                 .flex()
                 .gap(px(SPACING_M))
-                .child(picker("welcome-style", "Style", POPUP_STYLES, p.popup_style, |p| &mut p.popup_style))
+                .child(picker("welcome-style", tr("Style"), POPUP_STYLES, p.popup_style, |p| &mut p.popup_style))
                 .child({
-                    let corner = picker("welcome-corner", "Corner", POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner);
+                    let corner = picker("welcome-corner", tr("Corner"), POPUP_CORNERS, p.popup_corner, |p| &mut p.popup_corner);
                     if own_card { corner } else { disabled(corner, 0.5) }
                 });
             add(if p.show_capture_popup { row } else { disabled(row, 0.45) });
             if !own_card {
-                add(note("This desktop places notifications itself, so the corner is up to it."));
+                add(note(tr("This desktop places notifications itself, so the corner is up to it.")));
             }
         }
         5 => {
-            add(title(TITLES[5], FONT_XL));
+            add(title(trc("UWelcome", TITLES[5]), FONT_XL));
             add(sub(if keys_on {
-                "These work anywhere, without the Unisic window open."
+                tr("These work anywhere, without the Unisic window open.")
             } else {
-                "This desktop does not let Unisic register global shortcuts."
+                tr("This desktop does not let Unisic register global shortcuts.")
             }));
             add(gap());
             for (action, label) in KEYS.into_iter().filter(|_| keys_on) {
+                let label = trc("UWelcome", label);
                 let recording = shell.hotkeys.recording.as_ref().filter(|r| r.action == action);
                 let list = shortcut_list(
                     ("welcome-keys", action as usize),
@@ -287,28 +292,28 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                     .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text))));
             }
             add(note(if keys_on {
-                "Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys."
+                tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")
             } else {
-                "Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless."
+                tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless.")
             }));
             if !shell.recording_available {
                 add(div().p(px(SPACING_M)).rounded(px(RADIUS_M)).bg(rgb(SURFACE)).border_1().border_color(DIVIDER).child(
-                    sub("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected.")
+                    sub(tr("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected."))
                         .text_size(px(FONT_S)),
                 ));
             }
         }
         _ => {
-            add(title(TITLES[6], 30.).text_center());
+            add(title(trc("UWelcome", TITLES[6]), 30.).text_center());
             let region = shell.hotkeys.binding(Action::CaptureRegion);
             add(sub(if keys_on && !region.is_empty() {
-                format!("Press {region} to grab your first region - or use the tray icon and the Capture page.")
+                arg(tr("Press %1 to grab your first region - or use the tray icon and the Capture page."), &[&region])
             } else {
-                "Take your first capture from the tray icon or the Capture page.".into()
+                tr("Take your first capture from the tray icon or the Capture page.").into()
             })
             .text_center());
             add(gap());
-            add(div().text_center().text_color(TEXT_TERTIARY).child("Enjoy Unisic."));
+            add(div().text_center().text_color(TEXT_TERTIARY).child(tr("Enjoy Unisic.")));
         }
     }
     v
@@ -370,9 +375,9 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                     div()
                         .flex()
                         .gap(px(SPACING_S))
-                        .when(at > 0, |d| d.child(button("welcome-back", "Back", "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
+                        .when(at > 0, |d| d.child(button("welcome-back", tr("Back"), "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
                         .child(
-                            button("welcome-next", if last { "Start using Unisic" } else { "Next" }, "", Variant::Filled, true)
+                            button("welcome-next", if last { tr("Start using Unisic") } else { tr("Next") }, "", Variant::Filled, true)
                                 .on_click(|_, _, cx| go(1, cx)),
                         ),
                 ),
@@ -389,7 +394,7 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                     .hover_fade(|d| d.text_color(TEXT_SECONDARY))
                     .cursor_pointer()
                     .on_click(|_, _, cx| crate::dialogs::close(cx))
-                    .child("Skip setup"),
+                    .child(tr("Skip setup")),
             )
         })
 }

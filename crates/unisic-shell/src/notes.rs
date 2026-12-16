@@ -1,6 +1,7 @@
 // The "What's new" dialog, after UPatchNotes.qml: this version's section of the bundled
 // CHANGELOG.md, in English or Polish.
 
+use unisic_i18n::{arg, tr};
 use std::ops::Range;
 
 use gpui::{AnyElement, Context, FontWeight, HighlightStyle, InteractiveText, MouseButton, SharedString, StyledText, Window, div, prelude::*, px};
@@ -235,7 +236,7 @@ impl Render for Notes {
             .items_center()
             .gap(px(SPACING_M))
             .child(div().size(px(36.)).flex().flex_none().items_center().justify_center().rounded(px(RADIUS_M)).bg(alpha(ACCENT, 0.16)).child(icon("star-filled", 20.).text_color(rgb(ACCENT))))
-            .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).child("What's new"))
+            .child(div().text_size(px(FONT_L)).font_weight(FontWeight::SEMIBOLD).child(tr("What's new")))
             .child(
                 div()
                     .h(px(22.))
@@ -249,7 +250,7 @@ impl Render for Notes {
                     .text_size(px(FONT_S))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(ACCENT))
-                    .child(format!("v{}", version())),
+                    .child(arg(tr("v%1"), &[&version()])),
             )
             .child(div().flex_1())
             .child(
@@ -263,8 +264,8 @@ impl Render for Notes {
                     .bg(rgb(SURFACE_HI))
                     .border_1()
                     .border_color(DIVIDER)
-                    .child(lang("EN", false, !self.polish))
-                    .child(lang("PL", true, self.polish)),
+                    .child(lang(tr("EN"), false, !self.polish))
+                    .child(lang(tr("PL"), true, self.polish)),
             );
 
         let body = if notes.is_empty() {
@@ -275,7 +276,7 @@ impl Render for Notes {
                 .items_center()
                 .gap(px(SPACING_S))
                 .child(icon("star", 28.).text_color(TEXT_TERTIARY))
-                .child(div().text_color(TEXT_TERTIARY).child("No release notes for this version."))
+                .child(div().text_color(TEXT_TERTIARY).child(tr("No release notes for this version.")))
                 .into_any_element()
         } else {
             let mut key = 0;
@@ -349,9 +350,9 @@ impl Render for Notes {
                     .cursor_pointer()
                     .hover_fade(|d| d.text_color(rgb(ACCENT_LIGHTER)))
                     .on_click(|_, _, cx| cx.open_url("https://github.com/unisic/unisic/releases"))
-                    .child("Full release history →"),
+                    .child(tr("Full release history →")),
             )
-            .child(button("notes-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| crate::dialogs::close(cx)));
+            .child(button("notes-close", tr("Got it"), "", Variant::Filled, true).on_click(|_, _, cx| crate::dialogs::close(cx)));
 
         let rule = || div().w_full().h(px(1.)).flex_none().bg(DIVIDER);
         let card = div()

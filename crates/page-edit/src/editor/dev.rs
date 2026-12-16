@@ -111,7 +111,7 @@ fn point(word: &str) -> Result<[f32; 2], String> {
 }
 
 /// `ctrl-shift-s` as the key event it stands for.
-fn keystroke(spec: &str) -> Keystroke {
+pub(super) fn keystroke(spec: &str) -> Keystroke {
     let mut parts: Vec<&str> = spec.split('-').collect();
     // A lone "-" is the minus key itself.
     let key = if spec.ends_with('-') { "-" } else { parts.pop().unwrap_or_default() };
@@ -122,7 +122,7 @@ fn keystroke(spec: &str) -> Keystroke {
 }
 
 impl Editor {
-    fn dev_entry(&mut self, entry: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn dev_entry(&mut self, entry: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let (verb, rest) = entry.split_once(char::is_whitespace).map_or((entry, ""), |(v, r)| (v, r.trim()));
         let words: Vec<&str> = rest.split_whitespace().collect();
         let stage = self.stage();

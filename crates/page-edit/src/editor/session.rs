@@ -255,6 +255,16 @@ impl Session {
         }
     }
 
+    /// Words as a finished scan leaves them: out of the pick mode, kept for `base`. For the
+    /// Developer pane's check, which has no model to wait for.
+    pub fn seed(&mut self, base: &Base, glyphs: Vec<Glyph>) {
+        self.leave_ocr_mode();
+        self.start_ocr_pick(base);
+        self.finish_ocr_pick(self.seq, Ok(glyphs));
+        self.seq += 1;
+        self.ocr_mode = false;
+    }
+
     /// Ctrl+C in the pick mode.
     pub fn copy_ocr_selection(&mut self) -> After {
         let text = self.ocr.selected_text();

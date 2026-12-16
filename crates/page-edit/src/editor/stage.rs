@@ -35,7 +35,7 @@ impl Editor {
         (0. ..=w).contains(&p[0]) && (0. ..=h).contains(&p[1])
     }
 
-    fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The press that closed a menu does nothing else.
         if self.dialog.is_some() || self.menu_closed.is_some_and(|(_, at)| at.elapsed().as_millis() < 50) {
             return;
@@ -93,7 +93,7 @@ impl Editor {
         });
     }
 
-    fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+    pub(super) fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let held = e.pressed_button == Some(MouseButton::Left);
         if let Some(bar) = self.bar {
             if held {
@@ -137,7 +137,7 @@ impl Editor {
         }
     }
 
-    fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
+    pub(super) fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
         cx.notify();
         if let Some(bar) = self.bar.take() {
             let at = self.local(e.position);
@@ -161,7 +161,7 @@ impl Editor {
 
     /// A wheel notch zooms under the pointer, with Shift it pans sideways; a touchpad's two
     /// fingers pan, and zoom with Ctrl.
-    fn scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
+    pub(super) fn scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
         let stage = self.stage();
         let anchor = Some(self.local(e.position));
         match e.delta {

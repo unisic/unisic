@@ -4,6 +4,7 @@
 use super::{Session, drawing::bounds};
 use crate::selection::{Rect, Selection};
 use gpui::{Context, Keystroke};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{feedback::show_toast, settings};
 use unisic_tools::Tool;
 
@@ -48,7 +49,7 @@ impl Session {
             "c" if !m.modified() && colour.is_some() => {
                 let hex = colour.unwrap_or_default();
                 crate::files::copy_text(hex.clone(), cx);
-                show_toast(cx, format!("Copied {hex}"), false);
+                show_toast(cx, arg(tr("Copied %1"), &[&hex]), false);
             }
             _ if self.tool_key(key, cx) => {}
             "left" => self.nudge(-step, 0),
@@ -95,10 +96,10 @@ impl Session {
         let format = settings::text(cx, "measureCopyFormat");
         let text = self.drawn().map(|i| self.screens[i].marks.measures_text(&format)).unwrap_or_default();
         if text.is_empty() {
-            show_toast(cx, "Nothing measured yet - Ctrl+drag to measure", false);
+            show_toast(cx, tr("Nothing measured yet - Ctrl+drag to measure"), false);
         } else {
             crate::files::copy_text(text, cx);
-            show_toast(cx, "Measurements copied", false);
+            show_toast(cx, tr("Measurements copied"), false);
         }
     }
 

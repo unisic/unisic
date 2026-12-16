@@ -11,6 +11,7 @@ use gpui::{
     Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative,
 };
 use std::rc::Rc;
+use unisic_i18n::{arg, tr, trc, trn};
 use unisic_kit::{kit::*, theme::*};
 use unisic_ocr::background;
 use unisic_tools::{
@@ -77,19 +78,19 @@ fn pill(r: Rect) -> Div {
 /// A compact UButton's width: its padding, the icon and the label.
 fn button_width(window: &Window, label: &str, icon: bool, variant: Variant) -> f32 {
     let (weight, glyph) = if variant == Variant::Outline { (MEDIUM, 15.) } else { (SEMI, 16.) };
-    28. + if icon { glyph + 7. } else { 0. } + text_width(window, label, FONT_S + 1., weight, None)
+    28. + if icon { glyph + 7. } else { 0. } + text_width(window, label, FONT_S + 1., weight, Some(FONT_FAMILY))
 }
 
 /// The redaction kinds' singular names.
 fn kind_name(kind: &str) -> &str {
     match kind {
-        "ip" => "IP address",
-        "email" => "E-mail",
-        "number" => "Long number",
-        "secret" => "Password or key",
-        "card" => "Card number",
-        "iban" => "IBAN",
-        "mac" => "MAC address",
+        "ip" => tr("IP address"),
+        "email" => tr("E-mail"),
+        "number" => tr("Long number"),
+        "secret" => tr("Password or key"),
+        "card" => tr("Card number"),
+        "iban" => tr("IBAN"),
+        "mac" => tr("MAC address"),
         other => other,
     }
 }
@@ -97,12 +98,12 @@ fn kind_name(kind: &str) -> &str {
 /// shapeName: a row of the shape list.
 pub fn shape_name(a: &Listed) -> String {
     if a.tool == Some(Tool::Step) {
-        return format!("Step {}", a.number);
+        return arg(tr("Step %1"), &[&a.number]);
     }
     if !a.redact_kind.is_empty() {
-        return format!("Redaction · {}", kind_name(&a.redact_kind));
+        return format!("{} · {}", tr("Redaction"), kind_name(&a.redact_kind));
     }
-    let name = a.tool.map_or("Image", |t| t.spec().label);
+    let name = a.tool.map_or(tr("Image"), |t| t.spec().name());
     let text = a.text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() { name.to_owned() } else { format!("{name} · {text}") }
 }
@@ -231,16 +232,16 @@ impl Editor {
     fn focus_info(&self) -> (String, &'static str, &'static str) {
         let (selected, tool) = (self.drawing.selection().len(), self.drawing.tools.active);
         if self.session.ocr_mode {
-            ("Select text".into(), if self.session.ocr_busy { "Recognizing…" } else { "Text recognition" }, "line-text-scan")
+            (tr("Select text").into(), if self.session.ocr_busy { tr("Recognizing…") } else { tr("Text recognition") }, "line-text-scan")
         } else if selected > 1 {
-            (format!("{selected} shape(s) selected"), "Selected shapes", "line-square")
+            (trn("%n shape(s) selected", selected as i64), tr("Selected shapes"), "line-square")
         } else if selected == 1 {
             let t = self.drawing.selected_tool(&self.marks);
-            (t.map_or("Image", |t| t.spec().label).into(), "Selected shape", t.map_or("line-image", |t| t.spec().icon))
+            (t.map_or(tr("Image"), |t| t.spec().name()).into(), tr("Selected shape"), t.map_or("line-image", |t| t.spec().icon))
         } else if tool != Tool::Select {
-            (tool.spec().label.into(), "Active tool", tool.spec().icon)
+            (tool.spec().name().into(), tr("Active tool"), tool.spec().icon)
         } else {
-            ("No tool".into(), if self.layout == Layout::Bottom { "Pick a tool below the image" } else { "Pick a tool on the left" }, "line-image")
+            (tr("No tool").into(), if self.layout == Layout::Bottom { tr("Pick a tool below the image") } else { tr("Pick a tool on the left") }, "line-image")
         }
     }
 
@@ -249,7 +250,7 @@ impl Editor {
         if !self.session.status.is_empty() {
             (self.session.status.clone().into(), false)
         } else if self.edited() {
-            ("Unsaved changes".into(), true)
+            (tr("Unsaved changes").into(), true)
         } else {
             let (w, h) = ops::size(&self.marks);
             (format!("{w} × {h} px").into(), false)
@@ -257,11 +258,11 @@ impl Editor {
     }
 
     fn save_label(&self) -> &'static str {
-        if self.overwrites() { "Overwrite" } else { "Save" }
+        if self.overwrites() { tr("Overwrite") } else { tr("Save") }
     }
 
     fn upload_label(&self) -> &'static str {
-        if self.session.uploading() { "Uploading…" } else { "Upload" }
+        if self.session.uploading() { trc("EditorWindow", "Uploading…") } else { tr("Upload") }
     }
 
     /// The tool chips in their order, for the rail (`pill` false) or a pill.
@@ -277,8 +278,8 @@ impl Editor {
                 let pick = self.group_pick(group, &members).spec();
                 // A group with a glyph of its own has no letter; the others borrow their member's.
                 let label = match (group.icon, pick.key) {
-                    (None, Some(k)) => format!("{} ({})", group.label, k.to_ascii_uppercase()),
-                    _ => group.label.to_owned(),
+                    (None, Some(k)) => format!("{} ({})", group.name(), k.to_ascii_uppercase()),
+                    _ => group.name().to_owned(),
                 };
                 let at = EDITOR_GROUPS.iter().position(|g| g.id == group.id).unwrap_or_default();
                 // A group's own glyph is always the bundled one.
@@ -294,7 +295,7 @@ impl Editor {
     fn sel_actions(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let floating = self.layout.floating();
         let (s, r) = if floating { (44., 14.) } else { (34., 8.) };
-        let arrange = icon_button("editorArrangeShapes", "object-order-front", 16., false).size(px(s)).rounded(px(r)).aria_label("Arrange");
+        let arrange = icon_button("editorArrangeShapes", "object-order-front", 16., false).size(px(s)).rounded(px(r)).aria_label(tr("Arrange"));
         let label = delete_label(self.drawing.selection().len());
         // The kit's chip has no icon colour, and this one is the danger red.
         let delete = div()
@@ -315,7 +316,7 @@ impl Editor {
             .flex()
             .items_center()
             .gap(px(2.))
-            .child(self.chip("line-copy", 18., "Duplicate (Ctrl+D)", false, true, (s, s), r, Command::Duplicate, cx))
+            .child(self.chip("line-copy", 18., format!("{} (Ctrl+D)", tr("Duplicate")), false, true, (s, s), r, Command::Duplicate, cx))
             .child(div().relative().child(self.on(arrange, Command::Menu(MenuKind::Arrange), cx)).children(self.menu_view(MenuKind::Arrange, floating, cx)))
             .child(self.on(delete, Command::Delete, cx))
     }
@@ -339,7 +340,7 @@ impl Editor {
         let mut items: Vec<Sized> = Vec::new();
         if floating {
             let name = self.focus_info().0;
-            let w = text_width(window, &name, FONT_S + 1., BOLD, None).ceil() + 14.;
+            let w = text_width(window, &name, FONT_S + 1., BOLD, Some(FONT_FAMILY)).ceil() + 14.;
             items.push((txt(FONT_S + 1.).h(px(CHIP)).pl(px(10.)).pr(px(4.)).flex().flex_none().items_center().whitespace_nowrap().font_weight(BOLD).child(name).into_any_element(), w, CHIP));
         }
         if let Some((_, members)) = &group {
@@ -360,18 +361,18 @@ impl Editor {
             items.push((button, button_width(window, label, !icon.is_empty(), variant), high));
         };
         if offers_redact {
-            press(TOOL_REDACT, "Auto-redact", "line-redact", Variant::Filled, !self.session.ocr_busy, Command::Session(AutoRedact(TOOL_REDACT)));
+            press(TOOL_REDACT, tr("Auto-redact"), "line-redact", Variant::Filled, !self.session.ocr_busy, Command::Session(AutoRedact(TOOL_REDACT)));
         }
         if crop {
-            press("editorApplyCrop", "Apply crop", "line-crop", Variant::Filled, true, Command::ApplyCrop);
+            press("editorApplyCrop", tr("Apply crop"), "line-crop", Variant::Filled, true, Command::ApplyCrop);
         }
         if ocr {
             let has = self.session.ocr.selection().is_some();
-            press("ocr-copy", if self.session.ocr_busy { "Recognizing…" } else { "Copy selection" }, "edit-copy", Variant::Filled, has, Command::Session(CopyOcrSelection));
-            press("ocr-highlight", "Highlight selection", "draw-highlight", Variant::Filled, has, Command::Session(HighlightOcrSelection));
-            press("ocr-redact", "Redact selection", "edit-delete", Variant::Filled, has, Command::Session(RedactOcrSelection));
-            press("ocr-all", "Select all", "", Variant::Tonal, !self.session.ocr_busy, Command::Session(OcrSelectAll));
-            press("ocr-done", "Done", "close", Variant::Ghost, true, Command::Session(ClearOcrMode));
+            press("ocr-copy", if self.session.ocr_busy { tr("Recognizing…") } else { tr("Copy selection") }, "edit-copy", Variant::Filled, has, Command::Session(CopyOcrSelection));
+            press("ocr-highlight", tr("Highlight selection"), "draw-highlight", Variant::Filled, has, Command::Session(HighlightOcrSelection));
+            press("ocr-redact", tr("Redact selection"), "edit-delete", Variant::Filled, has, Command::Session(RedactOcrSelection));
+            press("ocr-all", tr("Select all"), "", Variant::Tonal, !self.session.ocr_busy, Command::Session(OcrSelectAll));
+            press("ocr-done", tr("Done"), "close", Variant::Ghost, true, Command::Session(ClearOcrMode));
         }
         if floating && selected && !ocr {
             items.push((sep(CHIP, true).into_any_element(), 9., CHIP));
@@ -403,16 +404,16 @@ impl Editor {
         let (size, radius, glyph, gap, bar) = if floating { ((CHIP, CHIP), 14., 19., 4., 24.) } else { ((32., 30.), 7., 16., 6., 20.) };
         let (h, save) = (size.1, self.save_label());
         let copy = if floating {
-            self.chip("line-copy", glyph, "Copy (Ctrl+C)", false, true, size, radius, Command::Copy, cx)
+            self.chip("line-copy", glyph, format!("{} (Ctrl+C)", tr("Copy")), false, true, size, radius, Command::Copy, cx)
         } else {
-            self.on(button("editorCopy", "Copy", "line-copy", Variant::Outline, true).h(px(h)).rounded(px(radius)), Command::Copy, cx).into_any_element()
+            self.on(button("editorCopy", tr("Copy"), "line-copy", Variant::Outline, true).h(px(h)).rounded(px(radius)), Command::Copy, cx).into_any_element()
         };
         let save = if floating {
             self.chip("line-save", glyph, format!("{save} (Ctrl+S)"), false, true, size, radius, Command::Save, cx)
         } else {
             // USplitMenuButton: the action, and the dropdown with the other formats.
             let main = button("editorSave", save, "line-save", Variant::Outline, true).h(px(h)).rounded(px(radius));
-            let more = icon_button("editorSaveMenu", "line-chevron-down", 14., false).w(px(24.)).h(px(h)).rounded(px(radius)).aria_label("More save options");
+            let more = icon_button("editorSaveMenu", "line-chevron-down", 14., false).w(px(24.)).h(px(h)).rounded(px(radius)).aria_label(tr("More save options"));
             div()
                 .relative()
                 .flex()
@@ -424,9 +425,9 @@ impl Editor {
         };
         let upload = button("editorUpload", self.upload_label(), if floating { "line-upload" } else { "line-send" }, Variant::Filled, true).h(px(h)).rounded(px(radius));
         let upload = if self.session.uploading() { disabled(upload, 0.4).into_any_element() } else { self.on(upload, Command::Session(SessionCommand::Upload), cx).into_any_element() };
-        let more = icon_button("editorMore", "view-more", 16., false).w(px(size.0)).h(px(h)).rounded(px(radius)).aria_label("More");
+        let more = icon_button("editorMore", "view-more", 16., false).w(px(size.0)).h(px(h)).rounded(px(radius)).aria_label(tr("More"));
         let more = div().relative().child(self.on(more, Command::Menu(MenuKind::More), cx)).children(self.menu_view(MenuKind::More, false, cx));
-        let actions = div().id("editorActionRow").role(Role::Group).aria_label("Editor actions").flex().items_center().gap(px(gap)).child(copy).child(save).child(upload).child(more);
+        let actions = div().id("editorActionRow").role(Role::Group).aria_label(tr("Editor actions")).flex().items_center().gap(px(gap)).child(copy).child(save).child(upload).child(more);
         let window_button = |name: &'static str, glyph: f32, label: &'static str, command, cx: &mut Context<Self>| {
             let b = icon_button(name, name, glyph, false).aria_label(label);
             self.on(if floating { b.size(px(36.)) } else { b.w(px(34.)).h(px(30.)) }, command, cx)
@@ -436,8 +437,8 @@ impl Editor {
             .flex()
             .items_center()
             .gap(px(gap))
-            .child(self.chip("line-undo", glyph, "Undo (Ctrl+Z)", false, self.marks.can_undo(), size, radius, Command::Undo, cx))
-            .child(self.chip("line-redo", glyph, "Redo (Ctrl+Shift+Z)", false, self.marks.can_redo(), size, radius, Command::Redo, cx))
+            .child(self.chip("line-undo", glyph, format!("{} (Ctrl+Z)", tr("Undo")), false, self.marks.can_undo(), size, radius, Command::Undo, cx))
+            .child(self.chip("line-redo", glyph, format!("{} (Ctrl+Shift+Z)", trc("EditorWindow", "Redo")), false, self.marks.can_redo(), size, radius, Command::Redo, cx))
             .child(sep(bar, floating))
             // In the text selection mode the export actions are there but dead.
             .child(if self.session.ocr_mode { disabled(actions, 0.4) } else { actions })
@@ -446,9 +447,9 @@ impl Editor {
                     div()
                         .flex()
                         .gap(px(2.))
-                        .child(window_button("minus", 14., "Minimize", Command::Minimize, cx))
-                        .child(window_button("window", 13., "Maximize", Command::Maximize, cx))
-                        .child(window_button("close", 14., "Close", Command::Close, cx)),
+                        .child(window_button("minus", 14., tr("Minimize"), Command::Minimize, cx))
+                        .child(window_button("window", 13., trc("EditorWindow", "Maximize"), Command::Maximize, cx))
+                        .child(window_button("close", 14., tr("Close"), Command::Close, cx)),
                 )
             })
     }
@@ -461,7 +462,7 @@ impl Editor {
         let (copy, save) = if floating {
             (chip, chip)
         } else {
-            (button_width(window, "Copy", true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Outline) + 24.)
+            (button_width(window, tr("Copy"), true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Outline) + 24.)
         };
         let buttons = if frameless { gap + 9. + gap + 3. * button + 4. } else { 0. };
         2. * chip + 9. + copy + save + upload + chip + 6. * gap + buttons
@@ -479,11 +480,11 @@ impl Editor {
                 icon_button_inert(id, glyph, 14.).w(px(w)).h(px(h)).aria_label(label).into_any_element()
             }
         };
-        let percent = format!("{}%", (zoom * 100.).round());
+        let percent = (zoom * 100.).round();
         let pct = div()
             .id("editorZoomPct")
             .role(Role::Button)
-            .aria_label(format!("Zoom {percent}"))
+            .aria_label(arg(tr("Zoom %1%"), &[&percent]))
             .w(px(self.percent_width(cx)))
             .h(px(h))
             .flex()
@@ -494,7 +495,7 @@ impl Editor {
             .cursor_pointer()
             .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
             .map(|d| if floating { d.text_size(px(FONT_S + 1.)).font_weight(FontWeight::EXTRA_BOLD) } else { d.font_family(FONT_MONO).text_size(px(FONT_S)) })
-            .child(percent);
+            .child(format!("{percent}%"));
         // TextChip.
         let text_chip = |id: &'static str, label: &'static str, active: bool, command, cx: &mut Context<Self>| {
             let chip = div()
@@ -519,15 +520,15 @@ impl Editor {
         div()
             .id("editorZoom")
             .role(Role::Group)
-            .aria_label("Zoom")
+            .aria_label(tr("Zoom"))
             .flex()
             .items_center()
             .gap(px(2.))
-            .child(step("editorZoomOut", "minus", "Zoom out (Ctrl+-)", can_out, Command::ZoomOut, cx))
+            .child(step("editorZoomOut", "minus", tr("Zoom out (Ctrl+-)"), can_out, Command::ZoomOut, cx))
             .child(self.on(pct, Command::ToggleZoom, cx))
-            .child(step("editorZoomIn", "plus", "Zoom in (Ctrl++)", can_in, Command::ZoomIn, cx))
+            .child(step("editorZoomIn", "plus", tr("Zoom in (Ctrl++)"), can_in, Command::ZoomIn, cx))
             .when(!floating, |d| {
-                d.child(sep(18., false)).child(text_chip("editorZoomFit", "Fit", fitted, Command::Fit, cx)).child(text_chip("editorZoom100", "1:1", actual, Command::Actual, cx))
+                d.child(sep(18., false)).child(text_chip("editorZoomFit", tr("Fit"), fitted, Command::Fit, cx)).child(text_chip("editorZoom100", tr("1:1"), actual, Command::Actual, cx))
             })
     }
 
@@ -564,29 +565,29 @@ impl Editor {
     /// The whole-picture actions; Remove background only where the remover is offered (Linux).
     fn whole_buttons(&self, compact: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let redact = if self.layout.floating() { "editorWholeRedact" } else { "editorPanelRedact" };
-        let auto = self.whole_button(redact, "Auto-redact", "line-redact", !self.session.ocr_busy, compact, SessionCommand::AutoRedact(redact), cx);
-        let mut buttons = vec![self.whole_button("editorWholeCopy", "Copy text", "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx), self.tracked(redact, auto, cx)];
+        let auto = self.whole_button(redact, tr("Auto-redact"), "line-redact", !self.session.ocr_busy, compact, SessionCommand::AutoRedact(redact), cx);
+        let mut buttons = vec![self.whole_button("editorWholeCopy", tr("Copy text"), "line-text-scan", true, compact, SessionCommand::OcrCopyText, cx), self.tracked(redact, auto, cx)];
         if background::available() {
             let idle = !self.removing && !background::busy() && !self.session.ocr_mode;
-            buttons.push(self.whole_button("editorWholeBg", "Remove background", "line-remove-bg", idle, compact, SessionCommand::RemoveBackground, cx));
+            buttons.push(self.whole_button("editorWholeBg", tr("Remove background"), "line-remove-bg", idle, compact, SessionCommand::RemoveBackground, cx));
         }
         buttons
     }
 
     /// wholePill's row with its labels, and icon only.
     fn whole_widths(&self, window: &Window) -> (f32, f32) {
-        let text = |t| text_width(window, t, FONT_S + 1., BOLD, None).ceil() + 52.;
-        let (labelled, bare) = (text("Copy text") + 2. + text("Auto-redact"), 2. * CHIP + 2.);
-        if background::available() { (labelled + 2. + text("Remove background"), bare + 2. + CHIP) } else { (labelled, bare) }
+        let text = |t| text_width(window, t, FONT_S + 1., BOLD, Some(FONT_FAMILY)).ceil() + 52.;
+        let (labelled, bare) = (text(tr("Copy text")) + 2. + text(tr("Auto-redact")), 2. * CHIP + 2.);
+        if background::available() { (labelled + 2. + text(tr("Remove background")), bare + 2. + CHIP) } else { (labelled, bare) }
     }
 
     /// The panels' header: the app, the file, and the cluster on the right.
     fn header(&self, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let w = self.frame.size.0;
-        let width = |t: &str, size, weight| text_width(window, t, size, weight, None);
+        let width = |t: &str, size, weight| text_width(window, t, size, weight, Some(FONT_FAMILY));
         let edited = self.edited();
-        let fixed = 16. + 20. + 10. + width("Editor", FONT_S + 1., SEMI) + 10. + width("/", FONT_S + 1., FontWeight::NORMAL) + 10.;
-        let mark = if edited { 10. + 6. + 10. + width("Edited", FONT_S, FontWeight::NORMAL) } else { 0. };
+        let fixed = 16. + 20. + 10. + width(tr("Editor"), FONT_S + 1., SEMI) + 10. + width("/", FONT_S + 1., FontWeight::NORMAL) + 10.;
+        let mark = if edited { 10. + 6. + 10. + width(tr("Edited"), FONT_S, FontWeight::NORMAL) } else { 0. };
         let room = (w - 6. - self.cluster_width(frameless, window) - 12. - fixed - mark).max(0.);
         let name = elide_middle(window, &self.file_name(), room, FONT_S, FontWeight::NORMAL, Some(FONT_MONO));
         let title = div()
@@ -599,10 +600,10 @@ impl Editor {
             .gap(px(10.))
             .whitespace_nowrap()
             .child(img("unisic.svg").size(px(20.)).flex_none())
-            .child(txt(FONT_S + 1.).font_weight(SEMI).child("Editor"))
+            .child(txt(FONT_S + 1.).font_weight(SEMI).child(tr("Editor")))
             .child(txt(FONT_S + 1.).text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(txt(FONT_S).font_family(FONT_MONO).child(name))
-            .when(edited, |d| d.child(div().size(px(6.)).rounded_full().bg(rgb(ACCENT))).child(txt(FONT_S).text_color(TEXT_SECONDARY).child("Edited")));
+            .when(edited, |d| d.child(div().size(px(6.)).rounded_full().bg(rgb(ACCENT))).child(txt(FONT_S).text_color(TEXT_SECONDARY).child(tr("Edited"))));
         let cluster = div().absolute().right(px(6.)).top_0().bottom_0().flex().items_center().child(self.cluster(frameless, cx));
         self.drag(place(Rect { x: 0., y: 0., w, h: HEADER_H }), frameless, cx).bg(rgb(PRIMARY)).child(hairline(ACCENT_10, bottom)).child(title).child(cluster)
     }
@@ -626,23 +627,23 @@ impl Editor {
         });
         let slot = match options {
             Some((flow, _)) => div().absolute().left(px(12. + x)).top(px(((OPTIONS_H - high) / 2.).round().max(4.))).child(flow),
-            None => txt(FONT_S).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().text_color(TEXT_TERTIARY).child("Pick a tool to see its options here."),
+            None => txt(FONT_S).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().text_color(TEXT_TERTIARY).child(tr("Pick a tool to see its options here.")),
         };
-        bar.child(line).children(rows).child(slot).id("editorOptionsBar").role(Role::Group).aria_label("Tool options")
+        bar.child(line).children(rows).child(slot).id("editorOptionsBar").role(Role::Group).aria_label(tr("Tool options"))
     }
 
     fn rail(&self, r: Rect, cx: &mut Context<Self>) -> Stateful<Div> {
         let flow = div().absolute().left(px(9.)).top(px(8.)).bottom(px(8.)).flex().flex_col().flex_wrap().content_start().gap(px(2.));
-        place(r).occlude().bg(rgb(BACKGROUND)).child(hairline(edge(), right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label("Annotation tools")
+        place(r).occlude().bg(rgb(BACKGROUND)).child(hairline(edge(), right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label(tr("Annotation tools"))
     }
 
     fn tool_pill(&self, r: Rect, frameless: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let flow = div().absolute().inset(px(PILL_PAD)).flex().flex_wrap().content_start().gap(px(2.));
-        self.drag(pill(r), frameless, cx).child(flow.children(self.tool_chips(true, cx))).id("editorToolRail").role(Role::Toolbar).aria_label("Annotation tools")
+        self.drag(pill(r), frameless, cx).child(flow.children(self.tool_chips(true, cx))).id("editorToolRail").role(Role::Toolbar).aria_label(tr("Annotation tools"))
     }
 
     fn status_bar(&self, r: Rect, frameless: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let zoom = 30. + 2. + self.percent_width(cx) + 2. + 30. + 2. + 9. + 2. + text_width(window, "Fit", FONT_S, MEDIUM, None) + 20. + 2. + text_width(window, "1:1", FONT_S, MEDIUM, None) + 20.;
+        let zoom = 30. + 2. + self.percent_width(cx) + 2. + 30. + 2. + 9. + 2. + text_width(window, tr("Fit"), FONT_S, MEDIUM, Some(FONT_FAMILY)) + 20. + 2. + text_width(window, tr("1:1"), FONT_S, MEDIUM, Some(FONT_FAMILY)) + 20.;
         let text = elide_middle(window, &self.status_line(cx), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
         let label = txt(FONT_S - 1.).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().whitespace_nowrap().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(text);
         let row = div().absolute().right(px(12.)).top_0().bottom_0().flex().items_center().child(self.zoom_row(cx));
@@ -678,22 +679,22 @@ impl Editor {
         let body = (self.layout != Layout::Top).then(|| {
             let body = div().id("editorInspectorBody").relative().flex_none().px(px(20.)).py(px(16.)).overflow_hidden();
             match options {
-                Some(flow) => body.role(Role::Group).aria_label("Tool options").child(flow),
-                None => body.child(txt(FONT_S).text_color(TEXT_TERTIARY).child("Pick a tool to see its options here.")),
+                Some(flow) => body.role(Role::Group).aria_label(tr("Tool options")).child(flow),
+                None => body.child(txt(FONT_S).text_color(TEXT_TERTIARY).child(tr("Pick a tool to see its options here."))),
             }
             .child(hairline(ACCENT_10, bottom))
         });
         let whole = div()
             .id("editorWholeImage")
             .role(Role::Group)
-            .aria_label("On the whole image")
+            .aria_label(tr("On the whole image"))
             .flex_none()
             .px(px(20.))
             .py(px(14.))
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(heading("On the whole image"))
+            .child(heading(tr("On the whole image")))
             .children(self.whole_buttons(false, cx));
         let list = self.drawing.list(&self.marks);
         let shapes = (!list.is_empty()).then(|| {
@@ -701,7 +702,7 @@ impl Editor {
                 let name = shape_name(a);
                 let glyph = a.tool.map_or("line-image", |t| t.spec().icon);
                 let [cr, cg, cb, ca] = a.color;
-                let trash = icon_button(("shape-trash", row), "line-trash", 14., false).size(px(26.)).rounded(px(6.)).aria_label(format!("Delete {name}"));
+                let trash = icon_button(("shape-trash", row), "line-trash", 14., false).size(px(26.)).rounded(px(6.)).aria_label(arg(trc("EditorWindow", "Delete %1"), &[&name]));
                 div()
                     .id(("shape-row", row))
                     .role(Role::ListItem)
@@ -737,8 +738,8 @@ impl Editor {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().flex().items_center().justify_between().child(heading("Shapes")).child(count))
-                .child(div().id("editorShapeList").role(Role::List).aria_label("Shapes").mx(px(-8.)).flex().flex_col().gap(px(1.)).children(rows))
+                .child(div().flex().items_center().justify_between().child(heading(tr("Shapes"))).child(count))
+                .child(div().id("editorShapeList").role(Role::List).aria_label(tr("Shapes")).mx(px(-8.)).flex().flex_col().gap(px(1.)).children(rows))
         });
         place(r)
             .occlude()
@@ -759,11 +760,11 @@ impl Editor {
         let f = self.frame.clone();
         let (sub, dot) = self.sub_line();
         let room = (f.title.w - PILL_PAD - CHIP - 12. - 18.).max(0.);
-        let name = elide_middle(window, &self.file_name(), room, 16., BOLD, None);
-        let sub = elide_middle(window, &sub, room - if dot { 12. } else { 0. }, FONT_S, SEMI, None);
+        let name = elide_middle(window, &self.file_name(), room, 16., BOLD, Some(FONT_FAMILY));
+        let sub = elide_middle(window, &sub, room - if dot { 12. } else { 0. }, FONT_S, SEMI, Some(FONT_FAMILY));
         let title = self
             .drag(pill(f.title), frameless, cx)
-            .child(div().absolute().left(px(PILL_PAD)).top(px(PILL_PAD)).child(self.chip("line-back", 20., "Back to Unisic", false, true, (CHIP, CHIP), 14., Command::Back, cx)))
+            .child(div().absolute().left(px(PILL_PAD)).top(px(PILL_PAD)).child(self.chip("line-back", 20., tr("Back to Unisic"), false, true, (CHIP, CHIP), 14., Command::Back, cx)))
             .child(
                 div()
                     .absolute()
@@ -787,14 +788,14 @@ impl Editor {
             .id("editorTitle");
         let actions = self.drag(pill(f.actions), frameless, cx).child(div().absolute().inset(px(PILL_PAD)).flex().items_center().child(self.cluster(frameless, cx))).id("editorActionsPill");
         let whole = div().absolute().inset(px(PILL_PAD)).flex().items_center().gap(px(2.)).children(self.whole_buttons(!f.whole_labelled, cx));
-        let whole = self.drag(pill(f.whole), frameless, cx).child(whole).id("editorWholeImage").role(Role::Group).aria_label("On the whole image");
+        let whole = self.drag(pill(f.whole), frameless, cx).child(whole).id("editorWholeImage").role(Role::Group).aria_label(tr("On the whole image"));
         let status = self.drag(pill(f.status), frameless, cx).child(div().absolute().inset(px(PILL_PAD)).flex().items_center().child(self.zoom_row(cx))).id("editorStatusBar");
         let mut all = vec![title.into_any_element(), actions.into_any_element()];
         all.extend(f.tools.map(|r| self.tool_pill(r, frameless, cx).into_any_element()));
         all.push(whole.into_any_element());
         if let (Some((r, _)), Some(flow)) = (f.options, options) {
             let flow = div().absolute().inset(px(PILL_PAD)).flex().items_center().justify_center().child(flow);
-            all.push(self.drag(pill(r), frameless, cx).child(flow).id("editorToolOptions").role(Role::Group).aria_label("Tool options").into_any_element());
+            all.push(self.drag(pill(r), frameless, cx).child(flow).id("editorToolOptions").role(Role::Group).aria_label(tr("Tool options")).into_any_element());
         }
         all.push(status.into_any_element());
         all
@@ -828,10 +829,10 @@ impl Render for Editor {
         self.dpr = window.scale_factor();
         let options = if floating {
             let (title, dot) = self.sub_line();
-            let sub = text_width(window, &title, FONT_S, SEMI, None) + if dot { 12. } else { 0. };
+            let sub = text_width(window, &title, FONT_S, SEMI, Some(FONT_FAMILY)) + if dot { 12. } else { 0. };
             let mut parts = Parts {
                 seps,
-                title: text_width(window, &self.file_name(), 16., BOLD, None).max(sub),
+                title: text_width(window, &self.file_name(), 16., BOLD, Some(FONT_FAMILY)).max(sub),
                 cluster: self.cluster_width(frameless, window),
                 whole: self.whole_widths(window),
                 zoom: self.zoom_width(cx),

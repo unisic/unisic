@@ -14,6 +14,7 @@ use gpui::{
     WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{
     feedback::{show_toast, tip},
     kit::*,
@@ -144,10 +145,10 @@ pub fn show_qr(text: &str, cx: &mut App) {
     let file = std::env::temp_dir().join(format!("unisic-gpui-preview-{}-{}.png", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     match page_servers::sources::qr_image(text) {
         Err(why) => show_toast(cx, why, true),
-        Ok(qr) if qr.save(&file).is_err() => show_toast(cx, "Could not create QR code", true),
+        Ok(qr) if qr.save(&file).is_err() => show_toast(cx, tr("Could not create QR code"), true),
         Ok(_) => {
             open_preview(&file, false, true, cx);
-            show_toast(cx, "QR code preview", false);
+            show_toast(cx, tr("QR code preview"), false);
         }
     }
 }
@@ -161,7 +162,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
     let screens = cx.background_spawn(async { (unisic_capture::screen_layout(), unisic_capture::pointer_screen()) });
     cx.spawn(async move |cx| {
         let Ok(dimensions) = dimensions.await else {
-            cx.update(|cx| show_toast(cx, format!("Can't open {} for preview", files::file_name(&file)), true));
+            cx.update(|cx| show_toast(cx, arg(tr("Can't open %1 for preview"), &[&files::file_name(&file)]), true));
             if temp {
                 let _ = std::fs::remove_file(&file);
             }
@@ -225,7 +226,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
 
 fn open_card(s: State, options: WindowOptions, cx: &mut App) -> Task<gpui::Result<WindowHandle<Preview>>> {
     cx.open_window(options, move |window, cx| {
-        window.set_window_title(TITLE);
+        window.set_window_title(tr(TITLE));
         cx.new(|cx| {
             let keys = cx.focus_handle();
             window.focus(&keys, cx);
@@ -431,28 +432,28 @@ impl Render for Preview {
         let actions = div()
             .flex()
             .gap(px(4.))
-            .child(own_press(button("edit", "edit", "Edit", after::EDIT_FILE.is_some())).on_click(cx.listener(|this, _, window, cx| {
+            .child(own_press(button("edit", "edit", tr("Edit"), after::EDIT_FILE.is_some())).on_click(cx.listener(|this, _, window, cx| {
                 if let Some(edit) = after::EDIT_FILE {
                     edit(&this.s.file, cx);
                     window.remove_window();
                 }
             })))
-            .child(own_press(button("copy", "edit-copy", "Copy image", true)).on_click(cx.listener(|this, _, _, cx| files::copy_image(this.s.file.clone(), cx))))
-            .child(own_press(button("upload", "upload-cloud", "Upload", after::UPLOAD_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
+            .child(own_press(button("copy", "edit-copy", tr("Copy image"), true)).on_click(cx.listener(|this, _, _, cx| files::copy_image(this.s.file.clone(), cx))))
+            .child(own_press(button("upload", "upload-cloud", tr("Upload"), after::UPLOAD_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(upload) = after::UPLOAD_FILE {
                     upload(&this.s.file, cx);
                 }
             })))
-            .child(own_press(button("ocr", "ocr", "Copy text (OCR)", after::OCR_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
+            .child(own_press(button("ocr", "ocr", tr("Copy text (OCR)"), after::OCR_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ocr) = after::OCR_FILE {
                     ocr(&this.s.file, cx);
                 }
             })))
-            .child(own_press(button("folder", "folder-open", "Show in folder", true)).on_click(cx.listener(|this, _, _, cx| cx.reveal_path(&this.s.file))));
+            .child(own_press(button("folder", "folder-open", tr("Show in folder"), true)).on_click(cx.listener(|this, _, _, cx| cx.reveal_path(&this.s.file))));
         let pin = div()
             .id("pin-box")
             .child(icon_button("pin", "window-pin", 16., self.s.pinned).size(px(30.)))
-            .tooltip(tip(if self.s.pinned { "Unpin (drop below fullscreen)" } else { "Pin on top" }))
+            .tooltip(tip(if self.s.pinned { tr("Unpin (drop below fullscreen)") } else { tr("Pin on top") }))
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.s.layer.is_some() {
                     let next = State { pinned: !this.s.pinned, ..this.s.clone() };
@@ -470,7 +471,7 @@ impl Render for Preview {
         let opacity = div()
             .id("opacity-box")
             .relative()
-            .aria_label("Preview opacity")
+            .aria_label(tr("Preview opacity"))
             .track_focus(&self.focus)
             .on_mouse_down(
                 MouseButton::Left,
@@ -493,8 +494,8 @@ impl Render for Preview {
         let bar = div()
             .id("bar")
             .role(gpui::Role::TitleBar)
-            .aria_label("Preview window bar")
-            .aria_description("Drag to move the preview")
+            .aria_label(tr("Preview window bar"))
+            .aria_description(tr("Drag to move the preview"))
             .h(px(BAR))
             .flex_none()
             .px(px(8.))
@@ -510,7 +511,7 @@ impl Render for Preview {
             .when(self.s.actions, |d| d.child(div().ml(px(4.)).child(actions)))
             .child(div().flex_1())
             .child(opacity)
-            .child(div().ml(px(8.)).child(own_press(button("close", "close", "Close", true)).on_click(|_, window, _| window.remove_window())));
+            .child(div().ml(px(8.)).child(own_press(button("close", "close", tr("Close"), true)).on_click(|_, window, _| window.remove_window())));
         // Three short strokes across the corner, as the original's Canvas draws them.
         let grip = div()
             .id("grip")
@@ -519,8 +520,8 @@ impl Render for Preview {
             .bottom_0()
             .size(px(22.))
             .cursor(CursorStyle::ResizeUpLeftDownRight)
-            .aria_label("Resize the preview")
-            .aria_description("Drag to resize; the aspect ratio is kept")
+            .aria_label(tr("Resize the preview"))
+            .aria_description(tr("Drag to resize; the aspect ratio is kept"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {

@@ -11,6 +11,7 @@ use std::{
 use unisic_after::{Options, clipboard, save, template};
 use unisic_capture::Image;
 use unisic_history::{Entry, label::Zoned};
+use unisic_i18n::{arg, tr};
 use unisic_kit::feedback::show_toast;
 use unisic_shell::Action;
 
@@ -118,7 +119,7 @@ impl Capture {
         let options = Options { save: true, ..crate::options(cx) };
         let stem = Path::new(&self.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(file) = save_file(&self.image, &options, &stem, None).0 else {
-            show_toast(cx, "Could not save the capture. Check the save folder in Settings", true);
+            show_toast(cx, tr("Could not save the capture. Check the save folder in Settings"), true);
             return false;
         };
         if let Some(entry) = &mut self.entry {
@@ -132,7 +133,7 @@ impl Capture {
                 cx.notify();
             });
         }
-        show_toast(cx, format!("Saved {}", file.display()), false);
+        show_toast(cx, arg(tr("Saved %1"), &[&file.display()]), false);
         self.file = Some(file);
         true
     }
@@ -142,7 +143,7 @@ impl Capture {
     pub fn delete(&self, history: &Entity<Vec<Entry>>, cx: &mut gpui::App) -> bool {
         let Some(entry) = self.entry.as_ref().filter(|_| self.file.is_some()) else { return true };
         if history.read(cx).iter().any(|e| e.id() == entry.id() && e.favorite) {
-            unisic_kit::feedback::show_toast(cx, "Not deleted: this capture is starred in History (unstar it first)", true);
+            unisic_kit::feedback::show_toast(cx, tr("Not deleted: this capture is starred in History (unstar it first)"), true);
             return false;
         }
         crate::delete(vec![entry.clone()], history.clone(), cx);
@@ -190,7 +191,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         save::save_chosen(image, chosen, &options.format, options.quality)
             .inspect_err(|e| {
                 eprintln!("unisic-gpui: save to {}: {e}", chosen.display());
-                said.push((format!("Could not save to {}", chosen.display()), true))
+                said.push((arg(tr("Could not save to %1"), &[&chosen.display()]), true))
             })
             .ok()
     } else {
@@ -202,7 +203,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         save::save_named(image, &dir, stem, &options.format, options.quality)
             .inspect_err(|e| {
                 eprintln!("unisic-gpui: save to {}: {e}", dir.display());
-                said.push((format!("Could not save to {}. Check the save folder in Settings", folder.display()), true))
+                said.push((arg(tr("Could not save to %1. Check the save folder in Settings"), &[&folder.display()]), true))
             })
             .ok()
     };
@@ -221,7 +222,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
 
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
 pub fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
-    let png = save::encode(image, "png", 100).map_err(|e| format!("Could not copy the capture: {e}"))?.bytes;
+    let png = save::encode(image, "png", 100).map_err(|e| arg(tr("Could not copy the capture: %1"), &[&e]))?.bytes;
     match clipboard::copy_image(png.clone()) {
         Ok(_) => Ok(None),
         Err(_) => Ok(Some(png)),
@@ -246,13 +247,13 @@ pub fn set_last_capture(png: Arc<[u8]>, cx: &mut gpui::App) {
 /// AppContext::copyLastCapture.
 pub fn copy_last(cx: &mut gpui::App) {
     let Some(png) = cx.try_global::<LastCapture>().map(|last| last.0.clone()) else {
-        return show_toast(cx, "No capture to copy yet", true);
+        return show_toast(cx, tr("No capture to copy yet"), true);
     };
     cx.spawn(async move |cx| {
         let left = cx.background_spawn(async move { clipboard::copy_image(png.to_vec()).err().map(|_| png.to_vec()) }).await;
         cx.update(|cx| {
             copy_fallback(left, cx);
-            show_toast(cx, "Copied to clipboard", false);
+            show_toast(cx, tr("Copied to clipboard"), false);
         });
     })
     .detach();
@@ -304,7 +305,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
                 dir.push(Zoned::now().strftime("%Y-%m").to_string());
             }
             let _ = std::fs::create_dir_all(&dir);
-            let asked = history.update(cx, |_, cx| cx.prompt_for_new_path_with(&dir, Some(&name), Some("Save capture"), &unisic_kit::dialog::name_filters("Images (*.png *.jpg *.jpeg *.webp)")));
+            let asked = history.update(cx, |_, cx| cx.prompt_for_new_path_with(&dir, Some(&name), Some(tr("Save capture")), &unisic_kit::dialog::name_filters(tr("Images (*.png *.jpg *.jpeg *.webp)"))));
             Some(asked.await.ok().and_then(Result::ok).flatten())
         }
         false => None,
@@ -344,7 +345,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
             let trash = capture.file.is_some();
             crate::upload::start(crate::upload::Send { server: options.server.clone(), trash, ..capture.send() }, cx);
         } else if let Some(path) = &capture.file {
-            show_toast(cx, format!("Saved {}", path.display()), false);
+            show_toast(cx, arg(tr("Saved %1"), &[&path.display()]), false);
         }
         if options.open_editor {
             open_in_editor(&capture, cx);

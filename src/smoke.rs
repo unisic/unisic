@@ -138,7 +138,7 @@ const PURPOSES: [page_capture::region::Purpose; 5] = {
 /// overlayModeCheck: each capture names itself on the badge (modeLabel), no two alike,
 /// and overlayModeBadge flips and comes back.
 fn overlay_mode_badge(cx: &mut App) -> Task<String> {
-    let expected = ["Screenshot", "Measure", "Read text", "Record GIF", "Record video"];
+    let expected = ["Screenshot", "Measure", "Read text", "Record GIF", "Record video"].map(|name| unisic_i18n::tr(name));
     let mut seen = Vec::new();
     for (purpose, name) in PURPOSES.into_iter().zip(expected) {
         let got = purpose.label();
@@ -166,7 +166,7 @@ fn overlay_preview() -> String {
     use page_settings::previews::{MODES, overlay_check};
     for purpose in PURPOSES {
         let name = purpose.label();
-        let Some(&(tint, icon, _)) = MODES.iter().find(|(_, _, label)| *label == name) else {
+        let Some(&(tint, icon, _)) = MODES.iter().find(|(_, _, label)| unisic_i18n::tr(label) == name) else {
             return format!("FAIL (no preview entry for '{name}')");
         };
         if icon.is_empty() || icon != purpose.icon() {

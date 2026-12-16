@@ -4,6 +4,7 @@ pub mod open;
 pub mod print;
 
 use unisic_history::{Entry, label};
+use unisic_i18n::{tr, trc};
 use unisic_kit::{kit::*, settings, theme::*};
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, LineCap, PathBuilder, PathStyle, Rgba, Role, Stateful,
@@ -36,7 +37,7 @@ pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let badge = match () {
         _ if e.kind == "gif" => "GIF".into(),
         _ if video => e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase(),
-        _ if !e.url.is_empty() => "Uploaded".into(),
+        _ if !e.url.is_empty() => trc("CapturePage", "Uploaded").into(),
         _ => String::new(),
     };
     // Dimensions only for a still: a recording's would need a demux.
@@ -45,7 +46,7 @@ pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let name = match e.file.file_name() {
         Some(name) => name.to_string_lossy().into_owned(),
         None if !e.url.is_empty() => e.url.clone(),
-        None => "(not saved)".into(),
+        None => tr("(not saved)").into(),
     };
     Recent {
         file: saved.then(|| e.file.as_path().into()),
@@ -87,7 +88,7 @@ impl EditPage {
         };
 
         inspector("editAside")
-            .aria_label("Editor defaults")
+            .aria_label(tr("Editor defaults"))
             .child(
                 inspector_section(compact, true)
                     .child(
@@ -96,62 +97,63 @@ impl EditPage {
                             .items_center()
                             .gap(px(12.))
                             .child(
-                                section_label("Editor defaults")
+                                section_label(tr("Editor defaults"))
                                     .id("defaultsHeading")
                                     .role(Role::Heading)
                                     .flex_1()
                                     .min_w_0(),
                             )
                             .child(
-                                link("manage", "Manage")
-                                    .aria_description("Open Settings at Editor")
+                                link("manage", tr("Manage"))
+                                    .aria_description(tr("Open Settings at Editor"))
                                     .on_click(|_, window, cx| open_settings("Editor", "", window, cx)),
                             ),
                     )
                     .child(inspector_row(
-                        "Layout",
+                        tr("Layout"),
                         "",
                         combo_box("layout", LAYOUTS, layout)
+                            .label(|_, name| tr(name))
                             .on_select(|&ix: &usize, _, cx| settings::set(cx, "editorLayout", LAYOUT_IDS[ix]))
                             .w(px(150.))
-                            .aria_label(format!("Layout: {}", LAYOUTS[layout])),
+                            .aria_label(format!("{}: {}", tr("Layout"), tr(LAYOUTS[layout]))),
                     ))
                     .child(inspector_row(
-                        "Stroke color",
+                        tr("Stroke color"),
                         "",
                         div()
                             .id("strokeColors")
                             .role(Role::Group)
-                            .aria_label("Stroke color")
+                            .aria_label(tr("Stroke color"))
                             .flex()
                             .gap(px(6.))
                             .children(dots),
                     ))
-                    .child(value_row("strokeWidth", "Stroke width", STROKE_WIDTHS, "editorStrokeWidth"))
-                    .child(value_row("textSize", "Text size", TEXT_SIZES, "editorFontSize"))
+                    .child(value_row("strokeWidth", tr("Stroke width"), STROKE_WIDTHS, "editorStrokeWidth"))
+                    .child(value_row("textSize", tr("Text size"), TEXT_SIZES, "editorFontSize"))
                     .child(switch(
                         "resetColors",
-                        "Always start with the default colors",
-                        "Color picks made while annotating last for that session only.",
+                        tr("Always start with the default colors"),
+                        tr("Color picks made while annotating last for that session only."),
                         "editorResetColors",
                     ))
                     .child(switch(
                         "resetTools",
-                        "Always start with the default tool options",
-                        "Stroke width, text style and fill toggles last for that session only.",
+                        tr("Always start with the default tool options"),
+                        tr("Stroke width, text style and fill toggles last for that session only."),
                         "editorResetTools",
                     )),
             )
             .child(inspector_divider())
             .child(
                 inspector_section(compact, false)
-                    .child(section_label("Good to know"))
+                    .child(section_label(tr("Good to know")))
                     .child(div().text_size(px(12.)).text_color(TEXT_SECONDARY).child(
-                        "Editing an image never touches the original: the editor saves where your captures go, under a new name, unless you overwrite it yourself. Trimming always writes a new file next to the source.",
+                        tr("Editing an image never touches the original: the editor saves where your captures go, under a new name, unless you overwrite it yourself. Trimming always writes a new file next to the source."),
                     ))
                     .when(!CAP_VIDEO_PLAYBACK, |d| {
                         d.child(div().text_size(px(12.)).text_color(TEXT_TERTIARY).child(
-                            "Install qt6-qtmultimedia for a video preview while trimming; without it the trim window falls back to a slider-only range picker.",
+                            tr("Install qt6-qtmultimedia for a video preview while trimming; without it the trim window falls back to a slider-only range picker."),
                         ))
                     }),
             )
@@ -177,9 +179,9 @@ impl Render for EditPage {
         let cell_w = ((w - (cols - 1.) * flow_sp) / cols).floor();
         use unisic_shell::Action;
         let share = [
-            ("uploadFile", "line-upload", "Upload a file", "Any file, to your server", Action::UploadFile),
-            ("uploadClipboard", "line-send", "Upload clipboard", "A copied image, file or text", Action::UploadClipboard),
-            ("qrClipboard", "line-qr", "QR code", "Of the text you copied", Action::QrClipboard),
+            ("uploadFile", "line-upload", tr("Upload a file"), tr("Any file, to your server"), Action::UploadFile),
+            ("uploadClipboard", "line-send", tr("Upload clipboard"), tr("A copied image, file or text"), Action::UploadClipboard),
+            ("qrClipboard", "line-qr", tr("QR code"), tr("Of the text you copied"), Action::QrClipboard),
         ]
         .map(|(id, icon, title, sub, action)| {
             let tile = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, action.setting().unwrap_or_default()), enabled: true };
@@ -215,14 +217,14 @@ impl Render for EditPage {
                             .flex()
                             .flex_col()
                             .gap(px(6.))
-                            .child(page_title("Edit"))
+                            .child(page_title(tr("Edit")))
                             .child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
-                                "Open a picture or a video you already have - the same editor and trim window your captures use.",
+                                tr("Open a picture or a video you already have - the same editor and trim window your captures use."),
                             )),
                     )
                     .child(
-                        header_button("paste", "Paste", "line-clipboard", "Ctrl V")
-                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
+                        header_button("paste", tr("Paste"), "line-clipboard", "Ctrl V")
+                            .aria_description(tr("Open the image on the clipboard in the editor, Ctrl+V"))
                             .on_click(|_, _, cx| open::paste(cx)),
                     ),
             )
@@ -231,16 +233,16 @@ impl Render for EditPage {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(section_label("Open"))
+                    .child(section_label(trc("EditPage", "Open")))
                     .child(
                         div()
                             .id("editOpenFlow")
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
+                            .child(open("editImage", edit_image_art, tr("Edit an image"), tr("Annotate, crop, blur"), "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
+                            .child(open("trimVideo", trim_video_art, tr("Trim a video"), tr("Cut a start and an end"), "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
                     ),
             )
             .child(
@@ -248,14 +250,14 @@ impl Render for EditPage {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(section_label("Share"))
+                    .child(section_label(tr("Share")))
                     .child(div().id("editShareGrid").flex().flex_wrap().gap(px(flow_sp)).children(share)),
             )
             .child(recent_strip_on(
                 "editRecentGrid",
-                "Recent",
-                "Recent captures",
-                "Your captures will show up here.",
+                tr("Recent"),
+                tr("Recent captures"),
+                tr("Your captures will show up here."),
                 &recent,
                 w,
                 page_h - 2. * col_y - self.strip_top[0],
@@ -407,6 +409,11 @@ fn trim_video_art(k: f32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layouts_are_named_in_every_language() {
+        assert!(LAYOUTS.iter().all(|name| unisic_i18n::known("", "", name)));
+    }
 
     #[test]
     fn an_upload_is_badged_and_one_that_kept_no_file_opens_nothing() {

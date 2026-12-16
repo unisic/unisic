@@ -26,3 +26,9 @@ the download is larger than the release says
 the download took too long
 the server answered HTTP %1
 the release publishes no size or checksum to check the download against - nothing was installed
+. Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.
+. Install an xdg-desktop-portal backend for your desktop.
+Could not copy the capture: %1
+scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet
+Trimming a recording is not part of this build yet
+Printing is not part of this build yet

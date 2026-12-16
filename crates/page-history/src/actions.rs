@@ -43,6 +43,11 @@ fn animated(file: &Path) -> bool {
     }
 }
 
+/// What `convert` says of a file that is in `format` already.
+pub fn already(format: &str) -> String {
+    arg(tr("Already a %1 file"), &[&template::extension_for(format).to_uppercase()])
+}
+
 /// "Convert to": a second file beside `file` under its own name, in the format the
 /// user picked. Ok is the new file and its picture, for its own history entry.
 pub fn convert(file: &Path, format: &str, quality: u8) -> Result<(PathBuf, RgbaImage), String> {
@@ -52,7 +57,7 @@ pub fn convert(file: &Path, format: &str, quality: u8) -> Result<(PathBuf, RgbaI
     }
     let suffix = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     if template::same_format(&suffix, target) {
-        return Err(arg(tr("Already a %1 file"), &[&target.to_uppercase()]));
+        return Err(already(format));
     }
     if animated(file) {
         return Err(arg(tr("%1 is animated. Trim it instead"), &[&name(file)]));

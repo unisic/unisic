@@ -11,6 +11,7 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{settings, theme::*};
 use uuid::Uuid;
 
@@ -778,8 +779,8 @@ impl Render for Overlay {
         let this = cx.entity();
         div()
             .id("region-overlay")
-            .aria_label(format!("Capture region, {}", purpose.label()))
-            .aria_description("Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection.")
+            .aria_label(arg(tr("Capture region, %1"), &[&purpose.label()]))
+            .aria_description(tr("Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection."))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key_down(e, cx)))
             .size_full()
@@ -881,6 +882,7 @@ impl Render for Overlay {
                 d.child(
                     div().absolute().top(px(42.)).left(px(36.)).right(px(36.)).flex().justify_center().child(
                         div()
+                            .max_w_full()
                             .min_h(px(40.))
                             .px(px(20.))
                             .py(px(10.))
@@ -890,7 +892,7 @@ impl Render for Overlay {
                             .bg(alpha(PRIMARY, 0.92))
                             .border_1()
                             .border_color(DIVIDER)
-                            .child(unisic_kit::kit::txt(FONT_S + 1.).text_center().text_color(rgb(TEXT_PRIMARY)).child(hint)),
+                            .child(unisic_kit::kit::txt(FONT_S + 1.).min_w_0().text_center().text_color(rgb(TEXT_PRIMARY)).child(hint)),
                     ),
                 )
             })

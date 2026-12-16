@@ -12,6 +12,7 @@ use std::{
 use unisic_after::{save, template};
 use unisic_capture::Image;
 use unisic_history::Id;
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{feedback::show_toast, settings};
 use unisic_upload::{Job, Links, Payload, Uploads};
 
@@ -49,7 +50,7 @@ pub fn servers() -> Vec<String> {
 
 /// History's Upload (App.uploadFromHistory): says so, then uploads to the active server.
 pub fn upload_file(file: &Path, cx: &mut App) {
-    show_toast(cx, format!("Uploading {}…", files::file_name(file)), false);
+    show_toast(cx, arg(tr("Uploading %1…"), &[&files::file_name(file)]), false);
     start(Send::file(file), cx);
 }
 
@@ -93,7 +94,7 @@ pub fn start(send: Send, cx: &mut App) {
     let (path, picked) = (key.clone(), server.clone());
     let upload = cx.background_spawn(async move {
         let encoded = |image: &Image, name: &str| -> Result<Payload, String> {
-            let e = save::encode(image, format, quality).map_err(|e| format!("Could not encode {name} for upload: {e}"))?;
+            let e = save::encode(image, format, quality).map_err(|_| arg(tr("Could not encode %1 for upload"), &[&name]))?;
             Ok(Payload::Data { name: template::with_extension(name, e.ext), mime: template::mime_for(e.ext).into(), bytes: e.bytes })
         };
         let payload = match &image {
@@ -131,8 +132,8 @@ pub fn start(send: Send, cx: &mut App) {
                 }
                 Err(e) => {
                     let said = match server.filter(|_| only) {
-                        None => format!("Upload failed: {e}"),
-                        Some(server) => format!("Upload to {server} failed: {e}"),
+                        None => arg(trc("AppContext", "Upload failed: %1"), &[&e]),
+                        Some(server) => arg(tr("Upload to %1 failed: %2"), &[&server, &e]),
                     };
                     show_toast(cx, said, true);
                     Status::Failed(e)
@@ -154,7 +155,7 @@ pub fn trash_after_upload(file: &Path, cx: &mut App) {
         return;
     }
     if unisic_history::trash_uploaded(file).is_err() {
-        show_toast(cx, format!("Uploaded, but {} could not be moved to the trash", file.display()), true);
+        show_toast(cx, arg(tr("Uploaded, but %1 could not be moved to the trash"), &[&file.display()]), true);
     }
 }
 
@@ -163,28 +164,18 @@ fn after_upload(links: &Links, cx: &mut App) {
     let (url, fell_back) = (links.link().to_string(), !links.note.is_empty());
     // A file server with no public address gives no link: copying "" would only wipe the clipboard.
     if url.is_empty() {
-        return show_toast(cx, if fell_back { links.note.clone() } else { "Uploaded".into() }, fell_back);
+        return show_toast(cx, links.toast(false), fell_back);
     }
     let copy = settings::flag(cx, "afterUploadCopyLink");
     if copy {
         files::copy_text(url.clone(), cx);
     }
-    show_toast(cx, toast_text(&url, &links.note, copy), fell_back);
+    show_toast(cx, links.toast(copy), fell_back);
     // The link came from the server's answer: only a web link is opened, never a
     // scheme wired to a local handler.
     let web = ["http://", "https://"].iter().any(|s| url.to_ascii_lowercase().starts_with(s));
     if settings::flag(cx, "afterUploadOpenInBrowser") && web {
         cx.open_url(&url);
-    }
-}
-
-/// `note` is unisic-upload's word on a fallback or a shortener that did not answer.
-fn toast_text(url: &str, note: &str, copied: bool) -> String {
-    match (copied, note.is_empty()) {
-        (true, true) => "Uploaded, link copied".into(),
-        (true, false) => format!("{note} Link copied."),
-        (false, true) => format!("Uploaded: {url}"),
-        (false, false) => format!("{note} {url}"),
     }
 }
 
@@ -194,10 +185,11 @@ mod tests {
 
     #[test]
     fn the_toast_says_what_happened_to_the_link() {
-        assert_eq!(toast_text("https://h/a", "", true), "Uploaded, link copied");
-        assert_eq!(toast_text("https://h/a", "", false), "Uploaded: https://h/a");
-        assert_eq!(toast_text("https://h/a", "A failed, uploaded to B. A: 500", true), "A failed, uploaded to B. A: 500 Link copied.");
-        assert_eq!(toast_text("https://h/a", "A failed, uploaded to B. A: 500", false), "A failed, uploaded to B. A: 500 https://h/a");
+        let links = Links { url: "https://h/a".into(), server: "B".into(), ..Default::default() };
+        assert_eq!((links.toast(true), links.toast(false)), ("Uploaded, link copied".into(), "Uploaded: https://h/a".into()));
+        let fell_back = Links { fell_back_from: "A".into(), fell_back_why: "500".into(), ..links };
+        assert_eq!(fell_back.toast(true), "A failed, uploaded to B, link copied. 500");
+        assert_eq!(fell_back.toast(false), "A failed, uploaded to B: https://h/a. 500");
     }
 
     // Answers every request on a free loopback port with `body`.

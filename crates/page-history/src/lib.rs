@@ -520,7 +520,7 @@ impl HistoryPage {
                             });
                         }
                         Err(said) => {
-                            let important = !said.starts_with("Already a");
+                            let important = said != actions::already(format);
                             show_toast(cx, said, important);
                         }
                     });

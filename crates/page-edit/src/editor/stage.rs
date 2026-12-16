@@ -11,6 +11,7 @@ use gpui::{
     MouseUpEvent, PinchEvent, Pixels, Point, Role, ScrollDelta, ScrollEvent, UTF16Selection, Window, canvas, div, fill, outline, point, prelude::*, px, size,
 };
 use std::ops::Range;
+use unisic_i18n::{arg, tr};
 use unisic_kit::{kit::drop_shadow, theme::*};
 use unisic_tools::{Tool, draw};
 
@@ -223,8 +224,8 @@ impl Editor {
         div()
             .id("editor-stage")
             .role(Role::Canvas)
-            .aria_label("Annotation canvas")
-            .aria_description(format!("{iw} by {ih} pixels"))
+            .aria_label(tr("Annotation canvas"))
+            .aria_description(arg(tr("%1 by %2 pixels"), &[&iw, &ih]))
             .absolute()
             .left(px(f.x))
             .top(px(f.y))

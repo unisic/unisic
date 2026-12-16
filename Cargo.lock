@@ -4093,6 +4093,7 @@ dependencies = [
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-record",
  "unisic-settings",
@@ -4130,6 +4131,7 @@ dependencies = [
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-ocr",
  "unisic-settings",
@@ -6072,6 +6074,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "jiff 0.2.46",
+ "unisic-i18n",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -6267,6 +6270,7 @@ dependencies = [
  "serde_json",
  "unicode-segmentation",
  "unisic-annotate",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-settings",
 ]

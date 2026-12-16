@@ -28,6 +28,7 @@ use unisic_capture::{
     image::{Frame, imageops},
     stitch::{self, Outcome, ScrollStitcher},
 };
+use unisic_i18n::{arg, tr};
 use unisic_kit::{kit, theme::*};
 #[cfg(any(target_os = "linux", windows))]
 use unisic_record::source::{Frame as Received, FrameSource, PixelFormat};
@@ -43,7 +44,9 @@ const BORDER: f32 = 3.;
 #[cfg(any(target_os = "linux", windows))]
 const FPS: u32 = 30;
 #[cfg(not(windows))]
-const UNSUPPORTED: &str = "scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet";
+fn unsupported() -> String {
+    tr("scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet").into()
+}
 
 /// Where the selection was confirmed: its monitor, and the rectangle in that monitor's
 /// image pixels. Geometry is in root pixels on X11.
@@ -89,7 +92,7 @@ fn portal() -> bool {
 pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App) + 'static) {
     // The stitcher refuses frames below this, so the capture would end with nothing.
     if spot.rect.width() < ScrollStitcher::MIN_WIDTH as i32 || spot.rect.height() < ScrollStitcher::MIN_HEIGHT as i32 {
-        return done(Err("Selection is too small for scrolling capture".into()), cx);
+        return done(Err(tr("Selection is too small for scrolling capture").into()), cx);
     }
     unisic_shell::forceblur::note();
     cx.spawn(async move |cx| {
@@ -446,7 +449,7 @@ impl Frames {
                 return Ok(Some(Frames::Kwin(grabber)));
             }
             if !portal() {
-                return Err(UNSUPPORTED.into());
+                return Err(unsupported());
             }
             let scale = spot.size.0 as f64 / spot.geometry[2].max(1) as f64;
             let target = Target::Area { rect: area, screen: spot.geometry, scale, name: spot.name.clone(), monitors: spot.monitors.clone() };
@@ -465,7 +468,7 @@ impl Frames {
         #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = (x11, spot);
-            AreaGrabber::open().map(|g| Some(Frames::Kwin(g))).map_err(|_| UNSUPPORTED.into())
+            AreaGrabber::open().map(|g| Some(Frames::Kwin(g))).map_err(|_| unsupported())
         }
     }
 
@@ -856,13 +859,13 @@ impl Render for Overlay {
         let frame = sides.map(|(r, across)| bar(r, across));
 
         let text = if s.lost {
-            "Scrolled too far at once - scroll back a little".to_string()
+            tr("Scrolled too far at once - scroll back a little").to_string()
         } else if s.full {
-            "Size limit reached - press Finish".to_string()
+            tr("Size limit reached - press Finish").to_string()
         } else if s.frames <= 1 {
-            "Scroll down to capture...".to_string()
+            tr("Scroll down to capture...").to_string()
         } else {
-            format!("{} × {} px ({})", s.width, s.height, s.frames)
+            arg(tr("%1 × %2 px (%3)"), &[&s.width, &s.height, &s.frames])
         };
         let badge = div()
             .id("scroll-badge")
@@ -887,7 +890,7 @@ impl Render for Overlay {
             )
             .child(div().w(px(1.)).h(px(18.)).bg(DIVIDER))
             .child(
-                kit::button("scroll-finish", "Finish", "checkmark", kit::Variant::Filled, true)
+                kit::button("scroll-finish", tr("Finish"), "checkmark", kit::Variant::Filled, true)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ask = Some(Ask::Finish))),
             )
             .child(
@@ -940,7 +943,7 @@ impl Render for Overlay {
                         .font_weight(FontWeight::BOLD)
                         .text_color(TEXT_SECONDARY)
                         .text_center()
-                        .child(format!("{} px", s.height)),
+                        .child(arg(tr("%1 px"), &[&s.height])),
                 )
                 .child(measure(&self.parts, 1))
         });

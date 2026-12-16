@@ -1,6 +1,7 @@
 //! Which capture opened the overlays (OverlayController's purpose) and what that names:
 //! the badge, the frame colour, the hint and the confirm button (OverlayWindow.qml).
 
+use unisic_i18n::{tr, trc};
 use unisic_kit::theme::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,12 +19,12 @@ impl Purpose {
     /// modeLabel: the badge, and the overlay's accessible name.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Shot => "Screenshot",
-            Self::Measure => "Measure",
-            Self::Ocr => "Read text",
-            Self::Gif => "Record GIF",
-            Self::Video => "Record video",
-            Self::Scroll => "Scrolling screenshot",
+            Self::Shot => tr("Screenshot"),
+            Self::Measure => tr("Measure"),
+            Self::Ocr => tr("Read text"),
+            Self::Gif => tr("Record GIF"),
+            Self::Video => tr("Record video"),
+            Self::Scroll => tr("Scrolling screenshot"),
         }
     }
 
@@ -52,11 +53,11 @@ impl Purpose {
     /// confirmLabel.
     pub fn confirm(self) -> &'static str {
         match self {
-            Self::Ocr => "Read text",
-            Self::Gif => "Record GIF",
-            Self::Video => "Record video",
-            Self::Scroll => "Start scrolling",
-            Self::Shot | Self::Measure => "Capture",
+            Self::Ocr => tr("Read text"),
+            Self::Gif => tr("Record GIF"),
+            Self::Video => tr("Record video"),
+            Self::Scroll => tr("Start scrolling"),
+            Self::Shot | Self::Measure => trc("OverlayWindow", "Capture"),
         }
     }
 
@@ -76,22 +77,22 @@ impl Purpose {
 /// the loupe's colour.
 pub fn hint(purpose: Purpose, measuring: bool, window: bool, loupe: bool) -> String {
     if measuring {
-        return "Drag to measure · Tab: distance/size · Ctrl+C copies the sizes · Esc to close".into();
+        return tr("Drag to measure · Tab: distance/size · Ctrl+C copies the sizes · Esc to close").into();
     }
-    let mut text = String::from("Drag to select");
+    let mut text = String::from(tr("Drag to select"));
     if window {
-        text += " · W selects the active window";
+        text += tr(" · W selects the active window");
     }
     if loupe {
-        text += " · C copies the color";
+        text += tr(" · C copies the color");
     }
     text += match purpose {
-        Purpose::Ocr => " · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel",
-        Purpose::Gif => " · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel",
-        Purpose::Video => " · Ctrl+drag to move · Space/Enter starts the video · Esc to cancel",
-        Purpose::Scroll => " · Ctrl+drag to move · Space/Enter starts scrolling capture · Esc to cancel",
+        Purpose::Ocr => tr(" · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel"),
+        Purpose::Gif => tr(" · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel"),
+        Purpose::Video => tr(" · Ctrl+drag to move · Space/Enter starts the video · Esc to cancel"),
+        Purpose::Scroll => tr(" · Ctrl+drag to move · Space/Enter starts scrolling capture · Esc to cancel"),
         Purpose::Shot | Purpose::Measure => {
-            " · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel"
+            tr(" · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel")
         }
     };
     text

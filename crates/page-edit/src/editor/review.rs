@@ -6,6 +6,7 @@
 use gpui::{AnyElement, App, Bounds, FontWeight, Pixels, ScrollHandle, Window, div, prelude::*, px};
 use std::rc::Rc;
 use unisic_annotate::ocr::Redaction;
+use unisic_i18n::{tr, trn};
 use unisic_kit::{kit::*, theme::*};
 
 /// SensitiveText's kinds, the three people reach for first leading.
@@ -23,26 +24,26 @@ const HINT: &str = "Switch on what to cover. A finding switched off stays visibl
 
 pub fn kind_title(kind: &str) -> &'static str {
     match kind {
-        "secret" => "Passwords and keys",
-        "email" => "E-mail addresses",
-        "iban" => "IBANs",
-        "card" => "Card numbers",
-        "mac" => "MAC addresses",
-        "ip" => "IP addresses",
-        _ => "Long numbers",
+        "secret" => tr("Passwords and keys"),
+        "email" => tr("E-mail addresses"),
+        "iban" => tr("IBANs"),
+        "card" => tr("Card numbers"),
+        "mac" => tr("MAC addresses"),
+        "ip" => tr("IP addresses"),
+        _ => tr("Long numbers"),
     }
 }
 
 /// One finding's kind, as the shape list and a screen reader name it.
 pub fn kind_name(kind: &str) -> &'static str {
     match kind {
-        "secret" => "Password or key",
-        "email" => "E-mail",
-        "iban" => "IBAN",
-        "card" => "Card number",
-        "mac" => "MAC address",
-        "ip" => "IP address",
-        _ => "Long number",
+        "secret" => tr("Password or key"),
+        "email" => tr("E-mail"),
+        "iban" => tr("IBAN"),
+        "card" => tr("Card number"),
+        "mac" => tr("MAC address"),
+        "ip" => tr("IP address"),
+        _ => tr("Long number"),
     }
 }
 
@@ -67,7 +68,7 @@ pub fn rows(counts: &[(String, usize)], redactions: &[Redaction]) -> Vec<Row> {
 }
 
 pub fn count_text(found: usize) -> String {
-    if found > 0 { format!("{found} found") } else { "None found".into() }
+    if found > 0 { trn("%n found", found as i64) } else { tr("None found").into() }
 }
 
 /// A kind's switch works to take its bars off, or to cover what a finished scan found.
@@ -163,9 +164,9 @@ pub fn render(
     let pad = SPACING_M - 1.;
     let inner = WIDTH.min(ww - 2. * MARGIN) - 2. * SPACING_M;
     let line = (FONT_S * LINE_HEIGHT).ceil();
-    let lines = |text: &str| (text_width(window, text, FONT_S, FontWeight::NORMAL, None) / inner.max(1.)).ceil().max(1.) * line;
-    let status = if busy { "Recognizing…" } else { status };
-    let head = 24. + if status.is_empty() { 0. } else { SPACING_XS + lines(status) } + if busy { 0. } else { SPACING_XS + lines(HINT) };
+    let lines = |text: &str| (text_width(window, text, FONT_S, FontWeight::NORMAL, Some(FONT_FAMILY)) / inner.max(1.)).ceil().max(1.) * line;
+    let status = if busy { tr("Recognizing…") } else { status };
+    let head = 24. + if status.is_empty() { 0. } else { SPACING_XS + lines(status) } + if busy { 0. } else { SPACING_XS + lines(tr(HINT)) };
     let list: f32 = rows.iter().map(|r| if matches!(r, Row::Kind { .. }) { KIND_H } else { FINDING_H }).sum();
     let want = head + 34. + 2. * SPACING_S + list + 2. * SPACING_M;
     let a = review.anchor;
@@ -215,14 +216,14 @@ pub fn render(
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_color(if *covered { rgb(TEXT_PRIMARY) } else { TEXT_TERTIARY.rgba() })
-                    .child(elide_middle(window, text, inner - SPACING_L - SPACING_S - SPACING_M - SWITCH_W, FONT_S, FontWeight::NORMAL, None)),
+                    .child(elide_middle(window, text, inner - SPACING_L - SPACING_S - SPACING_M - SWITCH_W, FONT_S, FontWeight::NORMAL, Some(FONT_FAMILY))),
             )
             .child(switch_for(("redact-finding", *group), *covered, true, format!("{}: {text}", kind_name(kind)), ReviewEvent::Finding(*group, !covered))),
     };
     let rows: Vec<_> = rows.iter().enumerate().map(row).collect();
 
     let (close, select) = (on.clone(), on.clone());
-    let foot = button("redact-select-text", "Select text to cover…", "select", Variant::Tonal, true).w_full();
+    let foot = button("redact-select-text", tr("Select text to cover…"), "select", Variant::Tonal, true).w_full();
     let foot = if busy { disabled(foot, 0.4) } else { foot.on_click(move |_, window, cx| select(ReviewEvent::SelectText, window, cx)) };
     let card = div()
         .id("redact-review")
@@ -250,13 +251,13 @@ pub fn render(
                         .h(px(24.))
                         .flex()
                         .items_center()
-                        .child(txt(FONT_M).flex_1().min_w_0().mr(px(SPACING_S)).truncate().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child("Auto-redact"))
+                        .child(txt(FONT_M).flex_1().min_w_0().mr(px(SPACING_S)).truncate().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(tr("Auto-redact")))
                         // shortcut: no "Close" hover tip, the kit's tip is laid out for a 40 px chip;
                         // give it one when the kit's tip takes its anchor's size.
-                        .child(icon_button("redact-close", "close", 12., false).size(px(24.)).aria_label("Close").on_click(move |_, window, cx| close(ReviewEvent::Close, window, cx))),
+                        .child(icon_button("redact-close", "close", 12., false).size(px(24.)).aria_label(tr("Close")).on_click(move |_, window, cx| close(ReviewEvent::Close, window, cx))),
                 )
                 .when(!status.is_empty(), |d| d.child(txt(FONT_S).text_color(TEXT_SECONDARY).child(status.to_owned())))
-                .when(!busy, |d| d.child(txt(FONT_S).text_color(TEXT_TERTIARY).child(HINT))),
+                .when(!busy, |d| d.child(txt(FONT_S).text_color(TEXT_TERTIARY).child(tr(HINT)))),
         )
         .child(div().id("redact-rows").flex_1().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&review.scroll).children(rows))
         .child(foot);
@@ -289,6 +290,7 @@ mod tests {
 
     #[test]
     fn counts_titles_and_the_switch_rule() {
+        unisic_i18n::set_language("en");
         assert_eq!((count_text(0), count_text(1), count_text(12)), ("None found".into(), "1 found".into(), "12 found".into()));
         let titles = KINDS.map(kind_title);
         assert_eq!(titles, ["IP addresses", "E-mail addresses", "Long numbers", "Passwords and keys", "Card numbers", "IBANs", "MAC addresses"]);

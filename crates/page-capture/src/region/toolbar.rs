@@ -8,6 +8,7 @@ use gpui::{
     prelude::*, px,
 };
 use std::rc::Rc;
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{kit::*, theme::*};
 use unisic_tools::{
     Chip, Drawing, main_row,
@@ -130,11 +131,11 @@ pub fn toolbar(
     let mut flow: Vec<AnyElement> = main_row(state.hidden)
         .map(|c| match c {
             Chip::Tool(t) => tool_chip_for(t, &state.icons, state.icon, tools.active == t, &draw),
-            Chip::Shapes => chip("shapes", "Shapes tool group".into(), tools.shapes_active(), true, Action::Draw(props::Action::Shapes)),
+            Chip::Shapes => chip("shapes", arg(tr("%1 tool group"), &[&tr("Shapes")]), tools.shapes_active(), true, Action::Draw(props::Action::Shapes)),
         })
         .collect();
-    flow.push(chip("edit-undo", "Undo".into(), false, state.can_undo, Action::Draw(props::Action::Undo)));
-    flow.push(chip("edit-redo", "Redo".into(), false, state.can_redo, Action::Draw(props::Action::Redo)));
+    flow.push(chip("edit-undo", tr("Undo").into(), false, state.can_undo, Action::Draw(props::Action::Undo)));
+    flow.push(chip("edit-redo", trc("OverlayWindow", "Redo").into(), false, state.can_redo, Action::Draw(props::Action::Redo)));
     let mut flow_items = vec![CHIP; flow.len()];
     flow.push(div().w(px(1.)).h(px(CHIP)).flex().items_center().child(divider()).into_any_element());
     flow_items.push(1.);
@@ -160,7 +161,7 @@ pub fn toolbar(
         sub.extend(shapes(state.hidden).map(|t| (tool_chip_for(t, &state.icons, state.icon, tools.active == t, &draw), CHIP)));
     }
     if selected && !state.scroll {
-        sub.push((chip("edit-delete", "Delete shape".into(), false, true, Action::Delete), CHIP));
+        sub.push((chip("edit-delete", tr("Delete shape").into(), false, true, Action::Delete), CHIP));
     }
     if (tools.shapes_active() || (tools.active == unisic_tools::Tool::Edit && selected)) && !state.scroll {
         sub.push((divider().into_any_element(), 1.));
@@ -194,7 +195,7 @@ pub fn toolbar(
     });
     let pill = div()
         .id("capture-toolbar")
-        .aria_label("Capture tools")
+        .aria_label(tr("Capture tools"))
         .absolute()
         .left(px(x))
         .top(px(y))
@@ -239,16 +240,16 @@ pub fn toolbar(
                     d.child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
                         .child(if state.can_scroll {
                             icon_button("scroll", "chevron-down", 15., false)
-                                .aria_label("Scrolling capture")
-                                .aria_description("Capture long screenshot by scrolling")
+                                .aria_label(tr("Scrolling capture"))
+                                .aria_description(tr("Capture long screenshot by scrolling"))
                                 .on_click(on(Action::Scroll))
                                 .into_any_element()
                         } else {
                             icon_button_inert("scroll", "chevron-down", 15.).into_any_element()
                         })
                 })
-                .child(button("capture", confirm, "checkmark", Variant::Filled, true).aria_description("Space or Enter also confirms").on_click(on(Action::Confirm)))
-                .child(icon_button("cancel", "close", 15., false).aria_label("Cancel").aria_description("Escape also cancels").on_click(on(Action::Cancel))),
+                .child(button("capture", confirm, "checkmark", Variant::Filled, true).aria_description(tr("Space or Enter also confirms")).on_click(on(Action::Confirm)))
+                .child(icon_button("cancel", "close", 15., false).aria_label(tr("Cancel")).aria_description(tr("Escape also cancels")).on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {
             d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))

@@ -6,6 +6,7 @@ use crate::after;
 use gpui::{App, AppContext, ClipboardItem};
 use std::path::{Path, PathBuf};
 use unisic_after::clipboard;
+use unisic_i18n::{arg, tr};
 use unisic_kit::feedback::show_toast;
 
 pub fn file_name(file: &Path) -> String {
@@ -15,7 +16,7 @@ pub fn file_name(file: &Path) -> String {
 /// The picture in `file` onto the clipboard.
 pub fn copy_image(file: PathBuf, cx: &mut App) {
     let copy = cx.background_spawn(async move {
-        let image = unisic_capture::image::open(&file).map_err(|_| format!("Can't open {} to copy", file_name(&file)))?;
+        let image = unisic_capture::image::open(&file).map_err(|_| arg(tr("Can't open %1 to copy"), &[&file_name(&file)]))?;
         after::copy_step(&image.into_rgba8())
     });
     cx.spawn(async move |cx| {
@@ -23,7 +24,7 @@ pub fn copy_image(file: PathBuf, cx: &mut App) {
         cx.update(|cx| match copied {
             Ok(png) => {
                 after::copy_fallback(png, cx);
-                show_toast(cx, "Image copied", false);
+                show_toast(cx, tr("Image copied"), false);
             }
             Err(e) => show_toast(cx, e, true),
         });
@@ -42,7 +43,7 @@ pub fn copy_file(file: PathBuf, cx: &mut App) {
                 // No backend of ours here: the path, which is what a text field gets anyway.
                 cx.write_to_clipboard(ClipboardItem::new_string(file.to_string_lossy().into_owned()));
             }
-            show_toast(cx, "Copied to clipboard", false);
+            show_toast(cx, tr("Copied to clipboard"), false);
         });
     })
     .detach();

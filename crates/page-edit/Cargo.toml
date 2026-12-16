@@ -12,6 +12,7 @@ unisic-annotate = { path = "../unisic-annotate" }
 unisic-tools = { path = "../unisic-tools" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
+unisic-i18n = { path = "../unisic-i18n" }
 unisic-after = { path = "../unisic-after" }
 # The clock the file name template reads; unisic-after builds it already.
 jiff = "0.2"

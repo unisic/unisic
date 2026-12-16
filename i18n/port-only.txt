@@ -1,0 +1,3 @@
+# Texts of the interface the original does not have: they stay English in every language.
+# One a line, a line break written \n. The test crates/unisic-i18n/tests/coverage.rs keeps this list true.
+Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.

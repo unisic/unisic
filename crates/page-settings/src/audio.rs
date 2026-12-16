@@ -3,6 +3,7 @@
 // (unisic/src/record/PwDump.cpp), on Windows from the recorder's WASAPI lists
 // (unisic/src/record/AudioCapture_win.cpp).
 
+use unisic_i18n::tr;
 use serde_json::Value;
 use std::{
     io::Read,
@@ -38,7 +39,7 @@ pub fn application_list_available() -> bool {
 
 /// Why the applications cannot be listed here, in the picker's words.
 pub fn application_list_missing() -> &'static str {
-    if cfg!(windows) { "Requires Windows 10 version 2004 or later." } else { "Requires the pw-dump and pw-record helpers." }
+    if cfg!(windows) { tr("Requires Windows 10 version 2004 or later.") } else { tr("Requires the pw-dump and pw-record helpers.") }
 }
 
 /// The microphones, as (id, label). Blocks: call it off the main thread.

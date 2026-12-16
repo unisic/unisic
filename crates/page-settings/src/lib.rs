@@ -23,6 +23,7 @@ use std::{
     sync::{Arc, OnceLock},
     time::Duration,
 };
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{
     input::TextInput,
     kit::*,
@@ -204,11 +205,34 @@ fn range(name: &str) -> (i32, i32) {
     }
 }
 
+// qsTr inside SettingsPage.qml, for a text the tables hold: they keep the source, which
+// names rows and settings, and it is translated where it is drawn.
+fn t(source: &'static str) -> &'static str {
+    trc("SettingsPage", source)
+}
+
+// The source the original has for a label with a number: "Opacity: 75%" is "Opacity: %1%".
+// `source` translated where the original's text has `theirs` for the port's `ours`: a
+// folder that is named apart, a command the original passes as %1.
+fn moved(translate: impl Fn(&'static str) -> &'static str, source: &'static str, ours: &str, theirs: &str) -> std::borrow::Cow<'static, str> {
+    if !source.contains(ours) {
+        return translate(source).into();
+    }
+    match unisic_i18n::translation("SettingsPage", "", &source.replace(ours, theirs)) {
+        Some(text) => text.replace(theirs, ours).into(),
+        None => source.into(),
+    }
+}
+
+fn numbered(label: &str) -> Option<String> {
+    let at = label.find(|c: char| c.is_ascii_digit())?;
+    Some(format!("{}%1{}", &label[..at], label[at..].trim_start_matches(|c: char| c.is_ascii_digit())))
+}
+
 // `label` with its number replaced by `v`: "Opacity: 75%" shows the slider's value.
 fn with_value(label: &str, v: i32) -> String {
-    let Some(at) = label.find(|c: char| c.is_ascii_digit()) else { return label.to_owned() };
-    let rest = label[at..].trim_start_matches(|c: char| c.is_ascii_digit());
-    format!("{}{v}{rest}", &label[..at])
+    let Some(source) = numbered(label) else { return label.to_owned() };
+    arg(unisic_i18n::translation("SettingsPage", "", &source).unwrap_or(&source), &[&v])
 }
 
 // A comma list with `id` taken out, or put in when it was not there.
@@ -319,16 +343,16 @@ fn update_note(install: &Install) -> &'static str {
     if install.can_self_update() {
         ""
     } else if install.dev {
-        "Self-update is disabled in dev builds."
+        tr("Self-update is disabled in dev builds.")
     } else {
         match install.kind {
-            InstallKind::Flatpak => "Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it.",
-            InstallKind::Aur => "Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use.",
-            InstallKind::AppImage => "The AppImage location is read-only - it can't update itself from here.",
+            InstallKind::Flatpak => tr("Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it."),
+            InstallKind::Aur => tr("Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use."),
+            InstallKind::AppImage => tr("The AppImage location is read-only - it can't update itself from here."),
             InstallKind::System if install.can_install_via_script() => {
-                "\"Install now\" opens a terminal and asks for your password to install the new package. Your package manager will also update it in time."
+                tr("\"Install now\" opens a terminal and asks for your password to install the new package. Your package manager will also update it in time.")
             }
-            InstallKind::System => "This install updates natively through your package manager (the package set up its repository).",
+            InstallKind::System => tr("This install updates natively through your package manager (the package set up its repository)."),
         }
     }
 }
@@ -340,7 +364,7 @@ fn update_buttons(up: &Updater) -> Vec<(String, bool)> {
     }
     let mut out = vec![];
     if up.install.can_self_update() {
-        let text = if up.downloading { format!("Downloading… {}%", (up.progress * 100.).round()) } else { "Update now".into() };
+        let text = if up.downloading { arg(tr("Downloading… %1%"), &[&(up.progress * 100.).round()]) } else { "Update now".into() };
         out.push((text, !up.busy()));
     }
     if up.install.can_install_via_script() {
@@ -370,6 +394,7 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
 pub const OCR_ENGINES: &[&str] = if cfg!(windows) { &["windows", "tesseract"] } else { &["paddle", "tesseract"] };
 const WINDOWS_OCR_MISSING: &str = "No OCR language is installed in Windows. Tesseract reads the text instead.";
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
+const INPUT_GROUP: &str = "sudo usermod -aG input $USER";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 pub const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 // InputPermission::fixHint.
@@ -476,8 +501,8 @@ impl Global for StatsChanged {}
 // The Statistics row's help.
 fn stats_text(c: &unisic_history::stats::Counts) -> String {
     match c.readable {
-        true => format!("{} today, {} this month, {} this year, {} in all.", c.today, c.month, c.year, c.total),
-        false => "The statistics file could not be read. The next screenshot starts a new count and keeps the old file beside it.".into(),
+        true => arg(tr("%1 today, %2 this month, %3 this year, %4 in all."), &[&c.today, &c.month, &c.year, &c.total]),
+        false => tr("The statistics file could not be read. The next screenshot starts a new count and keeps the old file beside it.").into(),
     }
 }
 
@@ -550,9 +575,9 @@ fn icon_overrides(json: &str) -> serde_json::Map<String, serde_json::Value> {
 fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedString {
     let clips = || if s.clip_save_directory().trim().is_empty() { s.video_save_directory() } else { s.clip_save_directory() };
     match bind.setting() {
-        Some("clipSaveDirectory") => format!("Same as recordings: {}", s.video_save_directory()).into(),
-        Some("clipSessionDirectory") => format!("Same as clips: {}", clips()).into(),
-        _ => fixed.into(),
+        Some("clipSaveDirectory") => arg(tr("Same as recordings: %1"), &[&s.video_save_directory()]).into(),
+        Some("clipSessionDirectory") => arg(tr("Same as clips: %1"), &[&clips()]).into(),
+        _ => t(fixed).into(),
     }
 }
 
@@ -590,9 +615,9 @@ fn icon_label(path: &str) -> String {
 // is now, and whether it was copied (one already in `dir` is not).
 fn added_tray_icon(path: &Path, dir: &Path) -> Result<(String, bool), String> {
     if watermark::load_logo(path).is_none() {
-        return Err("Could not load that image as an icon".into());
+        return Err(tr("Could not load that image as an icon").into());
     }
-    let failed = || format!("Could not copy the icon into {}", dir.display());
+    let failed = || arg(tr("Could not copy the icon into %1"), &[&dir.display()]);
     std::fs::create_dir_all(dir).map_err(|_| failed())?;
     let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
     if path.parent().is_some_and(|p| same(p, dir)) {
@@ -664,8 +689,9 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark(_) | Ctl::IconName(_) | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
-                if card && !r.label.is_empty() && r.label.to_lowercase().contains(&q) {
-                    out.push((t, g, key(t, g, i), r.label));
+                let label = crate::t(r.label);
+                if card && !label.is_empty() && label.to_lowercase().contains(&q) {
+                    out.push((t, g, key(t, g, i), label));
                 }
             }
         }
@@ -684,7 +710,7 @@ fn version_button(key: usize) -> unisic_kit::anim::Animated<Stateful<Div>> {
         .text_size(px(FONT_M))
         .text_color(TEXT_SECONDARY)
         .role(gpui::Role::Button)
-        .aria_label("Open the release notes")
+        .aria_label(tr("Open the release notes"))
         .hover_fade(|d| d.text_color(rgb(ACCENT)))
         .tab_stop(0., RADIUS_S)
         .cursor_pointer()
@@ -853,7 +879,7 @@ impl SettingsPage {
         self.monitor_error.clear();
         match child {
             Ok(child) => self.monitor = Some((child, self.tab, device, volume)),
-            Err(_) => self.monitor_error = "ffmpeg could not be started".into(),
+            Err(_) => self.monitor_error = tr("ffmpeg could not be started").into(),
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -950,13 +976,13 @@ impl SettingsPage {
         }
         if entries.is_empty() {
             return small_text(
-                if can { "No application is playing audio. Start playback and it appears here." } else { audio::application_list_missing() },
+                if can { tr("No application is playing audio. Start playback and it appears here.") } else { audio::application_list_missing() },
                 TEXT_TERTIARY.rgba(),
             );
         }
         div().w_full().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().enumerate().map(|(i, app)| {
             let checked = selected.contains(&app.id);
-            let text = if app.streams > 1 { format!("{} ({} streams)", app.label, app.streams) } else { app.label.clone() };
+            let text = if app.streams > 1 { arg(tr("%1 (%2 streams)"), &[&app.label, &app.streams]) } else { app.label.clone() };
             let ink = if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() };
             // UFilterChip.
             let chip = div()
@@ -1005,7 +1031,7 @@ impl SettingsPage {
             this.update(cx, |this, cx| {
                 let servers = unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json());
                 this.notice = Some(match settings::get(cx).export(&path, servers) {
-                    Ok(_) => ("Settings exported".into(), false),
+                    Ok(_) => (tr("Settings exported").into(), false),
                     Err(why) => (why, true),
                 });
                 cx.notify();
@@ -1017,7 +1043,7 @@ impl SettingsPage {
 
     // App.addCustomSound: the file goes into the sounds folder and becomes the row's cue.
     fn add_sound(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add capture sound".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Add capture sound").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -1027,7 +1053,7 @@ impl SettingsPage {
                     Ok(id) => {
                         set(cx, name, id.clone());
                         this.sounds = sound_list();
-                        unisic_kit::feedback::show_toast(cx, format!("Added capture sound \"{id}\""), false);
+                        unisic_kit::feedback::show_toast(cx, arg(tr("Added capture sound \"%1\""), &[&id]), false);
                     }
                     Err(why) => unisic_kit::feedback::show_toast(cx, why, true),
                 }
@@ -1040,7 +1066,7 @@ impl SettingsPage {
 
     // App.pickWatermarkImage: ask for the file and keep it only if it loads.
     fn pick_image(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose watermark image".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Choose watermark image").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -1134,14 +1160,14 @@ impl SettingsPage {
         if let Some(Ok(unisic_settings::Imported { destinations: Some(list), .. })) = &mut done {
             let replaced = unisic_upload::Uploads::open_default().and_then(|mut u| u.replace_all(std::mem::take(list), &active));
             if let Err(e) = replaced {
-                done = Some(Err(format!("Couldn't save the upload servers: {e}")));
+                done = Some(Err(arg(tr("Couldn't save the upload servers: %1"), &[&e])));
             }
         }
         self.notice = Some(match done {
             Some(Ok(i)) if i.action_disarmed => {
                 ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
             }
-            Some(Ok(_)) => ("Settings imported".into(), false),
+            Some(Ok(_)) => (tr("Settings imported").into(), false),
             Some(Err(why)) => (why, true),
             None => ("Settings are not loaded".into(), true),
         });
@@ -1186,15 +1212,15 @@ impl SettingsPage {
                     .text_size(px(26.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(TEXT_PRIMARY))
-                    .child("Settings"),
+                    .child(tr("Settings")),
             )
             .child(
                 div()
                     .text_size(px(13.))
                     .text_color(TEXT_SECONDARY)
-                    .child("Browse by category, or search every option at once."),
+                    .child(tr("Browse by category, or search every option at once.")),
             );
-        let search = text_field(("settings-search", self.searches), self.query.clone(), "Search settings…", "magnify")
+        let search = text_field(("settings-search", self.searches), self.query.clone(), tr("Search settings…"), "magnify")
             .w(px(240.))
             .h(px(36.))
             .flex_none()
@@ -1213,11 +1239,11 @@ impl SettingsPage {
                     .gap(px(8.))
                     .child(mark(div().flex_none().child(search), "settings-search".into()))
                     .child(
-                        header_button("import", "Import", "folder-open", "")
+                        header_button("import", tr("Import"), "folder-open", "")
                             .on_click(cx.listener(|this, _, _, cx| this.import(cx))),
                     )
                     .child(
-                        header_button("export", "Export", "document-save", "")
+                        header_button("export", tr("Export"), "document-save", "")
                             .on_click(cx.listener(|this, _, _, cx| this.export(cx))),
                     ),
             )
@@ -1225,6 +1251,7 @@ impl SettingsPage {
 
     fn nav_item(&self, tab: usize, cx: &mut Context<Self>) -> unisic_kit::anim::Animated<Stateful<Div>> {
         let (label, icon_name) = TABS[tab];
+        let label = t(label);
         let active = self.tab == tab;
         div()
             .id(("nav", tab))
@@ -1383,14 +1410,14 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .gap(px(SPACING_S))
-            .when(!grp.title.is_empty(), |d| d.child(section_label(grp.title).pb(px(12. - SPACING_S))))
+            .when(!grp.title.is_empty(), |d| d.child(section_label(t(grp.title)).pb(px(12. - SPACING_S))))
             .children(rows.into_iter().map(|(i, r)| self.row(key(tab, g, i), r, window, cx)))
     }
 
     // SettingRow: karta z kafelkiem ikony, etykieta, opisem i kontrolka po prawej.
     fn row(&self, key: usize, r: &'static Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match r.ctl {
-            Ctl::Watermark(replay) => return self.watermark_preview(replay, r.label, window, cx).into_any_element(),
+            Ctl::Watermark(replay) => return self.watermark_preview(replay, t(r.label), window, cx).into_any_element(),
             Ctl::OverlayPreview => {
                 let s = settings::get(cx);
                 let look = previews::Overlay {
@@ -1415,10 +1442,10 @@ impl SettingsPage {
             }
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
             Ctl::Note(color) if matches!(r.bind, Bind::FileName) => {
-                let name = format!("Preview: {}", settings::get(cx).next_file_name());
+                let name = arg(tr("Preview: %1"), &[&settings::get(cx).next_file_name()]);
                 return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
             }
-            Ctl::Note(color) => return small_text(r.label, color.rgba()).into_any_element(),
+            Ctl::Note(color) => return small_text(t(r.label), color.rgba()).into_any_element(),
             Ctl::Smoke => return smoke_test(key).into_any_element(),
             Ctl::Background => return mark(self.background_removal(cx), "backgroundRemoval".to_owned()).into_any_element(),
             Ctl::DevActions => {
@@ -1433,7 +1460,7 @@ impl SettingsPage {
                     }))
                     .into_any_element();
             }
-            Ctl::Warn => return small_text(r.label, rgb(DANGER)).into_any_element(),
+            Ctl::Warn => return small_text(t(r.label), rgb(DANGER)).into_any_element(),
             Ctl::Updates => return mark(self.updates(cx), "updates".into()).into_any_element(),
             Ctl::Rejected => return mark(small_text(self.rejected.join("\n"), rgb(DANGER)), "theme-errors".into()).into_any_element(),
             Ctl::PathRow(shown, placeholder, label) => {
@@ -1447,7 +1474,7 @@ impl SettingsPage {
                             .w_full()
                             .flex_1(),
                     )
-                    .child(button(("button", key), label, "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
+                    .child(button(("button", key), t(label), "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
                         let s = settings::get(cx);
                         let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };
                         // App.openDirectory: the folder a save would go to, made if nothing was saved yet.
@@ -1475,7 +1502,7 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(10.))
                     .child(icon(r.icon, 18.).text_color(TEXT_SECONDARY))
-                    .child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                    .child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(t(r.label)))
                     .child(mark(
                         div().child(text_field(("icon-name", key), name, r.icon, "").w(px(200.)).on_change(move |t, _, cx| {
                             // SettingsPage.setIconOverride: an empty name drops the tool from the map.
@@ -1500,7 +1527,7 @@ impl SettingsPage {
                     .when(!r.label.is_empty(), |d| d.h(px(40.)))
                     .when(!r.icon.is_empty(), |d| d.child(icon(r.icon, 18.)))
                     .when(!r.label.is_empty(), |d| {
-                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(r.label))
+                        d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(t(r.label)))
                     })
                     // Without a label the control has the row, as the template field's width: parent.width.
                     .children(self.control(key, *c, r.bind, true, window, cx).map(|c| {
@@ -1529,7 +1556,7 @@ impl SettingsPage {
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
-                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(r.label))
+                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(t(r.label)))
                     .child(self.combo(key, options, at, r.bind, cx).w(px(w)))
                     .into_any_element();
             }
@@ -1542,20 +1569,21 @@ impl SettingsPage {
         let warn = !on && warns(r.needs, hint, s);
         let name: SharedString = match r.bind {
             Bind::Level(n) => with_value(r.label, int(s, n)).into(),
-            _ => r.label.into(),
+            _ => t(r.label).into(),
         };
         let found = self.found == Some(key);
-        let more = help::detail(r.label);
+        let more = moved(t, help::detail(r.label), "~/.config/unisic-gpui/", "~/.config/unisic/");
+        let hint_text = moved(t, hint, INPUT_GROUP, "%1");
         let summary: SharedString = match (r.label, &self.stats) {
             ("Screenshots taken", Some((counts, _))) => counts.clone(),
-            _ => r.help.into(),
+            _ => t(r.help).into(),
         };
         // showHelp: the summary, the explanation, and why the row is grayed out.
-        let help_text: SharedString = [summary.as_ref(), more]
+        let help_text: SharedString = [summary.as_ref(), more.as_ref()]
             .into_iter()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
-            .chain(warn.then(|| format!("⚠ Grayed out: {hint}")))
+            .chain(warn.then(|| format!("⚠ {}{}", tr("Grayed out: "), hint_text)))
             .collect::<Vec<_>>()
             .join("\n\n")
             .into();
@@ -1563,20 +1591,20 @@ impl SettingsPage {
         let detail: SharedString = match (r.ctl, r.bind) {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
-            (_, Bind::Mic) if !audio::input_list_available() => "Requires the pw-dump helper to list input devices.".into(),
+            (_, Bind::Mic) if !audio::input_list_available() => tr("Requires the pw-dump helper to list input devices.").into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
-            _ if warn => hint.into(),
+            _ if warn => hint_text.clone().into(),
             _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
-                "Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.".into()
+                tr("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.").into()
             }
-            _ if r.label == "Include mouse cursor" && !probe("cursor", s) => "The plain Screenshot portal cannot include the cursor on this desktop.".into(),
+            _ if r.label == "Include mouse cursor" && !probe("cursor", s) => tr("The plain Screenshot portal cannot include the cursor on this desktop.").into(),
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
-                "This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.".into()
+                tr("This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.").into()
             }
-            (_, Bind::Ids("ocrEngine", _)) if cfg!(windows) && !unisic_ocr::windows_usable() => WINDOWS_OCR_MISSING.into(),
-            (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => PADDLE_MISSING.into(),
-            _ if r.label == "Instant replay status" && replay_active(cx) => "Running: the last moments are kept, ready to save as a clip.".into(),
-            _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => format!("Could not play the microphone: {}", self.monitor_error).into(),
+            (_, Bind::Ids("ocrEngine", _)) if cfg!(windows) && !unisic_ocr::windows_usable() => t(WINDOWS_OCR_MISSING).into(),
+            (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => t(PADDLE_MISSING).into(),
+            _ if r.label == "Instant replay status" && replay_active(cx) => tr("Running: the last moments are kept, ready to save as a clip.").into(),
+            _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => arg(tr("Could not play the microphone: %1"), &[&self.monitor_error]).into(),
             _ => summary,
         };
         let label = div()
@@ -1601,7 +1629,7 @@ impl SettingsPage {
                             .child(name),
                     )
                     .when(!more.is_empty() || warn, |d| {
-                        let badge = help_badge(("help", key)).aria_label(format!("More about {help_title}")).on_click(cx.listener(
+                        let badge = help_badge(("help", key)).aria_label(arg(tr("More about %1"), &[&help_title])).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 this.help = Some((help_title.clone(), help_text.clone()));
                                 cx.notify();
@@ -1675,9 +1703,9 @@ impl SettingsPage {
             .child(head)
             // InputFixFooter: the command that lets the account read input devices.
             .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED), |d| {
-                d.child(div().flex().child(button(("fix", key), "Copy the command", "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
+                d.child(div().flex().child(button(("fix", key), tr("Copy the command"), "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(INPUT_FIX.into()));
-                    unisic_shell::toast(format!("Copied “{INPUT_FIX}”. Run it in a terminal, then log out and back in."), cx);
+                    unisic_shell::toast(arg(tr("Copied “%1”. Run it in a terminal, then log out and back in."), &[&INPUT_FIX]), cx);
                 })))
             })
             .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
@@ -1692,7 +1720,7 @@ impl SettingsPage {
                     let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
                     // The list's chips and recorder carry the conflict line as their description.
-                    let name = conflict.as_ref().map_or(r.label.into(), |text| format!("{}. {text}", r.label));
+                    let name = conflict.as_ref().map_or(t(r.label).into(), |text| format!("{}. {text}", t(r.label)));
                     let l = shortcut_list(
                         ("keys", key),
                         list,
@@ -1928,7 +1956,7 @@ impl SettingsPage {
                             .child(swatches)
                             .child(hex_row)
                             .child(div().flex().justify_end().child(mark(
-                                div().child(button("picker-done", "Done", "", Variant::Filled, true).on_click(cx.listener(close))),
+                                div().child(button("picker-done", tr("Done"), "", Variant::Filled, true).on_click(cx.listener(close))),
                                 "picker.done".to_owned(),
                             ))),
                     ),
@@ -1950,12 +1978,12 @@ impl SettingsPage {
             cx.notify();
         }
         let confirm = if delete {
-            button("help-close", "Delete", "", Variant::Danger, true).on_click(cx.listener(|this, e, w, cx| {
+            button("help-close", tr("Delete"), "", Variant::Danger, true).on_click(cx.listener(|this, e, w, cx| {
                 close(this, e, w, cx);
                 background::delete_downloads();
             }))
         } else {
-            button("help-close", "Close", "", Variant::Filled, true).on_click(cx.listener(close))
+            button("help-close", tr("Close"), "", Variant::Filled, true).on_click(cx.listener(close))
         };
         // A Popup on the window overlay in QML, so it dims the header and rail too.
         deferred(
@@ -2016,7 +2044,7 @@ impl SettingsPage {
                                     .flex_none()
                                     .justify_end()
                                     .gap(px(SPACING_S))
-                                    .when(delete, |d| d.child(mark(div().child(button("help-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close))), "help.cancel".to_owned())))
+                                    .when(delete, |d| d.child(mark(div().child(button("help-cancel", tr("Cancel"), "", Variant::Ghost, true).on_click(cx.listener(close))), "help.cancel".to_owned())))
                                     .child(mark(div().child(confirm), "help.close".to_owned())),
                             ),
                     ),
@@ -2107,7 +2135,7 @@ impl SettingsPage {
                 if path.is_empty() || path.starts_with(":/") || watermark::load_logo(Path::new(&path)).is_some() {
                     settings::update(cx, |s| s.set_tray_icon_path(&path));
                 } else {
-                    this.notice = Some(("Could not load that image as an icon".into(), true));
+                    this.notice = Some((tr("Could not load that image as an icon").into(), true));
                     cx.notify();
                 }
             })
@@ -2135,7 +2163,7 @@ impl SettingsPage {
             .children(presets.iter().enumerate().map(|(i, path)| file_tile(own + i, path)))
             .children(outside)
             .child(
-                tile(own + presets.len() + 1, false, "Add an icon (copies it here)".into())
+                tile(own + presets.len() + 1, false, tr("Add an icon (copies it here)").into())
                     .text_size(px(30.))
                     .text_color(TEXT_SECONDARY)
                     .child("+")
@@ -2145,7 +2173,7 @@ impl SettingsPage {
 
     // App.addTrayIcon: ask for a picture, copy it into the icons folder and choose it.
     fn add_tray_icon(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Add a tray icon".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Add a tray icon").into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
@@ -2154,7 +2182,7 @@ impl SettingsPage {
                     Ok((kept, copied)) => {
                         settings::update(cx, |s| s.set_tray_icon_path(&kept));
                         // One that already lives in the folder is only chosen.
-                        if copied { ("Icon added to your tray icons".into(), false) } else { (String::new(), false) }
+                        if copied { (tr("Icon added to your tray icons").into(), false) } else { (String::new(), false) }
                     }
                     Err(why) => (why, true),
                 })
@@ -2196,7 +2224,14 @@ impl SettingsPage {
             Bind::Sound(n) => self.sounds.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
-        combo_box(("combo", key), options, at).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
+        // Names a user or a device gave are not text of the interface.
+        let ours = move |ix: usize, option: &'static str| match bind {
+            Bind::Mic | Bind::Dest(_) | Bind::Ids("uiLanguage", _) => ix == 0,
+            Bind::Theme => ix < 4,
+            Bind::Sound(_) => SOUND.iter().any(|s| std::ptr::eq(*s, option)),
+            _ => true,
+        };
+        combo_box(("combo", key), options, at).label(move |ix, option| if ours(ix, option) { t(option) } else { option }).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
             match bind {
                 Bind::Ids("videoEncoder", _) if !encoder_pickable(this.encoders, ix) => {}
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
@@ -2259,7 +2294,7 @@ impl SettingsPage {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(TEXT_SECONDARY)
                         .cursor_pointer()
-                        .child(*label)
+                        .child(trc("FilenameTemplate", label))
                         .on_click(move |_, window, cx| input.update(cx, |i, cx| i.insert_token(token, 0, window, cx))),
                 ),
                 format!("var.{token}"),
@@ -2292,6 +2327,8 @@ impl SettingsPage {
                 "Install now" => unisic_update::install_via_script,
                 _ => unisic_update::download_and_install,
             };
+            // The three fixed texts are sources; the download's progress is translated already.
+            let text = unisic_i18n::translation("SettingsPage", "", &text).map_or(text, str::to_owned);
             let b = button(("update", i), text, "", Variant::Filled, false);
             if on { b.on_click(move |_, _, cx| run(cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
         });
@@ -2303,7 +2340,7 @@ impl SettingsPage {
             .gap(px(SPACING_S))
             .when(!up.status.is_empty(), |d| d.child(small_text(up.status.clone(), TEXT_TERTIARY.rgba())))
             .when(up.available, |d| {
-                d.child(div().w_full().text_size(px(FONT_M)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ACCENT)).child(format!("Version {} is available", up.latest)))
+                d.child(div().w_full().text_size(px(FONT_M)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(ACCENT)).child(arg(tr("Version %1 is available"), &[&up.latest])))
                     .child(div().flex().gap(px(SPACING_M)).children(buttons))
                     .when(!note.is_empty(), |d| d.child(small_text(note, TEXT_TERTIARY.rgba())))
             })
@@ -2315,7 +2352,7 @@ impl SettingsPage {
             Ctl::None | Ctl::Watermark(_) | Ctl::AppAudio | Ctl::IconName(_) => return None,
             Ctl::PickImage => {
                 let Bind::Text(name) = bind else { return None };
-                let label = if text(s, name).is_empty() { "Choose image…" } else { "Change image…" };
+                let label = if text(s, name).is_empty() { tr("Choose image…") } else { tr("Change image…") };
                 button(("button", key), label, "", Variant::Tonal, true)
                     .when(live, |b| b.on_click(cx.listener(move |this, _, _, cx| this.pick_image(name, cx))))
                     .into_any_element()
@@ -2376,33 +2413,33 @@ impl SettingsPage {
             Ctl::Button("Reset", ..) if s.tray_icon_path().is_empty() => return None,
             // App.instantReplayActive, kept by page-record; the clicks run its hotkey actions.
             Ctl::Button("Start", ..) => {
-                let text = if replay_active(cx) { "Stop" } else { "Start" };
+                let text = if replay_active(cx) { trc("SettingsPage", "Stop") } else { trc("SettingsPage", "Start") };
                 let b = button(("button", key), text, "", Variant::Tonal, true)
                     .min_w(px(110.))
                     .when(live, |b| b.on_click(|_, _, cx| unisic_shell::dispatch(Action::ReplayToggle, cx)));
                 mark(div().child(b), format!("replay-{text}")).into_any_element()
             }
             Ctl::Button("Save clip", ..) if live && replay_active(cx) => {
-                let b = button(("button", key), "Save clip", "", Variant::Filled, true)
+                let b = button(("button", key), tr("Save clip"), "", Variant::Filled, true)
                     .min_w(px(110.))
                     .on_click(|_, _, cx| unisic_shell::dispatch(Action::InstantReplay, cx));
                 mark(div().child(b), "replay-save".into()).into_any_element()
             }
-            Ctl::Button("Save clip", ..) => disabled(button(("button", key), "Save clip", "", Variant::Filled, true).min_w(px(110.)), 0.4).into_any_element(),
+            Ctl::Button("Save clip", ..) => disabled(button(("button", key), tr("Save clip"), "", Variant::Filled, true).min_w(px(110.)), 0.4).into_any_element(),
             Ctl::Button("Check now", ..) => {
                 let up = cx.try_global::<Updater>();
-                let text = if up.is_some_and(|up| up.busy() && !up.downloading) { "Checking…" } else { "Check now" };
+                let text = if up.is_some_and(|up| up.busy() && !up.downloading) { tr("Checking…") } else { tr("Check now") };
                 let b = button(("button", key), text, "", Variant::Tonal, true);
                 if live && up.is_some_and(|up| !up.busy()) { b.on_click(|_, _, cx| unisic_update::check(true, |_, _| {}, cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
             }
             Ctl::Button("Listen", ..) => {
                 let running = self.monitor.is_some();
-                let (text, icon_name, variant) = if running { ("Stop", "stop", Variant::Filled) } else { ("Listen", "play", Variant::Tonal) };
+                let (text, icon_name, variant) = if running { (trc("SettingsPage", "Stop"), "stop", Variant::Filled) } else { (tr("Listen"), "play", Variant::Tonal) };
                 button(("button", key), text, icon_name, variant, true)
                     .on_click(cx.listener(move |this, _, _, cx| if running { this.monitor_stop(cx) } else { this.monitor_start(cx) }))
                     .into_any_element()
             }
-            Ctl::Button(text, icon_name, variant, w) => button(("button", key), text, icon_name, variant, true)
+            Ctl::Button(text, icon_name, variant, w) => button(("button", key), t(text), icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
                 .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
@@ -2436,7 +2473,7 @@ impl SettingsPage {
                 .when(text == "Copy diagnostics", |b| {
                     b.on_click(|_, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
-                        unisic_shell::toast("Diagnostics copied", cx);
+                        unisic_shell::toast(tr("Diagnostics copied"), cx);
                     })
                 })
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
@@ -2446,12 +2483,12 @@ impl SettingsPage {
             Ctl::Icons(names @ ["magnify", ..]) => div()
                 .flex()
                 .gap(px(SPACING_S))
-                .children(names.iter().zip(["View log", "Copy with log", "Show log file"]).enumerate().map(|(i, (n, tip))| {
+                .children(names.iter().zip([tr("View log"), tr("Copy with log"), tr("Show log file")]).enumerate().map(|(i, (n, tip))| {
                     let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).on_click(move |_, _, cx| match i {
                         0 => dialogs::show(dialogs::Dialog::Log, cx),
                         1 => {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log(cx)));
-                            unisic_shell::toast("Diagnostics and log copied", cx);
+                            unisic_shell::toast(tr("Diagnostics and log copied"), cx);
                         }
                         _ => unisic_shell::logview::show_log_file(cx),
                     });
@@ -2464,7 +2501,7 @@ impl SettingsPage {
                 div()
                     .flex()
                     .gap(px(SPACING_S))
-                    .children(names.iter().zip(["Show statistics file", "Open unisic.app/stats"]).enumerate().map(|(i, (n, tip))| {
+                    .children(names.iter().zip([tr("Show statistics file"), tr("Open unisic.app/stats")]).enumerate().map(|(i, (n, tip))| {
                         let file = file.clone();
                         let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).aria_label(tip).on_click(move |_, _, cx| match (i, &file) {
                             (0, Some(file)) => cx.reveal_path(file),
@@ -2482,7 +2519,7 @@ impl SettingsPage {
                 div()
                     .flex()
                     .gap(px(SPACING_S))
-                    .children(names.iter().zip(["Preview", "Add custom sound"]).enumerate().map(|(i, (icon, tip))| {
+                    .children(names.iter().zip([tr("Preview"), tr("Add custom sound")]).enumerate().map(|(i, (icon, tip))| {
                         let id = ("icon-button", key * 10 + i);
                         if i == 0 && off {
                             return icon_button_inert(id, icon, 15.).size(px(34.)).into_any_element();
@@ -2509,7 +2546,7 @@ impl SettingsPage {
                     .into_any_element()
             }
             Ctl::Field(shown, placeholder, w) => {
-                let field = self.field(("field", key), shown, placeholder, bind, cx).inert(!live).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
+                let field = self.field(("field", key), shown, t(placeholder), bind, cx).inert(!live).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
                 if !matches!(bind, Bind::Text("filenameTemplate")) {
                     return Some(field.into_any_element());
                 }
@@ -2587,11 +2624,12 @@ impl SettingsPage {
                     div()
                         .text_size(px(FONT_M))
                         .text_color(TEXT_TERTIARY)
-                        .child(format!("No settings match “{}”", self.query)),
+                        .child(arg(tr("No settings match “%1”"), &[&self.query])),
                 )
             })
             .children(found.into_iter().map(|(tab, _, key, label)| {
                 let (place, icon_name) = TABS[tab];
+                let place = t(place);
                 mark(div(), format!("result-{label}")).child(
                     div()
                         .id(("result", key))
@@ -2687,7 +2725,7 @@ impl Render for SettingsPage {
                         .border_color(rgb(DANGER))
                         .text_size(px(FONT_S + 1.))
                         .text_color(rgb(TEXT_PRIMARY))
-                        .child(format!("⚠ Settings can't be saved. Your config file is not writable, so changes reset every launch. Fix its permissions:\n    sudo chown -R $USER {}", dir.display())),
+                        .child(arg(tr("⚠ Settings can't be saved. Your config file is not writable, so changes reset every launch. Fix its permissions:\n    sudo chown -R $USER %1"), &[&dir.display()])),
                 )
             })
             .children(self.notices(cx).into_iter().map(|(text, bad)| {
@@ -2708,8 +2746,8 @@ impl Render for SettingsPage {
             )
             .children(self.help.clone().map(|(title, text)| self.help_dialog(title, text, false, window, cx)))
             .when(self.bg_delete, |d| {
-                let text = "The model and any ONNX Runtime that Unisic downloaded are removed. Remove background needs them downloaded again.";
-                d.child(self.help_dialog("Delete the background removal files?".into(), text.into(), true, window, cx))
+                let text = tr("The model and any ONNX Runtime that Unisic downloaded are removed. Remove background needs them downloaded again.");
+                d.child(self.help_dialog(tr("Delete the background removal files?").into(), text.into(), true, window, cx))
             })
             .children(self.picker.as_ref().map(|p| self.color_popup(p, window, cx)))
     }
@@ -2734,7 +2772,7 @@ fn monitor_failure(stderr: &str) -> String {
         Some((_, said)) => said.trim_start(),
         None => first,
     };
-    if first.is_empty() { "The microphone stopped".into() } else { first.chars().take(200).collect() }
+    if first.is_empty() { tr("The microphone stopped").into() } else { first.chars().take(200).collect() }
 }
 
 impl Drop for SettingsPage {
@@ -2819,10 +2857,10 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .flex()
                 .flex_col()
                 .gap(px(3.))
-                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(r.label))
-                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(r.help)),
+                .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(t(r.label)))
+                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(t(r.help))),
         )
-        .child(button(("button", key), text, icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://ko-fi.com/unisic")))
+        .child(button(("button", key), t(text), icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://ko-fi.com/unisic")))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -3936,9 +3974,9 @@ impl SettingsPage {
             .detach();
         }
         let download = if state.running {
-            disabled(button("bg-download", format!("Downloading… {}%", (state.progress * 100.).round()), "folder-cloud", Variant::Tonal, true), 0.4).into_any_element()
+            disabled(button("bg-download", arg(tr("Downloading… %1%"), &[&(state.progress * 100.).round()]), "folder-cloud", Variant::Tonal, true), 0.4).into_any_element()
         } else {
-            let label = format!("Download ({})", background::download_size_text());
+            let label = arg(tr("Download (%1)"), &[&background::download_size_text()]);
             button("bg-download", label, "folder-cloud", Variant::Tonal, true)
                 .on_click(cx.listener(|_, _, _, cx| {
                     background::start_download();
@@ -3958,10 +3996,10 @@ impl SettingsPage {
                     .gap(px(SPACING_M))
                     .when(state.running || background::wants_download(), |d| d.child(download))
                     .when(state.running, |d| {
-                        d.child(button("bg-cancel", "Cancel", "", Variant::Tonal, true).on_click(|_, _, _| background::cancel_download()))
+                        d.child(button("bg-cancel", tr("Cancel"), "", Variant::Tonal, true).on_click(|_, _, _| background::cancel_download()))
                     })
                     .when(background::has_downloads() && !state.running, |d| {
-                        d.child(button("bg-delete", "Delete downloaded files", "edit-delete", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
+                        d.child(button("bg-delete", tr("Delete downloaded files"), "edit-delete", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
                             this.bg_delete = true;
                             cx.notify();
                         })))
@@ -3981,11 +4019,11 @@ fn smoke_test(key: usize) -> Div {
             div()
                 .flex()
                 .gap(px(SPACING_S))
-                .child(button(("smoke-run", key), "Run full smoke test (F8)", "", Variant::Tonal, true).on_click(|_, _, cx| dev::run_smoke_test(cx)))
+                .child(button(("smoke-run", key), tr("Run full smoke test (F8)"), "", Variant::Tonal, true).on_click(|_, _, cx| dev::run_smoke_test(cx)))
                 .when(!log.is_empty(), |d| {
-                    d.child(button(("smoke-copy", key), "Copy log", "", Variant::Tonal, true).on_click(move |_, _, cx| {
+                    d.child(button(("smoke-copy", key), tr("Copy log"), "", Variant::Tonal, true).on_click(move |_, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-                        unisic_shell::toast("Smoke test log copied", cx);
+                        unisic_shell::toast(tr("Smoke test log copied"), cx);
                     }))
                 }),
         )
@@ -4223,6 +4261,62 @@ const TASK_IDS: &[&str] = &[
 mod tests {
     use super::*;
     use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point};
+
+    fn ctl_texts(c: &Ctl, out: &mut Vec<&'static str>) {
+        match *c {
+            Ctl::Combo(o, ..) | Ctl::Labeled(o, ..) => out.extend(o),
+            Ctl::Button(text, ..) | Ctl::Banner(text, _) => out.push(text),
+            Ctl::Field(_, placeholder, _) => out.push(placeholder),
+            Ctl::PathRow(_, placeholder, button) => out.extend([placeholder, button]),
+            Ctl::Pair(a, b) => {
+                ctl_texts(a, out);
+                ctl_texts(b, out);
+            }
+            Ctl::Bare(c) => ctl_texts(c, out),
+            Ctl::Task(_) => out.extend(TASK.iter().chain(TASK_DEST)),
+            _ => {}
+        }
+    }
+
+    // The texts of the tables are translated where they are painted, so nothing but
+    // this checks that the catalogues have them.
+    #[test]
+    fn the_catalogues_have_the_texts_of_the_tables() {
+        let own = include_str!("../../../i18n/port-only.txt");
+        let mut texts: Vec<&'static str> = TABS.iter().map(|t| t.0).collect();
+        texts.extend(PANES.iter().flat_map(|pane| pane.iter()).map(|grp| grp.title));
+        let mut missing = vec![];
+        let mut same = |text: &str, ours: &str, theirs: &str| {
+            let source = text.replace(ours, theirs);
+            if !text.is_empty() && !unisic_i18n::known("SettingsPage", "", &source) {
+                missing.push(source);
+            }
+        };
+        for (_, text, windows) in help::DETAILS {
+            same(text, "~/.config/unisic-gpui/", "~/.config/unisic/");
+            same(windows, "~/.config/unisic-gpui/", "~/.config/unisic/");
+        }
+        for r in rows() {
+            texts.push(r.help);
+            same(r.hint, INPUT_GROUP, "%1");
+            match (r.bind, r.ctl) {
+                (Bind::Level(_), _) => same(&numbered(r.label).unwrap(), "", ""),
+                (_, Ctl::Note(_)) if r.label.starts_with("Preview: ") => {}
+                // Sizes and rates: the original writes them as they are, with no qsTr.
+                (Bind::Value(_) | Bind::Num(_), _) => texts.push(r.label),
+                _ => {
+                    texts.push(r.label);
+                    ctl_texts(&r.ctl, &mut texts);
+                }
+            }
+        }
+        // What the original writes with no qsTr: names, formats, a language code.
+        let names = ["Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
+        missing.extend(texts.into_iter().filter(|t| !t.is_empty() && !names.contains(t) && !unisic_i18n::known("SettingsPage", "", t) && !own.lines().any(|l| l == t.replace('\n', "\\n"))).map(str::to_owned));
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "{}: {missing:#?}", missing.len());
+    }
 
     fn rows() -> Vec<&'static Row> {
         let mut all = vec![];

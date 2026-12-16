@@ -3,6 +3,7 @@
 
 use gpui::{Animation, AnimationExt, Div, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px};
 use std::time::Duration;
+use unisic_i18n::{arg, trc};
 use unisic_kit::{kit::*, theme::*};
 
 // shortcut: the width of a card in the default 1060 px window; measure the slot once the window resizes.
@@ -32,8 +33,21 @@ const PILLS: [Pill; 3] = [
 // What a pill adds around its texts: the padding, the 18 px icon and the gap.
 const PILL_CHROME: f32 = 3. * SPACING_M + 18.;
 
+impl Pill {
+    fn title(&self) -> &'static str {
+        trc("AppContext", self.title)
+    }
+
+    fn detail(&self) -> String {
+        match self.tone {
+            Tone::Rec => arg(trc("AppContext", "Keeping the last %1"), &[&arg(trc("AppContext", "%1 min"), &[&5])]),
+            _ => self.detail.to_owned(),
+        }
+    }
+}
+
 fn pill(p: &Pill, look: &str, max: f32, window: &Window) -> Div {
-    osd_pill(p.tone, p.title.into(), p.detail, look, max, window)
+    osd_pill(p.tone, p.title().into(), &p.detail(), look, max, window)
 }
 
 /// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted"), at most `max` wide: the
@@ -114,8 +128,8 @@ fn pill_widths(p: &Pill, look: &str, max: f32, window: &Window) -> (f32, f32) {
         let h = 18. + 2. * SPACING_S + 4.;
         return (h, h);
     }
-    let title = text_width(window, p.title, FONT_M, FontWeight::SEMIBOLD, None);
-    let detail = if look == "compact" { 0. } else { text_width(window, p.detail, FONT_S, FontWeight::NORMAL, None) };
+    let title = text_width(window, p.title(), FONT_M, FontWeight::SEMIBOLD, None);
+    let detail = if look == "compact" { 0. } else { text_width(window, &p.detail(), FONT_S, FontWeight::NORMAL, None) };
     (max.min(title.max(detail).min(max - PILL_CHROME) + PILL_CHROME), title + PILL_CHROME)
 }
 
@@ -331,6 +345,7 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
     let (w, h) = (CARD, (CARD * 0.5).round());
     let sel @ (sx, sy, sw, sh) = selection(o, w, h);
     let (tint, glyph, name) = MODES[o.mode.min(MODES.len() - 1)];
+    let name = trc("UOverlayPreview", name);
     let frame = if o.badge { tint } else { ACCENT };
     let at = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
     // The four bands around the selection: the dim, and the cut of the mode glyph.

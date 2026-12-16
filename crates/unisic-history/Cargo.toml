@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+unisic-i18n = { path = "../unisic-i18n" }
 dirs = "6"
 # unisic.stats is signed with HMAC-SHA256; both are in the tree already (sha2 through
 # unisic-record), and uuid through page-capture.

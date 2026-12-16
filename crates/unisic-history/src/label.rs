@@ -2,6 +2,7 @@
 // HistoryPage.qml's dateGroup() and tileTime(), and HistoryStore's fileSizeText.
 
 use jiff::{Timestamp, ToSpan};
+use unisic_i18n::{arg, tr};
 // For the pages to read the clock with.
 pub use jiff::Zoned;
 
@@ -21,13 +22,13 @@ fn local(time: Timestamp, now: &Zoned) -> Zoned {
 pub fn ago(time: Timestamp, now: &Zoned) -> String {
     let mins = (now.timestamp().as_millisecond() - time.as_millisecond()).div_euclid(60_000);
     if mins < 1 {
-        "Just now".into()
+        tr("Just now").into()
     } else if mins < 60 {
-        format!("{mins} min ago")
+        arg(tr("%1 min ago"), &[&mins])
     } else if time >= day_start(now, 0) {
-        format!("{} h ago", mins / 60)
+        arg(tr("%1 h ago"), &[&(mins / 60)])
     } else if time >= day_start(now, 1) {
-        "Yesterday".into()
+        tr("Yesterday").into()
     } else {
         // QML's locale short date; one fixed form here, as History's.
         local(time, now).strftime("%-d %b %Y").to_string()
@@ -37,11 +38,11 @@ pub fn ago(time: Timestamp, now: &Zoned) -> String {
 /// The date heading over History's grid.
 pub fn date_group(time: Timestamp, now: &Zoned) -> String {
     if time >= day_start(now, 0) {
-        return "Today".into();
+        return tr("Today").into();
     } else if time >= day_start(now, 1) {
-        return "Yesterday".into();
+        return tr("Yesterday").into();
     } else if time >= day_start(now, 6) {
-        return "Earlier this week".into();
+        return tr("Earlier this week").into();
     }
     let t = local(time, now);
     // A year is spelled out only when it is not this one.
@@ -55,7 +56,7 @@ pub fn tile_time(time: Timestamp, now: &Zoned) -> String {
     let format = if time >= day_start(now, 0) {
         "%H:%M"
     } else if time >= day_start(now, 1) {
-        "Yesterday %H:%M"
+        return format!("{} {}", tr("Yesterday"), t.strftime("%H:%M"));
     } else if t.year() == now.year() {
         "%-d %b %H:%M"
     } else {

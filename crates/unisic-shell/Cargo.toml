@@ -10,6 +10,7 @@ unisic-settings = { path = "../unisic-settings" }
 unisic-log = { path = "../unisic-log" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-record = { path = "../unisic-record" }
+unisic-update = { path = "../unisic-update" }
 # Everything below is in the tree already (zbus and gpui pull it in).
 async-channel = "2"
 dirs = "6"
@@ -57,6 +58,9 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 wayland-client = "0.31.15"
 # In the tree already (gpui, unisic-record): XGrabKey on an X11 session.
 x11rb = "0.13"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Presses keys on a nested X server in the hotkey test.

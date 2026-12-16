@@ -21,6 +21,8 @@ pub enum Dialog {
     Notes,
     /// UShortcutsHelp: Ctrl+/ in the main window.
     Shortcuts,
+    /// UUpdatePrompt: "Install now?" for a native package, once per found version.
+    Update,
 }
 
 /// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
@@ -458,6 +460,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let body = match dialog {
         Dialog::SystemCheck => system_check(),
         Dialog::Shortcuts => shortcuts(),
+        Dialog::Update => update_prompt(&cx.try_global::<unisic_update::Updater>().map(|up| up.latest.clone()).unwrap_or_default()),
         Dialog::Welcome => {
             let read = Some(unisic_kit::settings::theme_files(cx));
             if cx.global::<Shell>().themes.0 != read {
@@ -505,6 +508,7 @@ fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
     match dialog {
         Dialog::SystemCheck => ("System check".into(), None),
         Dialog::Shortcuts => ("Keyboard shortcuts".into(), None),
+        Dialog::Update => ("Update available".into(), None),
         Dialog::Log => ("Activity log".into(), None),
         Dialog::Notes => (format!("What's new in Unisic {}", crate::notes::version()), None),
         Dialog::Welcome => {
@@ -579,6 +583,75 @@ fn system_check() -> AnyElement {
                     crate::toast("Diagnostics copied", cx);
                 }))
                 .child(button("system-check-close", "Got it", "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
+        );
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(SPACING_XL))
+        .bg(MODAL_SCRIM)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
+        .child(card)
+        .into_any_element()
+}
+
+fn update_prompt(version: &str) -> AnyElement {
+    let badge = div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(RADIUS_M)).bg(alpha(ACCENT, 0.16));
+    let pill = div()
+        .h(px(22.))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded(px(11.))
+        .bg(alpha(ACCENT, 0.14))
+        .border_1()
+        .border_color(alpha(ACCENT, 0.35))
+        .text_size(px(FONT_S))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(ACCENT));
+    let card = div()
+        .id("update-prompt")
+        .w(px(440.))
+        .max_w_full()
+        .max_h_full()
+        .overflow_y_scroll()
+        .p(px(SPACING_XL))
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_L))
+        .rounded(px(RADIUS_L))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SPACING_M))
+                .child(badge.child(icon("star-filled", 20.).text_color(rgb(ACCENT))))
+                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child("Update available"))
+                .child(pill.child(format!("v{version}"))),
+        )
+        .child(div().text_color(TEXT_SECONDARY).child(format!("Unisic {version} is available. Install it now?")))
+        .child(
+            div()
+                .text_size(px(FONT_S))
+                .text_color(TEXT_TERTIARY)
+                .child("A terminal window will open and ask for your login password to update the installed package."),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(SPACING_M))
+                .child(button("update-later", "Later", "", Variant::Tonal, true).on_click(|_, _, cx| close(cx)))
+                .child(button("update-install", "Install now", "", Variant::Filled, true).on_click(|_, _, cx| {
+                    unisic_update::install_via_script(cx);
+                    close(cx);
+                })),
         );
     div()
         .size_full()

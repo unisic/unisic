@@ -4190,6 +4190,7 @@ dependencies = [
 name = "page-settings"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "gpui",
  "image",
  "jiff 0.2.46",
@@ -4204,6 +4205,7 @@ dependencies = [
  "unisic-record",
  "unisic-settings",
  "unisic-shell",
+ "unisic-update",
  "unisic-upload",
 ]
 
@@ -6121,6 +6123,7 @@ dependencies = [
  "unisic-settings",
  "unisic-shell",
  "unisic-tools",
+ "unisic-update",
  "unisic-upload",
 ]
 
@@ -6227,6 +6230,7 @@ dependencies = [
  "unisic-log",
  "unisic-record",
  "unisic-settings",
+ "unisic-update",
  "wayland-client",
  "windows-registry",
  "windows-sys 0.61.2",
@@ -6245,6 +6249,22 @@ dependencies = [
  "unisic-annotate",
  "unisic-kit",
  "unisic-settings",
+]
+
+[[package]]
+name = "unisic-update"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "gpui",
+ "jiff 0.2.46",
+ "libc",
+ "serde_json",
+ "sha2",
+ "unisic-kit",
+ "unisic-log",
+ "unisic-upload",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

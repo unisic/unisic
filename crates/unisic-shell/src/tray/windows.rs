@@ -1,7 +1,7 @@
 // The notification area icon: Shell_NotifyIconW from a thread of its own with a hidden
 // window, and a native pop-up menu built from `layout` each time it opens.
 
-use super::{Dynamic, Item, chosen, draw, layout, picked};
+use super::{Dynamic, Item, chosen, draw, layout, picked, with_update};
 use crate::{Action, Event, send};
 use std::{cell::RefCell, collections::HashMap, ptr::null, ptr::null_mut, sync::mpsc};
 use windows_sys::Win32::{
@@ -28,6 +28,7 @@ const CHANGE: u32 = WM_APP + 1;
 enum Change {
     Hidden(Vec<Action>),
     Now(Dynamic),
+    Update(Option<String>),
     Icon(String, bool),
 }
 
@@ -35,6 +36,8 @@ struct State {
     hidden: Vec<Action>,
     supported: &'static [Action],
     now: Dynamic,
+    /// The update entry's label, while there is one.
+    update: Option<String>,
     path: String,
     dark: bool,
     icon: HICON,
@@ -192,7 +195,7 @@ unsafe fn fill(menu: HMENU, rows: &[Item], glyphs: &HashMap<&'static str, usize>
 fn menu(window: HWND) {
     let built = state(|state| {
         let state = state.as_mut()?;
-        let rows = layout(&state.hidden, state.supported, &state.now);
+        let rows = with_update(layout(&state.hidden, state.supported, &state.now), state.update.as_deref());
         let menu = unsafe { CreatePopupMenu() };
         if menu.is_null() {
             return None;
@@ -233,6 +236,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                 match unsafe { &*(lparam as *const Change) } {
                     Change::Hidden(hidden) => state.hidden = hidden.clone(),
                     Change::Now(now) => state.now = now.clone(),
+                    Change::Update(label) => state.update = label.clone(),
                     Change::Icon(path, dark) => (state.path, state.dark) = (path.clone(), *dark),
                 }
                 if look != (state.path.clone(), state.dark, state.now.badged()) {
@@ -272,7 +276,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
 
 fn run(hidden: Vec<Action>, supported: &'static [Action], ready: mpsc::Sender<Option<usize>>) {
     let mut state =
-        State { hidden, supported, now: Dynamic::default(), path: String::new(), dark: true, icon: null_mut(), added: false, taskbar_created: 0, glyphs: None };
+        State { hidden, supported, now: Dynamic::default(), update: None, path: String::new(), dark: true, icon: null_mut(), added: false, taskbar_created: 0, glyphs: None };
     unsafe {
         let (instance, class) = (GetModuleHandleW(null()), wide("UnisicGpuiTray"));
         let registered = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance, lpszClassName: class.as_ptr(), ..Default::default() });
@@ -315,6 +319,10 @@ impl Tray {
 
     pub(crate) fn set_dynamic(&self, now: Dynamic) {
         self.change(Change::Now(now));
+    }
+
+    pub(crate) fn set_update(&self, label: Option<String>) {
+        self.change(Change::Update(label));
     }
 
     pub(crate) fn set_icon(&self, path: &str, dark: bool) {

@@ -103,6 +103,20 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
     items
 }
 
+/// The update entry's row. It is not in MENU, so the hide list cannot reach it: an
+/// update is news, not a shortcut.
+const UPDATE_ID: i32 = 3000;
+
+/// kTrayUpdateGroup: the entry gets a group of its own, above Open Unisic.
+fn with_update(mut items: Vec<Item>, update: Option<&str>) -> Vec<Item> {
+    let Some(label) = update else { return items };
+    let open = MENU.iter().position(|e| e.1 == Action::Show).map_or(0, |i| i as i32 + 1);
+    let at = items.iter().position(|item| item.id == open).unwrap_or(items.len());
+    let row = |id, label: &str| Item { id, label: label.into(), enabled: true, icon: "", children: Vec::new() };
+    items.splice(at..at, [row(UPDATE_ID, label), row(0, "")]);
+    items
+}
+
 /// AppContext::trayMenuCheck: with Capture region, Select text, Open and Quit hidden,
 /// the first two leave the menu and the locked pair stays, no separator leads, trails
 /// or doubles, every entry has its glyph, and "Capture monitor" lists the `screens`,
@@ -151,6 +165,7 @@ impl Tray {
     }
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
     pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
+    pub(crate) fn set_update(&self, _label: Option<String>) {}
     pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
@@ -164,7 +179,9 @@ fn picked(rows: &[Item], id: i32) -> Option<&Item> {
 #[cfg(any(target_os = "linux", windows))]
 fn chosen(item: &Item, screens: &[(String, u32, u32)]) {
     use crate::{Event, send};
-    if item.id >= SCREEN_ID {
+    if item.id == UPDATE_ID {
+        send(Event::Update);
+    } else if item.id >= SCREEN_ID {
         if let Some(screen) = screens.get((item.id - SCREEN_ID) as usize) {
             send(Event::Monitor(screen.0.clone()));
         }
@@ -330,7 +347,7 @@ mod draw {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::draw::{self, Pixmap};
-    use super::{Dynamic, Item, MENU, chosen, layout};
+    use super::{Dynamic, Item, MENU, chosen, layout, with_update};
     use crate::{APP_ID, Action, Event, send};
     use std::{
         collections::HashMap,
@@ -357,6 +374,8 @@ mod linux {
         hidden: Vec<Action>,
         supported: &'static [Action],
         now: Dynamic,
+        /// The update entry's label, while there is one.
+        update: Option<String>,
         revision: u32,
         /// The menu's icons as PNG, drawn on the first menu request after a scheme change.
         pngs: Option<Arc<Pngs>>,
@@ -461,7 +480,7 @@ mod linux {
         fn rows(&self) -> Vec<(i32, Item)> {
             let state = self.0.lock().unwrap();
             let mut separator = 1000;
-            layout(&state.hidden, state.supported, &state.now)
+            with_update(layout(&state.hidden, state.supported, &state.now), state.update.as_deref())
                 .into_iter()
                 .map(|item| {
                     let id = if item.id == 0 {
@@ -658,7 +677,7 @@ mod linux {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
             let shown = Arc::new(Mutex::new(icons("", true, false)));
-            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), revision: 1, pngs: None, dark: true }));
+            let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), update: None, revision: 1, pngs: None, dark: true }));
             let bus = connection::Builder::session()
                 .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
@@ -720,6 +739,14 @@ mod linux {
             self.set_look(path, dark, badged);
         }
 
+        /// Rebuilt only when the entry changes: the updater's state also moves with
+        /// every step of a download.
+        pub(crate) fn set_update(&self, label: Option<String>) {
+            if self.state.lock().unwrap().update != label {
+                self.update(|state| state.update = label);
+            }
+        }
+
         /// Shows the picture the trayIconPath setting names; `dark` is the system's scheme.
         pub(crate) fn set_icon(&self, path: &str, dark: bool) {
             let badged = self.look.lock().unwrap().2;
@@ -773,6 +800,19 @@ mod tests {
         let rows = layout(&hidden, &[], &now);
         let labels: Vec<&str> = rows.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Copy last capture", "Upload a file…", "Upload clipboard", "QR code of copied text", "", "Open Unisic", "Quit"]);
+    }
+
+    #[test]
+    fn the_update_entry_has_a_group_of_its_own_above_open_and_cannot_be_hidden() {
+        let (now, all): (_, Vec<Action>) = (Dynamic::default(), MENU.iter().map(|e| e.1).collect());
+        let labels = |hidden: &[Action], update| -> Vec<String> { with_update(layout(hidden, &all, &now), update).into_iter().map(|i| i.label).collect() };
+        assert_eq!(labels(&[], None).len(), layout(&[], &all, &now).len());
+        let shown = labels(&[], Some("Restart to update to Unisic 0.2.0"));
+        assert_eq!(shown[shown.len() - 6..], ["QR code of copied text", "", "Restart to update to Unisic 0.2.0", "", "Open Unisic", "Quit"]);
+        // Everything hidden: the entry stays, with the locked pair.
+        assert_eq!(labels(&all, Some("Update available - Unisic 0.2.0")), ["Update available - Unisic 0.2.0", "", "Open Unisic", "Quit"]);
+        let row = with_update(layout(&all, &all, &now), Some("x")).remove(0);
+        assert_eq!((row.id, row.enabled), (UPDATE_ID, true));
     }
 
     #[test]

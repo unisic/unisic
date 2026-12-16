@@ -7,7 +7,7 @@
 //! image pixels. An entry is either a stroke as in UNISIC_GPUI_REGION_DRAW
 //! (`rect #ff0000 4 10,10 200,120`, `edit shift 30,30`, `text 5,5 "hi"`), or one of:
 //! `crop x,y x,y` (drags the crop out and applies it), `turn left|right|fliph|flipv`,
-//! `resize WxH`, `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
+//! `resize [WxH]` (with no size its dialog), `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
 //! edited then asks, and `key enter` answers), `saveas <file>`, `copy`, `paste`,
 //! `colors [fill]` (opens the colour popup), `hsv h,s,v`, `alpha 0..1`, `key <keystroke>` (`ctrl-shift-s`,
@@ -142,6 +142,7 @@ impl Editor {
                 };
                 self.command(Command::Turn(turn), window, cx);
             }
+            ("resize", []) => self.command(Command::Resize, window, cx),
             ("resize", [size]) => {
                 let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or("WxH")?;
                 if !ops::resize(&mut self.marks, w, h) {

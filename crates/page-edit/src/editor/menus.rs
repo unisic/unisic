@@ -401,6 +401,13 @@ mod tests {
     }
 
     #[test]
+    fn the_arrange_rows_are_named_in_every_language() {
+        for (label, ..) in ARRANGE {
+            assert!(unisic_i18n::known("", "", label), "{label}");
+        }
+    }
+
+    #[test]
     fn the_menus_row_by_row() {
         unisic_i18n::set_language("en");
         let more = labels(MenuKind::More, false, 0);

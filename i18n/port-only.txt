@@ -9,3 +9,4 @@ The file dialog could not be opened: %1
 Could not run curl (%1). Is it installed?
 The server did not finish within %1 s; the upload was stopped
 Lost track of curl: %1
+a recording is already running

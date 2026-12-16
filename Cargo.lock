@@ -4167,6 +4167,7 @@ dependencies = [
  "unisic-after",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-record",
  "unisic-shell",

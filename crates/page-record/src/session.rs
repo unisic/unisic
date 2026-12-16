@@ -9,6 +9,7 @@ use page_settings::previews::Tone;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use unisic_capture::{Image, Monitor};
 use unisic_history::Entry;
+use unisic_i18n::{arg, tr};
 use unisic_kit::settings;
 use unisic_record::{
     Finished, Options, Output, Phase, Recorder,
@@ -120,7 +121,7 @@ pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
 // The finish sound (playRecordingSound) is in remember_file.
 fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx: &mut App) {
     let file = entry.file.clone();
-    unisic_kit::feedback::show_toast(cx, format!("Saved {}", file.display()), false);
+    unisic_kit::feedback::show_toast(cx, arg(tr("Saved %1"), &[&file.display()]), false);
     let options = page_capture::options(cx);
     if options.copy {
         let path = file.clone();
@@ -137,12 +138,12 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx:
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match origin {
         "replay" => {
-            crate::osd::show("Clip saved", &name, Tone::Ok, 3500, cx);
+            crate::osd::show(tr("Clip saved"), &name, Tone::Ok, 3500, cx);
             if settings::flag(cx, "clipOpenReplay") {
                 crate::trim::open(file.clone(), cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, false));
             }
         }
-        "session" => crate::osd::show("Session saved", &name, Tone::Ok, 3500, cx),
+        "session" => crate::osd::show(tr("Session saved"), &name, Tone::Ok, 3500, cx),
         _ => {}
     }
     if uploads(origin, options.upload, settings::flag(cx, "clipUpload")) {
@@ -208,7 +209,7 @@ pub fn toggle_pause(cx: &mut App) {
 pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, done: impl FnOnce(Ended, &mut App) + 'static) {
     let session = session(cx);
     if status(cx).is_some() {
-        return done(Err("a recording is already running".into()), cx);
+        return done(Err(tr("a recording is already running").into()), cx);
     }
     session.update(cx, |s, cx| {
         (s.preparing, s.output) = (true, Some(request.output));
@@ -298,7 +299,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         #[cfg(windows)]
         Kind::Window => {
             let Ok((name, geometry, rect)) = cx.background_spawn(async { unisic_capture::window_area(&dev_window_pids()) }).await else {
-                cx.update(|cx| unisic_kit::feedback::show_toast(cx, "No window to record. Click the window first, then start the recording.", true));
+                cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("No window to record. Click the window first, then start the recording."), true));
                 return Ok(None);
             };
             place = Some(region::Place { screen: name.clone(), geometry, rect, scale: 1. });
@@ -308,7 +309,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             let monitors = cx.background_spawn(async { screens() }).await?;
             let monitor = match &screen {
                 Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
-                None => monitors.first().ok_or("no screen")?,
+                None => monitors.first().ok_or_else(|| tr("No screen is available to record"))?,
             };
             whole = Some(region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) });
             let all = monitors.iter().map(|m| m.geometry).collect();
@@ -319,7 +320,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             let (picked, all) = match area {
                 Some(rect) => {
                     let monitors = cx.background_spawn(async { screens() }).await?;
-                    let monitor = monitor_of(&monitors, rect).ok_or("no screen")?;
+                    let monitor = monitor_of(&monitors, rect).ok_or_else(|| tr("No screen is available to record"))?;
                     (region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }, geometries(&monitors))
                 }
                 None => {
@@ -422,7 +423,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             // No overlay could open: toasts count down instead, as the original.
             let say = |left: u32, cx: &mut AsyncApp| {
                 if !shown {
-                    cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Recording in {left}…"), false));
+                    cx.update(|cx| unisic_kit::feedback::show_toast(cx, arg(tr("Recording in %1…"), &[&left]), false));
                 }
             };
             say(countdown, cx);
@@ -469,7 +470,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
         if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
             hide(owner, false, cx);
-            cx.update(|cx| unisic_kit::feedback::show_toast(cx, "Encoding…", false));
+            cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("Encoding…"), false));
             save.get_or_insert_with(crate::saves::Save::begin);
         }
         if shown != seen {

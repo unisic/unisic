@@ -29,6 +29,7 @@ pub fn run_helper(flag: &str, args: &[String], cx: &mut gpui::App) {
 
 use page_capture::{Art, recent_item, tile_art};
 use unisic_kit::{kit::*, settings, theme::*};
+use unisic_i18n::{arg, tr, trc};
 use gpui::{
     AnyWindowHandle, App, AsyncApp, ClickEvent, Context, Div, Entity, FontWeight, Image, ImageFormat, SharedString, Stateful, WeakEntity,
     Window, div, img, prelude::*, px,
@@ -291,7 +292,7 @@ fn record_with(
 ) {
     // startVideoWindow: the tray and the hotkey reach here too, not only the disabled tile.
     if kind == Kind::Window && !portal(cx) {
-        let text = "Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.";
+        let text = tr("Recording a single window needs a window picker this desktop does not provide - record the screen or a region instead.");
         return unisic_kit::feedback::show_toast(cx, text, true);
     }
     let mut options = options(cx);
@@ -319,7 +320,7 @@ fn record_with(
             }
             Ok(None) => {}
             Err(e) if e == "cancelled" => {}
-            Err(e) => unisic_kit::feedback::show_toast(cx, format!("Recording failed: {e}"), true),
+            Err(e) => unisic_kit::feedback::show_toast(cx, arg(tr("Recording failed: %1"), &[&e]), true),
         }
     });
 }
@@ -443,7 +444,7 @@ fn fps(id: &'static str, name: &'static str, cx: &mut Context<RecordPage>) -> im
     segmented(id, &FPS, Some(settings::nearest(&FPS, settings::int(cx, name))), move |ix: &usize, _, cx| {
         settings::set(cx, name, settings::number(FPS[*ix]))
     })
-    .aria_label("Frame rate")
+    .aria_label(tr("Frame rate"))
 }
 
 impl Render for RecordPage {
@@ -480,21 +481,21 @@ impl Render for RecordPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(page_title(if gif { "GIF recording" } else { "Screen recording" }))
+                    .child(page_title(if gif { tr("GIF recording") } else { tr("Screen recording") }))
                     .child(txt(13.).text_color(if available { TEXT_SECONDARY.rgba() } else { rgb(DANGER) }).child(if !available {
-                        "Recording is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen. A running PipeWire process is not enough - the portal is what asks you for permission and opens the stream. Cinnamon, MATE and XFCE ship no such backend yet."
+                        tr("Recording is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen. A running PipeWire process is not enough - the portal is what asks you for permission and opens the stream. Cinnamon, MATE and XFCE ship no such backend yet.")
                     } else if gif {
-                        "Press Screen or Region to start recording an optimized .gif."
+                        tr("Press Screen or Region to start recording an optimized .gif.")
                     } else if window_source {
-                        "Press Screen, Region or Window to start recording to a video file."
+                        tr("Press Screen, Region or Window to start recording to a video file.")
                     } else {
-                        "Press Screen or Region to start recording to a video file. Recording a single window needs a window picker this desktop does not provide, so that source stays unavailable here."
+                        tr("Press Screen or Region to start recording to a video file. Recording a single window needs a window picker this desktop does not provide, so that source stays unavailable here.")
                     })),
             )
             .child(
                 segmented(
                     "mode",
-                    &["Video", "GIF"],
+                    &[tr("Video"), tr("GIF")],
                     Some(gif as usize),
                     |ix: &usize, _, cx| {
                         // The mode names what the running recording saves; it stays put until that ends.
@@ -503,7 +504,7 @@ impl Render for RecordPage {
                         }
                     },
                 )
-                .aria_label("Recording mode")
+                .aria_label(tr("Recording mode"))
                 .w(px(180.))
                 .mt(px(2.)),
             );
@@ -514,11 +515,11 @@ impl Render for RecordPage {
                 "screen",
                 Art::FullScreen,
                 SourceTile {
-                    title: "Screen",
-                    sub: (if gif { "Record a whole screen to a GIF" } else { "Record a whole screen to a video" }).into(),
+                    title: tr("Screen"),
+                    sub: (if gif { tr("Record a whole screen to a GIF") } else { tr("Record a whole screen to a video") }).into(),
                     hotkey: settings::keys(cx, if gif { "hotkeyGifScreen" } else { "hotkeyRecordScreen" }),
                     bindable: true,
-                    hotkey_search: if gif { "GIF of the full screen" } else { "Video of the full screen" },
+                    hotkey_search: if gif { tr("GIF of the full screen") } else { tr("Video of the full screen") },
                     sub_lines: 2,
                     enabled: idle,
                 },
@@ -527,8 +528,8 @@ impl Render for RecordPage {
                 "region",
                 Art::Region,
                 SourceTile {
-                    title: "Region",
-                    sub: (if gif { "Record a selected region to a GIF" } else { "Record a selected region to a video" }).into(),
+                    title: tr("Region"),
+                    sub: (if gif { tr("Record a selected region to a GIF") } else { tr("Record a selected region to a video") }).into(),
                     hotkey: settings::keys(cx, if gif { "hotkeyGif" } else { "hotkeyRecord" }),
                     bindable: true,
                     hotkey_search: "",
@@ -540,18 +541,18 @@ impl Render for RecordPage {
                 "window",
                 Art::Window,
                 SourceTile {
-                    title: "Window",
+                    title: tr("Window"),
                     sub: (if gif {
-                        "Unavailable: GIF has no single-window source"
+                        tr("Unavailable: GIF has no single-window source")
                     } else if !window_source {
-                        "Unavailable: this desktop has no window picker"
+                        tr("Unavailable: this desktop has no window picker")
                     } else {
-                        "Record a single window to a video"
+                        tr("Record a single window to a video")
                     })
                     .into(),
                     hotkey: if gif { vec![] } else { settings::keys(cx, "hotkeyRecordWindow") },
                     bindable: !gif,
-                    hotkey_search: "Video of a window",
+                    hotkey_search: tr("Video of a window"),
                     sub_lines: 2,
                     enabled: !gif && window_source && idle,
                 },
@@ -579,12 +580,12 @@ impl Render for RecordPage {
         let secs = status.map_or(0, |s| s.elapsed.as_secs());
         let clock = format!("{:02}:{:02}", secs / 60, secs % 60);
         let pause_sub = match phase {
-            None | Some(Phase::Done) => "Not recording".to_string(),
-            Some(Phase::Starting) => "Starting".into(),
-            Some(Phase::Armed) => format!("Starting in {}", session::countdown(cx).max(1)),
-            Some(Phase::Recording) => format!("Recording {clock}"),
-            Some(Phase::Paused) => format!("Paused at {clock}"),
-            Some(Phase::Encoding) => "Saving the file".into(),
+            None | Some(Phase::Done) => tr("Not recording").to_string(),
+            Some(Phase::Starting) => trc("RecordPage", "Recording").into(),
+            Some(Phase::Armed) => arg(tr("Recording in %1…"), &[&session::countdown(cx).max(1)]),
+            Some(Phase::Recording) => format!("{} {clock}", trc("RecordPage", "Recording")),
+            Some(Phase::Paused) => format!("{} {clock}", tr("Paused")),
+            Some(Phase::Encoding) => tr("Encoding…").into(),
         };
         let (replaying, clip_secs) = {
             let r = replay::replay(cx);
@@ -592,15 +593,15 @@ impl Render for RecordPage {
             (r.active(), r.clip_seconds(cx))
         };
         let controls = [
-            ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { "Resume" } else { "Pause" }, pause_sub, "hotkeyPauseRecording", live),
-            ("stop", "stop", rgb(DANGER), "Stop", "Save the file".to_string(), "", live),
+            ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { tr("Resume") } else { tr("Pause") }, pause_sub, "hotkeyPauseRecording", live),
+            ("stop", "stop", rgb(DANGER), trc("RecordPage", "Stop"), tr("Save the file").to_string(), "", live),
             // The ring has its own recorder, so this tile is never locked by a recording.
             (
                 "replay",
                 "media-record",
                 rgb(if replaying { REC_DOT } else { ACCENT }),
-                if replaying { "Save replay" } else { "Start replay" },
-                format!("Last {clip_secs} s, always a video"),
+                if replaying { tr("Save replay") } else { trc("RecordPage", "Start replay") },
+                arg(tr("Last %1 s, always a video"), &[&clip_secs]),
                 "hotkeyInstantReplay",
                 available,
             ),
@@ -608,7 +609,7 @@ impl Render for RecordPage {
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
             let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled };
             let tile = action_tile(id, t, cell_w, COMPACT, window)
-                .when(id == "replay", |t| t.aria_description("Instant replay always saves a video, never a GIF"));
+                .when(id == "replay", |t| t.aria_description(tr("Instant replay always saves a video, never a GIF")));
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
@@ -629,13 +630,13 @@ impl Render for RecordPage {
             .flex_col()
             .gap(px(18.))
             .child(header)
-            .child(section("Source", div().flex().flex_wrap().gap(px(14.)).children(sources)))
-            .child(section("While recording", div().flex().gap(px(14.)).children(controls)))
+            .child(section(tr("Source"), div().flex().flex_wrap().gap(px(14.)).children(sources)))
+            .child(section(tr("While recording"), div().flex().gap(px(14.)).children(controls)))
             .child(recent_strip_on(
                 "recordRecentGrid",
-                "Recent",
-                "Recent recordings",
-                if gif { "Your GIFs will show up here." } else { "Your recordings will show up here." },
+                tr("Recent"),
+                tr("Recent recordings"),
+                if gif { tr("Your GIFs will show up here.") } else { tr("Your recordings will show up here.") },
                 &recent,
                 w,
                 page_h - 2. * 20. - self.strip_top[0],
@@ -649,25 +650,25 @@ impl Render for RecordPage {
         let main = main_column("record-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)]);
 
         // Tryb podmienia cale grupy wierszy, nigdy pojedyncze wiersze w grupie, ktora zostaje.
-        let options = inspector_section(COMPACT, true).child(section_label(if gif { "GIF options" } else { "Video options" }));
+        let options = inspector_section(COMPACT, true).child(section_label(if gif { tr("GIF options") } else { tr("Video options") }));
         let options = if gif {
             options
                 .child(labeled(
-                    "Frame rate",
+                    tr("Frame rate"),
                     fps("gif-fps", "gifFps", cx),
                 ))
-                .child(inspector_row("Quality", "", combo_box("gif-quality", GIF_QUALITY, (settings::int(cx, "gifQuality").max(0) as usize).min(2))
-                        .on_select(|ix: &usize, _, cx| settings::set(cx, "gifQuality", *ix as i32))
-                        .w(px(150.)).aria_label("Quality")))
+                .child(inspector_row(tr("Quality"), "", combo_box("gif-quality", GIF_QUALITY, (settings::int(cx, "gifQuality").max(0) as usize).min(2))
+                        .label(|_, l| trc("RecordPage", l)).on_select(|ix: &usize, _, cx| settings::set(cx, "gifQuality", *ix as i32))
+                        .w(px(150.)).aria_label(tr("Quality"))))
                 .child(inspector_row(
-                    "Maximum duration",
+                    tr("Maximum duration"),
                     "",
-                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label("Maximum duration").tip("0 = unlimited"),
+                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label(tr("Maximum duration")).tip(trc("RecordPage", "0 = unlimited")),
                 ))
         } else {
             options
                 .child(inspector_row(
-                    "Format",
+                    tr("Format"),
                     "",
                     segmented(
                         "format",
@@ -675,36 +676,36 @@ impl Render for RecordPage {
                         Some((settings::text(cx, "videoFormat") == "webm") as usize),
                         |ix: &usize, _, cx| settings::set(cx, "videoFormat", ["mp4", "webm"][*ix]),
                     )
-                    .aria_label("Format")
+                    .aria_label(tr("Format"))
                     .w(px(140.)),
                 ))
                 .child(labeled(
-                    "Frame rate",
+                    tr("Frame rate"),
                     fps("video-fps", "videoFps", cx),
                 ))
                 .child(inspector_row(
-                    "Quality",
-                    "Higher is sharper and bigger. 50% is the balanced default.",
+                    tr("Quality"),
+                    tr("Higher is sharper and bigger. 50% is the balanced default."),
                     settings::value_combo("video-quality", cx, "videoQualityPercent", VIDEO_QUALITY)
-                        .w(px(104.)).aria_label("Quality"),
+                        .w(px(104.)).aria_label(tr("Quality")),
                 ))
                 .child(inspector_row(
-                    "Maximum duration",
+                    tr("Maximum duration"),
                     "",
-                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label("Maximum duration").tip("0 = unlimited"),
+                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label(tr("Maximum duration")).tip(trc("RecordPage", "0 = unlimited")),
                 ))
         };
         let options =
-            options.child(Self::switch_row("cursor", "Include mouse cursor", "", "includeCursor", cx));
+            options.child(Self::switch_row("cursor", trc("RecordPage", "Include mouse cursor"), "", "includeCursor", cx));
 
-        let more = inspector_section(COMPACT, false).child(section_label(if gif { "Good to know" } else { "Audio & replay" }));
+        let more = inspector_section(COMPACT, false).child(section_label(if gif { tr("Good to know") } else { tr("Audio & replay") }));
         let more = if gif {
             more.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(t))),
+                    .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(tr(t)))),
             )
         } else {
             // A ticked application that has not played since the page opened still needs a chip to untick.
@@ -714,20 +715,20 @@ impl Render for RecordPage {
                 self.seen.iter().cloned().chain(quiet.map(|id| AppEntry { id: id.clone(), label: id.clone(), icon: String::new(), streams: 0 })).collect();
             let picker = if entries.is_empty() {
                 txt(12.).text_color(TEXT_TERTIARY).child(if self.app_audio {
-                    "No application is playing audio. Start playback and it appears here."
+                    tr("No application is playing audio. Start playback and it appears here.")
                 } else if cfg!(windows) {
-                    "Requires Windows 10 version 2004 or later."
+                    tr("Requires Windows 10 version 2004 or later.")
                 } else {
-                    "Requires the pw-dump and pw-record helpers."
+                    tr("Requires the pw-dump and pw-record helpers.")
                 })
             } else {
                 div().flex().flex_wrap().gap(px(SPACING_S)).children(entries.into_iter().map(|e| {
                     let checked = apps.contains(&e.id);
-                    let label = if e.streams > 1 { format!("{} ({} streams)", e.label, e.streams) } else { e.label.clone() };
+                    let label = if e.streams > 1 { arg(tr("%1 (%2 streams)"), &[&e.label, &e.streams]) } else { e.label.clone() };
                     let id = e.id.clone();
                     let icon = self.icons.get(&e.icon).cloned().flatten().map(|[plain, on]| if checked { on } else { plain });
                     filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked, icon)
-                        .when(e.streams == 0, |d| d.opacity(0.6).aria_description("Not playing audio right now"))
+                        .when(e.streams == 0, |d| d.opacity(0.6).aria_description(tr("Not playing audio right now")))
                         .on_click(move |_: &ClickEvent, _, cx| {
                             let mut apps = settings::get(cx).record_app_audio_apps();
                             match apps.iter().position(|a| *a == id) {
@@ -738,27 +739,27 @@ impl Render for RecordPage {
                         })
                 }))
             };
-            more.child(Self::switch_row("system-audio", "Record system audio", "", "recordSystemAudio", cx))
-            .child(Self::switch_row("mic", "Record microphone", "", "recordMicrophone", cx))
-            .child(labeled("Application audio only", picker))
+            more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "recordSystemAudio", cx))
+            .child(Self::switch_row("mic", tr("Record microphone"), "", "recordMicrophone", cx))
+            .child(labeled(tr("Application audio only"), picker))
             .child(Self::switch_row(
                 "tracks",
-                "Separate audio tracks",
-                "Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway.",
+                tr("Separate audio tracks"),
+                tr("Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway."),
                 "separateAudioTracks",
                 cx,
             ))
             .child(inspector_row(
-                "Replay length",
+                trc("RecordPage", "Replay length"),
                 "",
-                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label("Replay length"),
+                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label(trc("RecordPage", "Replay length")),
             ))
         };
 
         page(
             main,
             inspector("record-aside")
-                .aria_label("Recording options")
+                .aria_label(tr("Recording options"))
                 .child(options)
                 .child(inspector_divider())
                 .child(more),
@@ -874,6 +875,16 @@ fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tables_are_in_the_catalogues() {
+        for text in GIF_QUALITY {
+            assert!(unisic_i18n::known("RecordPage", "", text), "{text}");
+        }
+        for text in GIF_TIPS {
+            assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");
+        }
+    }
 
     #[test]
     fn the_keystroke_badge_takes_the_theme_colours() {

@@ -23,6 +23,7 @@ use unisic_kit::{
     settings,
     theme::*,
 };
+use unisic_i18n::{arg, tr, trc};
 use unisic_record::preview::Player;
 use unisic_record::trim::{self, Export, Probe, Temp, Track};
 
@@ -81,7 +82,7 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     // Frameless like the editor window unless useSystemDecoration; a compositor
                     // that refuses gets its own title bar.
                     window_decorations: Some(page_edit::editor::decorations(settings::get(cx).use_system_decoration())),
-                    titlebar: Some(TitlebarOptions { title: Some("Trim recording".into()), ..Default::default() }),
+                    titlebar: Some(TitlebarOptions { title: Some(trc("TrimWindow", "Trim recording").into()), ..Default::default() }),
                     app_id: Some("app.unisic.UnisicGpui".into()),
                     ..Default::default()
                 };
@@ -473,7 +474,7 @@ impl Trim {
         let kept = self.edit.kept();
         if kept.len() > 1 && matches!(self.tracks, Loaded::Failed) {
             // A cut in parts names every track in its graph: without the list it would drop the sound.
-            return unisic_kit::feedback::show_toast(cx, "Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed", true);
+            return unisic_kit::feedback::show_toast(cx, tr("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed"), true);
         }
         let tracks = self.tracks();
         let first = kept[0].start;
@@ -507,7 +508,7 @@ impl Trim {
         self.saving = Some(Saving { state: self.edit.clone(), progress: progress.clone() });
         let kind = if self.gif { "gif" } else { "video" };
         let origin = if self.gif { "" } else { session::with_history(cx, |entries| session::cut_origin(&self.path, entries)) };
-        unisic_kit::feedback::show_toast(cx, "Trimming recording…", false);
+        unisic_kit::feedback::show_toast(cx, tr("Trimming recording…"), false);
         // The export outlives the window, as AppContext::trimGif's does: closing it lets the save finish.
         cx.spawn(async move |this, cx| {
             let file = output.clone();
@@ -557,7 +558,7 @@ impl Trim {
             let picture = png.and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
             cx.update(|cx| match picture {
                 Ok(picture) => page_edit::editor::open_in_editor(picture.to_rgba8(), None, cx),
-                Err(_) => unisic_kit::feedback::show_toast(cx, "Could not read this frame", true),
+                Err(_) => unisic_kit::feedback::show_toast(cx, tr("Could not read this frame"), true),
             });
         })
         .detach();
@@ -863,7 +864,7 @@ impl Trim {
     fn header(&self, frameless: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let file = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let saving = self.saving.as_ref().map(|s| s.progress.load(Relaxed));
-        let save = kit::button("save", saving.map_or("Save trimmed copy".to_string(), |p| format!("Saving {p}%")), "line-save", Variant::Filled, true)
+        let save = kit::button("save", saving.map_or(tr("Save trimmed copy").to_string(), |p| format!("{} {p}%", tr("Saving…"))), "line-save", Variant::Filled, true)
             .h(px(30.))
             .rounded(px(7.))
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
@@ -903,7 +904,7 @@ impl Trim {
                 }))
             })
             .child(img("unisic.svg").size(px(20.)).flex_none())
-            .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child("Trim recording"))
+            .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child(trc("TrimWindow", "Trim recording")))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(div().flex_1().min_w_0().flex().child({
                 let tip: gpui::SharedString = self.path.to_string_lossy().into_owned().into();
@@ -923,19 +924,19 @@ impl Trim {
                     .gap(px(8.))
                     // The controls take the press, so the bar under them does not move the window.
                     .occlude()
-                    .child(self.tool("line-undo", 16., (34., 30.), "Undo (Ctrl+Z)", can_undo, false, cx, |t, _, _| t.undo()))
-                    .child(self.tool("line-redo", 16., (34., 30.), "Redo (Ctrl+Shift+Z)", self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
-                    .child(self.tool("line-keyboard", 16., (34., 30.), "Keyboard shortcuts (?)", true, false, cx, |t, _, _| t.help = true))
-                    .child(self.tool("line-camera", 16., (34., 30.), "Open this frame in the editor (F)", true, false, cx, |t, _, cx| t.grab_frame(cx)))
+                    .child(self.tool("line-undo", 16., (34., 30.), tr("Undo (Ctrl+Z)"), can_undo, false, cx, |t, _, _| t.undo()))
+                    .child(self.tool("line-redo", 16., (34., 30.), tr("Redo (Ctrl+Shift+Z)"), self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
+                    .child(self.tool("line-keyboard", 16., (34., 30.), tr("Keyboard shortcuts (?)"), true, false, cx, |t, _, _| t.help = true))
+                    .child(self.tool("line-camera", 16., (34., 30.), tr("Open this frame in the editor (F)"), true, false, cx, |t, _, cx| t.grab_frame(cx)))
                     .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() })
                     .when(frameless, |d| {
                         d.child(
                             div()
                                 .flex()
                                 .gap(px(2.))
-                                .child(self.tool("minus", 14., (34., 30.), "Minimize", true, false, cx, |_, window, _| window.minimize_window()))
-                                .child(self.tool("window", 13., (34., 30.), "Maximize", true, false, cx, |_, window, _| window.zoom_window()))
-                                .child(self.tool("close", 14., (34., 30.), "Close", true, false, cx, |t, window, cx| t.close(window, cx))),
+                                .child(self.tool("minus", 14., (34., 30.), tr("Minimize"), true, false, cx, |_, window, _| window.minimize_window()))
+                                .child(self.tool("window", 13., (34., 30.), trc("TrimWindow", "Maximize"), true, false, cx, |_, window, _| window.zoom_window()))
+                                .child(self.tool("close", 14., (34., 30.), tr("Close"), true, false, cx, |t, window, cx| t.close(window, cx))),
                         )
                     }),
             )
@@ -982,8 +983,8 @@ impl Trim {
                 )
         });
         let edge = match self.drag {
-            Some(Drag::Handle { start: false }) => Some(format!("Last frame · {}", fmt(self.edit.end))),
-            Some(Drag::Handle { start: true } | Drag::Selection { moving: true, .. }) => Some(format!("First frame · {}", fmt(self.edit.start))),
+            Some(Drag::Handle { start: false }) => Some(arg(tr("Last frame · %1"), &[&fmt(self.edit.end)])),
+            Some(Drag::Handle { start: true } | Drag::Selection { moving: true, .. }) => Some(arg(tr("First frame · %1"), &[&fmt(self.edit.start)])),
             _ => None,
         };
         div()
@@ -1030,10 +1031,10 @@ impl Trim {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(self.tool(if self.player.playing() { "pause" } else { "play" }, 18., (34., 32.), "Play the selection (Space, K)", true, false, cx, |t, _, _| t.play_pause()))
-                    .child(self.tool("media-repeat", 18., (34., 32.), "Loop the selection (R)", true, self.loop_selection, cx, |t, _, _| t.loop_selection = !t.loop_selection))
+                    .child(self.tool(if self.player.playing() { "pause" } else { "play" }, 18., (34., 32.), tr("Play the selection (Space, K)"), true, false, cx, |t, _, _| t.play_pause()))
+                    .child(self.tool("media-repeat", 18., (34., 32.), tr("Loop the selection (R)"), true, self.loop_selection, cx, |t, _, _| t.loop_selection = !t.loop_selection))
                     .child(div().w(px(8.)))
-                    .child(kit::txt(12.).font_family(FONT_MONO).child(format!("{} / {}", fmt(at), fmt(self.duration()))))
+                    .child(kit::txt(12.).font_family(FONT_MONO).child(arg(tr("%1 / %2"), &[&fmt(at), &fmt(self.duration())])))
                     .child(div().w(px(4.)))
                     .child(speed),
             )
@@ -1042,12 +1043,12 @@ impl Trim {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(self.tool("line-minus", 16., (30., 30.), "Zoom out (-)", self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
-                    .child(self.tool("line-plus", 16., (30., 30.), "Zoom in on the timeline (+, mouse wheel)", self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
-                    .child(self.tool("line-cut", 16., (30., 30.), "Split at the playhead (S)", can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
-                    .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), if restores { "Restore this part (Del)" } else { "Remove this part (Del)" }, can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
-                    .child(self.tool("line-mark-in", 16., (30., 30.), "Set start (I)", true, false, cx, |t, _, _| t.set_start(t.playhead)))
-                    .child(self.tool("line-mark-out", 16., (30., 30.), "Set end (O)", true, false, cx, |t, _, _| t.set_end(t.playhead))),
+                    .child(self.tool("line-minus", 16., (30., 30.), tr("Zoom out (-)"), self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
+                    .child(self.tool("line-plus", 16., (30., 30.), tr("Zoom in on the timeline (+, mouse wheel)"), self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
+                    .child(self.tool("line-cut", 16., (30., 30.), tr("Split at the playhead (S)"), can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
+                    .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), if restores { tr("Restore this part (Del)") } else { tr("Remove this part (Del)") }, can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
+                    .child(self.tool("line-mark-in", 16., (30., 30.), tr("Set start (I)"), true, false, cx, |t, _, _| t.set_start(t.playhead)))
+                    .child(self.tool("line-mark-out", 16., (30., 30.), tr("Set end (O)"), true, false, cx, |t, _, _| t.set_end(t.playhead))),
             )
     }
 
@@ -1074,7 +1075,7 @@ impl Trim {
                     .collect()
             }
             other => {
-                let text = if matches!(other, Loaded::Failed) { "No thumbnails for this file" } else { "Loading thumbnails…" };
+                let text = if matches!(other, Loaded::Failed) { tr("No thumbnails for this file") } else { tr("Loading thumbnails…") };
                 vec![div().size_full().flex().items_center().justify_center().child(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(text)).into_any_element()]
             }
         };
@@ -1121,8 +1122,8 @@ impl Trim {
             .id("track")
             // The keys scrub at window level; this reports the value and names those keys.
             .role(gpui::Role::Slider)
-            .aria_label("Playhead")
-            .aria_description(format!("{:.1} of {:.1} seconds. Arrow keys scrub, Home and End jump.", self.playhead, self.duration()))
+            .aria_label(tr("Playhead"))
+            .aria_description(arg(tr("%1 of %2 seconds. Arrow keys scrub, Home and End jump."), &[&format_args!("{:.1}", self.playhead), &format_args!("{:.1}", self.duration())]))
             .aria_numeric_value(self.playhead)
             .on_a11y_action(gpui::AccessibleAction::Increment, step(Box::new(|this| this.seek_to(this.playhead + 1.))))
             .on_a11y_action(gpui::AccessibleAction::Decrement, step(Box::new(|this| this.seek_to(this.playhead - 1.))))
@@ -1183,13 +1184,17 @@ impl Trim {
             let held = matches!(self.drag, Some(Drag::Handle { start: s }) if s == start);
             in_view(hx).then(|| {
                 // A fat target around a thin handle.
-                let (name, at, key) = if start { ("Trim start", self.edit.start, 'I') } else { ("Trim end", self.edit.end, 'O') };
+                let (name, at, says) = if start {
+                    (tr("Trim start"), self.edit.start, tr("%1 seconds. Press I to move it to the playhead."))
+                } else {
+                    (tr("Trim end"), self.edit.end, tr("%1 seconds. Press O to move it to the playhead."))
+                };
                 let by = |d: f64| step(Box::new(move |t: &mut Self| if start { t.set_start(t.edit.start + d) } else { t.set_end(t.edit.end + d) }));
                 div()
                     .id(if start { "in" } else { "out" })
                     .role(gpui::Role::Slider)
                     .aria_label(name)
-                    .aria_description(format!("{at:.1} seconds. Press {key} to move it to the playhead."))
+                    .aria_description(arg(says, &[&format_args!("{at:.1}")]))
                     .aria_numeric_value(at)
                     .on_a11y_action(gpui::AccessibleAction::Increment, by(1.))
                     .on_a11y_action(gpui::AccessibleAction::Decrement, by(-1.))
@@ -1241,18 +1246,19 @@ impl Trim {
         };
         let time = |t: f64| kit::txt(12.).font_family(FONT_MONO).child(fmt(t));
         let me = cx.entity().downgrade();
-        let name = text_field("clip-name", self.name.clone(), "Name (optional)", "").w_full();
-        let name = name.role(gpui::Role::TextInput).aria_label("Clip name").aria_description("Becomes the file name, next to the recording.");
+        let name = text_field("clip-name", self.name.clone(), tr("Name (optional)"), "").w_full();
+        let name = name.role(gpui::Role::TextInput).aria_label(tr("Clip name")).aria_description(tr("Becomes the file name, next to the recording."));
         let name = name.on_change(move |text, _, cx| {
             let _ = me.update(cx, |this, _| this.name = text.to_string());
         });
         let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"], self.edit.aspect)
+            .label(|_, l| tr(l))
             .w(px(170.))
             .on_select(cx.listener(|this, &ix: &usize, _, cx| {
                 this.edit.aspect = ix;
                 cx.notify();
             }));
-        let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).w(px(170.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
+        let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).label(|_, l| tr(l)).w(px(170.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
             this.edit.short_side = ix;
             cx.notify();
         }));
@@ -1269,21 +1275,21 @@ impl Trim {
             div().id((id.0, i + 1000)).role(gpui::Role::Slider).aria_label(name).aria_numeric_value(ratio).child(slider)
         };
         let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.probe.width);
-        let frame = if across { "Frame position, left to right" } else { "Frame position, top to bottom" };
+        let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
         let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., cx);
-        let position = kit::inspector_row("Position", "", position);
+        let position = kit::inspector_row(trc("TrimWindow", "Position"), "", position);
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
-            "A GIF is always re-rendered, so the cut lands on the exact frame."
+            tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
         } else if !plain {
-            "Removed parts, a frame or a size are re-encoded, so this is off."
+            tr("Removed parts, a frame or a size are re-encoded, so this is off.")
         } else if !self.lossless {
-            "Off: the selection is re-encoded and starts on the exact frame."
+            tr("Off: the selection is re-encoded and starts on the exact frame.")
         } else {
             match self.keyframes {
-                Loaded::Busy | Loaded::Idle => "Reading keyframes…",
-                Loaded::Ready(_) => "On: copies the streams, so the start snaps to a keyframe (ticks).",
-                Loaded::Failed => "No keyframes found - saving will re-encode instead.",
+                Loaded::Busy | Loaded::Idle => tr("Reading keyframes…"),
+                Loaded::Ready(_) => tr("On: copies the streams, so the start snaps to a keyframe (ticks)."),
+                Loaded::Failed => tr("No keyframes found - saving will re-encode instead."),
             }
         };
         let on = self.lossless && plain;
@@ -1298,17 +1304,17 @@ impl Trim {
         } else {
             kit::mini_switch_inert("lossless", on).into_any_element()
         };
-        let lossless = kit::inspector_row("Fast lossless cut", lossless_sub, switch);
+        let lossless = kit::inspector_row(tr("Fast lossless cut"), lossless_sub, switch);
         let tracks = self.tracks();
         let audio = (!tracks.is_empty()).then(|| {
             let mut list: Vec<gpui::AnyElement> = Vec::new();
             if tracks.iter().any(|t| t.mix) {
-                list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child("(the mix track is rebuilt from the tracks below)").into_any_element());
+                list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(tr("(the mix track is rebuilt from the tracks below)")).into_any_element());
             }
             for (i, track) in tracks.iter().enumerate().filter(|(_, t)| !t.mix) {
                 let kept = !self.edit.muted.get(i).copied().unwrap_or(false);
                 let gain = self.edit.gains.get(i).copied().unwrap_or(1.);
-                let toggle = kit::mini_switch(("track", i), kept).aria_label(format!("Keep track {}", track.label)).on_click(cx.listener(move |this, _, _, cx| {
+                let toggle = kit::mini_switch(("track", i), kept).aria_label(arg(tr("Keep track %1"), &[&track.label])).on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(muted) = this.edit.muted.get_mut(i) {
                         *muted = kept;
                     }
@@ -1316,7 +1322,7 @@ impl Trim {
                 }));
                 let slider = slide(
                     ("gain", i),
-                    format!("Volume of {}", track.label),
+                    arg(tr("Volume of %1"), &[&track.label]),
                     gain / 2.,
                     GAIN_W,
                     |edit, i, ratio| {
@@ -1328,12 +1334,12 @@ impl Trim {
                     cx,
                 );
                 let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
-                let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { "off".to_string() });
+                let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { trc("TrimWindow", "off").to_string() });
                 let row = div().w_full().flex().items_center().gap(px(8.));
                 let row = if kept { row.child(slider).child(value) } else { row.child(kit::disabled(div().child(slider), 0.5)).child(value) };
                 list.push(div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(track.label.clone(), "", toggle)).child(row).into_any_element());
             }
-            rows(section("Audio tracks"), list)
+            rows(section(tr("Audio tracks")), list)
         });
         let head = div()
             .h(px(70.))
@@ -1347,8 +1353,8 @@ impl Trim {
                     .flex()
                     .flex_col()
                     .gap(px(1.))
-                    .child(kit::txt(14.).font_weight(FontWeight::SEMIBOLD).child("Selection"))
-                    .child(kit::txt(FONT_S).text_color(TEXT_SECONDARY).child(format!("{} of {}", fmt(self.edit.kept_length()), fmt(self.duration())))),
+                    .child(kit::txt(14.).font_weight(FontWeight::SEMIBOLD).child(tr("Selection")))
+                    .child(kit::txt(FONT_S).text_color(TEXT_SECONDARY).child(arg(tr("%1 of %2"), &[&fmt(self.edit.kept_length()), &fmt(self.duration())]))),
             );
         let has_size = self.probe.width > 0;
         div()
@@ -1363,20 +1369,20 @@ impl Trim {
             .border_color(HAIRLINE)
             .overflow_y_scroll()
             .child(head)
-            .child(rows(section("Clip"), vec![name.into_any_element()]))
+            .child(rows(section(tr("Clip")), vec![name.into_any_element()]))
             .child(rows(
-                section("Frame"),
+                section(tr("Frame")),
                 vec![
-                    kit::inspector_row("Aspect", "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
+                    kit::inspector_row(tr("Aspect"), "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
                     if self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
-                    kit::inspector_row("Size", "", sizes).into_any_element(),
+                    kit::inspector_row(trc("TrimWindow", "Size"), "", sizes).into_any_element(),
                 ],
             ))
             .child(rows(
-                section("Range"),
-                vec![kit::inspector_row("Start", "", time(self.edit.start)).into_any_element(), kit::inspector_row("End", "", time(self.edit.end)).into_any_element()],
+                section(tr("Range")),
+                vec![kit::inspector_row(trc("TrimWindow", "Start"), "", time(self.edit.start)).into_any_element(), kit::inspector_row(tr("End"), "", time(self.edit.end)).into_any_element()],
             ))
-            .child(rows(section("Saving"), vec![if can_copy { lossless.into_any_element() } else { kit::disabled(lossless, 0.5).into_any_element() }]))
+            .child(rows(section(trc("TrimWindow", "Saving")), vec![if can_copy { lossless.into_any_element() } else { kit::disabled(lossless, 0.5).into_any_element() }]))
             .children(audio)
     }
 
@@ -1431,18 +1437,18 @@ impl Render for Trim {
                 .flex()
                 .flex_col()
                 .gap(px(SPACING_M))
-                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child("Discard your changes?"))
-                .child(kit::txt(FONT_M).text_color(TEXT_SECONDARY).child("The cut, crop and audio changes are not saved. Close the trim window and discard them?"))
+                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(tr("Discard your changes?")))
+                .child(kit::txt(FONT_M).text_color(TEXT_SECONDARY).child(tr("The cut, crop and audio changes are not saved. Close the trim window and discard them?")))
                 .child(
                     div()
                         .flex()
                         .justify_end()
                         .gap(px(SPACING_S))
-                        .child(kit::button("keep", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(|this, _, _, cx| {
+                        .child(kit::button("keep", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(|this, _, _, cx| {
                             this.confirm = false;
                             cx.notify();
                         })))
-                        .child(kit::button("discard", "Discard", "", Variant::Danger, false).on_click(cx.listener(|this, _, window, _| {
+                        .child(kit::button("discard", trc("TrimWindow", "Discard"), "", Variant::Danger, false).on_click(cx.listener(|this, _, window, _| {
                             this.close_confirmed = true;
                             window.remove_window();
                         }))),
@@ -1451,7 +1457,7 @@ impl Render for Trim {
         });
         let help = self.help.then(|| {
             let row = |(keys, label): &(&'static [&'static str], &'static str)| {
-                div().w(px(330.)).h(px(30.)).flex().items_center().gap(px(8.)).child(div().w(px(110.)).flex().gap(px(4.)).children(keys.iter().map(|k| kit::kbd(*k)))).child(kit::txt(FONT_S).child(*label))
+                div().w(px(330.)).h(px(30.)).flex().items_center().gap(px(8.)).child(div().w(px(110.)).flex().gap(px(4.)).children(keys.iter().map(|k| kit::kbd(*k)))).child(kit::txt(FONT_S).child(trc("TrimWindow", label)))
             };
             let card = div()
                 .w(px(720.))
@@ -1461,7 +1467,7 @@ impl Render for Trim {
                 .flex()
                 .flex_col()
                 .gap(px(SPACING_M))
-                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child("Keyboard shortcuts"))
+                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(tr("Keyboard shortcuts")))
                 .child(div().flex().flex_wrap().gap_x(px(12.)).children(SHORTCUTS.iter().map(row)));
             self.modal(card).on_click(cx.listener(|this, _, _, cx| {
                 this.help = false;
@@ -1498,6 +1504,16 @@ impl Render for Trim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tables_are_in_the_catalogues() {
+        for (_, text) in SHORTCUTS {
+            assert!(unisic_i18n::known("TrimWindow", "", text), "{text}");
+        }
+        for text in ASPECTS.iter().map(|a| a.1).chain([SIZES[0].1]) {
+            assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");
+        }
+    }
 
     #[gpui::test]
     fn leaving_the_window_pauses_the_preview(cx: &mut gpui::TestAppContext) {

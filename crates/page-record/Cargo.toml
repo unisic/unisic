@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-i18n = { path = "../unisic-i18n" }
 page-capture = { path = "../page-capture" }
 # The trim window opens a frame of the recording in the editor.
 page-edit = { path = "../page-edit" }

@@ -4,6 +4,7 @@
 
 use crate::{game, osd, session};
 use gpui::{App, AppContext, Entity, Global};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{settings, theme::*};
 use page_capture::region::Place;
 use page_settings::previews::Tone;
@@ -162,7 +163,7 @@ fn begin(auto: bool, cx: &mut App) {
     // front" would be Unisic. Where windows can be looked up nothing widens to the screen:
     // that would put every unrelated window into the buffer.
     if window && root.is_none() && cx.active_window().is_some() {
-        return show_error("No window to record: instant replay did not start", cx);
+        return show_error(tr("No window to record: instant replay did not start"), cx);
     }
     let stops = replay.update(cx, |r, cx| {
         (r.starting, r.auto) = (true, auto);
@@ -192,7 +193,7 @@ fn begin(auto: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let started = async {
             let monitors = cx.background_spawn(async { crate::session::screens() }).await?;
-            let monitor = monitors.first().ok_or("no screen")?;
+            let monitor = monitors.first().ok_or_else(|| tr("No screen is available to record"))?;
             let scale = monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64;
             let (name, all) = (monitor.name.clone(), monitors.iter().map(|m| m.geometry).collect());
             let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale, name, monitors: all };
@@ -208,7 +209,8 @@ fn begin(auto: bool, cx: &mut App) {
                     tries += 1;
                     if !auto || pids.is_empty() || tries > 10 {
                         eprintln!("unisic-gpui: instant replay: no window to record: {e}");
-                        return Err("no window to record".to_string());
+                        cx.update(|cx| show_error(tr("No window to record: instant replay did not start"), cx));
+                        return Err(String::new());
                     }
                     cx.background_executor().timer(Duration::from_secs(3)).await;
                     // Stopped, switched off, or the game ended while waiting.
@@ -238,7 +240,7 @@ fn begin(auto: bool, cx: &mut App) {
                     });
                     // Nothing to say about a start the user cancelled.
                     if !e.is_empty() && e != "cancelled" {
-                        show_error(format!("Instant replay failed: {e}"), cx);
+                        show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx);
                     }
                 });
             }
@@ -266,12 +268,12 @@ fn begin(auto: bool, cx: &mut App) {
         recorder.set_game(&cx.update(game::name));
         cx.update(|cx| {
             let secs = self::seconds(cx);
-            let length = if secs < 60 { format!("{secs} s") } else { format!("{} min", secs / 60) };
+            let length = if secs < 60 { arg(tr("%1 s"), &[&secs]) } else { arg(tr("%1 min"), &[&(secs / 60)]) };
             let detail = match settings::keys(cx, "hotkeyInstantReplay").first() {
-                Some(keys) => format!("{keys} saves the last {length}"),
-                None => format!("Keeping the last {length}"),
+                Some(keys) => arg(tr("%1 saves the last %2"), &[keys, &length]),
+                None => arg(tr("Keeping the last %1"), &[&length]),
             };
-            osd::show("Instant replay on", &detail, Tone::Rec, 2600, cx);
+            osd::show(tr("Instant replay on"), &detail, Tone::Rec, 2600, cx);
         });
         // The ring ends by `stop`, or by itself when its source goes away.
         while recorder.phase() != Phase::Done {
@@ -282,7 +284,7 @@ fn begin(auto: bool, cx: &mut App) {
             (r.recorder, r.ring_seconds) = (None, 0);
             cx.notify();
         });
-        cx.update(|cx| osd::show("Instant replay off", "", Tone::Rec, 1800, cx));
+        cx.update(|cx| osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx));
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
             .background_spawn(async move {
@@ -306,7 +308,7 @@ fn begin(auto: bool, cx: &mut App) {
             Ok(None) => {}
             Err(e) => {
                 eprintln!("unisic-gpui: instant replay: {e}");
-                cx.update(|cx| show_error(format!("Instant replay failed: {e}"), cx));
+                cx.update(|cx| show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx));
             }
         }
     })
@@ -347,7 +349,7 @@ pub fn stop(cx: &mut App) {
 /// Saves the ring's last seconds as a clip, into the history and (later) the Clips list.
 pub fn save(cx: &mut App) {
     let replay = replay(cx);
-    let Some(recorder) = replay.read(cx).recorder.clone() else { return show_toast("Start instant replay first", cx) };
+    let Some(recorder) = replay.read(cx).recorder.clone() else { return show_toast(tr("Start instant replay first"), cx) };
     let seconds = replay.read(cx).clip_seconds(cx);
     let game = game::name(cx);
     if replay.read(cx).saving {
@@ -358,8 +360,8 @@ pub fn save(cx: &mut App) {
         cx.notify();
     });
     // Held until "Clip saved" or "Clip not saved"; the two minutes only matter if neither comes.
-    osd::show("Saving clip…", "", Tone::Busy, 120_000, cx);
-    show_toast("Saving instant replay…", cx);
+    osd::show(tr("Saving clip…"), "", Tone::Busy, 120_000, cx);
+    show_toast(tr("Saving instant replay…"), cx);
     cx.spawn(async move |cx| {
         let saved = cx
             .background_spawn(async move {
@@ -378,8 +380,8 @@ pub fn save(cx: &mut App) {
                     cx.spawn(async move |cx| session::finished(path, "video", "replay", cx).await).detach();
                 }
                 Err(e) => {
-                    osd::show("Clip not saved", &e, Tone::Error, 4000, cx);
-                    show_error(format!("Instant replay failed: {e}"), cx);
+                    osd::show(tr("Clip not saved"), &e, Tone::Error, 4000, cx);
+                    show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx);
                 }
             }
         });

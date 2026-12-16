@@ -31,6 +31,7 @@ use std::{
 use unisic_after::Options;
 use unisic_capture::image::{Frame, imageops};
 use unisic_history::Entry;
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{kit::*, theme::*};
 
 /// NotifCard::kPad: a clear gutter around the card so its shadow is not cut off.
@@ -492,7 +493,7 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
             cx.spawn(async move |cx| match copy.await {
                 Ok(png) => cx.update(|cx| {
                     after::copy_fallback(png, cx);
-                    unisic_kit::feedback::show_toast(cx, "Copied to clipboard", false);
+                    unisic_kit::feedback::show_toast(cx, tr("Copied to clipboard"), false);
                 }),
                 Err(e) => eprintln!("unisic-gpui: {e}"),
             })
@@ -522,10 +523,10 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
     let mut options = crate::options(cx);
     let notifications = unisic_kit::settings::flag(cx, "showNotifications");
     match what {
-        "notification" if !notifications => toast("Dev: ALL notifications are disabled in Settings (Preferences → Show notifications)", true, cx),
+        "notification" if !notifications => toast(tr("Dev: ALL notifications are disabled in Settings (Preferences → Show notifications)"), true, cx),
         "notification" => {
             if !options.popup {
-                toast("Dev: stylized cards are off - falling back to a native desktop notification", false, cx);
+                toast(tr("Dev: stylized cards are off - falling back to a native desktop notification"), false, cx);
             }
             let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() });
             cx.spawn(async move |cx| {
@@ -533,7 +534,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
                 cx.update(|cx| {
                     let muted = inhibited && unisic_kit::settings::flag(cx, "muteOnFullscreen");
                     if muted {
-                        toast("Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)", true, cx);
+                        toast(tr("Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)"), true, cx);
                     }
                     match after::shown_as(true, options.popup, muted) {
                         Some(true) => show(capture, history, &options, cx),
@@ -545,7 +546,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
             .detach();
         }
         "preview" | "order" if !(options.popup && notifications) => {
-            toast("Dev: card preview needs the stylized card enabled (Preferences → Show notifications / capture card)", true, cx);
+            toast(tr("Dev: card preview needs the stylized card enabled (Preferences → Show notifications / capture card)"), true, cx);
         }
         "preview" | "order" => {
             let secs = if what == "order" {
@@ -554,7 +555,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
                 options.popup_secs = 6;
                 6
             } else {
-                toast("Dev: card preview - withdrawing in 3 s", false, cx);
+                toast(tr("Dev: card preview - withdrawing in 3 s"), false, cx);
                 3
             };
             show(capture, history, &options, cx);
@@ -571,7 +572,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
         }
         "drag" => {
             let ok = drag_payload_check();
-            toast(&format!("Dev: notification drag payload: {ok}"), !ok.starts_with("PASS"), cx);
+            toast(&arg(tr("Dev: notification drag payload: %1"), &[&ok]), !ok.starts_with("PASS"), cx);
         }
         _ => {}
     }
@@ -849,7 +850,7 @@ impl Card {
                     let _ = this.update(cx, |this, cx| match copied {
                         Ok(png) => {
                             after::copy_fallback(png, cx);
-                            unisic_kit::feedback::show_toast(cx, "Copied to clipboard", false);
+                            unisic_kit::feedback::show_toast(cx, tr("Copied to clipboard"), false);
                             // 900 ms of checkmark, as actionConfirmTimer.
                             this.copied = 9;
                             cx.notify();
@@ -877,7 +878,7 @@ impl Card {
             "link" => {
                 if let Some(url) = self.url(cx) {
                     crate::files::copy_text(url, cx);
-                    unisic_kit::feedback::show_toast(cx, "Link copied", false);
+                    unisic_kit::feedback::show_toast(cx, trc("CaptureNotification", "Link copied"), false);
                     self.linked = 9;
                     cx.notify();
                 }
@@ -911,16 +912,16 @@ impl Card {
     fn actions(&self, button: f32, icon_size: f32, gap: f32, cx: &mut Context<Self>) -> gpui::Div {
         div().flex().flex_none().gap(px(gap)).children(self.action_ids(cx).into_iter().map(|id| {
             let (glyph, name) = match id {
-                "edit" => ("edit", "Edit"),
-                "copy" => (if self.copied > 0 { "checkmark" } else { "edit-copy" }, if self.kind() == "image" { "Copy image" } else { "Copy file" }),
-                "link" => (if self.linked > 0 { "checkmark" } else { "globe" }, "Copy link"),
-                "qr" => ("view-preview", "Show QR code"),
-                "folder" => ("folder-open", "Show in folder"),
-                "upload" if self.can_pick => ("upload-cloud", "Upload (right-click to choose the server)"),
-                "upload" => ("upload-cloud", "Upload"),
-                "ocr" => ("ocr", "Copy text (OCR)"),
-                "trim" => ("cut", "Trim recording"),
-                _ => ("edit-delete", "Delete"),
+                "edit" => ("edit", tr("Edit")),
+                "copy" => (if self.copied > 0 { "checkmark" } else { "edit-copy" }, if self.kind() == "image" { tr("Copy image") } else { tr("Copy file") }),
+                "link" => (if self.linked > 0 { "checkmark" } else { "globe" }, tr("Copy link")),
+                "qr" => ("view-preview", tr("Show QR code")),
+                "folder" => ("folder-open", tr("Show in folder")),
+                "upload" if self.can_pick => ("upload-cloud", tr("Upload (right-click to choose the server)")),
+                "upload" => ("upload-cloud", tr("Upload")),
+                "ocr" => ("ocr", tr("Copy text (OCR)")),
+                "trim" => ("cut", trc("NotificationPopup", "Trim recording")),
+                _ => ("edit-delete", tr("Delete")),
             };
             icon_button(id, glyph, icon_size, false)
                 .size(px(button))
@@ -992,18 +993,18 @@ impl Render for Card {
         let uploading = matches!(sent, Some(Status::Uploading(_)));
         // StatusText's line and its colour: None is the caller's own secondary.
         let (line, line_color): (String, Option<gpui::Hsla>) = match &sent {
-            Some(Status::Uploading(Some(done))) => (format!("Uploading… {}%", (done * 100.).round()), None),
-            Some(Status::Uploading(None)) => ("Uploading…".into(), None),
+            Some(Status::Uploading(Some(done))) => (arg(tr("Uploading… %1%"), &[&(done * 100.).round()]), None),
+            Some(Status::Uploading(None)) => (trc("NotificationPopup", "Uploading…").into(), None),
             Some(Status::Done(url)) if !url.is_empty() => (url.clone(), Some(rgb(ACCENT).into())),
-            Some(Status::Failed(e)) => (format!("Upload failed: {e}"), Some(rgb(DANGER).into())),
-            _ => (name.clone().unwrap_or_else(|| "Not saved".into()), None),
+            Some(Status::Failed(e)) => (arg(trc("NotificationPopup", "Upload failed: %1"), &[e]), Some(rgb(DANGER).into())),
+            _ => (name.clone().unwrap_or_else(|| tr("Not saved").into()), None),
         };
         // Accessible.name of the whole card.
         let card_name = match &sent {
-            Some(Status::Uploading(_)) => "Uploading a capture".to_string(),
-            Some(Status::Done(url)) if !url.is_empty() => format!("Capture uploaded: {url}"),
-            Some(Status::Failed(e)) => format!("Upload failed: {e}"),
-            _ => name.as_ref().map_or("Capture ready".into(), |n| format!("Capture ready: {n}")),
+            Some(Status::Uploading(_)) => tr("Uploading a capture").to_string(),
+            Some(Status::Done(url)) if !url.is_empty() => arg(tr("Capture uploaded: %1"), &[url]),
+            Some(Status::Failed(e)) => arg(trc("NotificationPopup", "Upload failed: %1"), &[e]),
+            _ => name.as_ref().map_or(trc("NotificationPopup", "Capture ready").into(), |n| arg(tr("Capture ready: %1"), &[n])),
         };
         // StatusText, elided in the middle to `width`.
         let status = |width: f32, color: gpui::Hsla, window: &mut Window| {
@@ -1031,11 +1032,11 @@ impl Render for Card {
                 .inset_0()
                 .when(still || self.capture.file.is_some(), |d| d.cursor_pointer())
                 .role(gpui::Role::Button)
-                .aria_label("Capture thumbnail")
+                .aria_label(tr("Capture thumbnail"))
                 .aria_description(if still {
-                    "Opens the floating preview. Drag it to another app to hand over the file."
+                    tr("Opens the floating preview. Drag it to another app to hand over the file.")
                 } else {
-                    "Drag it to another app to hand over the file."
+                    tr("Drag it to another app to hand over the file.")
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -1078,7 +1079,7 @@ impl Render for Card {
             icon_button("dismiss", "close", icon_size, false)
                 .size(px(size))
                 .flex_none()
-                .aria_label("Dismiss")
+                .aria_label(tr("Dismiss"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close(window, cx)))
         };
         // The 1 px border takes layout space here and not in QML, so insets are one less.
@@ -1119,7 +1120,7 @@ impl Render for Card {
                         .items_center()
                         .when(still, |d| d.cursor_pointer())
                         .role(gpui::Role::Button)
-                        .aria_label("Open the floating preview")
+                        .aria_label(tr("Open the floating preview"))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview(cx)))
                         .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(if uploading { DANGER } else { ACCENT })))
                         .child(div().w(px(8.)).flex_none())
@@ -1185,7 +1186,7 @@ impl Render for Card {
                         .flex()
                         .flex_col()
                         .gap(px(5.))
-                        .child(div().text_size(px(FONT_M)).font_weight(FontWeight::BOLD).text_color(rgb(TEXT_PRIMARY)).child("Capture ready"))
+                        .child(div().text_size(px(FONT_M)).font_weight(FontWeight::BOLD).text_color(rgb(TEXT_PRIMARY)).child(trc("NotificationPopup", "Capture ready")))
                         .child(status(text_w, secondary, window))
                         .child(self.actions(32., 16., 1., cx)),
                 )
@@ -1204,7 +1205,7 @@ impl Render for Card {
             div()
                 .id("servers")
                 .role(gpui::Role::Menu)
-                .aria_label("Upload to")
+                .aria_label(tr("Upload to"))
                 .absolute()
                 .inset_0()
                 .rounded(px(RADIUS_L - 1.))
@@ -1315,7 +1316,7 @@ impl Render for Servers {
         div()
             .id("servers")
             .role(gpui::Role::Menu)
-            .aria_label("Upload to")
+            .aria_label(tr("Upload to"))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|_, e: &KeyDownEvent, window, _| {
                 if e.keystroke.key == "escape" {

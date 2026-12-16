@@ -11,6 +11,7 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::{Duration, Instant}};
 use unisic_capture::{Image, Monitor, image::Frame};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{settings, theme::*};
 use uuid::Uuid;
 
@@ -778,8 +779,8 @@ impl Render for Overlay {
         let this = cx.entity();
         div()
             .id("region-overlay")
-            .aria_label(format!("Capture region, {}", purpose.label()))
-            .aria_description("Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection.")
+            .aria_label(arg(tr("Capture region, %1"), &[&purpose.label()]))
+            .aria_description(tr("Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection."))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| this.key_down(e, cx)))
             .size_full()

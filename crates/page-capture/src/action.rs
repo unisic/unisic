@@ -9,6 +9,7 @@ use std::{
 };
 use unisic_after::action::{self, MAX_RUNNING, Outcome};
 use unisic_capture::Image;
+use unisic_i18n::{arg, tr};
 use unisic_kit::{feedback::show_toast, settings};
 
 #[derive(Default)]
@@ -38,7 +39,7 @@ pub fn run(saved: Option<&Path>, image: Option<Arc<Image>>, cx: &mut App) {
                 let written = cx.background_spawn(async move { unisic_after::save::save_named(&image, &dir, &stem, "png", 100) }).await;
                 cx.update(|cx| match written {
                     Ok(saved) => launch(command, saved.path, true, timeout, cx),
-                    Err(_) => show_toast(cx, "Could not prepare the external action input", true),
+                    Err(_) => show_toast(cx, tr("Could not prepare the external action input"), true),
                 });
             })
             .detach(),
@@ -58,7 +59,7 @@ fn launch(command: String, input: PathBuf, scratch: bool, timeout: Duration, cx:
             if scratch {
                 let _ = std::fs::remove_file(&input);
             }
-            Err(format!("{MAX_RUNNING} of them are already running, so this one was skipped. Wait for those to finish."))
+            Err(arg(tr("%1 of them are already running, so this one was skipped. Wait for those to finish."), &[&MAX_RUNNING]))
         }
         false => action::start(&command, &input, scratch, timeout),
     };
@@ -91,14 +92,14 @@ fn launch(command: String, input: PathBuf, scratch: bool, timeout: Duration, cx:
 
 fn ended(outcome: Outcome, cx: &mut App) {
     match outcome {
-        Err(e) => show_toast(cx, format!("External action failed: {e}"), true),
+        Err(e) => show_toast(cx, arg(tr("External action failed: %1"), &[&e]), true),
         Ok(Some(output)) => {
             let preview = unisic_capture::image::open(&output).map(|i| i.to_rgba8()).unwrap_or_default();
             let file = output.clone();
             cx.background_spawn(async move { unisic_history::record(&file, &preview) }).detach();
-            show_toast(cx, format!("External action created {}", output.display()), false);
+            show_toast(cx, arg(tr("External action created %1"), &[&output.display()]), false);
         }
-        Ok(None) => show_toast(cx, "External action finished", false),
+        Ok(None) => show_toast(cx, tr("External action finished"), false),
     }
 }
 

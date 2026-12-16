@@ -14,6 +14,7 @@ mod selection;
 
 use unisic_capture::{Image, Target};
 use unisic_history::{Entry, label};
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{kit::*, settings, theme::*};
 use unisic_shell::Action;
 use gpui::{
@@ -147,7 +148,7 @@ fn crop_logical(monitor: &unisic_capture::Monitor, rect: [i32; 4]) -> Result<Ima
     let [x, y, right, bottom] = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]].map(|v| (v as f64 * scale).round().max(0.) as u32);
     let (right, bottom) = (right.min(w), bottom.min(h));
     if x >= right || y >= bottom {
-        return Err("That region is no longer on the screen".into());
+        return Err(tr("The stored region no longer fits that screen").into());
     }
     Ok(unisic_capture::image::imageops::crop_imm(&monitor.image, x, y, right - x, bottom - y).to_image())
 }
@@ -155,7 +156,7 @@ fn crop_logical(monitor: &unisic_capture::Monitor, rect: [i32; 4]) -> Result<Ima
 /// AppContext::recaptureLastRegion: the same rectangle of the same screen, no overlay.
 pub fn recapture(screen: &str, rect: [i32; 4]) -> Result<Image, String> {
     let monitors = region::freeze().map_err(|e| e.to_string())?;
-    let monitor = monitors.iter().find(|m| m.name == screen).ok_or("The screen that region was on is no longer connected")?;
+    let monitor = monitors.iter().find(|m| m.name == screen).ok_or(tr("The screen that region was on is no longer connected"))?;
     crop_logical(monitor, rect)
 }
 
@@ -286,7 +287,7 @@ impl CapturePage {
     fn pick_server(&mut self, name: &str, cx: &mut Context<Self>) {
         let moved = unisic_upload::Uploads::open_default().and_then(|mut u| u.set_active(name));
         if let Err(e) = moved {
-            unisic_kit::feedback::show_toast(cx, format!("Could not save the servers: {e}"), true);
+            unisic_kit::feedback::show_toast(cx, arg(tr("Couldn't save the upload servers: %1"), &[&e]), true);
         }
         settings::set(cx, "activeDestination", name.to_string());
         (self.servers, self.curl) = servers();
@@ -362,7 +363,7 @@ impl CapturePage {
         let options = options_for(task, cx);
         let last = match (&shot, &options.last_region) {
             (Shot::Last, None) => {
-                return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
+                return unisic_kit::feedback::show_toast(cx, tr("No region to re-capture yet - take a region screenshot first"), true);
             }
             (Shot::Last, Some(last)) => Some(last.clone()),
             _ => None,
@@ -496,7 +497,7 @@ pub async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
         return;
     }
     for left in (1..=delay_ms.div_ceil(1000)).rev() {
-        cx.update(|cx| unisic_kit::feedback::show_toast(cx, format!("Capture in {left}…"), false));
+        cx.update(|cx| unisic_kit::feedback::show_toast(cx, arg(tr("Capture in %1…"), &[&left]), false));
         cx.background_executor().timer(Duration::from_secs(1)).await;
     }
 }
@@ -512,7 +513,7 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
         return;
     }
     if shot == Some(Shot::Last) && options(cx).last_region.is_none() {
-        return unisic_kit::feedback::show_toast(cx, "No region to re-capture yet - take a region screenshot first", true);
+        return unisic_kit::feedback::show_toast(cx, tr("No region to re-capture yet - take a region screenshot first"), true);
     }
     set_in_flight(true, cx);
     let inhibited = unisic_shell::notify::capture_begins(cx);
@@ -616,7 +617,7 @@ fn alone(
         let shot = match (shot, options.last_region) {
             (Some(Shot::Now(target)), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }).await,
             (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }).await,
-            (Some(Shot::Last), None) => Err("No region to re-capture yet - take a region screenshot first".into()),
+            (Some(Shot::Last), None) => Err(tr("No region to re-capture yet - take a region screenshot first").into()),
             (shot, _) => {
                 let purpose = match shot {
                     Some(Shot::Region(purpose)) => purpose,
@@ -664,7 +665,7 @@ fn taken(shot: Result<Image, unisic_capture::CaptureError>) -> Result<Option<Ima
 /// AppContext::captureErrorGuidance: the failure, and where it looks like a missing
 /// backend or a refusal, what to do about it on `desktop` (XDG_CURRENT_DESKTOP).
 fn guidance(err: &str, desktop: &str) -> String {
-    let text = format!("Capture failed: {err}");
+    let text = arg(tr("Capture failed: %1"), &[&err]);
     if !(err.to_lowercase().contains("portal") || err.contains("NoAuthorized") || err.to_lowercase().contains("denied")) {
         return text;
     }
@@ -672,13 +673,13 @@ fn guidance(err: &str, desktop: &str) -> String {
     // The port writes its desktop entry itself, so KDE needs no install step, and it has
     // wlr-screencopy built in where the original sends people to grim.
     let advice = if desktop.contains("KDE") {
-        "Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running."
+        tr(". Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.")
     } else if desktop.contains("GNOME") {
-        "GNOME is blocking silent screenshots for Unisic - run \"flatpak permission-reset screenshot\" and retry, and check that xdg-desktop-portal-gnome is running."
+        tr(". GNOME is blocking silent screenshots for Unisic - run \"flatpak permission-reset screenshot\" and retry, and check that xdg-desktop-portal-gnome is running.")
     } else {
-        "Install an xdg-desktop-portal backend for your desktop."
+        tr(". Install an xdg-desktop-portal backend for your desktop.")
     };
-    format!("{text}. {advice}")
+    text + advice
 }
 
 /// Read text ends in the clipboard (AppContext::ocrImage), not in the after-capture steps:
@@ -763,35 +764,35 @@ impl Render for CapturePage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(page_title("Capture"))
+                    .child(page_title(trc("CapturePage", "Capture")))
                     .child(
                         txt(13.)
                             .text_color(TEXT_SECONDARY)
-                            .child("Screenshots open in the editor, where you annotate, then save, copy or upload."),
+                            .child(tr("Screenshots open in the editor, where you annotate, then save, copy or upload.")),
                     ),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx)))
+                    .child(header_button("openImage", tr("Open image"), "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx)))
                     .child(
-                        header_button("paste", "Paste", "line-clipboard", "Ctrl V")
-                            .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
+                        header_button("paste", tr("Paste"), "line-clipboard", "Ctrl V")
+                            .aria_description(tr("Open the image on the clipboard in the editor, Ctrl+V"))
                             .on_click(|_, _, cx| page_edit::open::paste(cx)),
                     ),
             );
 
         let full_sub = if settings::text(cx, "fullscreenScope") == "screen" {
-            "The monitor under the cursor"
+            tr("The monitor under the cursor")
         } else {
-            "Every monitor at once"
+            tr("Every monitor at once")
         };
         let shots: [(&str, Art, &str, &str, &str); 4] = [
-            ("fullScreen", Art::FullScreen, "Full screen", full_sub, "hotkeyFullScreen"),
-            ("region", Art::Region, "Region", "Select, then annotate live", "hotkeyRegion"),
-            ("window", Art::Window, "Window", "The active window, frame included", "hotkeyWindow"),
-            ("scroll", Art::Scroll, "Scrolling", "A long page, stitched as it scrolls", "hotkeyScroll"),
+            ("fullScreen", Art::FullScreen, trc("CapturePage", "Full screen"), full_sub, "hotkeyFullScreen"),
+            ("region", Art::Region, tr("Region"), tr("Select, then annotate live"), "hotkeyRegion"),
+            ("window", Art::Window, tr("Window"), tr("The active window, frame included"), "hotkeyWindow"),
+            ("scroll", Art::Scroll, tr("Scrolling"), tr("A long page, stitched as it scrolls"), "hotkeyScroll"),
         ];
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {
@@ -811,15 +812,15 @@ impl Render for CapturePage {
         });
 
         let gif_sub = match settings::int(cx, "gifMaxDurationSec") {
-            0 => "Region, no time limit".to_owned(),
-            s => format!("Region, up to {s} s"),
+            0 => tr("Region, no time limit").to_owned(),
+            s => arg(tr("Region, up to %1 s"), &[&s]),
         };
-        let video_sub = format!("Region, {}", settings::text(cx, "videoFormat").to_uppercase());
+        let video_sub = arg(tr("Region, %1"), &[&settings::text(cx, "videoFormat").to_uppercase()]);
         let more: [(&str, &str, &str, String, &str); 4] = [
-            ("copyText", "line-text-scan", "Copy text", "OCR from a region".into(), "hotkeyOcr"),
-            ("measure", "line-ruler", "Measure", "Distances and angles".into(), "hotkeyMeasure"),
-            ("recordGif", "line-film", "Record GIF", gif_sub, "hotkeyGif"),
-            ("recordVideo", "line-record", "Record video", video_sub, "hotkeyRecord"),
+            ("copyText", "line-text-scan", tr("Copy text"), tr("OCR from a region").into(), "hotkeyOcr"),
+            ("measure", "line-ruler", tr("Measure"), tr("Distances and angles").into(), "hotkeyMeasure"),
+            ("recordGif", "line-film", tr("Record GIF"), gif_sub, "hotkeyGif"),
+            ("recordVideo", "line-record", tr("Record video"), video_sub, "hotkeyRecord"),
         ];
         let more = more.map(|(id, icon, title, sub, hotkey)| {
             let t = Tile { icon, icon_color: rgb(ACCENT), title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled: true };
@@ -845,13 +846,13 @@ impl Render for CapturePage {
             .flex_col()
             .gap(px(if compact { 18. } else { 30. }))
             .child(header)
-            .child(section("Screenshot", div().flex().flex_wrap().gap(px(spacing)).children(shots)))
-            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(spacing)).children(more)))
+            .child(section(tr("Screenshot"), div().flex().flex_wrap().gap(px(spacing)).children(shots)))
+            .child(section(tr("More ways to capture"), div().flex().flex_wrap().gap(px(spacing)).children(more)))
             .child(recent_strip_on(
                 "captureRecentGrid",
-                "Recent",
-                "Recent captures",
-                "Your captures will show up here.",
+                tr("Recent"),
+                tr("Recent captures"),
+                tr("Your captures will show up here."),
                 &recent,
                 w,
                 page_h - 2. * col_y - self.strip_top[0],
@@ -868,12 +869,12 @@ impl Render for CapturePage {
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
         let save_dir = settings::text(cx, "saveDirectory");
-        let server = self.servers.first().map_or("No server yet".into(), |name| format!("To {name}"));
+        let server = self.servers.first().map_or_else(|| tr("No server yet").into(), |name| arg(tr("To %1"), &[name]));
         let step_rows = STEPS.iter().enumerate().map(|(i, &(label, sub, part))| {
             let sub: SharedString = match i {
                 0 => save_dir.clone().into(),
                 2 => server.clone().into(),
-                _ => sub.into(),
+                _ => trc("CapturePage", sub).into(),
             };
             let on = steps[i];
             // Wiersz-czesc czeka na krok tuz nad nim i nie dostaje numeru.
@@ -889,7 +890,8 @@ impl Render for CapturePage {
             let sub_text = txt(12.).text_color(TEXT_SECONDARY).overflow_hidden().whitespace_nowrap();
             // Folder zapisu zachowuje oba konce sciezki.
             let sub_text = if i == 0 { sub_text.text_ellipsis_middle() } else { sub_text.text_ellipsis() };
-            let name: SharedString = if part { label.into() } else { format!("Step {number}, {label}").into() };
+            let label = trc("CapturePage", label);
+            let name: SharedString = if part { label.into() } else { arg(tr("Step %1, %2"), &[&number, &label]).into() };
             let switch = if enabled {
                 mini_switch(("step", i), on).aria_label(name).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     settings::toggle(cx, STEP_SETTINGS[i]);
@@ -927,12 +929,12 @@ impl Render for CapturePage {
                         txt(14.)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child("After capture"),
+                            .child(tr("After capture")),
                     )
                     .child(
                         txt(12.)
                             .text_color(TEXT_SECONDARY)
-                            .child("Runs top to bottom after every screenshot."),
+                            .child(tr("Runs top to bottom after every screenshot.")),
                     ),
             )
             .child(
@@ -960,12 +962,12 @@ impl Render for CapturePage {
             if g.len() == 4 { format!("{}×{}", g[2], g[3]) } else { String::new() }
         });
         let capture = inspector_section(compact, false)
-            .child(section_label("Capture"))
+            .child(section_label(trc("CapturePage", "Capture")))
             .child(labeled(
-                "Delay",
+                tr("Delay"),
                 segmented(
                     "delay",
-                    &["Off", "3 s", "5 s", "10 s"],
+                    &DELAYS.map(|ms| if ms == 0 { trc("CapturePage", "Off").to_owned() } else { arg(tr("%1 s"), &[&(ms / 1000)]) }),
                     // CapturePage.qml: up to the 200 ms default is "Off", another value lights nothing.
                     if delay <= 200 { Some(0) } else { DELAYS.iter().position(|&d| d == delay) },
                     cx.listener(move |_, ix: &usize, _, cx| {
@@ -976,12 +978,12 @@ impl Render for CapturePage {
                         }
                     }),
                 )
-                .aria_label("Delay"),
+                .aria_label(tr("Delay")),
             ))
             .child(inspector_row(
-                "Include mouse cursor",
+                trc("CapturePage", "Include mouse cursor"),
                 "",
-                mini_switch("cursor", settings::flag(cx, "includeCursor")).aria_label("Include mouse cursor").on_click(
+                mini_switch("cursor", settings::flag(cx, "includeCursor")).aria_label(trc("CapturePage", "Include mouse cursor")).on_click(
                     cx.listener(|_, _: &ClickEvent, _, cx| {
                         settings::toggle(cx, "includeCursor");
                     }),
@@ -1014,13 +1016,13 @@ impl Render for CapturePage {
                         move |s| if none { s } else { s.bg(rgb(SURFACE_TOP)) }
                     })
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
-                    .child(field_label("Repeat last region").flex_1().min_w_0().truncate())
+                    .child(field_label(tr("Repeat last region")).flex_1().min_w_0().truncate())
                     .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),
             );
 
         let (name, kind) = match self.curl.first() {
-            None => ("No server yet", "Add one on the Servers page"),
-            Some(&curl) => (self.servers[0], if curl { "curl command" } else { "HTTP upload" }),
+            None => (tr("No server yet"), tr("Add one on the Servers page")),
+            Some(&curl) => (self.servers[0], if curl { tr("curl command") } else { tr("HTTP upload") }),
         };
         let upload = inspector_section(compact, false)
             .child(
@@ -1028,8 +1030,8 @@ impl Render for CapturePage {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(section_label("Upload to"))
-                    .child(link("manage", "Manage").aria_description("Open the Servers page").on_click(|_, window, cx| show_page("Servers", window, cx))),
+                    .child(section_label(tr("Upload to")))
+                    .child(link("manage", tr("Manage")).aria_description(tr("Open the Servers page")).on_click(|_, window, cx| show_page("Servers", window, cx))),
             )
             .child(
                 // Lico narysowane na combo, jak w QML: kolor okna, nie karty.
@@ -1070,7 +1072,7 @@ impl Render for CapturePage {
                         let servers = self.servers;
                         move |this, &ix: &usize, _, cx| this.pick_server(servers[ix], cx)
                     }))
-                    .aria_label("Upload server")
+                    .aria_label(tr("Upload server"))
                     .w_full()
                     .h(px(48.))
                     .p_0()
@@ -1089,8 +1091,8 @@ impl Render for CapturePage {
         };
         let (title, backends, dot) = match &self.backend {
             None => (String::new(), String::new(), TEXT_SECONDARY.rgba()),
-            Some((name, _, true)) => (format!("Ready on {session}"), format!("{name} · {}", if cfg!(windows) { "DXGI" } else { "PipeWire" }), rgb(SUCCESS)),
-            Some((name, _, false)) => (format!("Screenshots only on {session}"), name.clone(), TEXT_SECONDARY.rgba()),
+            Some((name, _, true)) => (arg(tr("Ready on %1"), &[&session]), format!("{name} · {}", if cfg!(windows) { "DXGI" } else { "PipeWire" }), rgb(SUCCESS)),
+            Some((name, _, false)) => (arg(tr("Screenshots only on %1"), &[&session]), name.clone(), TEXT_SECONDARY.rgba()),
         };
         let status = div()
             .flex_none()
@@ -1135,7 +1137,7 @@ impl Render for CapturePage {
         page(
             main,
             inspector("capture-aside")
-                .aria_label("Capture options")
+                .aria_label(tr("Capture options"))
                 .child(after)
                 .child(inspector_divider())
                 .child(capture)
@@ -1423,6 +1425,15 @@ mod tests {
         assert!(guidance(&err, "sway").ends_with(". Install an xdg-desktop-portal backend for your desktop."));
         // Nothing about the desktop where nothing points at it.
         assert_eq!(guidance("The screen that region was on is no longer connected", "KDE"), "Capture failed: The screen that region was on is no longer connected");
+    }
+
+    #[test]
+    fn the_after_capture_steps_are_translated() {
+        for (label, sub, _) in STEPS {
+            assert!(unisic_i18n::known("CapturePage", "", label), "{label}");
+            // The two the page replaces with the folder and the server.
+            assert!(sub.starts_with("/home") || sub.starts_with("To ") || unisic_i18n::known("CapturePage", "", sub), "{sub}");
+        }
     }
 
     #[gpui::test]

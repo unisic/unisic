@@ -2,10 +2,11 @@
 
 `catalog.json` lists every fully-qualified emoji of Unicode 17.0 in Unicode's order with its
 group and its five skin tones; `names.en.json` holds, in the same order, each one's English
-name and search words. Both are copied unmodified from the original Unisic's
+name and search words, and `names.de.json` to `names.zh_CN.json` the same in the interface's
+other languages. All are copied unmodified from the original Unisic's
 `third_party/twemoji`, where `update.py` generates them from Unicode's `emoji-test.txt`
 (https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) and the CLDR 48.0.0 annotations
-(https://github.com/unicode-org/cldr-json). Both are under the Unicode License v3, full text
+(https://github.com/unicode-org/cldr-json). All are under the Unicode License v3, full text
 in `LICENSE.unicode`.
 
 `twemoji.gz` is the art: every `.svg` of the original's `third_party/twemoji`, which are

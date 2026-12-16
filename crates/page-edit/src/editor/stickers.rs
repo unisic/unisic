@@ -8,8 +8,9 @@ use resvg::tiny_skia as sk;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use unisic_annotate::{Item, Picture, Shape, TextStyle, composite};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{anim::*, input::text_field, kit::*, theme::*};
 use unisic_tools::draw::Drawing;
 
@@ -36,21 +37,53 @@ pub struct Catalog {
     search: Vec<String>,
 }
 
+/// The names and search words in each language but English, as the CLDR has them.
+const NAMES: [(&str, &str); 7] = [
+    ("de", include_str!("../../assets/stickers/names.de.json")),
+    ("es", include_str!("../../assets/stickers/names.es.json")),
+    ("fr", include_str!("../../assets/stickers/names.fr.json")),
+    ("it", include_str!("../../assets/stickers/names.it.json")),
+    ("pl", include_str!("../../assets/stickers/names.pl.json")),
+    ("ru", include_str!("../../assets/stickers/names.ru.json")),
+    ("zh_CN", include_str!("../../assets/stickers/names.zh_CN.json")),
+];
+
+/// The catalogue in the interface's language.
 pub fn catalog() -> &'static Catalog {
-    static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog::parse(include_str!("../../assets/stickers/catalog.json"), include_str!("../../assets/stickers/names.en.json")));
-    &CATALOG
+    catalog_in(unisic_i18n::language())
+}
+
+/// Each language's catalogue is read on its first use and held for the run.
+fn catalog_in(code: &str) -> &'static Catalog {
+    static CATALOGS: [OnceLock<Catalog>; NAMES.len() + 1] = [const { OnceLock::new() }; NAMES.len() + 1];
+    let own = NAMES.iter().position(|(c, _)| *c == code);
+    let read = || Catalog::parse(include_str!("../../assets/stickers/catalog.json"), include_str!("../../assets/stickers/names.en.json"), own.map(|i| NAMES[i].1));
+    CATALOGS[own.map_or(0, |i| i + 1)].get_or_init(read)
 }
 
 impl Catalog {
-    fn parse(catalog: &str, names: &str) -> Catalog {
+    /// `own` is the names in a language other than English: they are the ones shown, and the
+    /// search finds the English words besides.
+    fn parse(catalog: &str, english: &str, own: Option<&str>) -> Catalog {
         use serde_json::Value;
-        let (c, n): (Value, Value) = (serde_json::from_str(catalog).unwrap_or_default(), serde_json::from_str(names).unwrap_or_default());
+        let json = |text: &str| serde_json::from_str::<Value>(text).unwrap_or_default();
+        let c = json(catalog);
         let strings = |v: &Value| v.as_array().map(|a| a.iter().map(|s| s.as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>()).unwrap_or_default();
         let entries = c["emoji"].as_array().cloned().unwrap_or_default();
-        let mut names = strings(&n["names"]);
-        let mut words = strings(&n["keywords"]);
-        names.resize(entries.len(), String::new());
-        words.resize(entries.len(), String::new());
+        let read = |text: &str| {
+            let n = json(text);
+            [strings(&n["names"]), strings(&n["keywords"])].map(|mut list| {
+                list.resize(entries.len(), String::new());
+                list
+            })
+        };
+        let [mut names, mut words] = read(english);
+        if let Some(own) = own {
+            let [own_names, own_words] = read(own);
+            // The CLDR leaves the odd one unnamed in a language.
+            names = own_names.into_iter().zip(names).map(|(own, english)| if own.is_empty() { english } else { own }).collect();
+            words = own_words.iter().zip(&words).map(|(own, english)| format!("{own} {english}")).collect();
+        }
         Catalog {
             groups: strings(&c["groups"]),
             emoji: entries.iter().map(|e| e[0].as_str().unwrap_or_default().to_owned()).collect(),
@@ -88,15 +121,15 @@ impl Catalog {
 
 pub fn group_name(group: &str) -> &'static str {
     match group {
-        "Smileys & Emotion" => "Smileys",
-        "People & Body" => "People",
-        "Animals & Nature" => "Nature",
-        "Food & Drink" => "Food",
-        "Travel & Places" => "Travel",
-        "Activities" => "Activities",
-        "Objects" => "Objects",
-        "Symbols" => "Symbols",
-        _ => "Flags",
+        "Smileys & Emotion" => tr("Smileys"),
+        "People & Body" => tr("People"),
+        "Animals & Nature" => tr("Nature"),
+        "Food & Drink" => tr("Food"),
+        "Travel & Places" => tr("Travel"),
+        "Activities" => tr("Activities"),
+        "Objects" => tr("Objects"),
+        "Symbols" => tr("Symbols"),
+        _ => tr("Flags"),
     }
 }
 
@@ -392,7 +425,7 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
     let width = COLUMNS as f32 * CELL;
 
     let (typed, clicked) = (on.clone(), on.clone());
-    let search = text_field(("sticker-search", library.field), "", "Search stickers…", "line-search")
+    let search = text_field(("sticker-search", library.field), "", tr("Search stickers…"), "line-search")
         .w(px(width))
         .autofocus()
         .on_change(move |text, window, cx| typed(StickerEvent::Query(text.to_owned()), window, cx));
@@ -418,7 +451,7 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
     .track_scroll(&library.scroll)
     .size_full();
     let none = (shown.is_empty() && searching)
-        .then(|| div().absolute().inset_0().flex().items_center().justify_center().child(txt(FONT_S).text_color(TEXT_SECONDARY).child(format!("No sticker matches \"{}\"", library.query.trim()))));
+        .then(|| div().absolute().inset_0().flex().items_center().justify_center().child(txt(FONT_S).text_color(TEXT_SECONDARY).child(arg(tr("No sticker matches \"%1\""), &[&library.query.trim()]))));
     // Fixed, so a short group or search never resizes the popup; a short window squeezes it.
     let grid = div().relative().w(px(width)).h(px(ROWS * CELL)).min_h(px(CELL)).flex_shrink(1.).child(list).children(none);
 
@@ -428,14 +461,14 @@ pub fn render(library: &Library, selected: &str, window: &mut Window, on: impl F
         .flex_none()
         .items_center()
         .gap(px(4.))
-        .child(txt(FONT_S).pr(px(SPACING_S)).text_color(TEXT_SECONDARY).child("Skin tone"))
-        .children(hand.into_iter().flat_map(|hand| (0..6).map(move |t| (hand, t))).map(|(hand, t)| chip(("sticker-tone", t), c.sticker_at(hand, t), TONE_NAMES[t].into(), 32., 20., tone == t, false, StickerEvent::Tone(t), &on, window)).collect::<Vec<_>>());
+        .child(txt(FONT_S).pr(px(SPACING_S)).text_color(TEXT_SECONDARY).child(tr("Skin tone")))
+        .children(hand.into_iter().flat_map(|hand| (0..6).map(move |t| (hand, t))).map(|(hand, t)| chip(("sticker-tone", t), c.sticker_at(hand, t), tr(TONE_NAMES[t]).into(), 32., 20., tone == t, false, StickerEvent::Tone(t), &on, window)).collect::<Vec<_>>());
 
     let (close, keys, walk, walking) = (on.clone(), on.clone(), on.clone(), library.grid);
     let card = div()
         .id("sticker-library")
         .role(gpui::Role::Group)
-        .aria_label("Stickers")
+        .aria_label(tr("Stickers"))
         .occlude()
         .max_h(view.height - px(16.))
         .p(px(SPACING_L - 1.))
@@ -534,6 +567,31 @@ mod tests {
         assert!(names("grinning zzz").is_empty());
         // A search word that is not in the name.
         assert!(names("yay").contains(&"grinning face with big eyes"));
+    }
+
+    #[test]
+    fn stickers_are_named_and_found_in_the_interface_language() {
+        let c = catalog_in("pl");
+        let found = |q: &str| c.shown(q, 0).iter().map(|&i| c.names[i].as_str()).collect::<Vec<_>>();
+        let cat = c.index_of("🐱").unwrap();
+        assert_eq!(c.names[cat], "głowa kota");
+        assert!(c.shown("głowa kot", 0).contains(&cat));
+        // A word start, not anywhere, and the English search words find it too.
+        assert!(!found("łowa").contains(&"głowa kota"));
+        assert!(c.shown("cat", 0).contains(&cat));
+        for code in unisic_i18n::LANGUAGES {
+            let c = catalog_in(code);
+            assert!(c.names.len() == 1914 && c.names.iter().all(|n| !n.is_empty()) && c.search.len() == 1914, "{code}");
+            assert_eq!(c.names == catalog_in("en").names, code == "en", "{code} has names of its own");
+        }
+        // One without a name in a language keeps the English one.
+        let gap = Catalog::parse(r#"{"emoji":[["a",0],["b",0]]}"#, r#"{"names":["one","two"],"keywords":["x","y"]}"#, Some(r#"{"names":["jeden",""],"keywords":["Z",""]}"#));
+        assert_eq!((gap.names, gap.search), (vec!["jeden".to_owned(), "two".into()], vec!["jeden z x".to_owned(), "two  y".into()]));
+    }
+
+    #[test]
+    fn the_library_s_labels_are_translated() {
+        assert!(TONE_NAMES.iter().all(|name| unisic_i18n::known("", "", name)));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::{
     host_of, is_loopback, request_url_with_file_name, sanitize_file_name,
 };
 use base64::Engine;
+use unisic_i18n::{arg, tr};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -160,9 +161,9 @@ impl Staged {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         // A short write would upload a truncated file and still report a link.
-        let mut file = options.open(&path).map_err(|e| format!("Cannot write a temporary file: {e}"))?;
+        let mut file = options.open(&path).map_err(|e| format!("{}: {e}", tr("Cannot create temp file")))?;
         let staged = Self(path);
-        file.write_all(bytes).and_then(|()| file.flush()).map_err(|e| format!("Cannot write a temporary file: {e}"))?;
+        file.write_all(bytes).and_then(|()| file.flush()).map_err(|e| format!("{}: {e}", tr("Cannot write temp file")))?;
         Ok(staged)
     }
 }
@@ -221,7 +222,7 @@ pub(crate) fn build(dest: &Destination, file: &Path, name: &str, mime: &str, tes
     // A signed PUT over plain http shows the access key id and the file to anyone on
     // the path. Checked here too: an imported file never passes through the form.
     if s3 && !loopback && !target.to_ascii_lowercase().starts_with("https://") {
-        return Err("An S3 address must start with https://".into());
+        return Err(tr("An S3 address must start with https://").into());
     }
     // --proto: the address is user-editable and importable, and curl would otherwise
     // "upload" to file:///. -g: a '[' or '{' in the address is not a glob.
@@ -277,7 +278,7 @@ pub(crate) fn build(dest: &Destination, file: &Path, name: &str, mime: &str, tes
         }
         if dest.body.eq_ignore_ascii_case("json") {
             // $base64$ needs the bytes in memory, also for a file.
-            let bytes = std::fs::read(file).map_err(|_| format!("Cannot read {name}"))?;
+            let bytes = std::fs::read(file).map_err(|_| arg(tr("Cannot read %1"), &[&name]))?;
             let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
             let payload = dest
                 .data
@@ -366,7 +367,7 @@ pub(crate) fn run(
             Ok(())
         });
     }
-    let child = command.spawn().map_err(|e| format!("Could not run curl ({e}). Is it installed?"))?;
+    let child = command.spawn().map_err(|e| arg(tr("Could not run curl (%1). Is it installed?"), &[&e]))?;
     job.pid.store(child.id(), Ordering::Relaxed);
     job.progress.store(0, Ordering::Relaxed);
     let mut child = Reap(child);
@@ -402,15 +403,12 @@ pub(crate) fn run(
         let ended = loop {
             match child.0.try_wait() {
                 Ok(Some(status)) => break Ok(status.code()),
-                Ok(None) if job.canceled() => break Err(CANCELED.to_string()),
+                Ok(None) if job.canceled() => break Err(tr(CANCELED).to_string()),
                 Ok(None) if started.elapsed() > ceiling => {
-                    break Err(format!(
-                        "The server did not finish within {} s; the upload was stopped",
-                        ceiling.as_secs()
-                    ));
+                    break Err(arg(tr("The server did not finish within %1 s; the upload was stopped"), &[&ceiling.as_secs()]));
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-                Err(e) => break Err(format!("Lost track of curl: {e}")),
+                Err(e) => break Err(arg(tr("Lost track of curl: %1"), &[&e])),
             }
         };
         // Killed and reaped before the readers are joined: their pipes close with it.
@@ -423,22 +421,19 @@ pub(crate) fn run(
 /// Why `dest` would certainly be refused, said before the upload is spent on it.
 fn refusal(dest: &Destination, test: bool) -> Option<String> {
     if dest.request_url.trim().is_empty() {
-        return Some("Enter a request URL first.".into());
+        return Some(tr("Enter a request URL first.").into());
     }
     let imgur = dest.is_imgur() && dest.imgur_client_id().is_empty();
     let vgy = dest.is_vgy_me() && dest.vgy_me_user_key().is_empty();
     Some(match (imgur, vgy, test) {
-        (true, _, true) => "Imgur needs your own Client-ID. Paste it into the field above, then test again.".into(),
-        (true, _, false) => format!(
-            "Imgur needs your own Client-ID. Register a free application at https://api.imgur.com/oauth2/addclient \
-             (\"Anonymous usage without user authorization\"), then paste the Client-ID into Servers → {} → Edit.",
-            dest.name
-        ),
-        (_, true, true) => "vgy.me requires a user key. Paste it into the field above, then test again.".into(),
-        (_, true, false) => format!(
-            "vgy.me requires a user key. Log in to https://vgy.me/account/details#userkeys to find your key, \
-             then paste it into Servers → {} → Edit.",
-            dest.name
+        (true, _, true) => tr("Imgur needs your own Client-ID. Paste it into the field above, then test again.").into(),
+        (true, _, false) => arg(tr("Imgur needs your own Client-ID. Register a free application at https://api.imgur.com/oauth2/addclient \
+             (\"Anonymous usage without user authorization\"), then paste the Client-ID into Servers → %1 → Edit."), &[&dest.name]),
+        (_, true, true) => tr("vgy.me requires a user key. Paste it into the field above, then test again.").into(),
+        (_, true, false) => arg(
+            tr("vgy.me requires a user key. Log in to https://vgy.me/account/details#userkeys to find your key, \
+                then paste it into Destinations → %1 → Edit."),
+            &[&dest.name],
         ),
         _ => return None,
     })
@@ -454,12 +449,12 @@ fn send(dest: &Destination, payload: &Payload, job: &Job, test: bool) -> Result<
         Payload::File(path) => {
             // Regular files only, and no link: what is sent is the file that was named.
             if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-                return Err(format!("Cannot read {}", path.display()));
+                return Err(arg(tr("Cannot read %1"), &[&path.display()]));
             }
             name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             mime = mime_for(&name).to_string();
             // Absolute: curl takes "-" and "." as stdin.
-            std::path::absolute(path).map_err(|_| format!("Cannot read {}", path.display()))?
+            std::path::absolute(path).map_err(|_| arg(tr("Cannot read %1"), &[&path.display()]))?
         }
         Payload::Data { bytes, name: n, mime: m } => {
             (name, mime) = (n.clone(), m.clone());
@@ -506,7 +501,7 @@ fn answer(dest: &Destination, request: &Request, name: &str, out: Output) -> Res
             .is_ok_and(|v| v.get("error").and_then(|e| e.as_bool()) == Some(true));
         let said = server_error_message(&body);
         return Err(if flagged && !said.is_empty() {
-            format!("Server reported error: {said}")
+            arg(tr("Server reported error: %1"), &[&said])
         } else {
             format!("Upload succeeded but no URL found in response: {}", head(&body, 300))
         });
@@ -531,30 +526,30 @@ pub fn upload_to(
     job: &Job,
 ) -> Result<Uploaded, String> {
     if names.is_empty() {
-        return Err("No upload server configured".into());
+        return Err(tr("No upload server configured").into());
     }
     // Said once, not by every server of the chain in turn.
     if let Payload::File(path) = payload
         && !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
     {
-        return Err(format!("Cannot read {}", path.display()));
+        return Err(arg(tr("Cannot read %1"), &[&path.display()]));
     }
     let _counted = Counted::new(job);
     let mut failed = Vec::new();
     for name in names {
         if job.canceled() {
-            return Err(CANCELED.into());
+            return Err(tr(CANCELED).into());
         }
         let sent = match destinations.iter().find(|d| d.name == *name) {
             Some(dest) => send(dest, payload, job, false),
-            None => Err(format!("Upload server \"{name}\" no longer exists")),
+            None => Err(arg(tr("Upload server \"%1\" no longer exists"), &[&name])),
         };
         match sent {
             Ok(done) => return Ok(Uploaded { server: name.clone(), failed, ..done }),
-            Err(_) if job.canceled() => return Err(CANCELED.into()),
+            Err(_) if job.canceled() => return Err(tr(CANCELED).into()),
             // A lone server's error reaches the caller untouched.
             Err(e) if names.len() == 1 => return Err(e),
-            Err(e) => failed.push(format!("{name}: {e}")),
+            Err(e) => failed.push(arg(tr("%1: %2"), &[&name, &e])),
         }
     }
     Err(failed.join("; "))

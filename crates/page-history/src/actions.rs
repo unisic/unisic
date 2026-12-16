@@ -1,6 +1,7 @@
 // What the History page's buttons do off the UI thread, after AppContext's
 // copyImageAs, convertFileTo and exportFilesToZip. Every Err is the toast's text.
 use image::RgbaImage;
+use unisic_i18n::{arg, tr};
 use std::{
     collections::HashSet,
     fs,
@@ -26,7 +27,7 @@ pub fn copy_as_text(file: &Path, url: &str, format: &str) -> Result<String, Stri
             let escaped = target.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
             Ok(format!("<img src=\"{escaped}\" alt=\"\">"))
         }
-        _ => Err("Unknown copy format".into()),
+        _ => Err(tr("Unknown copy format").into()),
     }
 }
 
@@ -47,17 +48,17 @@ fn animated(file: &Path) -> bool {
 pub fn convert(file: &Path, format: &str, quality: u8) -> Result<(PathBuf, RgbaImage), String> {
     let target = template::extension_for(format);
     if !file.exists() {
-        return Err(format!("Can't find {}", name(file)));
+        return Err(arg(tr("Can't find %1"), &[&name(file)]));
     }
     let suffix = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     if template::same_format(&suffix, target) {
-        return Err(format!("Already a {} file", target.to_uppercase()));
+        return Err(arg(tr("Already a %1 file"), &[&target.to_uppercase()]));
     }
     if animated(file) {
-        return Err(format!("{} is animated. Trim it instead", name(file)));
+        return Err(arg(tr("%1 is animated. Trim it instead"), &[&name(file)]));
     }
-    let image = image::open(file).map_err(|_| format!("Can't read {}", name(file)))?.into_rgba8();
-    let failed = || format!("Couldn't convert {}", name(file));
+    let image = image::open(file).map_err(|_| arg(tr("Can't read %1"), &[&name(file)]))?.into_rgba8();
+    let failed = || arg(tr("Couldn't convert %1"), &[&name(file)]);
     let stem = file.file_stem().ok_or_else(failed)?.to_string_lossy();
     let saved = save::save_named(&image, file.parent().ok_or_else(failed)?, &stem, target, quality).map_err(|_| failed())?;
     Ok((saved.path, image))
@@ -90,7 +91,7 @@ pub fn zip_members(files: &[PathBuf]) -> Vec<(String, PathBuf)> {
 pub fn export_zip(files: &[PathBuf], dest: &Path) -> Result<String, String> {
     let real: Vec<PathBuf> = files.iter().filter(|f| f.exists()).cloned().collect();
     if real.is_empty() {
-        return Err("None of the selected captures are saved on disk.".into());
+        return Err(tr("None of the selected captures are saved on disk.").into());
     }
     let mut dest = dest.to_path_buf();
     if !dest.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
@@ -100,17 +101,17 @@ pub fn export_zip(files: &[PathBuf], dest: &Path) -> Result<String, String> {
     // The members are staged under their archive names, so two files of one name both fit.
     let staging = std::env::temp_dir().join(format!("unisic-zip-{}-{}", std::process::id(), members.len()));
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging).map_err(|e| format!("Could not create a temporary folder: {e}"))?;
+    fs::create_dir_all(&staging).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
     // The archiver appends to an existing archive; this is a fresh one.
     let _ = fs::remove_file(&dest);
     let ran = archive(&members, &staging, &dest);
     let _ = fs::remove_dir_all(&staging);
     let out = ran?;
     if out.status.success() && dest.exists() {
-        return Ok(format!("Exported {} captures to {}", members.len(), dest.display()));
+        return Ok(arg(tr("Exported %1 captures to %2"), &[&members.len(), &dest.display()]));
     }
     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    Err(format!("Export failed: {}", if said.is_empty() { format!("zip exited with code {}", out.status.code().unwrap_or(-1)) } else { said }))
+    Err(arg(tr("Export failed: %1"), &[&if said.is_empty() { format!("zip exited with code {}", out.status.code().unwrap_or(-1)) } else { said }]))
 }
 
 // No zip library is linked: Info-ZIP, as the original on Linux.
@@ -120,13 +121,13 @@ fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result
     // Without -y zip follows each link and stores the file under the staged name.
     zip.current_dir(staging).arg("-j").arg("-q").arg(dest);
     for (member, file) in members {
-        std::os::unix::fs::symlink(file, staging.join(member)).map_err(|e| format!("Could not create a temporary folder: {e}"))?;
+        std::os::unix::fs::symlink(file, staging.join(member)).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
         // "./" so a name that starts with a dash is a path and not a flag.
         zip.arg(format!("./{member}"));
     }
     zip.output().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "The “zip” program is not installed - install it and try again.".to_string(),
-        _ => "Could not run the “zip” program.".to_string(),
+        std::io::ErrorKind::NotFound => tr("The “zip” program is not installed - install it and try again.").to_string(),
+        _ => tr("Could not run the “zip” program.").to_string(),
     })
 }
 
@@ -138,7 +139,7 @@ fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result
     tar.arg("-a").arg("-cf").arg(dest).arg("-C").arg(staging);
     for (member, file) in members {
         let staged = staging.join(member);
-        fs::hard_link(file, &staged).or_else(|_| fs::copy(file, &staged).map(drop)).map_err(|e| format!("Could not create a temporary folder: {e}"))?;
+        fs::hard_link(file, &staged).or_else(|_| fs::copy(file, &staged).map(drop)).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
         tar.arg(member);
     }
     tar.output().map_err(|_| "Could not run the “zip” program.".to_string())

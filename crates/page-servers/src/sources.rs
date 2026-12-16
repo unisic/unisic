@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{settings, toast::show_toast};
 use unisic_upload::{
     Job, Links, Options, Payload, Uploads, upload_payload_with,
@@ -89,16 +90,16 @@ pub fn upload_path(path: &Path, cx: &mut App) {
 /// Why `path` is not uploaded: a folder, or nothing there.
 fn refusal(path: &Path) -> Option<String> {
     if path.is_dir() {
-        Some("Unisic uploads files, not folders".into())
+        Some(tr("Unisic uploads files, not folders").into())
     } else if !path.is_file() {
-        Some(format!("Can't find {}", path.file_name().unwrap_or_default().to_string_lossy()))
+        Some(arg(tr("Can't find %1"), &[&path.file_name().unwrap_or_default().to_string_lossy()]))
     } else {
         None
     }
 }
 
 fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
-    show_toast(format!("Uploading {}…", path.file_name().unwrap_or_default().to_string_lossy()), cx);
+    show_toast(arg(tr("Uploading %1…"), &[&path.file_name().unwrap_or_default().to_string_lossy()]), cx);
     start(Payload::File(path.clone()), Some(path), watched, cx)
 }
 
@@ -177,7 +178,7 @@ fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &
         Ok(links) => links,
         Err(e) => {
             if !quiet && !e.is_empty() {
-                show_toast(format!("Upload failed: {e}"), cx);
+                show_toast(arg(trc("AppContext", "Upload failed: %1"), &[&e]), cx);
             }
             return;
         }
@@ -200,7 +201,7 @@ fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &
 /// "Upload a file…".
 pub fn upload_any_file(cx: &mut App) {
     let start = unisic_kit::settings::text(cx, "saveDirectory");
-    let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file("Upload a file", start, "All files (*)"));
+    let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Upload a file"), start, tr("All files (*)")));
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = chosen.await
             && let Some(path) = paths.into_iter().next()
@@ -318,14 +319,14 @@ pub fn upload_clipboard(cx: &mut App) {
         // leave only the last one on the clipboard.
         Copied::Files(files) => upload_path(&files[0], cx),
         Copied::Image(bytes, ext, mime) => {
-            show_toast("Uploading the copied image…", cx);
+            show_toast(tr("Uploading the copied image…"), cx);
             start(Payload::Data { bytes, name: upload_name(&ext, cx), mime }, None, None, cx);
         }
         Copied::Text(text) => {
-            show_toast("Uploading the copied text…", cx);
+            show_toast(tr("Uploading the copied text…"), cx);
             start(Payload::Data { bytes: text.into_bytes(), name: upload_name("txt", cx), mime: "text/plain".into() }, None, None, cx);
         }
-        Copied::Nothing => show_toast("The clipboard is empty", cx),
+        Copied::Nothing => show_toast(tr("The clipboard is empty"), cx),
     }
 }
 
@@ -334,7 +335,7 @@ pub fn upload_clipboard(cx: &mut App) {
 pub fn qr_clipboard(show: fn(&str, &mut App), cx: &mut App) {
     match copied(cx) {
         Copied::Text(text) => show(text.trim(), cx),
-        _ => show_toast("Copy some text first, then make its QR code", cx),
+        _ => show_toast(tr("Copy some text first, then make its QR code"), cx),
     }
 }
 
@@ -346,12 +347,12 @@ const QR_SIDE: u32 = 360;
 /// whole pixels per module, at least 2 px of margin.
 pub fn qr_image(text: &str) -> Result<RgbaImage, String> {
     if text.trim().is_empty() {
-        return Err("Nothing to turn into a QR code".into());
+        return Err(tr("Nothing to turn into a QR code").into());
     }
     if text.len() > QR_MAX_BYTES {
-        return Err(format!("Too long for a QR code: {} bytes, at most {QR_MAX_BYTES}", text.len()));
+        return Err(arg(tr("Too long for a QR code: %1 bytes, at most %2"), &[&text.len(), &QR_MAX_BYTES]));
     }
-    let failed = || "Could not create QR code".to_string();
+    let failed = || tr("Could not create QR code").to_string();
     let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_err(|_| failed())?;
     let (modules, dark) = (code.width() as u32, code.to_colors());
     let scale = (QR_SIDE - 4) / modules;

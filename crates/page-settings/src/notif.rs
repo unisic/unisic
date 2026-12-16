@@ -2,6 +2,7 @@
 //! settings give. Its action buttons are the editor of two settings: a click hides or
 //! shows one (hiddenNotifActions), a drag moves it (notificationActionOrder).
 
+use unisic_i18n::{tr, trc};
 use crate::toggled;
 use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
@@ -303,7 +304,7 @@ impl NotifPreview {
                     .flex()
                     .flex_col()
                     .gap(px(5.))
-                    .child(div().text_size(px(FONT_M)).font_weight(FontWeight::BOLD).text_color(rgb(TEXT_PRIMARY)).child("Capture ready"))
+                    .child(div().text_size(px(FONT_M)).font_weight(FontWeight::BOLD).text_color(rgb(TEXT_PRIMARY)).child(trc("UNotifPreview", "Capture ready")))
                     .child(file_line(w - 20. - 132., window))
                     .child(row(self, w - 20. - 132., 28., 2., cx)),
             ),
@@ -345,7 +346,7 @@ impl NotifPreview {
                     .bg(linear_gradient(180., linear_color_stop(alpha(TERTIARY, 0.30), 0.), linear_color_stop(alpha(SECONDARY, 0.16), 1.))),
             )
             .when(!position.contains("top"), |d| {
-                d.child(div().absolute().top(px(8.)).w_full().flex().justify_center().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("Preview"))
+                d.child(div().absolute().top(px(8.)).w_full().flex().justify_center().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(tr("Preview")))
             })
             .child(card)
             .child(self.notif_gestures(cx))

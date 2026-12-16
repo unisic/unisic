@@ -10,6 +10,7 @@ use gpui::{
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all,
 };
 use page_capture::{after, files, preview};
+use unisic_i18n::{arg, tr, trc};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -419,18 +420,18 @@ impl HistoryPage {
     fn copy_paths(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<String> = self.selected(cx).iter().filter(|e| saved(e)).map(|e| e.file.to_string_lossy().into_owned()).collect();
         if paths.is_empty() {
-            return show_toast(cx, "Nothing to copy: none of the selected captures has a local file", false);
+            return show_toast(cx, tr("Nothing to copy: none of the selected captures has a local file"), false);
         }
         let count = paths.len();
         files::copy_text(paths.join("\n"), cx);
-        show_toast(cx, format!("Copied {count} file paths"), false);
+        show_toast(cx, arg(tr("Copied %1 file paths"), &[&count]), false);
     }
 
     fn upload_selected(&mut self, cx: &mut Context<Self>) {
         let Some(upload) = after::UPLOAD_FILE else { return };
         let files: Vec<PathBuf> = self.selected(cx).iter().filter(|e| saved(e)).map(|e| e.file.clone()).collect();
         if files.is_empty() {
-            return show_toast(cx, "Nothing to upload: none of the selected captures has a local file", false);
+            return show_toast(cx, tr("Nothing to upload: none of the selected captures has a local file"), false);
         }
         files.iter().for_each(|file| upload(file, cx));
     }
@@ -440,10 +441,10 @@ impl HistoryPage {
         // Resolved first, so the dialog only opens when there is something to archive.
         let files: Vec<PathBuf> = self.selected(cx).iter().filter(|e| saved(e) && e.file.exists()).map(|e| e.file.clone()).collect();
         if files.is_empty() {
-            return show_toast(cx, "None of the selected captures are saved on disk.", true);
+            return show_toast(cx, tr("None of the selected captures are saved on disk."), true);
         }
         let home = std::env::home_dir().unwrap_or_default();
-        let asked = dest.is_none().then(|| cx.prompt_for_new_path_with(&home, Some("unisic-captures.zip"), Some("Export captures to ZIP"), &unisic_kit::dialog::name_filters("ZIP archive (*.zip)")));
+        let asked = dest.is_none().then(|| cx.prompt_for_new_path_with(&home, Some("unisic-captures.zip"), Some(tr("Export captures to ZIP")), &unisic_kit::dialog::name_filters(tr("ZIP archive (*.zip)"))));
         cx.spawn(async move |_, cx| {
             let dest = match (dest, asked) {
                 (Some(dest), _) => dest,
@@ -454,7 +455,7 @@ impl HistoryPage {
                 },
                 (None, None) => return,
             };
-            cx.update(|cx| show_toast(cx, format!("Exporting {} captures…", files.len()), false));
+            cx.update(|cx| show_toast(cx, arg(tr("Exporting %1 captures…"), &[&files.len()]), false));
             let done = cx.background_spawn(async move { actions::export_zip(&files, &dest) }).await;
             cx.update(|cx| match done {
                 Ok(said) => show_toast(cx, said, false),
@@ -487,7 +488,7 @@ impl HistoryPage {
             Act::CopyAs(format) => match actions::copy_as_text(&e.file, &e.url, format) {
                 Ok(text) => {
                     files::copy_text(text, cx);
-                    show_toast(cx, "Copied to clipboard", false);
+                    show_toast(cx, tr("Copied to clipboard"), false);
                 }
                 Err(said) => show_toast(cx, said, true),
             },
@@ -511,7 +512,7 @@ impl HistoryPage {
                     let converted = converted.await;
                     cx.update(|cx| match converted {
                         Ok(entry) => {
-                            show_toast(cx, format!("Saved {}", files::file_name(&entry.file)), false);
+                            show_toast(cx, arg(tr("Saved %1"), &[&files::file_name(&entry.file)]), false);
                             history.update(cx, |list, cx| {
                                 list.insert(0, entry);
                                 unisic_history::cap(list);
@@ -632,7 +633,7 @@ impl HistoryPage {
         let kind = e.kind.as_str();
         let file_name = files::file_name(&e.file);
         let badge: SharedString = if kind == "gif" {
-            "GIF".into()
+            tr("GIF").into()
         } else if kind == "video" {
             if saved { file_name.rsplit('.').next().unwrap_or("").to_uppercase().into() } else { "VIDEO".into() }
         } else if !e.url.is_empty() {
@@ -645,20 +646,20 @@ impl HistoryPage {
         } else if saved {
             file_name
         } else {
-            "(not saved)".into()
+            tr("(not saved)").into()
         };
         let time = label::tile_time(e.time, now);
         let dims = if kind == "image" && e.width > 0 { format!("{}×{}", e.width, e.height) } else { String::new() };
         let size = if e.size > 0 { label::size_text(e.size) } else { String::new() };
         let meta = [&time, &dims, &size].into_iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
         let kind_label = match kind {
-            "image" => "Image",
-            "gif" => "GIF",
-            "video" => "Recording",
+            "image" => tr("Image"),
+            "gif" => tr("GIF"),
+            "video" => trc("HistoryPage", "Recording"),
             other => other,
         };
         // The tile's spoken identity: file name or link, kind, time.
-        let spoken = if time.is_empty() { format!("{name}, {kind_label}") } else { format!("{name}, {kind_label}, {time}") };
+        let spoken = if time.is_empty() { arg(tr("%1, %2"), &[&name, &kind_label]) } else { arg(tr("%1, %2, %3"), &[&name, &kind_label, &time]) };
         let thumb_w = cell.0 - 16.;
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
@@ -678,25 +679,25 @@ impl HistoryPage {
                 .into_any_element()
         };
         let mut strip_buttons = vec![
-            strip_button("copy", "content-copy", if kind == "image" { "Copy image" } else { "Copy file" }, saved, |_, e, cx| copy_one(e, cx), cx),
+            strip_button("copy", "content-copy", if kind == "image" { tr("Copy image") } else { tr("Copy file") }, saved, |_, e, cx| copy_one(e, cx), cx),
             strip_button(
                 "link",
                 "globe",
-                "Copy link",
+                tr("Copy link"),
                 !e.url.is_empty(),
                 |_, e, cx| {
                     files::copy_text(e.url.clone(), cx);
-                    show_toast(cx, "Link copied", false);
+                    show_toast(cx, trc("HistoryPage", "Link copied"), false);
                 },
                 cx,
             ),
-            strip_button("open", "folder-open", "Open file", saved, |_, e, cx| cx.open_with_system(&e.file), cx),
+            strip_button("open", "folder-open", tr("Open file"), saved, |_, e, cx| cx.open_with_system(&e.file), cx),
         ];
         if kind == "image" && saved {
             strip_buttons.push(strip_button(
                 "edit",
                 "edit",
-                "Edit (overwrites the file on save)",
+                tr("Edit (overwrites the file on save)"),
                 after::EDIT_FILE.is_some(),
                 |_, e, cx| after::EDIT_FILE.iter().for_each(|edit| edit(&e.file, cx)),
                 cx,
@@ -706,7 +707,7 @@ impl HistoryPage {
             strip_buttons.push(strip_button(
                 "trim",
                 "cut",
-                "Trim recording",
+                trc("HistoryPage", "Trim recording"),
                 after::TRIM_FILE.is_some(),
                 |_, e, cx| after::TRIM_FILE.iter().for_each(|trim| trim(&e.file, cx)),
                 cx,
@@ -719,7 +720,7 @@ impl HistoryPage {
             .child(
                 menu_button(("more", id), live)
                     .when(live, |b| {
-                        b.tooltip(tip("More")).on_click(cx.listener(move |this, _, window, cx| {
+                        b.tooltip(tip(tr("More"))).on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.menu = if this.menu.is_some_and(|(open, _)| open == entry_id) { None } else { Some((entry_id, None)) };
                             // The menu's keys come through the grid.
@@ -801,7 +802,7 @@ impl HistoryPage {
             .child(
                 mark(div().id(("select", id)), "select", row)
                     .role(gpui::Role::CheckBox)
-                    .aria_label("Select this capture")
+                    .aria_label(tr("Select this capture"))
                     .absolute()
                     .top(px(5.))
                     .left(px(5.))
@@ -825,8 +826,8 @@ impl HistoryPage {
                 let favorite = e.favorite;
                 mark(div().id(("star", id)), "star", row)
                     .role(gpui::Role::CheckBox)
-                    .aria_label("Star this capture")
-                    .aria_description("Starred captures survive Clear all")
+                    .aria_label(tr("Star this capture"))
+                    .aria_description(tr("Starred captures survive Clear all"))
                     .absolute()
                     .top(px(5.))
                     .right(px(5.))
@@ -893,7 +894,7 @@ impl HistoryPage {
                 .group("tile")
                 .role(gpui::Role::ListItem)
                 .aria_label(spoken)
-                .when(e.favorite, |d| d.aria_description("Starred"))
+                .when(e.favorite, |d| d.aria_description(tr("Starred")))
                 .aria_selected(selected)
                 .size_full()
                 // 6 px inside the card's 2 px ring, which only the keyboard's row shows.
@@ -938,14 +939,14 @@ impl HistoryPage {
     fn confirm_dialog(&self, which: Confirm, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (title, text, ok) = match which {
             Confirm::ClearAll => (
-                "Clear the whole history?",
-                "This removes every history entry AND moves the capture files to the trash.\n\nStarred (favorite) captures are kept, both the entry and the file.",
-                "Clear all",
+                tr("Clear the whole history?"),
+                tr("This removes every history entry AND moves the capture files to the trash.\n\nStarred (favorite) captures are kept, both the entry and the file."),
+                tr("Clear all"),
             ),
             Confirm::DeleteSelected => (
-                "Delete the selected captures?",
-                "This moves the selected capture files to the trash.\n\nStarred (favorite) captures in the selection are kept - un-star them first.",
-                "Delete",
+                tr("Delete the selected captures?"),
+                tr("This moves the selected capture files to the trash.\n\nStarred (favorite) captures in the selection are kept - un-star them first."),
+                tr("Delete"),
             ),
         };
         let vp = window.viewport_size();
@@ -1001,7 +1002,7 @@ impl HistoryPage {
                                     .flex()
                                     .justify_end()
                                     .gap(px(SPACING_S))
-                                    .child(button("confirm-cancel", "Cancel", "", Variant::Ghost, true).on_click(cx.listener(close)))
+                                    .child(button("confirm-cancel", tr("Cancel"), "", Variant::Ghost, true).on_click(cx.listener(close)))
                                     .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(|this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.accept(cx);
@@ -1057,37 +1058,37 @@ fn menu_items(e: &Capture) -> Vec<MenuItem> {
     };
     let mut any = false;
     if image {
-        push("File path", "document-open", true, "", false, Act::CopyAs("path"));
-        push("Markdown image", "text-marked", true, "", false, Act::CopyAs("markdown"));
-        push("HTML image", "text-html", true, "", false, Act::CopyAs("html"));
+        push(tr("File path"), "document-open", true, "", false, Act::CopyAs("path"));
+        push(tr("Markdown image"), "text-marked", true, "", false, Act::CopyAs("markdown"));
+        push(tr("HTML image"), "text-html", true, "", false, Act::CopyAs("html"));
         any = true;
     }
     if saved(e) {
-        push("Upload", "upload-cloud", after::UPLOAD_FILE.is_some(), "", any, Act::Upload);
+        push(tr("Upload"), "upload-cloud", after::UPLOAD_FILE.is_some(), "", any, Act::Upload);
         any = true;
     }
     if !e.url.is_empty() {
-        push("Show QR code", "view-preview", after::SHOW_QR.is_some(), "", any, Act::Qr);
+        push(tr("Show QR code"), "view-preview", after::SHOW_QR.is_some(), "", any, Act::Qr);
     }
     if image {
-        push("Pin as floating preview", "window-pin", true, "", false, Act::Pin);
-        push("Copy text (OCR)", "ocr", after::OCR_FILE.is_some(), "", false, Act::Ocr);
-        push("Print…", "document-print", after::PRINT_FILE.is_some(), "", false, Act::Print);
+        push(tr("Pin as floating preview"), "window-pin", true, "", false, Act::Pin);
+        push(tr("Copy text (OCR)"), "ocr", after::OCR_FILE.is_some(), "", false, Act::Ocr);
+        push(tr("Print…"), "document-print", after::PRINT_FILE.is_some(), "", false, Act::Print);
         // The format the file already is stays out: it would be a copy under another
         // name. GIF is greyed with the reason when ffmpeg is absent.
         let own = e.file.extension().unwrap_or_default().to_string_lossy().to_lowercase().replace("jpeg", "jpg");
         let ffmpeg = unisic_after::save::ffmpeg_available();
         let mut first = true;
-        for (code, name) in [("png", "PNG"), ("jpg", "JPEG"), ("webp", "WebP"), ("gif", "GIF")] {
+        for (code, name) in [("png", "PNG"), ("jpg", "JPEG"), ("webp", "WebP"), ("gif", tr("GIF"))] {
             if code == own {
                 continue;
             }
             let needs = code == "gif" && !ffmpeg;
-            push(&format!("Convert to {name}"), "document-save", !needs, if needs { "Needs ffmpeg" } else { "" }, first, Act::Convert(code));
+            push(&arg(tr("Convert to %1"), &[&name]), "document-save", !needs, if needs { tr("Needs ffmpeg") } else { "" }, first, Act::Convert(code));
             first = false;
         }
     }
-    let delete = if e.favorite { "Starred. Unstar to allow deleting" } else { "Delete (moves file to trash)" };
+    let delete = if e.favorite { tr("Starred. Unstar to allow deleting") } else { tr("Delete (moves file to trash)") };
     push(delete, "edit-delete", !e.favorite, "", true, Act::Delete);
     items
 }
@@ -1113,14 +1114,14 @@ impl Render for HistoryPage {
         let selected = self.selection.len();
         let count = match (total, self.filter.filtering()) {
             (0, _) => String::new(),
-            (_, true) => format!("{} of {}", shown.len(), total),
-            (_, false) => format!("{total} items"),
+            (_, true) => arg(tr("%1 of %2"), &[&shown.len(), &total]),
+            (_, false) => arg(tr("%1 items"), &[&total]),
         };
         let searching = !self.search.read(cx).text().is_empty();
 
         // The search field is the one elastic control: it gives width back before the
         // title has to elide.
-        let mut search = text_field("history-search", "", "Search name or link", "magnify")
+        let mut search = text_field("history-search", "", tr("Search name or link"), "magnify")
             .input(&self.search)
             .clear_on_escape()
             .on_change(cx.listener(|this, text: &str, _, cx| {
@@ -1141,7 +1142,7 @@ impl Render for HistoryPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(page_title("History"))
+                    .child(page_title(tr("History")))
                     // Keeps its line when empty, so the header never changes height.
                     .child(div().min_h(px(18.)).truncate().text_size(px(13.)).text_color(TEXT_SECONDARY).child(count)),
             )
@@ -1152,14 +1153,14 @@ impl Render for HistoryPage {
                     .gap(px(8.))
                     .child(search)
                     .when(searching, |d| {
-                        d.child(div().id("clear-search-tip").tooltip(tip("Clear search")).child(icon_button("clear-search", "close", 14., false).on_click(
+                        d.child(div().id("clear-search-tip").tooltip(tip(tr("Clear search"))).child(icon_button("clear-search", "close", 14., false).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.clear_search(window, cx);
                                 cx.notify();
                             }),
                         )))
                     })
-                    .child(header_button("clear-all", "Clear all", "line-trash", "").map(|b| {
+                    .child(header_button("clear-all", tr("Clear all"), "line-trash", "").map(|b| {
                         if total == 0 {
                             return disabled(b, 0.45);
                         }
@@ -1180,24 +1181,24 @@ impl Render for HistoryPage {
                 .child(
                     segmented(
                         "kinds",
-                        &KINDS.map(|k| k.0),
+                        &KINDS.map(|k| trc("HistoryPage", k.0)),
                         KINDS.iter().position(|k| k.1 == self.filter.kind),
                         cx.listener(|this, ix: &usize, _, cx| {
                             this.filter.kind = KINDS[*ix].1.into();
                             cx.notify();
                         }),
                     )
-                    .aria_label("Capture type")
+                    .aria_label(tr("Capture type"))
                     .w(px(8. + 6. * seg_w + 5. * 2.)),
                 )
                 .child(div().w(px(4.)).h(px(36.)))
-                .child(filter_toggle("starred", "star-filled", "Starred", self.filter.favorites).on_click(cx.listener(
+                .child(filter_toggle("starred", "star-filled", tr("Starred"), self.filter.favorites).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.filter.favorites ^= true;
                         cx.notify();
                     },
                 )))
-                .child(filter_toggle("uploaded", "globe", "Uploaded", self.filter.uploaded).on_click(cx.listener(
+                .child(filter_toggle("uploaded", "globe", trc("HistoryPage", "Uploaded"), self.filter.uploaded).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.filter.uploaded ^= true;
                         cx.notify();
@@ -1206,6 +1207,7 @@ impl Render for HistoryPage {
         } else {
             // Icon-only: seven labelled actions overflow the window in longer languages.
             let action = |id: &'static str, glyph: &'static str, name: &'static str, live: bool, run: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>| {
+                let name = trc("HistoryPage", name);
                 if !live {
                     return icon_button_inert(id, glyph, 16.).size(px(30.)).into_any_element();
                 }
@@ -1234,7 +1236,7 @@ impl Render for HistoryPage {
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(ACCENT))
-                            .child(format!("{selected} selected")),
+                            .child(arg(tr("%1 selected"), &[&selected])),
                     )
                     .child(div().w(px(8.)).h(px(1.)))
                     .child(action("sel-star", "star-filled", "Star", true, |this, cx| this.star_selected(true, cx), cx))
@@ -1285,13 +1287,13 @@ impl Render for HistoryPage {
                     .child(icon(if total == 0 { "line-history" } else { "line-search" }, 32.).text_color(TEXT_TERTIARY))
                     .child(div().w_full().text_center().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
                         if total == 0 {
-                            "Nothing here yet. Captures and recordings will appear here with thumbnails."
+                            tr("Nothing here yet. Captures and recordings will appear here with thumbnails.")
                         } else {
-                            "No capture matches the current search and filters."
+                            tr("No capture matches the current search and filters.")
                         },
                     ))
                     .when(total > 0, |d| {
-                        d.child(button("reset-filters", "Reset filters", "", Variant::Tonal, true).on_click(
+                        d.child(button("reset-filters", tr("Reset filters"), "", Variant::Tonal, true).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.clear_search(window, cx);
                                 this.filter = Filter::default();
@@ -1316,8 +1318,8 @@ impl Render for HistoryPage {
                     .image_cache(retain_all("thumbs"))
                     .id("history-grid")
                     .role(gpui::Role::List)
-                    .aria_label("Capture history")
-                    .aria_description("Arrow keys move, Space selects, Return opens, Delete removes")
+                    .aria_label(tr("Capture history"))
+                    .aria_description(tr("Arrow keys move, Space selects, Return opens, Delete removes"))
                     // The grid is the tab stop, not its tiles: Tab would otherwise walk a
                     // hundred captures one by one.
                     .track_focus(&self.focus)
@@ -1376,7 +1378,7 @@ impl Render for HistoryPage {
 fn seg_width(window: &Window) -> f32 {
     let widest = KINDS
         .iter()
-        .map(|(label, _)| text_width(window, label, FONT_S, FontWeight::SEMIBOLD, None))
+        .map(|(label, _)| text_width(window, trc("HistoryPage", label), FONT_S, FontWeight::SEMIBOLD, None))
         .fold(0., f32::max);
     widest.ceil() + 28.
 }

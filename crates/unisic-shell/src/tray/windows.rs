@@ -169,7 +169,7 @@ unsafe fn fill(menu: HMENU, rows: &[Item], glyphs: &HashMap<&'static str, usize>
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());
                 continue;
             }
-            let label = wide(&row.label.replace('&', "&&"));
+            let label = wide(&super::shown(&row.label).replace('&', "&&"));
             let flags = if row.enabled { MF_STRING } else { MF_STRING | MF_GRAYED };
             let added = if row.children.is_empty() {
                 AppendMenuW(menu, flags, row.id as usize, label.as_ptr())
@@ -324,6 +324,9 @@ impl Tray {
     pub(crate) fn set_update(&self, label: Option<String>) {
         self.change(Change::Update(label));
     }
+
+    // The menu is built each time it opens, in the language of that moment.
+    pub(crate) fn relabel(&self) {}
 
     pub(crate) fn set_icon(&self, path: &str, dark: bool) {
         self.change(Change::Icon(path.into(), dark));

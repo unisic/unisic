@@ -393,7 +393,7 @@ impl ServersPage {
                                     .child(name.clone()),
                             )
                             .when(default, |d| d.child(chip(trc("DestinationsPage", "Default"), ACCENT)))
-                            .when(!s.needs().is_empty(), |d| d.child(chip(s.needs(), DANGER))),
+                            .when(!s.needs().is_empty(), |d| d.child(chip(trc("DestinationsPage", s.needs()), DANGER))),
                     )
                     .child(
                         div()

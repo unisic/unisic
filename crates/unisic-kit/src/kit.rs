@@ -852,7 +852,12 @@ pub fn segmented(
 }
 
 /// SidebarItem, stacked, with the overrides Main.qml's RailItem gives it.
-pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) -> Animated<Stateful<Div>> {
+pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static str, active: bool) -> Animated<Stateful<Div>> {
+    // fontSizeMode: Text.HorizontalFit down to minimumPixelSize 9: German and Italian
+    // labels run past the tile at 11 px. What is still too long elides.
+    let weight = if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
+    let room = 60. - 2. * SPACING_XS;
+    let size = (11. * room / text_width(window, label, 11., weight, None)).clamp(9., 11.);
     div()
         .id(label)
         // ListItem, not a tab: there is no tab list around the rail (SidebarItem.qml).
@@ -881,16 +886,9 @@ pub fn sidebar_item(icon_name: &'static str, label: &'static str, active: bool) 
             div()
                 .max_w_full()
                 .truncate()
-                .text_size(px(11.))
-                .map(|d| {
-                    if active {
-                        d.text_color(rgb(TEXT_PRIMARY))
-                            .font_weight(FontWeight::SEMIBOLD)
-                    } else {
-                        d.text_color(TEXT_SECONDARY)
-                            .font_weight(FontWeight::MEDIUM)
-                    }
-                })
+                .text_size(px(size))
+                .font_weight(weight)
+                .map(|d| if active { d.text_color(rgb(TEXT_PRIMARY)) } else { d.text_color(TEXT_SECONDARY) })
                 .child(label),
         )
         .fade(label, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))

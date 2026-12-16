@@ -5,6 +5,7 @@
 // original's hotkey names (`Action::setting`). The defaults are the original's
 // (HotkeyDefaults.h); "" in the file is an action left unbound.
 
+use unisic_i18n::{arg, tr};
 use crate::{Action, keys};
 use gpui::{App, FocusHandle};
 use std::{collections::HashMap, sync::mpsc};
@@ -344,9 +345,9 @@ pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
 /// A key some other program holds, when the desktop cannot say which one.
 fn taken_elsewhere(action: Action, k: &str) -> String {
     if action == Action::StopRecording {
-        format!("The emergency stop {k} is taken by another application and cannot be changed here. Free it in that application.")
+        arg(tr("The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application."), &[&k])
     } else {
-        format!("{k} is taken by another application. Pick another key.")
+        arg(tr("%1 is taken by another application. Pick another key."), &[&k])
     }
 }
 
@@ -555,6 +556,7 @@ pub use linux::alternates_check;
 mod linux {
     use super::{Backend, Cmd, Update, taken_elsewhere};
     use crate::{Action, Event, keys, send};
+    use unisic_i18n::{arg, tr};
     use std::{
         collections::HashMap,
         sync::mpsc::{Receiver, Sender},
@@ -635,7 +637,7 @@ mod linux {
             Ok(bus) => bus,
             Err(_) => return "SKIP (no KGlobalAccel)".into(),
         };
-        let scratch = vec![COMPONENT, "alt-hotkey-test", COMPONENT_FRIENDLY, "Alternate hotkey test"];
+        let scratch = vec![COMPONENT, "alt-hotkey-test", COMPONENT_FRIENDLY, tr("Alternate hotkey test")];
         let wanted = keys::parse("F9, Meta+F9");
         let _ = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(&scratch,));
         let set = kga_keys(&bus, "setShortcut", &(&scratch, &wanted, SET_PRESENT_NO_AUTOLOADING));
@@ -696,14 +698,12 @@ mod linux {
                 format!("{k} is held by the {build} build of Unisic. Pick another key here, or clear it in that build's settings.")
             }
             (false, Some(Holder::App(owner))) => {
-                format!("{k} is taken by {owner}. Pick another key, or free it on the Shortcuts page of System Settings.")
+                arg(tr("%1 is taken by %2. Pick another key, or free it on the Shortcuts page of System Settings."), &[&k, &owner])
             }
             (true, Some(Holder::Unisic(build))) => format!(
                 "The emergency stop {k} is held by the {build} build of Unisic and cannot be changed here. Only one Unisic build can hold it at a time."
             ),
-            (true, Some(Holder::App(owner))) => format!(
-                "The emergency stop {k} is taken by {owner} and cannot be changed here. Free it on the Shortcuts page of System Settings."
-            ),
+            (true, Some(Holder::App(owner))) => arg(tr("The emergency stop %1 is taken by %2 and cannot be changed here. Free it on the Shortcuts page of System Settings."), &[&k, &owner]),
             (_, None) => taken_elsewhere(action, &k),
         })
     }

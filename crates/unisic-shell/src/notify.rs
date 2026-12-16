@@ -262,6 +262,7 @@ fn release(hold: &mut Hold) {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{Capture, INHIBITED, Signal};
+    use unisic_i18n::{tr, trc};
     use std::{collections::HashMap, sync::OnceLock};
     use zbus::{
         MatchRule,
@@ -284,7 +285,7 @@ mod linux {
 
     pub(super) fn capture_args(capture: &Capture) -> Args {
         // "default" is a click on the body; servers keep it out of the button row.
-        let actions = vec!["default", "Open", "open", "Open", "copy", "Copy", "upload", "Upload", "delete", "Delete"];
+        let actions = vec!["default", trc("DesktopNotifier", "Open"), "open", trc("DesktopNotifier", "Open"), "copy", tr("Copy"), "upload", tr("Upload"), "delete", tr("Delete")];
         let mut hints = HashMap::from([("desktop-entry", Value::from(crate::APP_ID)), ("category", Value::from("transfer.complete"))]);
         if let Some(thumb) = &capture.thumb {
             hints.insert("image-path", Value::from(thumb.clone()));
@@ -294,7 +295,7 @@ mod linux {
             hints.insert("x-kde-urls", Value::from(vec![file.clone()]));
         }
         let timeout = capture.secs.saturating_mul(1000).min(i32::MAX as u32) as i32;
-        ("Unisic", 0, crate::APP_ID, "Capture ready".into(), capture.name.clone(), actions, hints, timeout)
+        ("Unisic", 0, crate::APP_ID, trc("DesktopNotifier", "Capture ready").into(), capture.name.clone(), actions, hints, timeout)
     }
 
     /// QSystemTrayIcon::showMessage with its 10 s, as Qt's D-Bus tray icon sends it.
@@ -317,7 +318,7 @@ mod linux {
     }
 
     pub(super) fn inhibit() -> Option<u32> {
-        let args = (crate::APP_ID, "Screen capture or recording in progress", HashMap::<&str, Value>::new());
+        let args = (crate::APP_ID, tr("Screen capture or recording in progress"), HashMap::<&str, Value>::new());
         bus()?.call_method(Some(SERVICE), PATH, Some(SERVICE), "Inhibit", &args).and_then(|r| r.body().deserialize::<u32>()).ok()
     }
 

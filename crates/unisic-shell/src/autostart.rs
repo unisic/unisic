@@ -4,6 +4,8 @@
 // On Windows (DesktopShell_win.cpp) it is a value under the user's Run key.
 
 use std::{io, path::PathBuf};
+#[cfg(target_os = "linux")]
+use unisic_i18n::tr;
 use unisic_settings::Settings;
 
 fn path() -> io::Result<PathBuf> {
@@ -67,7 +69,7 @@ pub fn request_portal(on: bool) -> Result<(u32, bool), String> {
         ("autostart", Value::from(on)),
         // Without it the portal grants background running but writes no entry.
         ("commandline", Value::from(vec!["unisic-gpui", "--tray-only"])),
-        ("reason", Value::from("Unisic starts hidden in the tray so its capture shortcuts work right after you log in.")),
+        ("reason", Value::from(tr("Unisic starts hidden in the tray so its capture shortcuts work right after you log in."))),
     ]);
     let background = Some("org.freedesktop.portal.Background");
     let (code, results) = request(&bus, &token, || bus.call_method(PORTAL, PORTAL_PATH, background, "RequestBackground", &("", options)))?;
@@ -139,6 +141,7 @@ mod windows {
     use super::{run_command, switched_off};
     use crate::APP_ID;
     use std::io;
+    use unisic_i18n::{arg, tr};
     use windows_registry::{CURRENT_USER, Type};
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -174,12 +177,12 @@ mod windows {
         }
         let place = format!(r"HKEY_CURRENT_USER\{RUN}\{APP_ID}");
         if on {
-            return write().map_err(|_| io::Error::other(format!("Could not enable autostart: cannot write {place}")));
+            return write().map_err(|_| io::Error::other(arg(tr("Could not enable autostart: cannot write %1"), &[&place])));
         }
         // Already gone is not a failure, as with QSettings::remove.
         let run = CURRENT_USER.options().read().write().open(RUN);
         let removed = run.and_then(|run| if run.get_type(APP_ID).is_ok() { run.remove_value(APP_ID) } else { Ok(()) });
-        removed.map_err(|_| io::Error::other(format!("Could not disable autostart: cannot remove {place}")))
+        removed.map_err(|_| io::Error::other(arg(tr("Could not disable autostart: cannot remove %1"), &[&place])))
     }
 
     /// refreshAutostartIfStale: a command that no longer names this program (the portable

@@ -6120,6 +6120,7 @@ dependencies = [
  "unisic-annotate",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
@@ -6222,6 +6223,7 @@ dependencies = [
  "jiff 0.2.46",
  "libc",
  "serde_json",
+ "unisic-i18n",
  "windows-sys 0.61.2",
 ]
 
@@ -6240,6 +6242,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unisic-capture",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-log",
  "unisic-record",

@@ -25,6 +25,7 @@ pub mod tray;
 pub mod update;
 pub mod welcome;
 
+use unisic_i18n::{tr, trc};
 use gpui::{App, Global};
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 use unisic_kit::settings;
@@ -178,33 +179,33 @@ impl Action {
     /// The name the desktop's shortcut settings show (hotkeyActions() friendly names).
     pub fn label(self) -> &'static str {
         match self {
-            Action::CaptureFullscreen => "Capture full screen",
-            Action::CaptureRegion => "Capture region",
-            Action::CaptureScroll => "Capture scrolling region",
-            Action::CaptureWindow => "Capture active window",
-            Action::OcrRegion => "OCR region (copy text)",
-            Action::CopyLast => "Copy last capture",
-            Action::Measure => "Measure",
-            Action::RecordVideo => "Record video (start/stop)",
-            Action::RecordGif => "Record GIF (start/stop)",
-            Action::RecordScreen => "Record video (full screen)",
-            Action::GifScreen => "Record GIF (full screen)",
-            Action::RecordWindow => "Record video (window)",
-            Action::PauseRecording => "Pause/resume recording",
-            Action::StopRecording => "Stop recording (emergency)",
-            Action::InstantReplay => "Save clip (instant replay)",
-            Action::ReplayToggle => "Instant replay on/off",
-            Action::TrimVideo => "Trim a video",
-            Action::EditImage => "Edit an image",
-            Action::UploadFile => "Upload a file…",
-            Action::UploadClipboard => "Upload clipboard",
-            Action::QrClipboard => "QR code of copied text",
-            Action::CaptureScreen => "Capture screen under cursor",
-            Action::CaptureMonitor => "Capture monitor",
-            Action::Recapture => "Re-capture last region",
-            Action::Show => "Open Unisic",
-            Action::Quit => "Quit",
-            Action::SmokeTest => "Developer smoke test",
+            Action::CaptureFullscreen => tr("Capture full screen"),
+            Action::CaptureRegion => tr("Capture region"),
+            Action::CaptureScroll => tr("Capture scrolling region"),
+            Action::CaptureWindow => tr("Capture active window"),
+            Action::OcrRegion => trc("AppContext", "OCR region (copy text)"),
+            Action::CopyLast => trc("AppContext", "Copy last capture"),
+            Action::Measure => tr("Measure"),
+            Action::RecordVideo => tr("Record video (start/stop)"),
+            Action::RecordGif => tr("Record GIF (start/stop)"),
+            Action::RecordScreen => tr("Record video (full screen)"),
+            Action::GifScreen => tr("Record GIF (full screen)"),
+            Action::RecordWindow => tr("Record video (window)"),
+            Action::PauseRecording => tr("Pause/resume recording"),
+            Action::StopRecording => tr("Stop recording (emergency)"),
+            Action::InstantReplay => tr("Save clip (instant replay)"),
+            Action::ReplayToggle => tr("Instant replay on/off"),
+            Action::TrimVideo => tr("Trim a video"),
+            Action::EditImage => tr("Edit an image"),
+            Action::UploadFile => tr("Upload a file…"),
+            Action::UploadClipboard => tr("Upload clipboard"),
+            Action::QrClipboard => tr("QR code of copied text"),
+            Action::CaptureScreen => tr("Capture screen under cursor"),
+            Action::CaptureMonitor => tr("Capture monitor"),
+            Action::Recapture => tr("Re-capture last region"),
+            Action::Show => tr("Open Unisic"),
+            Action::Quit => tr("Quit"),
+            Action::SmokeTest => tr("Developer smoke test"),
         }
     }
 }
@@ -335,6 +336,9 @@ fn follow_settings(cx: &mut App) {
     }
     hotkeys::sync(cx);
     show_tray_icon(cx);
+    if let Some(tray) = cx.global::<Shell>().tray.as_ref() {
+        tray.relabel();
+    }
 }
 
 // The tray shows the picture Settings chose, tinted for the system's scheme.
@@ -586,14 +590,14 @@ fn portal_answered(on: bool, answer: Result<(u32, bool), String>, cx: &mut App) 
     let granted = match answer {
         Ok((0, granted)) => {
             if on && !granted {
-                toast("Autostart was not granted", cx);
+                toast(tr("Autostart was not granted"), cx);
             }
             granted
         }
         Ok((1, _)) => settings::get(cx).portal_autostart_granted(),
         other => {
             eprintln!("unisic-gpui: autostart: portal answered {other:?}");
-            toast("The desktop refused the autostart request", cx);
+            toast(tr("The desktop refused the autostart request"), cx);
             settings::get(cx).portal_autostart_granted()
         }
     };

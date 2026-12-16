@@ -2,6 +2,7 @@
 //! The bundled cues and the user's own files are handed to the first of pw-play, paplay
 //! and aplay found, as the original does; there is no player of our own.
 
+use unisic_i18n::tr;
 use gpui::App;
 use std::{
     fs,
@@ -206,7 +207,7 @@ pub fn add(path: &Path) -> Result<String, String> {
 fn add_to(path: &Path, dir: &Path) -> Result<String, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
     if !["wav", "ogg", "oga"].contains(&ext.as_str()) {
-        return Err("Unsupported sound format (use WAV or OGG)".into());
+        return Err(tr("Unsupported sound format (use WAV or OGG)").into());
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
@@ -217,7 +218,7 @@ fn add_to(path: &Path, dir: &Path) -> Result<String, String> {
         }
         dest = dir.join(format!("{stem}-{i}.{ext}"));
     }
-    fs::create_dir_all(dir).and_then(|()| fs::copy(path, &dest)).map_err(|_| "Could not copy the sound file".to_string())?;
+    fs::create_dir_all(dir).and_then(|()| fs::copy(path, &dest)).map_err(|_| tr("Could not copy the sound file").to_string())?;
     Ok(dest.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 

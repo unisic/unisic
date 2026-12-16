@@ -4,9 +4,9 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 // The sources translated so far, from the workspace root.
-const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src"];
+const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/unisic-shell/src", "crates/unisic-settings/src", "src"];
 // Not converted yet, though inside a converted crate.
-const LEFT: &[&str] = &["dev.rs"];
+const LEFT: &[&str] = &["dev.rs", "smoke.rs"];
 
 fn files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(dir).unwrap().flatten() {

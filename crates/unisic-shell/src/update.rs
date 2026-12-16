@@ -1,6 +1,7 @@
 // AppContext's side of the updater: what a found, installed or refused update shows,
 // the tray's entry, and the restart into an installed update once nothing is going on.
 
+use unisic_i18n::{arg, tr};
 use std::time::Duration;
 
 use gpui::{App, Global, Task};
@@ -43,11 +44,11 @@ enum Entry {
 /// job, or a native package one click installs in a terminal, or just the news.
 fn entry(restart_pending: bool, available: bool, via_script: bool, version: &str) -> Option<(Entry, String)> {
     if restart_pending {
-        Some((Entry::Restart, format!("Restart to update to Unisic {version}")))
+        Some((Entry::Restart, arg(tr("Restart to update to Unisic %1"), &[&version])))
     } else if available && via_script {
-        Some((Entry::Install, format!("Install update to Unisic {version}")))
+        Some((Entry::Install, arg(tr("Install update to Unisic %1"), &[&version])))
     } else if available {
-        Some((Entry::Available, format!("Update available - Unisic {version}")))
+        Some((Entry::Available, arg(tr("Update available - Unisic %1"), &[&version])))
     } else {
         None
     }
@@ -75,30 +76,30 @@ fn on_event(event: &Event, cx: &mut App) {
             // Also a system notification: the toast needs the window open, and the app
             // spends its day in the tray.
             let body = if own {
-                "It installs itself in the background. Click to open Unisic."
+                tr("It installs itself in the background. Click to open Unisic.")
             } else if script {
-                "Click to open Unisic and install it."
+                tr("Click to open Unisic and install it.")
             } else {
-                "Update it the way you installed Unisic. Click to open it."
+                tr("Update it the way you installed Unisic. Click to open it.")
             };
-            crate::notify::news(format!("Unisic {version} is available"), body.into(), cx);
+            crate::notify::news(arg(tr("Unisic %1 is available"), &[&version]), body.into(), cx);
             // A native package has no silent path, but install.sh can run in a
             // terminal: ask instead of a toast.
             if script {
                 return dialogs::show(dialogs::Dialog::Update, cx);
             }
-            let auto = if own { " - updating automatically" } else { "" };
-            crate::toast(format!("Unisic {version} is available{auto}"), cx);
+            let text = if own { tr("Unisic %1 is available - updating automatically") } else { tr("Unisic %1 is available") };
+            crate::toast(arg(text, &[&version]), cx);
         }
-        Event::Installer(Ok(_)) => crate::toast("Opened a terminal to install the update.", cx),
-        Event::Installer(Err(detail)) => unisic_kit::feedback::show_toast(cx, &format!("Couldn't start the update: {detail}"), true),
+        Event::Installer(Ok(_)) => crate::toast(tr("Opened a terminal to install the update."), cx),
+        Event::Installer(Err(detail)) => unisic_kit::feedback::show_toast(cx, &arg(tr("Couldn't start the update: %1"), &[&detail]), true),
         Event::Installed(version) => {
             if try_restart(cx) {
                 return;
             }
             // Busy right now: say it is ready and ask again each minute until the app
             // is idle (recording over, editors closed, window back in the tray).
-            crate::toast(format!("Unisic {version} installed - it will start on the next launch"), cx);
+            crate::toast(arg(tr("Unisic %1 installed - it will start on the next launch"), &[&version]), cx);
             if cx.global::<Gate>().retry.is_some() {
                 return;
             }

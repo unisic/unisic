@@ -8,6 +8,7 @@ use gpui::{
 use page_capture::{files, open_recent};
 use std::path::PathBuf;
 use unisic_history::{Entry, filter::Filter};
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{feedback::show_toast, kit, theme::*};
 use unisic_shell::Action;
 
@@ -58,17 +59,19 @@ pub fn matches(query: &str, panes: &[(&'static str, &'static str)]) -> Vec<Row> 
     }
     let mut out: Vec<Row> = EVERYTHING
         .iter()
+        .map(|(title, sub, icon, run)| (trc("HeaderSearch", title), trc("HeaderSearch", sub), *icon, run))
         .filter(|(title, sub, ..)| format!("{title} {sub}").to_lowercase().contains(&q))
         .take(6)
-        .map(|(title, sub, icon, run)| Row { title: (*title).into(), sub, icon, run: run.clone() })
+        .map(|(title, sub, icon, run)| Row { title: title.into(), sub, icon, run: run.clone() })
         .collect();
     out.extend(
         panes
             .iter()
-            .filter(|(name, _)| name.to_lowercase().contains(&q))
-            .map(|&(name, icon)| Row { title: name.into(), sub: "Settings", icon, run: Run::Pane(name) }),
+            .map(|&(name, icon)| (trc("SettingsPage", name), name, icon))
+            .filter(|(title, ..)| title.to_lowercase().contains(&q))
+            .map(|(title, name, icon)| Row { title: title.into(), sub: tr("Settings"), icon, run: Run::Pane(name) }),
     );
-    out.push(Row { title: format!("Search settings for \"{query}\""), sub: "Settings", icon: "line-search", run: Run::Search(query.into()) });
+    out.push(Row { title: arg(tr("Search settings for \"%1\""), &[&query]), sub: tr("Settings"), icon: "line-search", run: Run::Search(query.into()) });
     out
 }
 
@@ -85,9 +88,9 @@ pub fn capture_row(e: &Entry) -> (String, &'static str, &'static str) {
         None => e.url.clone(),
     };
     let sub = match e.kind.as_str() {
-        "gif" => "GIF",
-        "video" => "Video",
-        _ => "Screenshot",
+        "gif" => trc("HistoryPage", "GIF"),
+        "video" => tr("Video"),
+        _ => tr("Screenshot"),
     };
     (title, sub, if e.kind == "image" { "image" } else { "camera-video" })
 }
@@ -109,7 +112,7 @@ pub fn open(e: &Entry, cx: &mut App) {
     if e.file.as_os_str().is_empty() {
         if !e.url.is_empty() {
             files::copy_text(e.url.clone(), cx);
-            show_toast(cx, "Link copied", false);
+            show_toast(cx, trc("CaptureNotification", "Link copied"), false);
         }
         return;
     }
@@ -139,7 +142,7 @@ pub fn row(ix: usize, title: String, sub: &'static str, icon: &'static str, thum
         .when(lit, |d| d.bg(rgb(SECONDARY)))
         .when(!lit, |d| d.hover(|s| s.bg(rgb(SURFACE_TOP))))
         .role(Role::ListItem)
-        .aria_label(SharedString::from(format!("{title}, {sub}")))
+        .aria_label(SharedString::from(arg(tr("%1, %2"), &[&title, &sub])))
         .aria_selected(lit)
         .child(
             div()

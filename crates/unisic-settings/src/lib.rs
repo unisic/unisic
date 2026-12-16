@@ -35,6 +35,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+use unisic_i18n::{arg, tr};
 
 mod defs;
 pub mod filename;
@@ -387,7 +388,7 @@ impl Settings {
     /// out when Null). `.json` is added to a path without it. Returns the path written.
     pub fn export(&self, path: &Path, destinations: Value) -> Result<PathBuf, String> {
         if path.as_os_str().is_empty() {
-            return Err("No file selected".into());
+            return Err(tr("No file selected").into());
         }
         let mut path = path.to_owned();
         if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
@@ -400,14 +401,14 @@ impl Settings {
         }
         match write_private(&path, &document(all, destinations)) {
             Ok(()) => Ok(path),
-            Err(e) => Err(format!("Cannot write {}: {e}", path.display())),
+            Err(e) => Err(format!("{}: {e}", arg(tr("Cannot write %1"), &[&path.display()]))),
         }
     }
 
     /// Takes the settings a file names and leaves the rest. The caller saves.
     pub fn import(&mut self, path: &Path) -> Result<Imported, String> {
-        let text = fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-        let (file, destinations) = parse(&text).map_err(|_| "Not a Unisic settings file".to_owned())?;
+        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", arg(tr("Cannot read %1"), &[&path.display()])))?;
+        let (file, destinations) = parse(&text).map_err(|_| tr("Not a Unisic settings file").to_owned())?;
         let (armed, command) = (self.external_action_enabled(), self.external_action_command());
         let mut done = Imported { destinations, ..Default::default() };
         for (k, v) in &file {

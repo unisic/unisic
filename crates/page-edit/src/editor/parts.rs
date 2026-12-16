@@ -382,7 +382,7 @@ impl Editor {
 
     /// The options laid out in `room`: the floating pill evens its lines out (flowBalanced),
     /// the others fill them one by one. With the flow's size.
-    fn options_flow(&self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
+    pub(super) fn options_flow(&self, room: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<(AnyElement, (f32, f32))> {
         let items = self.options(room, window, cx)?;
         let widths: Vec<f32> = items.iter().map(|i| i.1).collect();
         let flow = if self.layout.floating() { props::balanced(&widths, 6., room) } else { props::flow(&widths, 6., room) };

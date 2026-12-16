@@ -10,16 +10,21 @@ use std::{
 };
 use unisic_capture::{Image, image::Rgba};
 
+mod buttons;
 mod desk;
 mod edit;
 mod ocr;
 mod record;
+mod shell;
+
+pub use buttons::BUTTONS;
 
 pub const PROBES: &[(&str, Probe)] = &[
     ("X11 record grab", |cx| live(cx, |cx| bg(cx, record::x11_grab))),
     ("open own file", |_| Task::ready(open_own_file())),
     ("card preview", |cx| live(cx, card_preview)),
     ("notification action order", |cx| live(cx, card_order)),
+    ("hotkey binds", |cx| live(cx, hotkey_binds)),
     ("tool letter shortcuts", |_| Task::ready(tool_letters())),
     ("history drag payload", |_| Task::ready(history_drag())),
     ("history search + filters", |cx| live(cx, |cx| bg(cx, desk::history_filters))),
@@ -27,6 +32,7 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("Imgur Client-ID guard", |cx| bg(cx, imgur_guard)),
     ("vgy.me support", |cx| bg(cx, vgy_me)),
     ("curl destination", |_| Task::ready(curl_destination())),
+    ("template variables", |_| Task::ready(template_variables())),
     ("still GIF", |cx| bg(cx, still_gif)),
     ("image conversion", image_conversion),
     ("scrolling screenshot stitch", |cx| bg(cx, scroll_stitch)),
@@ -53,7 +59,17 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("keystroke badge", |cx| bg(cx, record::keystroke_badge)),
     ("keystroke capture access", |cx| bg(cx, record::keystroke_access)),
     ("input access fix hint", |cx| bg(cx, record::input_fix_hint)),
+    ("leave filename field", |cx| live(cx, shell::leave_field)),
+    ("capture page layout", |cx| live(cx, shell::capture_layout)),
+    ("header search", |cx| live(cx, shell::header_search)),
     ("editor open", |cx| live(cx, |cx| window_word(cx, |cx| page_edit::editor::open_in_editor(dev_image(), None, cx)))),
+    ("editor zoom control", |cx| live(cx, |cx| page_edit::editor::checks::check("editor zoom control", cx))),
+    ("editor layouts", |cx| live(cx, |cx| page_edit::editor::checks::check("editor layouts", cx))),
+    ("editor chrome", |cx| live(cx, |cx| page_edit::editor::checks::check("editor chrome", cx))),
+    ("editor shape groups", |cx| live(cx, |cx| page_edit::editor::checks::check("editor shape groups", cx))),
+    ("editor shape menu", |cx| live(cx, |cx| page_edit::editor::checks::check("editor shape menu", cx))),
+    ("editor sticker library", |cx| live(cx, |cx| page_edit::editor::checks::check("editor sticker library", cx))),
+    ("editor auto-redact review", |cx| live(cx, |cx| page_edit::editor::checks::check("editor auto-redact review", cx))),
     ("edit from history", |cx| live(cx, desk::edit_from_history)),
     ("drop import", |cx| live(cx, desk::drop_import)),
     ("paste import", |cx| live(cx, desk::paste_import)),
@@ -176,6 +192,12 @@ fn watermark(cx: &mut App) -> Task<String> {
 
 /// watermarkPreviewCheck over the mark the capture watermark settings give.
 fn watermark_preview(cx: &mut App) -> Task<String> {
+    with_mark(cx, |on, pattern, mark| page_settings::watermark::preview_check(on, pattern, mark))
+}
+
+/// `f` off the main thread with the watermark the settings give: whether it is on, its
+/// pattern and the mark.
+fn with_mark<T: Send + 'static>(cx: &mut App, f: fn(bool, &str, &page_settings::watermark::Mark) -> T) -> Task<T> {
     let s = unisic_kit::settings::get(cx);
     let (on, logo, opacity, position, pattern, scale, words) = (
         s.watermark_enabled(),
@@ -187,9 +209,9 @@ fn watermark_preview(cx: &mut App) -> Task<String> {
         s.watermark_text(),
     );
     cx.background_spawn(async move {
-        use page_settings::watermark::{Mark, load_logo, preview_check};
+        use page_settings::watermark::{Mark, load_logo};
         let logo = logo.and_then(|path| load_logo(Path::new(&path)));
-        preview_check(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
+        f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
     })
 }
 
@@ -198,6 +220,24 @@ fn task_preset() -> String {
     let mut o = unisic_after::options::Options { save: false, copy: false, upload: false, open_editor: false, ..Default::default() };
     o.apply_task("all", "");
     word(o.save && o.copy && o.upload && o.open_editor)
+}
+
+// The daemon's word on every action after its key was asserted again, a line each.
+// The rows draw their conflict marks from the same answers, so there is no separate
+// "conflict marks" line to compare them with.
+fn hotkey_binds(cx: &mut App) -> Task<String> {
+    let checked = unisic_shell::hotkeys::verify(cx);
+    cx.spawn(async move |_| match checked.await {
+        None => "SKIP (KGlobalAccel is not the backend)".into(),
+        Some(status) => {
+            let word = match (status.conflicts, status.unbound) {
+                (0, 0) => "PASS".into(),
+                (0, n) => format!("HEALED {n} (re-run to confirm)"),
+                (n, _) => format!("CONFLICT {n} (key owned by another component)"),
+            };
+            status.lines.iter().fold(word, |all, line| format!("{all}\n  bind {line}"))
+        }
+    })
 }
 
 // A step that reaches the desktop, the clipboard, the history, the network or the recorder
@@ -424,6 +464,12 @@ fn vgy_me() -> String {
     } else {
         format!("FAIL ({})", fails.join("; "))
     }
+}
+
+// templateVarsCheck.
+fn template_variables() -> String {
+    let fails = [page_servers::variable_fails(), page_settings::dev::filename_variable_fails()].concat();
+    if fails.is_empty() { "PASS (every offered variable is one the sender resolves)".into() } else { format!("FAIL ({})", fails.join("; ")) }
 }
 
 fn curl_destination() -> String {
@@ -1278,6 +1324,7 @@ mod tests {
             ("tool letter shortcuts", tool_letters()),
             ("history drag payload", history_drag()),
             ("curl destination", curl_destination()),
+            ("template variables", template_variables()),
             ("video quality scale", video_quality()),
             ("QR preview", qr_preview()),
             ("link shortener", link_shortener()),

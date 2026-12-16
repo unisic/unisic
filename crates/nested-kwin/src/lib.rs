@@ -18,7 +18,8 @@ pub struct NestedKwin {
 }
 
 impl NestedKwin {
-    /// `outputs` virtual outputs of 640x480 side by side. None where kwin_wayland or
+    /// `outputs` virtual outputs of 640x480 side by side, with no lock screen: KWin would
+    /// lock with the login session and swallow the input. None where kwin_wayland or
     /// dbus-run-session is missing, or Xwayland gives no display within 15 s.
     pub fn start(name: &str, outputs: u32) -> Option<Self> {
         Command::new("kwin_wayland").arg("--version").output().ok()?;

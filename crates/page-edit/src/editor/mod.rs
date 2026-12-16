@@ -1,5 +1,6 @@
 //! The post-capture editor: a window of its own on a picture from a file or a fresh capture.
 
+pub mod checks;
 pub mod dev;
 mod keys;
 pub mod layout;

@@ -37,6 +37,9 @@ pub enum Run {
     Card(&'static str),
     /// One of the updater's buttons whose toast is not its smoke line.
     Updater(&'static str),
+    /// A button the app registers in Buttons, by name: it opens a window or leaves
+    /// something behind, which a step of the smoke test must not.
+    App(&'static str),
     /// A path this build does not have: the button stays, disabled.
     Off,
 }
@@ -48,7 +51,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Capture region", Run::Act(Action::CaptureRegion)),
     ("Capture window", Run::Act(Action::CaptureWindow)),
     ("Capture screen at cursor", Run::Act(Action::CaptureScreen)),
-    ("Capture first monitor by name", Run::Act(Action::CaptureMonitor)),
+    ("Capture first monitor by name", Run::App("first monitor")),
     ("Re-capture last region", Run::Act(Action::Recapture)),
     ("Rec GIF (screen)", Run::Act(Action::GifScreen)),
     ("Rec GIF (region)", Run::Act(Action::RecordGif)),
@@ -56,34 +59,34 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Rec MP4 (region)", Run::Act(Action::RecordVideo)),
     ("Rec MP4 (window)", Run::Act(Action::RecordWindow)),
     ("Stop recording", Run::Act(Action::StopRecording)),
-    ("Record border (4 s)", Run::Check("record border")),
-    ("KWin native record probe", Run::Off),
+    ("Record border (4 s)", Run::App("record border")),
+    ("KWin native record probe", Run::App("KWin record")),
     ("X11 record grab", Run::Check("X11 record grab")),
     ("Native hotkeys probe", Run::Check("native hotkeys (x11)")),
     ("Test notification", Run::Card("notification")),
     ("Card preview (3 s)", Run::Card("preview")),
     ("Notification action order", Run::Card("order")),
     ("Open editor", Run::Check("editor open")),
-    ("Editor zoom", Run::Off),
-    ("Editor layouts", Run::Off),
-    ("Editor chrome", Run::Off),
-    ("Shape groups", Run::Off),
-    ("Shape menu", Run::Off),
-    ("Sticker library", Run::Off),
-    ("Auto-redact review", Run::Off),
-    ("Leave filename field", Run::Off),
-    ("Capture page layout", Run::Off),
-    ("Header search", Run::Off),
+    ("Editor zoom", Run::Check("editor zoom control")),
+    ("Editor layouts", Run::Check("editor layouts")),
+    ("Editor chrome", Run::Check("editor chrome")),
+    ("Shape groups", Run::Check("editor shape groups")),
+    ("Shape menu", Run::Check("editor shape menu")),
+    ("Sticker library", Run::Check("editor sticker library")),
+    ("Auto-redact review", Run::Check("editor auto-redact review")),
+    ("Leave filename field", Run::Check("leave filename field")),
+    ("Capture page layout", Run::Check("capture page layout")),
+    ("Header search", Run::Check("header search")),
     ("Tool shortcuts (editor)", Run::Check("editor open")),
     ("Tool shortcuts (overlay)", Run::Act(Action::CaptureRegion)),
     ("Edit from history", Run::Check("edit from history")),
     ("Open a file…", Run::Act(Action::EditImage)),
     ("Drop import routing", Run::Check("drop import")),
     ("Paste import (Ctrl+V)", Run::Check("paste import")),
-    ("Verify hotkey binds", Run::Check("hotkey binds")),
+    ("Verify hotkey binds", Run::App("hotkey binds")),
     ("Alternate hotkeys", Run::Check("alternate hotkeys")),
     ("Desktop shortcuts (bind commands)", Run::Check("desktop shortcuts")),
-    ("Upload test image", Run::Off),
+    ("Upload test image", Run::App("upload")),
     ("Server test upload", Run::Check("server test upload")),
     ("S3 signing", Run::Check("S3 signing")),
     ("Settings round-trip", Run::Check("settings round-trip")),
@@ -93,12 +96,12 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Copy last capture", Run::Check("copy last capture")),
     ("Copy recording file", Run::Check("copy recording file")),
     ("Klipper clipboard history", Run::Check("clipboard history hint")),
-    ("Show capture in folder", Run::Off),
+    ("Show capture in folder", Run::App("show in folder")),
     ("Open preview window", Run::Check("preview window")),
-    ("Pin preview from history", Run::Off),
+    ("Pin preview from history", Run::App("pin preview")),
     ("Move preview to the next screen", Run::Check("preview screen hop")),
-    ("Add history entry", Run::Off),
-    ("Add starred history entry", Run::Check("history favorite")),
+    ("Add history entry", Run::App("history entry")),
+    ("Add starred history entry", Run::App("starred history entry")),
     ("History drag payload", Run::Check("history drag payload")),
     ("History search + filters", Run::Check("history search + filters")),
     ("Screenshot statistics", Run::Check("screenshot statistics")),
@@ -121,17 +124,17 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Custom theme", Run::Check("custom themes")),
     ("Paste clipboard", Run::Check("clipboard paste")),
     ("Capture delay", Run::Check("capture delay")),
-    ("Copy as", Run::Off),
+    ("Copy as", Run::App("copy as")),
     ("Watermark", Run::Check("watermark")),
-    ("Watermark preview", Run::Check("watermark preview")),
+    ("Watermark preview", Run::App("watermark preview")),
     ("Callout", Run::Check("callout")),
     ("Shift snap", Run::Check("shift snap")),
     ("Pen line click", Run::Check("pen line click")),
-    ("QR preview", Run::Check("QR preview")),
-    ("QR of text", Run::Off),
+    ("QR preview", Run::App("QR preview")),
+    ("QR of text", Run::App("QR of text")),
     ("Share sources", Run::Check("share sources")),
     ("Link shortener", Run::Check("link shortener")),
-    ("Print", Run::Check("print layout")),
+    ("Print", Run::App("print")),
     ("Trash after upload", Run::Check("trash after upload")),
     ("Background removal", Run::Check("background removal")),
     ("Watched folder", Run::Check("watched folder")),
@@ -151,10 +154,10 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Scrolling hand-off", Run::Check("scrolling capture hand-off")),
     ("Measure", Run::Check("measure")),
     ("Hardware encoder", Run::Check("hardware encoder")),
-    ("Freeze recorder (watchdog)", Run::Off),
+    ("Freeze recorder (watchdog)", Run::App("freeze recorder")),
     ("Per-app audio", Run::Check("per-app audio")),
     ("Instant replay", Run::Act(Action::InstantReplay)),
-    ("Trim recording", Run::Check("trim recording")),
+    ("Trim recording", Run::App("trim recording")),
     ("Trim cut (exact + lossless)", Run::Check("trim cut")),
     ("Recording pause excise", Run::Check("recording pause excise")),
     ("Video quality scale", Run::Check("video quality scale")),
@@ -162,7 +165,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Audio input devices", Run::Check("audio input devices")),
     ("Live audio capture", Run::Check("audio capture")),
     ("Trim audio edit", Run::Check("trim audio edit")),
-    ("Screenshot cursor", Run::Off),
+    ("Screenshot cursor", Run::Check("screenshot cursor")),
     ("Shape edit", Run::Check("shape edit")),
     ("Magnifier", Run::Check("magnifier")),
     ("Spotlight", Run::Check("spotlight")),
@@ -187,13 +190,13 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Auto-restart gate", Run::Updater("gate")),
     ("Installer update (dry-run)", Run::Updater("installer")),
     ("Staged update (dry-run)", Run::Check("staged update")),
-    ("Filename + save routing", Run::Off),
-    ("Save-as dialog", Run::Off),
+    ("Filename + save routing", Run::App("filename")),
+    ("Save-as dialog", Run::App("save dialog")),
     ("Active window geometry", Run::Check("active window geometry")),
     ("Game picture (SteamGridDB)", Run::Check("game picture (SteamGridDB)")),
     ("Game picture (Wikipedia)", Run::Check("game picture (Wikipedia)")),
-    ("Record countdown", Run::Off),
-    ("Full-screen countdown", Run::Off),
+    ("Record countdown", Run::App("record countdown")),
+    ("Full-screen countdown", Run::App("full-screen countdown")),
     ("Toggle autostart", Run::Autostart),
 ];
 
@@ -207,6 +210,7 @@ pub fn enabled(run: Run, cx: &App) -> bool {
         Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
         Run::Check(name) => answers(name, cx),
         Run::Updater(_) => cx.has_global::<Updater>(),
+        Run::App(name) => button(name, cx).is_some(),
         _ => true,
     }
 }
@@ -298,6 +302,11 @@ pub fn run(run: Run, cx: &mut App) {
             })
             .detach();
         }
+        Run::App(name) => {
+            if let Some(button) = button(name, cx) {
+                button(cx);
+            }
+        }
         Run::Off => {}
     }
 }
@@ -332,6 +341,29 @@ fn install_channel(cx: &App, _: &Settings) -> String {
     cx.try_global::<Updater>().map_or_else(|| unisic_update::stage::Install::detect().channel_check(), |up| up.install.channel_check())
 }
 
+/// UNISIC_GPUI_DEV_BUTTON=<a button's label> presses it a second after the start, for a
+/// run with nobody at the pointer.
+pub fn press_from_env(cx: &mut App) {
+    let Some(&(_, pressed)) = std::env::var("UNISIC_GPUI_DEV_BUTTON").ok().and_then(|label| ACTIONS.iter().find(|a| a.0 == label)) else { return };
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        cx.update(|cx| if enabled(pressed, cx) { run(pressed, cx) } else { unisic_log::warn("[dev] UNISIC_GPUI_DEV_BUTTON: the button is disabled") });
+    })
+    .detach();
+}
+
+/// What a Run::App button does.
+pub type Button = fn(&mut App);
+
+/// The app's buttons for the Run::App entries, by name.
+pub struct Buttons(pub &'static [(&'static str, Button)]);
+
+impl Global for Buttons {}
+
+fn button(name: &str, cx: &App) -> Option<Button> {
+    cx.try_global::<Buttons>()?.0.iter().find(|b| b.0 == name).map(|b| b.1)
+}
+
 /// One line of the smoke test: "PASS (…)", "SKIP (…)" or "FAIL (…)", or a plain fact.
 type Check = fn(&App, &Settings) -> String;
 
@@ -346,8 +378,6 @@ pub enum Step {
     /// The original's step for a part this port does not have, and why.
     Skip(&'static str),
 }
-
-const QML: Step = Step::Skip("reads the original's QML page; the port's page has its own tests");
 
 /// The original's steps, in its order; a step's name starts its line.
 pub const STEPS: &[(&str, Step)] = &[
@@ -366,7 +396,7 @@ pub const STEPS: &[(&str, Step)] = &[
     ("show in folder", Step::Here(|_, _| show_in_folder())),
     ("tray", Step::Here(tray)),
     ("hotkeys", Step::Here(hotkeys)),
-    ("hotkey binds", Step::Here(hotkey_binds)),
+    ("hotkey binds", Step::App),
     ("native hotkeys (x11)", Step::Here(|cx, _| native_hotkeys(cx))),
     ("desktop shortcuts", Step::Here(|cx, _| unisic_shell::binder::check(cx))),
     ("OCR language data", Step::Here(ocr_data)),
@@ -378,7 +408,7 @@ pub const STEPS: &[(&str, Step)] = &[
     ("vgy.me support", Step::App),
     ("Failure Chain", Step::Here(failure_chain)),
     ("curl destination", Step::App),
-    ("template variables", Step::Here(template_variables)),
+    ("template variables", Step::App),
     ("still GIF", Step::App),
     ("image conversion", Step::App),
     ("scrolling screenshot stitch", Step::App),
@@ -413,10 +443,17 @@ pub const STEPS: &[(&str, Step)] = &[
     ("keystroke capture access", Step::App),
     ("input access fix hint", Step::App),
     ("custom themes", Step::Here(custom_theme)),
-    ("leave filename field", QML),
-    ("capture page layout", QML),
-    ("header search", QML),
+    ("leave filename field", Step::App),
+    ("capture page layout", Step::App),
+    ("header search", Step::App),
     ("editor open", Step::App),
+    ("editor zoom control", Step::App),
+    ("editor layouts", Step::App),
+    ("editor chrome", Step::App),
+    ("editor shape groups", Step::App),
+    ("editor shape menu", Step::App),
+    ("editor sticker library", Step::App),
+    ("editor auto-redact review", Step::App),
     ("edit from history", Step::App),
     ("drop import", Step::App),
     ("paste import", Step::App),
@@ -618,17 +655,6 @@ fn hotkeys(cx: &App, _: &Settings) -> String {
     format!("{word} ({})", backend.trim_matches(['(', ')']))
 }
 
-// The conflict marks the rows show: every key the desktop refused or gave to another.
-fn hotkey_binds(cx: &App, _: &Settings) -> String {
-    let Some(shell) = cx.try_global::<unisic_shell::Shell>().filter(|s| s.hotkeys.backend != unisic_shell::hotkeys::Backend::None) else {
-        return "SKIP (no hotkey backend)".into();
-    };
-    match shell.hotkeys.conflicts.len() {
-        0 => format!("PASS ({} actions bound)", shell.hotkeys.bindings.values().filter(|b| !b.is_empty()).count()),
-        n => format!("CONFLICT {n} (key owned by another component)"),
-    }
-}
-
 // gpui's reveal_path asks the OpenURI portal to select the file, else opens the folder.
 fn show_in_folder() -> String {
     if dialogs::on_session_bus("org.freedesktop.portal.Desktop") {
@@ -652,25 +678,42 @@ fn ocr_data(_: &App, _: &Settings) -> String {
     if packs.is_empty() { "SKIP (no Tesseract language pack installed)".into() } else { format!("PASS ({})", packs.join("+")) }
 }
 
-// The pure half of uploadChainCheck; its live chain over two scratch servers would
-// write them into the user's own list.
+// uploadChainCheck. Its live chain runs over two scratch servers held here only, so the
+// user's own list is never written.
 fn failure_chain(_: &App, _: &Settings) -> String {
     let order: Vec<String> = ["a", "b", "c"].map(String::from).into();
     let chain = unisic_upload::upload_chain;
-    let mut fails = Vec::new();
+    let mut fails: Vec<String> = Vec::new();
     if chain("b", &order, &order, true) != ["b", "a", "c"] {
-        fails.push("per-hotkey server first, then the list");
+        fails.push("per-hotkey server first, then the list".into());
     }
     if chain("gone", &order, &["c".to_owned()], true) != ["a", "c"] {
-        fails.push("unknown hotkey server or a server that needs setup");
+        fails.push("unknown hotkey server or a server that needs setup".into());
     }
     if chain("", &order, &order, false) != ["a"] {
-        fails.push("chain switched off");
+        fails.push("chain switched off".into());
     }
     if !chain("", &[], &[], true).is_empty() {
-        fails.push("no servers");
+        fails.push("no servers".into());
     }
-    pass(fails.is_empty(), "order, fall-through, off, empty".into(), &fails.join(", "))
+    // Imgur with no Client-ID and vgy.me with no key refuse before any request.
+    let (first, second) = ("unisic-smoke-chain-imgur", "unisic-smoke-chain-vgy");
+    let scratch = [(first, "https://api.imgur.com/3/image"), (second, "https://vgy.me/upload")]
+        .map(|(name, url)| unisic_upload::Destination { name: name.into(), request_url: url.into(), ..Default::default() });
+    let payload = unisic_upload::Payload::Data { name: "smoke.png".into(), mime: "image/png".into(), bytes: b"not a real upload".to_vec() };
+    let busy_before = unisic_upload::in_flight().is_some();
+    let send = |names: &[&str]| unisic_upload::upload_to(&scratch, &names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), &payload, &Default::default());
+    let both = send(&[first, second]).err().unwrap_or_default();
+    if !matches!((both.find(&format!("{first}:")), both.find(&format!("{second}:"))), (Some(a), Some(b)) if a < b) {
+        fails.push(format!("chain did not try both servers in order: {}", both.chars().take(80).collect::<String>()));
+    }
+    if unisic_upload::in_flight().is_some() && !busy_before {
+        fails.push("busy stuck after the chain".into());
+    }
+    if send(&[first]).err().is_none_or(|e| e.is_empty() || e.contains(second)) {
+        fails.push("hand-picked server fell through to the chain".into());
+    }
+    pass(fails.is_empty(), "order, chain off, fall-through, hand-pick stays put".into(), &fails.join(", "))
 }
 
 fn diagnostics(_: &App, _: &Settings) -> String {
@@ -738,30 +781,61 @@ fn settings_round_trip(cx: &App, s: &Settings) -> String {
     result.map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
 }
 
-fn template_variables(_: &App, _: &Settings) -> String {
+/// templateVarsCheck's filename half: every variable the template field offers is drawn
+/// as one and expanded. Each line is a failure.
+pub fn filename_variable_fails() -> Vec<String> {
     let now = jiff::Zoned::now();
-    let name = filename::expand("Shot_%date%_%time%_%i%", 7, &now);
-    let ok = !name.contains('%') && !name.contains(['/', '\\']) && name.starts_with("Shot_");
-    pass(ok, name.clone(), &format!("\"{name}\""))
+    let mut fails = Vec::new();
+    for (token, _) in filename::VARS {
+        if filename::pills(token) != [(token, true)] {
+            fails.push(format!("filename: pattern misses {token}"));
+        }
+        // Wrapped in a name expand cannot strip: %i% expands to a bare number.
+        if filename::expand(&format!("shot_{token}"), 7, &now).contains(token) {
+            fails.push(format!("filename: {token} not substituted"));
+        }
+    }
+    fails
 }
 
 fn custom_theme(_: &App, s: &Settings) -> String {
-    custom_theme_in(s).map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
+    custom_theme_in(s, &themes::themes_dir()).map_or_else(|why| format!("FAIL ({why})"), |what| format!("PASS ({what})"))
 }
 
-fn custom_theme_in(s: &Settings) -> Result<String, String> {
-    let list = themes::list();
-    if themes::parse("{}", "smoke").is_ok() {
-        return Err("a file with no colors was taken as a theme".into());
+const SMOKE_THEME: &str = r##"{"name": "Smoke Theme", "isDark": true, "primary": "#101020", "secondary": "#202040", "tertiary": "#303060", "accent": "#C8ACD6", "bg": "#0B0B18", "surface": "#181830", "text": "#EEEEF8", "textOnAccent": "#101020", "recBadgeBg": "#CC101020", "keystrokeText": "#FFEEEE"}"##;
+
+// customThemeCheck: the schema, the bundled themes, then a file written into the live
+// folder, listed, deleted and gone again.
+fn custom_theme_in(s: &Settings, dir: &std::path::Path) -> Result<String, String> {
+    themes::parse(SMOKE_THEME, "smoke").map_err(|why| format!("valid theme rejected: {why}"))?;
+    if themes::parse(r#"{"isDark": true}"#, "smoke").is_ok() {
+        return Err("incomplete theme accepted".into());
     }
+    let listed = |stem: &str| themes::scan(dir).0.iter().any(|(id, _)| *id == format!("custom:{stem}"));
     // A bundled theme the user deleted stays deleted; one never given is the failure.
-    for stem in ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"] {
-        let listed = list.iter().any(|(id, _)| *id == format!("custom:{stem}"));
-        if !listed && !s.themes_seeded_files().contains(&format!("{stem}.json")) {
-            return Err(format!("bundled theme {stem} not seeded to the folder"));
+    let bundled = ["dracula", "nord", "gruvbox", "catppuccin-mocha", "catppuccin-latte"];
+    let mut here = 0;
+    for stem in bundled {
+        if listed(stem) {
+            here += 1;
+        } else if !s.themes_seeded_files().contains(&format!("{stem}.json")) {
+            return Err(format!("decorative theme {stem} not seeded to folder"));
         }
     }
-    Ok(format!("{} themes", list.len()))
+    let file = dir.join("smoketest-theme.json");
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, SMOKE_THEME)).map_err(|_| format!("cannot write {}", file.display()))?;
+    let picked = listed("smoketest-theme");
+    let removed = std::fs::remove_file(&file).is_ok();
+    if !picked {
+        return Err("theme file not picked up".into());
+    }
+    if !removed || listed("smoketest-theme") {
+        return Err("deleted theme still listed".into());
+    }
+    Ok(match here {
+        5 => "schema, 5 seeded, live folder round-trip".into(),
+        n => format!("schema, {n} of 5 seeded - {} deleted here, live folder round-trip", 5 - n),
+    })
 }
 
 // A line with a secret and the home folder in it, as the log viewer and a bug report get it.
@@ -974,6 +1048,10 @@ mod tests {
             let live = ["notifications", "capture sound", "recording sound", "trash sound"];
             for (name, step) in STEPS.iter().filter(|c| !live.contains(&c.0)) {
                 if let Step::Here(check) = step {
+                    // The themes folder of the test is its own, below.
+                    if *name == "custom themes" {
+                        continue;
+                    }
                     let result = check(cx, &s);
                     assert!(!result.starts_with("FAIL") && !result.starts_with("CONFLICT"), "{}", line(name, &result));
                 }
@@ -988,6 +1066,13 @@ mod tests {
                 assert!(STEPS.iter().any(|c| c.0 == *name && !matches!(c.1, Step::Skip(_))), "{label}");
             }
         }
+        let dir = std::env::temp_dir().join(format!("unisic-dev-themes-{}", std::process::id()));
+        assert_eq!(custom_theme_in(&s, &dir).as_deref(), Ok("schema, 0 of 5 seeded - 5 deleted here, live folder round-trip"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "the theme file is gone again");
+        themes::seed(&dir, Vec::new());
+        assert_eq!(custom_theme_in(&s, &dir).as_deref(), Ok("schema, 5 seeded, live folder round-trip"));
+        assert!(custom_theme_in(&Settings::defaults(), &dir.join("empty")).unwrap_err().contains("not seeded to folder"));
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(line("A", "FAIL (b)"), "A: FAIL (b)");
         assert_eq!(tally("a: PASS\nb: FAIL (c)\nd: PASS, e: SKIP"), "=== smoke test done: 2 PASS, 1 FAIL, 1 SKIP - FAILURES PRESENT ===");
     }

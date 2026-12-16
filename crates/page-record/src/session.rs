@@ -161,6 +161,11 @@ struct Handle(Entity<Session>);
 
 impl Global for Handle {}
 
+/// devTestFreezeRecorder: whether a live recording's encoder was frozen.
+pub fn freeze_encoder(cx: &mut App) -> bool {
+    session(cx).read(cx).recorder.as_ref().is_some_and(Recorder::freeze_encoder)
+}
+
 /// The session's entity, to observe; it notifies on every change of `status`.
 pub fn session(cx: &mut App) -> Entity<Session> {
     if let Some(handle) = cx.try_global::<Handle>() {
@@ -185,6 +190,14 @@ pub fn status(cx: &mut App) -> Option<Status> {
 /// The seconds left before the recording begins; 0 when no countdown runs.
 pub fn countdown(cx: &mut App) -> u32 {
     session(cx).read(cx).countdown
+}
+
+/// The number the frame shows, for a countdown with no recording behind it.
+pub(crate) fn set_countdown(left: u32, cx: &mut App) {
+    session(cx).update(cx, |s, cx| {
+        s.countdown = left;
+        cx.notify();
+    });
 }
 
 /// Ends the running recording; its file is then encoded and `start`'s callback gets it.

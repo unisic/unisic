@@ -215,6 +215,49 @@ pub(crate) fn sync(cx: &mut App) {
     }
 }
 
+/// What a bind check found: a line per action, how many were unbound, how many conflict.
+pub struct BindStatus {
+    pub lines: Vec<String>,
+    pub unbound: usize,
+    pub conflicts: usize,
+}
+
+/// AppContext::hotkeyBindStatus over the desktop's last answers: `wished` is what was
+/// bound before every key was asserted again.
+pub fn bind_status(wished: &HashMap<Action, String>, now: &Hotkeys) -> BindStatus {
+    let mut status = BindStatus { lines: Vec::new(), unbound: 0, conflicts: 0 };
+    for action in Action::HOTKEYS {
+        let (id, keys) = (action.id(), now.binding(action));
+        let stored = wished.get(&action).map_or("", String::as_str);
+        status.lines.push(if let Some(why) = now.conflicts.get(&action) {
+            status.conflicts += 1;
+            format!("{id}: CONFLICT {why}")
+        } else if keys.is_empty() && !stored.is_empty() {
+            status.unbound += 1;
+            format!("{id}: UNBOUND (stored {stored})")
+        } else {
+            format!("{id}: {}", if keys.is_empty() { "(none)" } else { keys })
+        });
+    }
+    status
+}
+
+/// The bind check with its heal: every stored key is asserted again in KGlobalAccel,
+/// as "Apply hotkeys" does, and the daemon's answers are read. None on another backend.
+pub fn verify(cx: &mut App) -> gpui::Task<Option<BindStatus>> {
+    let hotkeys = &cx.global::<crate::Shell>().hotkeys;
+    if hotkeys.backend != Backend::KGlobalAccel {
+        return gpui::Task::ready(None);
+    }
+    let wished = hotkeys.bindings.clone();
+    hotkeys.apply_all();
+    cx.spawn(async move |cx| {
+        // ponytail: the daemon's answers carry no end mark; twenty local calls fit in this.
+        cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
+        cx.update(|cx| Some(bind_status(&wished, &cx.global::<crate::Shell>().hotkeys)))
+    })
+}
+
 /// The chord list with `chord` added, None when it is there already or the row is full.
 pub fn with_added(list: &str, chord: &str) -> Option<String> {
     let mut chords: Vec<&str> = list.split(", ").filter(|c| !c.is_empty()).collect();
@@ -1098,7 +1141,15 @@ mod linux {
             }
         }
 
-        use super::super::wanted;
+        /// super's `wanted`, and in dev builds F8 for the smoke test, a fixed key the Hotkeys
+        /// page does not list (bindX11Hotkeys).
+        pub fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
+            let mut all = super::super::wanted(bindings, listening);
+            if cfg!(debug_assertions) {
+                all.insert(Action::SmokeTest, "F8".to_owned());
+            }
+            all
+        }
 
         pub fn serve(mut grabs: Grabs, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
             let conn = grabs.conn.clone();
@@ -1180,6 +1231,20 @@ mod tests {
         assert_eq!(with_added("F1, F2, F3, F4", "F5"), None);
         assert_eq!(without("F9, Meta+A, F3", 1), "F9, F3");
         assert_eq!(without("F9", 0), "");
+    }
+
+    #[test]
+    fn the_bind_check_names_each_action_once_with_its_keys_conflict_or_loss() {
+        let mut h = Hotkeys { backend: Backend::KGlobalAccel, bindings: HashMap::new(), conflicts: HashMap::new(), recording: None, stop: String::new(), tx: None };
+        let [a, b, c] = [Action::HOTKEYS[0], Action::HOTKEYS[1], Action::HOTKEYS[2]];
+        h.apply(Update::Bound { action: a, keys: "Print".into(), conflict: None });
+        h.apply(Update::Bound { action: b, keys: "F9".into(), conflict: Some("F9 is taken by kwin".into()) });
+        let wished = HashMap::from([(a, "Print".to_owned()), (c, "F10".to_owned())]);
+        let status = bind_status(&wished, &h);
+        assert_eq!(status.lines.len(), Action::HOTKEYS.len());
+        assert_eq!(status.lines[..3], [format!("{}: Print", a.id()), format!("{}: CONFLICT F9 is taken by kwin", b.id()), format!("{}: UNBOUND (stored F10)", c.id())]);
+        assert_eq!(status.lines[3], format!("{}: (none)", Action::HOTKEYS[3].id()));
+        assert_eq!((status.unbound, status.conflicts), (1, 1));
     }
 
     #[test]
@@ -1337,11 +1402,14 @@ mod tests {
         tap(&[0xff7f]);
 
         // A listening recorder: the chord goes to the window, the stop still works.
-        grabs.bind(&wanted(&bindings, true)).unwrap();
+        grabs.bind(&linux::x11::wanted(&bindings, true)).unwrap();
         tap(&[ctrl, alt, p]);
         assert_eq!(pressed(&grabs), None);
         tap(&[ctrl, 0xff1b]);
         assert_eq!(pressed(&grabs), Some((Some(Action::StopRecording), 0x4)));
+        // The dev build's F8 stays grabbed beside it.
+        tap(&[0xffc5]);
+        assert_eq!(pressed(&grabs), cfg!(debug_assertions).then_some((Some(Action::SmokeTest), 0)));
         drop(nested);
     }
 }

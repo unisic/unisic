@@ -1455,7 +1455,7 @@ pub fn thumbnail(path: Arc<Path>) -> Img {
 }
 
 /// RecentStrip's GridView sizing: tiles per row, tile width, thumbnail height, rows.
-fn recent_grid(width: f32, available: f32, lh: f32, count: usize) -> (f32, f32, f32, f32) {
+pub fn recent_grid(width: f32, available: f32, lh: f32, count: usize) -> (f32, f32, f32, f32) {
     let spacing = 14.;
     let view_w = width + spacing;
     // The heading is one 12 px line (the Link), then the column's 12 px spacing.

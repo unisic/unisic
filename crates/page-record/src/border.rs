@@ -203,7 +203,8 @@ pub fn run_helper(args: &[String], cx: &mut App) {
 pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session: Entity<Session>, cx: &mut AsyncApp) -> Result<Frame, String> {
     unisic_shell::forceblur::note();
     #[cfg(target_os = "linux")]
-    if helper::wanted(cx.update(|cx| cx.compositor_name())) {
+    // A test binary is no helper.
+    if !cfg!(test) && helper::wanted(cx.update(|cx| cx.compositor_name())) {
         return in_helper(&place, only, reference, cx);
     }
     let [x, y, w, h] = place.geometry.map(|v| v as f32);

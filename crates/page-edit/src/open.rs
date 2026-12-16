@@ -163,10 +163,12 @@ pub fn data_verdict(data: &ExternalData) -> Verdict {
 fn route_data(data: &ExternalData) -> Result<RgbaImage, &'static str> {
     match data {
         ExternalData::RemoteUrls => Err("Unisic can only open files from this computer"),
-        ExternalData::Image(bytes) => image::load_from_memory(bytes)
-            .map(|image| image.into_rgba8())
-            .map_err(|_| "Unisic cannot open what you dropped"),
+        ExternalData::Image(bytes) => decode(bytes).ok_or("Unisic cannot open what you dropped"),
     }
+}
+
+fn decode(data: &[u8]) -> Option<RgbaImage> {
+    Some(image::load_from_memory(data).ok()?.into_rgba8())
 }
 
 /// A drop of links or of image bytes: the bytes open as a fresh capture, like a paste.
@@ -176,6 +178,14 @@ pub fn open_dropped_data(data: &ExternalData, cx: &mut App) {
         Ok(image) => editor::open_in_editor(image, None, cx),
         Err(why) => show_toast(why, cx),
     }
+}
+
+/// AppContext::openImageData: encoded pixels with no file behind them (a clipboard image,
+/// a drag out of a browser) open as a fresh capture. False when they are no picture.
+pub fn open_image_data(data: &[u8], cx: &mut App) -> bool {
+    let Some(image) = decode(data) else { return false };
+    editor::open_in_editor(image, None, cx);
+    true
 }
 
 /// Ctrl+V and the Edit page's Paste: an image on the clipboard opens as a fresh capture (it
@@ -189,12 +199,8 @@ pub fn paste(cx: &mut App) {
 pub fn paste_item(item: Option<ClipboardItem>, cx: &mut App) {
     let Some(item) = item else { return show_toast("The clipboard is empty", cx) };
     let entries = item.entries();
-    let image = entries.iter().find_map(|e| match e {
-        ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
-        _ => None,
-    });
-    if let Some(image) = image {
-        return editor::open_in_editor(image, None, cx);
+    if entries.iter().any(|e| matches!(e, ClipboardEntry::Image(i) if open_image_data(&i.bytes, cx))) {
+        return;
     }
     let files: Vec<&PathBuf> = entries
         .iter()

@@ -29,7 +29,7 @@ pub struct Row {
     pub run: Run,
 }
 
-static EVERYTHING: [(&str, &str, &str, Run); 17] = [
+pub(crate) static EVERYTHING: [(&str, &str, &str, Run); 17] = [
     ("Full screen", "Screenshot", "monitor", Run::Do(Action::CaptureFullscreen)),
     ("Region", "Screenshot", "region", Run::Do(Action::CaptureRegion)),
     ("Window", "Screenshot", "window", Run::Do(Action::CaptureWindow)),

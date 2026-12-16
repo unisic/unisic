@@ -96,8 +96,7 @@ pub fn elide_middle(
     if f32::from(line.width) <= width {
         return SharedString::from(text.to_string());
     }
-    // shortcut: steps by char, not grapheme; fine for file names and links, not for combining marks.
-    let mut bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    let mut bounds: Vec<usize> = unicode_segmentation::UnicodeSegmentation::grapheme_indices(text, true).map(|(i, _)| i).collect();
     bounds.push(text.len());
     let edges: Vec<f32> = bounds.iter().map(|&i| f32::from(line.x_for_index(i))).collect();
     let room = width - text_width(window, "…", size, weight, family);

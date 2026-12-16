@@ -15,6 +15,7 @@ use gpui::{
     prelude::*, px, quad, relative, size,
 };
 use std::{ops::Range, rc::Rc, time::Instant};
+use unicode_segmentation::UnicodeSegmentation;
 use unisic_i18n::tr;
 
 /// The text field that last drew with the keyboard.
@@ -67,14 +68,14 @@ pub fn bind_text_keys(cx: &mut App) {
     ]);
 }
 
-// shortcut: steps by char, not grapheme, so a flag or a skin-toned emoji takes two
-// Backspaces; pull in unicode-segmentation once fields hold such text.
+// One grapheme, so a flag, a skin-toned emoji or a letter with its accent goes in one
+// Backspace.
 fn prev_char(s: &str, at: usize) -> usize {
-    s[..at].char_indices().next_back().map_or(0, |(i, _)| i)
+    s[..at].grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
 }
 
 fn next_char(s: &str, at: usize) -> usize {
-    s[at..].chars().next().map_or(at, |c| at + c.len_utf8())
+    s[at..].graphemes(true).next().map_or(at, |g| at + g.len())
 }
 
 /// The char boundary at or before `at`, so an offset from outside never splits a char.
@@ -1051,6 +1052,10 @@ mod tests {
         let mut e = at("x😀y", 1);
         assert!(e.delete());
         assert_eq!(e.text, "xy");
+        // A flag, a skin-toned thumb and an e with a combining accent: one press each.
+        let mut e = Edit::new("a\u{1F1F5}\u{1F1F1}\u{1F44D}\u{1F3FD}e\u{301}");
+        assert!(e.backspace() && e.backspace() && e.backspace());
+        assert_eq!(e.text, "a");
         let mut e = Edit::new("abcdef");
         e.jump(1, false);
         e.jump(4, true);

@@ -56,8 +56,24 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
         _ => {}
     }
     bytes.clear();
-    codecs::png::PngEncoder::new(&mut bytes).write_image(image, w, h, ExtendedColorType::Rgba8).map_err(io::Error::other)?;
+    png(image, &mut bytes)?;
     Ok(Encoded { bytes, ext: "png", note })
+}
+
+/// An opaque picture goes without its alpha channel, as Qt writes it: a quarter fewer
+/// bytes to compress, and a smaller file. The RGB copy is 3 bytes a pixel, for the call.
+fn png(image: &RgbaImage, bytes: &mut Vec<u8>) -> io::Result<()> {
+    let (w, h) = image.dimensions();
+    // zlib level 2: 2326x1310 comes out 7% under the C++ file in 85 ms; Default takes 250 ms
+    // for 2% less, and the editor saves on the UI thread.
+    let encoder = codecs::png::PngEncoder::new_with_quality(bytes, codecs::png::CompressionType::Level(2), codecs::png::FilterType::Adaptive);
+    if image.pixels().all(|p| p.0[3] == 255) {
+        let rgb: Vec<u8> = image.pixels().flat_map(|p| [p.0[0], p.0[1], p.0[2]]).collect();
+        encoder.write_image(&rgb, w, h, ExtendedColorType::Rgb8)
+    } else {
+        encoder.write_image(image, w, h, ExtendedColorType::Rgba8)
+    }
+    .map_err(io::Error::other)
 }
 
 /// AppContext::uploadFromHistory's re-encode: the picture in `bytes`, sent as `name`,
@@ -384,6 +400,17 @@ mod tests {
         assert!(!jpg.windows(4).any(|w| w == b"Exif"));
         let webp = encode(&opaque(), "webp", 90).unwrap().bytes;
         assert!(!webp.windows(4).any(|w| w == b"EXIF" || w == b"XMP "));
+    }
+
+    #[test]
+    fn an_opaque_png_has_no_alpha_channel_and_a_transparent_one_keeps_it() {
+        let mut clear = opaque();
+        clear.put_pixel(3, 3, Rgba([0, 0, 0, 0]));
+        for (picture, color) in [(opaque(), image::ColorType::Rgb8), (clear, image::ColorType::Rgba8)] {
+            let png = encode(&picture, "png", 100).unwrap().bytes;
+            let back = image::load_from_memory(&png).unwrap();
+            assert_eq!((back.color(), back.to_rgba8()), (color, picture));
+        }
     }
 
     #[test]

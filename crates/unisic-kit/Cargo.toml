@@ -10,6 +10,8 @@ unisic-i18n = { path = "../unisic-i18n" }
 # The desktop theme's icons for the tool chips, drawn to pixels; gpui and unisic-record
 # already build both with these features, so nothing new is compiled.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Backspace and the arrows step by grapheme; unisic-tools already builds it.
+unicode-segmentation = "1.14"
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
 
 [dev-dependencies]

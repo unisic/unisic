@@ -191,11 +191,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   missing: no four-way move cursor, colour
   emoji draw blank, a hand-written tray, no input-method support checked,
   no accessibility tree comparable to Qt's AT-SPI bridge.
-- **Memory stays taken after a burst of captures, PNGs are larger.** After 50 captures
-  the C++ app drops back to 105 MB, this one keeps 247 MB; PNGs are saved with an alpha
-  channel and come out 36% larger for the same pixels. See [Benchmark](#benchmark).
-- **Known defects:** Backspace deletes by `char`
-  rather than by grapheme, the Window tile
+- **Memory stays taken after a burst of captures.** After 50 captures the C++ app
+  drops back to 105 MB, this one keeps 247 MB. See [Benchmark](#benchmark).
+- **Known defects:** the Window tile
   captures the app's own window outside KWin (on KWin it takes the window that was
   active before ours), emoji in overlay text draw blank, scrolling capture loses track above roughly
   3000 px/s and can keep a bar that pins itself in the very last frame.
@@ -246,8 +244,11 @@ Where this side lost:
 - **Memory is not handed back.** Over 50 captures through one instance both climb to
   about 235-253 MB USS and level off, so it is not a leak per capture. After 30 idle
   seconds the C++ app is back at 105 MB; the port stays at 247 MB.
-- **PNGs are 36% larger** (3.16 MB against 2.33 MB for the same pixels): saved as RGBA,
-  where the original writes RGB.
+- **PNGs were 36% larger** (3.16 MB against 2.33 MB for the same pixels): saved as RGBA
+  with the fastest zlib level. Fixed since: an opaque capture is saved as RGB at zlib
+  level 2. Re-measured on a 2326x1310 screenshot the C++ app saved at 3.91 MB, the port
+  now writes 3.63 MB (was 4.32 MB), in 85 ms instead of 21 ms. The 50-capture benchmark
+  itself was not re-run.
 - **Stopping a recording takes about 0.3 s longer** the first time in a run: the hardware
   encoders (NVENC, VAAPI) are probed then and cached. Opening the window from the tray is
   about 60 ms slower.

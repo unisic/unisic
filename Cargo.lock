@@ -4112,6 +4112,7 @@ dependencies = [
  "page-edit",
  "page-record",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
 ]
 
@@ -4149,6 +4150,7 @@ dependencies = [
  "page-capture",
  "unisic-after",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
 ]
 
@@ -4181,6 +4183,7 @@ dependencies = [
  "serde_json",
  "unisic-after",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-settings",
  "unisic-upload",

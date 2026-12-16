@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-i18n = { path = "../unisic-i18n" }
 unisic-history = { path = "../unisic-history" }
 unisic-after = { path = "../unisic-after" }
 page-capture = { path = "../page-capture" }

@@ -5,6 +5,7 @@ use super::{dev_image, pause, png, test_encoder};
 use gpui::{App, AppContext};
 use page_settings::dev::Button;
 use std::path::PathBuf;
+use unisic_i18n::{arg, tr};
 use unisic_kit::settings;
 
 pub const BUTTONS: &[(&str, Button)] = &[
@@ -57,7 +58,7 @@ fn filename(cx: &mut App) {
 }
 
 fn next_file(dir: &str, name: &str, counter: i32, subfolders: bool, strip: bool) -> String {
-    format!("Dev: next file = {dir}/{name} (counter={counter}, subfolders={subfolders}, stripMeta={strip})")
+    arg(tr("Dev: next file = %1/%2 (counter=%3, subfolders=%4, stripMeta=%5)"), &[&dir, &name, &counter, &subfolders, &strip])
 }
 
 /// devTestSaveDialog: the save dialog over the save folder and the next name.
@@ -66,11 +67,11 @@ fn save_dialog(cx: &mut App) {
     let (options, (dir, name)) = (page_capture::options(cx), page_capture::next_file(false, cx));
     let chosen = cx.prompt_for_new_path(&dir, Some(&name));
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(to))) = chosen.await else { return cx.update(|cx| toast("Dev: save dialog canceled", cx)) };
+        let Ok(Ok(Some(to))) = chosen.await else { return cx.update(|cx| toast(tr("Dev: save dialog canceled"), cx)) };
         let saved = cx.background_spawn(async move { unisic_after::save::save_chosen(&image, &to, &options.format, options.quality) }).await;
         cx.update(|cx| match saved {
-            Ok(saved) => toast(format!("Dev: saved to {}", saved.path.display()), cx),
-            Err(_) => error("Dev: save FAILED", cx),
+            Ok(saved) => toast(arg(tr("Dev: saved to %1"), &[&saved.path.display()]), cx),
+            Err(_) => error(tr("Dev: save FAILED"), cx),
         });
     })
     .detach();
@@ -86,8 +87,8 @@ fn history_entry(starred: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let added = added.await;
         cx.update(|cx| match added {
-            Ok(()) if starred => toast("Dev: added a STARRED history entry; try Clear all / delete on it", cx),
-            Ok(()) => toast("Dev: added a test history entry", cx),
+            Ok(()) if starred => toast(tr("Dev: added a STARRED history entry; try Clear all / delete on it"), cx),
+            Ok(()) => toast(tr("Dev: added a test history entry"), cx),
             Err(e) => error(format!("Dev: history entry: {e}"), cx),
         });
     })
@@ -118,7 +119,7 @@ fn copy_as(cx: &mut App) {
             }
             ok &= got;
         }
-        cx.update(|cx| toast(format!("Dev: copy as: {}", super::word(ok)), cx));
+        cx.update(|cx| toast(arg(tr("Dev: copy as: %1"), &[&super::word(ok)]), cx));
     })
     .detach();
 }
@@ -130,13 +131,13 @@ fn hotkey_binds(cx: &mut App) {
         let status = checked.await;
         cx.update(|cx| {
             let Some(status) = status else {
-                return toast(format!("Dev: KGlobalAccel not available (backend: {})", unisic_shell::hotkeys::backend_name(cx).trim_matches(['(', ')'])), cx);
+                return toast(arg(tr("Dev: KGlobalAccel not available (backend: %1)"), &[&unisic_shell::hotkeys::backend_name(cx).trim_matches(['(', ')'])]), cx);
             };
             unisic_log::info(&format!("[dev] hotkey binds:\n{}", status.lines.join("\n")));
             match (status.conflicts, status.unbound, status.lines.len()) {
-                (0, 0, all) => toast(format!("Hotkeys: all {all} bound in the daemon"), cx),
-                (0, bad, all) => error(format!("Hotkeys: {bad} of {all} were unbound and have been re-asserted (details in the log)"), cx),
-                (n, ..) => error(format!("Dev: {n} hotkey conflicts, {n} rows marked on the Hotkeys pane (details in the log)"), cx),
+                (0, 0, all) => toast(arg(tr("Hotkeys: all %1 bound in the daemon"), &[&all]), cx),
+                (0, bad, all) => error(arg(tr("Hotkeys: %1 of %2 were unbound and have been re-asserted (details in the log)"), &[&bad, &all]), cx),
+                (n, ..) => error(arg(tr("Dev: %1 hotkey conflicts, %2 rows marked on the Hotkeys pane (details in the log)"), &[&n, &n]), cx),
             }
         })
     })
@@ -147,15 +148,15 @@ fn hotkey_binds(cx: &mut App) {
 fn show_in_folder(cx: &mut App) {
     let file = cache_file("unisic-dev-show-in-folder.png");
     if dev_image().save(&file).is_err() {
-        return error("Dev: couldn't save the test image", cx);
+        return error(tr("Dev: couldn't save the test image"), cx);
     }
     cx.reveal_path(&file);
-    toast("Dev: show in folder: check the file is selected in the file manager", cx);
+    toast(tr("Dev: show in folder: check the file is selected in the file manager"), cx);
 }
 
 /// devTestUpload: the test image to the active server, then its failure chain.
 fn upload(cx: &mut App) {
-    toast(format!("Dev: uploading a test image to '{}'…", settings::get(cx).active_destination()), cx);
+    toast(arg(tr("Dev: uploading a test image to '%1'…"), &[&settings::get(cx).active_destination()]), cx);
     let payload = unisic_upload::Payload::Data { name: "unisic-dev-test.png".into(), mime: "image/png".into(), bytes: png(&dev_image()) };
     let sent = cx.background_spawn(async move {
         let uploads = unisic_upload::Uploads::open_default().map_err(|e| e.to_string())?;
@@ -164,8 +165,8 @@ fn upload(cx: &mut App) {
     cx.spawn(async move |cx| {
         let sent = sent.await;
         cx.update(|cx| match sent {
-            Ok(links) => toast(format!("Dev: upload OK: {}", links.link()), cx),
-            Err(e) => error(format!("Dev: upload failed: {e}"), cx),
+            Ok(links) => toast(arg(tr("Dev: upload OK: %1"), &[&links.link()]), cx),
+            Err(e) => error(arg(tr("Dev: upload failed: %1"), &[&e]), cx),
         });
     })
     .detach();
@@ -186,7 +187,7 @@ fn pin_preview(cx: &mut App) {
         let saved = saved.await;
         cx.update(|cx| match saved {
             Some(file) => page_capture::preview::open(&file, cx),
-            None => error("Dev: couldn't save the test image", cx),
+            None => error(tr("Dev: couldn't save the test image"), cx),
         });
     })
     .detach();
@@ -207,7 +208,7 @@ fn watermark_preview(cx: &mut App) {
             if shown.is_some_and(|png| std::fs::write(&file, png).is_ok()) {
                 page_capture::preview::open_with(&file, false, cx);
             }
-            toast(format!("Dev: {line}"), cx);
+            toast(page_settings::dev::check_toast(&line), cx);
         });
     })
     .detach();
@@ -219,7 +220,7 @@ fn print(cx: &mut App) {
     cx.spawn(async move |cx| {
         let line = line.await;
         cx.update(|cx| {
-            toast(format!("Dev: {}", line.replacen("print layout", "print", 1)), cx);
+            toast(page_settings::dev::check_toast(&line.replacen("print layout", "print", 1)), cx);
             page_edit::print::print(dev_image(), "Unisic dev test".into(), cx);
         });
     })
@@ -234,16 +235,16 @@ fn first_screen(cx: &App) -> Option<[i32; 4]> {
 /// devTestRecordBorder: the frame for 4 s; a recording that began meanwhile keeps its own.
 fn record_border(cx: &mut App) {
     let Some(geometry) = first_screen(cx).filter(|_| unisic_shell::dialogs::capable("record-border")) else {
-        return error("Dev: record border: unsupported on this compositor", cx);
+        return error(tr("Dev: record border: unsupported on this compositor"), cx);
     };
     let shown = page_record::show_border(geometry, cx);
     cx.spawn(async move |cx| match shown.await {
         Ok(frame) => {
-            cx.update(|cx| toast("Dev: record border shown for 4 s", cx));
+            cx.update(|cx| toast(tr("Dev: record border shown for 4 s"), cx));
             pause(cx, 4000).await;
             frame.remove(cx);
         }
-        Err(_) => cx.update(|cx| error("Dev: record border FAILED to show", cx)),
+        Err(_) => cx.update(|cx| error(tr("Dev: record border FAILED to show"), cx)),
     })
     .detach();
 }
@@ -268,14 +269,14 @@ fn first_monitor(cx: &mut App) {
 #[cfg(target_os = "linux")]
 fn kwin_record(cx: &mut App) {
     let Some(rect) = first_screen(cx).filter(|_| unisic_shell::dialogs::capable("kwin-record")) else {
-        return error("Dev: KWin record: interface not granted (desktop file / not KWin)", cx);
+        return error(tr("Dev: KWin record: interface not granted (desktop file / not KWin)"), cx);
     };
     let asked = cx.background_spawn(async move { unisic_record::kwin_cast::probe(rect) });
     cx.spawn(async move |cx| {
         let node = asked.await;
         cx.update(|cx| match node {
-            Ok(node) => toast(format!("Dev: KWin record OK - PipeWire node {node}, no portal dialog"), cx),
-            Err(e) => error(format!("Dev: KWin record failed: {e}"), cx),
+            Ok(node) => toast(arg(tr("Dev: KWin record OK - PipeWire node %1, no portal dialog"), &[&node]), cx),
+            Err(e) => error(arg(tr("Dev: KWin record failed: %1"), &[&e]), cx),
         })
     })
     .detach();
@@ -291,7 +292,7 @@ fn trim_clip_args(out: &str) -> Vec<String> {
 
 /// devTestTrimRecording: a sample clip, then the trim window on it.
 fn trim_recording(cx: &mut App) {
-    let Ok(ffmpeg) = unisic_record::ffmpeg::find() else { return toast("Dev: trim recording: ffmpeg unavailable", cx) };
+    let Ok(ffmpeg) = unisic_record::ffmpeg::find() else { return toast(tr("Dev: trim recording: ffmpeg unavailable"), cx) };
     let clip = std::env::temp_dir().join("unisic-trim-dev.mp4");
     let out = clip.clone();
     let built = cx.background_spawn(async move { super::run_quiet(&ffmpeg, &trim_clip_args(&out.to_string_lossy())) });
@@ -299,7 +300,7 @@ fn trim_recording(cx: &mut App) {
         let built = built.await;
         cx.update(|cx| match built {
             true => page_record::trim::open(clip, cx, |why, cx| error(format!("Dev: trim recording: {why}"), cx)),
-            false => error("Dev: trim recording: FAIL", cx),
+            false => error(tr("Dev: trim recording: FAIL"), cx),
         });
     })
     .detach();
@@ -308,9 +309,9 @@ fn trim_recording(cx: &mut App) {
 /// devTestFreezeRecorder.
 fn freeze_recorder(cx: &mut App) {
     if page_record::dev_freeze_encoder(cx) {
-        toast("Dev: recording encoder frozen (SIGSTOP) - press Stop to exercise the watchdog", cx)
+        toast(tr("Dev: recording encoder frozen (SIGSTOP) - press Stop to exercise the watchdog"), cx)
     } else {
-        toast("Dev: no live recording encoder to freeze - start a recording first", cx)
+        toast(tr("Dev: no live recording encoder to freeze - start a recording first"), cx)
     }
 }
 
@@ -318,7 +319,7 @@ fn freeze_recorder(cx: &mut App) {
 fn countdown(whole: bool, cx: &mut App) {
     let secs = settings::get(cx).record_countdown_sec();
     if secs <= 0 {
-        return toast("Dev: countdown is 0s (off) - set it in Recording settings", cx);
+        return toast(tr("Dev: countdown is 0s (off) - set it in Recording settings"), cx);
     }
     let overlay = first_screen(cx).filter(|_| unisic_shell::dialogs::capable("record-border"));
     let secs = secs.clamp(1, 10) as u32;
@@ -332,9 +333,9 @@ fn countdown(whole: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let shown = shown.await;
         cx.update(|cx| match (whole, shown) {
-            (false, _) => toast("Dev: countdown finished - recording would start now", cx),
-            (true, true) => toast("Dev: full-screen countdown finished - recording would start now", cx),
-            (true, false) => error("Dev: full-screen countdown fell back to a toast (no record-border support)", cx),
+            (false, _) => toast(tr("Dev: countdown finished - recording would start now"), cx),
+            (true, true) => toast(tr("Dev: full-screen countdown finished - recording would start now"), cx),
+            (true, false) => error(tr("Dev: full-screen countdown fell back to a toast (no record-border support)"), cx),
         });
     })
     .detach();

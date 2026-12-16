@@ -7,6 +7,7 @@ use std::sync::{
 };
 
 use gpui::{AnyWindowHandle, App, AppContext, ClipboardEntry, ClipboardItem, Global, Task};
+use unisic_i18n::{arg, tr};
 use unisic_settings::{Settings, Value, filename, themes};
 use unisic_shell::{Action, dialogs};
 use unisic_update::Updater;
@@ -223,7 +224,7 @@ pub fn run(run: Run, cx: &mut App) {
         Run::SystemCheck => dialogs::show(dialogs::Dialog::SystemCheck, cx),
         Run::Diagnostics => {
             cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
-            unisic_shell::toast("Diagnostics copied", cx);
+            unisic_shell::toast(tr("Diagnostics copied"), cx);
         }
         Run::Check(name) => {
             let text = step(name, cx);
@@ -235,32 +236,32 @@ pub fn run(run: Run, cx: &mut App) {
             };
             cx.spawn(async move |cx| {
                 let text = text.await + &access;
-                cx.update(|cx| unisic_shell::toast(format!("Dev: {}", text.replace("\n  ", "; ")), cx));
+                cx.update(|cx| unisic_shell::toast(check_toast(&text.replace("\n  ", "; ")), cx));
             })
             .detach();
         }
         Run::Sound(setting) => {
             use unisic_shell::sound;
             let said = match setting {
-                "captureSound" => "capture sound",
-                "recordingSound" => "recording sound",
-                "recordStartSound" => "record-start sound",
+                "captureSound" => tr("Dev: played capture sound '%1'"),
+                "recordingSound" => tr("Dev: played recording sound '%1'"),
+                "recordStartSound" => tr("Dev: played record-start sound '%1'"),
                 _ => {
                     sound::trash(cx);
-                    return unisic_shell::toast("Dev: played the fixed trash sound", cx);
+                    return unisic_shell::toast(tr("Dev: played the fixed trash sound"), cx);
                 }
             };
             sound::preview(setting, cx);
-            unisic_shell::toast(format!("Dev: played {said} '{}'", unisic_kit::settings::text(cx, setting)), cx);
+            unisic_shell::toast(arg(said, &[&unisic_kit::settings::text(cx, setting)]), cx);
         }
         Run::DoNotDisturb if !unisic_shell::notify::can_hold() => {
-            unisic_shell::toast("Dev: do not disturb: unsupported on this desktop", cx);
+            unisic_shell::toast(tr("Dev: do not disturb: unsupported on this desktop"), cx);
         }
         Run::DoNotDisturb => {
             let held = cx.background_spawn(async { unisic_shell::notify::hold_briefly() });
             cx.spawn(async move |cx| {
                 let word = if held.await { "PASS" } else { "FAIL" };
-                cx.update(|cx| unisic_shell::toast(format!("Dev: do not disturb: {word}"), cx));
+                cx.update(|cx| unisic_shell::toast(arg(tr("Dev: do not disturb: %1"), &[&word]), cx));
             })
             .detach();
         }
@@ -271,7 +272,7 @@ pub fn run(run: Run, cx: &mut App) {
                 cx.reveal_path(&path);
             }
             let ok = text.is_ok_and(|text| renders(&text) && text.lines().count() > 6);
-            unisic_shell::toast(if ok { "Dev: crash report renders - opened it in the file manager" } else { "Dev: crash report is malformed" }, cx);
+            unisic_shell::toast(if ok { tr("Dev: crash report renders - opened it in the file manager") } else { tr("Dev: crash report is malformed") }, cx);
         }
         Run::Card(what) => {
             let check = cx.global::<unisic_shell::DevCard>().0.clone();
@@ -282,21 +283,24 @@ pub fn run(run: Run, cx: &mut App) {
             options.autostart = !options.autostart;
             unisic_shell::set_options(options, cx);
         }
-        Run::Updater("check") => unisic_update::check(true, |r, cx| unisic_kit::feedback::show_toast(cx, &format!("Dev: update check: {}", checked(r, "FAIL (")), !r.ok), cx),
+        Run::Updater("check") => unisic_update::check(true, |r, cx| unisic_kit::feedback::show_toast(cx, &arg(tr("Dev: update check: %1"), &[&checked(r, "FAIL (")]), !r.ok), cx),
         Run::Updater("simulate") => unisic_update::simulate_available("99.0", cx),
         Run::Updater("gate") => {
             let gate = unisic_shell::update::gate(cx);
-            let said = if gate == "idle" { "idle - an installed update would restart now" } else { &gate };
-            unisic_shell::toast(format!("Dev: auto-restart gate: {said}"), cx);
+            let said = match gate.strip_prefix("deferred (").and_then(|why| why.strip_suffix(')')) {
+                Some(why) => arg(tr("Dev: auto-restart gate: deferred (%1)"), &[&why]),
+                None => tr("Dev: auto-restart gate: idle - an installed update would restart now").into(),
+            };
+            unisic_shell::toast(said, cx);
         }
         Run::Updater(_) => {
-            unisic_shell::toast("Dev: installer update: checking…", cx);
+            unisic_shell::toast(tr("Dev: installer update: checking…"), cx);
             let ready = unisic_update::verify_installer(cx);
             cx.spawn(async move |cx| {
                 let ready = ready.await;
                 let text = match &ready {
-                    Ok(detail) => format!("Dev: installer update: PASS ({detail})"),
-                    Err(detail) => format!("Dev: installer update: FAIL ({detail})"),
+                    Ok(detail) => arg(tr("Dev: installer update: PASS (%1)"), &[detail]),
+                    Err(detail) => arg(tr("Dev: installer update: FAIL (%1)"), &[detail]),
                 };
                 cx.update(|cx| unisic_kit::feedback::show_toast(cx, &text, ready.is_err()));
             })
@@ -1015,6 +1019,15 @@ fn tally(log: &str) -> String {
     let [pass, fail, skip] = ["PASS", "FAIL", "SKIP"].map(|word| log.matches(word).count());
     let failures = if fail > 0 { " - FAILURES PRESENT" } else { "" };
     format!("=== smoke test done: {pass} PASS, {fail} FAIL, {skip} SKIP{failures} ===")
+}
+
+/// A check's line "name: result" in the catalogues' "Dev: name: %1", else as it is.
+pub fn check_toast(line: &str) -> String {
+    let said = line.split_once(": ").and_then(|(name, result)| {
+        let text = unisic_i18n::translation("", "", &format!("Dev: {name}: %1"))?;
+        Some(arg(text, &[&result]))
+    });
+    said.unwrap_or_else(|| format!("Dev: {line}"))
 }
 
 #[cfg(test)]

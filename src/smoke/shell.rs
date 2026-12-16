@@ -5,6 +5,7 @@ use crate::{Main, Unisic, pages::Page, search};
 use gpui::{AnyWindowHandle, App, AsyncApp, Context, Task, Window, WindowHandle};
 use page_settings::SettingsPage;
 use std::time::Duration;
+use unisic_i18n::trc;
 use unisic_kit::kit;
 
 const CLOSED: &str = "SKIP (the main window is not open)";
@@ -109,7 +110,7 @@ fn search_first(this: &mut Unisic, window: &mut Window, cx: &mut Context<Unisic>
     if actions < 2 || panes.len() < 9 {
         return Err(format!("{actions} action(s) and {} categories to find", panes.len()));
     }
-    let action = search::EVERYTHING[1].0;
+    let action = trc("HeaderSearch", search::EVERYTHING[1].0);
     if type_in(this, action, window, cx).first().is_none_or(|row| row.title != action) {
         return Err(format!("typing {action:?} did not list that action first"));
     }
@@ -119,14 +120,14 @@ fn search_first(this: &mut Unisic, window: &mut Window, cx: &mut Context<Unisic>
         return Err("the list is not open while the field has the keyboard".into());
     }
     let listed = |rows: &[search::Row], pane: &'static str| rows.iter().position(|row| row.run == search::Run::Pane(pane));
-    if listed(&type_in(this, panes[7].0, window, cx), panes[7].0).is_none() {
+    if listed(&type_in(this, trc("SettingsPage", panes[7].0), window, cx), panes[7].0).is_none() {
         return Err(format!("typing {:?} did not list that category", panes[7].0));
     }
     this.dismiss_search(window, cx);
     if !this.search.read(cx).text().is_empty() || this.flyout(window, cx).is_some() {
         return Err("dismiss did not empty the field and close the list".into());
     }
-    let Some(row) = listed(&type_in(this, panes[8].0, window, cx), panes[8].0) else {
+    let Some(row) = listed(&type_in(this, trc("SettingsPage", panes[8].0), window, cx), panes[8].0) else {
         return Err(format!("typing {:?} did not list that category", panes[8].0));
     };
     this.run_result(row, window, cx);

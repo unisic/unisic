@@ -1489,7 +1489,7 @@ impl SettingsPage {
                     .gap(px(SPACING_S))
                     .children(dev::ACTIONS.iter().enumerate().map(|(i, &(label, run))| {
                         let variant = if label == "Stop recording" { Variant::Danger } else { Variant::Tonal };
-                        let b = button(("dev-action", i), label, "", variant, true);
+                        let b = button(("dev-action", i), t(label), "", variant, true);
                         if dev::enabled(run, cx) { b.on_click(move |_, _, cx| dev::run(run, cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
                     }))
                     .into_any_element();

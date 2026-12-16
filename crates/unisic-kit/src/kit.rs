@@ -806,7 +806,7 @@ pub fn shortcut_list(
 /// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`. Segments share the width.
 pub fn segmented(
     id: impl Into<ElementId>,
-    labels: &[&'static str],
+    labels: &[impl Into<SharedString> + Clone],
     current: Option<usize>,
     on_pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
@@ -822,7 +822,7 @@ pub fn segmented(
         .bg(rgb(PRIMARY))
         .border_1()
         .border_color(alpha(ACCENT, 0.10))
-        .children(labels.iter().enumerate().map(|(ix, &label)| {
+        .children(labels.iter().enumerate().map(|(ix, label)| {
             let on = current == Some(ix);
             let on_pick = on_pick.clone();
             div()
@@ -844,7 +844,7 @@ pub fn segmented(
                         d.text_color(TEXT_SECONDARY)
                     }
                 })
-                .child(div().truncate().child(label))
+                .child(div().truncate().child(label.clone().into()))
                 .on_click(move |_, window, cx| on_pick(&ix, window, cx))
                 // QML has no sliding highlight: each segment fades its own colour.
                 .fade(ix, f32::from(u8::from(on)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))

@@ -213,6 +213,11 @@ mod tests {
     }
 
     #[test]
+    fn the_tokens_are_described_in_every_language() {
+        assert!(TOKENS.iter().all(|(_, label, about)| [label, about].iter().all(|text| unisic_i18n::known("", "", text))));
+    }
+
+    #[test]
     fn offered_tokens_expand() {
         for (token, label, _) in TOKENS {
             assert!(!label.is_empty(), "{token} has no label");

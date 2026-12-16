@@ -2,6 +2,7 @@
 // unisic/src/actions. Every message here is shown as it is, inside "External action
 // failed: ...", so it says what happened in words that assume nothing about processes.
 
+use unisic_i18n::{arg, tr};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -51,7 +52,7 @@ pub fn split(command: &str) -> Vec<String> {
 /// `$output` itself, a name beside the input that does not exist yet.
 pub fn expand(command: &str, input: &Path) -> Result<(PathBuf, Vec<String>, PathBuf), String> {
     let mut words = split(command).into_iter();
-    let Some(exe) = words.next() else { return Err("no command is set.".into()) };
+    let Some(exe) = words.next() else { return Err(tr("no command is set.").into()) };
     let suffix = input.extension().map_or("png".into(), |s| s.to_string_lossy());
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let dir = std::path::absolute(input).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
@@ -62,7 +63,7 @@ pub fn expand(command: &str, input: &Path) -> Result<(PathBuf, Vec<String>, Path
         }
         output = dir.join(format!("{stem}-action-{copy}.{suffix}"));
     }
-    let program = find(&exe).ok_or_else(|| format!("the program \"{exe}\" was not found. Check the spelling, or install it first."))?;
+    let program = find(&exe).ok_or_else(|| arg(tr("the program \"%1\" was not found. Check the spelling, or install it first."), &[&exe]))?;
     let (input, out) = (input.to_string_lossy(), output.to_string_lossy());
     let args = words.map(|arg| arg.replace("$input", &input).replace("$output", &out)).collect();
     Ok((program, args, output))
@@ -102,10 +103,10 @@ pub struct Running {
 /// `remove_input` (a scratch file of an unsaved capture), and here already on failure.
 pub fn start(command: &str, input: &Path, remove_input: bool, timeout: Duration) -> Result<Running, String> {
     let started = expand(command, input).and_then(|(program, args, output)| {
-        let (mut said, writer) = std::io::pipe().map_err(|e| format!("Unisic could not start it ({e})."))?;
+        let (mut said, writer) = std::io::pipe().map_err(|e| arg(tr("Unisic could not start it (%1)."), &[&e]))?;
         let mut cmd = Command::new(program);
         cmd.args(args).stdin(Stdio::null()).stdout(writer.try_clone().map_err(|e| e.to_string())?).stderr(writer);
-        let child = cmd.spawn().map_err(|e| format!("Unisic could not start it ({e})."))?;
+        let child = cmd.spawn().map_err(|e| arg(tr("Unisic could not start it (%1)."), &[&e]))?;
         // The pipe ends only once no copy of its writing end is left here.
         drop(cmd);
         let (tell, told) = mpsc::channel();
@@ -131,16 +132,16 @@ impl Running {
             Ok(None) => {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
-                Err(format!("it did not respond for {} s, so Unisic stopped it.", self.timeout.as_secs()))
+                Err(arg(tr("it did not respond for %1 s, so Unisic stopped it."), &[&self.timeout.as_secs()]))
             }
             Ok(Some(status)) if status.success() => Ok(self.output.exists().then(|| self.output.clone())),
             Ok(Some(status)) => {
                 // A child it left behind may hold the pipe open: what came so far is enough.
                 let said = self.said.recv_timeout(Duration::from_millis(500)).unwrap_or_default();
                 let said: String = String::from_utf8_lossy(&said).trim().chars().take(1000).collect();
-                Err(if said.is_empty() { format!("it stopped with error code {}.", code(status)) } else { said })
+                Err(if said.is_empty() { arg(tr("it stopped with error code %1."), &[&code(status)]) } else { said })
             }
-            Err(e) => Err(format!("Unisic could not start it ({e}).")),
+            Err(e) => Err(arg(tr("Unisic could not start it (%1)."), &[&e])),
         };
         if self.remove_input {
             let _ = std::fs::remove_file(&self.input);

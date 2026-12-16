@@ -3,6 +3,7 @@
 use crate::{Options, template};
 use image::{DynamicImage, ExtendedColorType, ImageEncoder, RgbaImage, codecs};
 use jiff::Zoned;
+use unisic_i18n::{arg, tr};
 use std::{
     fs,
     io::{self, Write},
@@ -28,29 +29,29 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
     let mut note = None;
     match template::extension_for(format) {
         // JPEG has no alpha: a transparent capture would flatten to black.
-        "jpg" if image.pixels().any(|p| p.0[3] < 255) => note = Some("Saved as PNG to keep transparency".to_string()),
+        "jpg" if image.pixels().any(|p| p.0[3] < 255) => note = Some(tr("Saved as PNG to keep transparency").to_string()),
         "jpg" => {
             let rgb = DynamicImage::ImageRgba8(image.clone()).into_rgb8();
             let encoder = codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality.clamp(1, 100));
             match encoder.write_image(&rgb, w, h, ExtendedColorType::Rgb8) {
                 Ok(()) => return Ok(Encoded { bytes, ext: "jpg", note }),
-                Err(_) => note = Some("JPG could not hold this image. Saved as PNG".into()),
+                Err(_) => note = Some(arg(tr("%1 could not hold this image. Saved as PNG"), &[&"JPG"])),
             }
         }
         // WebP stops at 16383 px a side, which a stitched scrolling capture can pass;
         // the encoder does not check and would write a file nothing opens.
-        "webp" if w.max(h) > 16383 => note = Some("WEBP could not hold this image. Saved as PNG".into()),
+        "webp" if w.max(h) > 16383 => note = Some(arg(tr("%1 could not hold this image. Saved as PNG"), &[&"WEBP"])),
         // Lossy below 100, as libwebp behind Qt's plugin; the image crate writes lossless
         // only, so ffmpeg's libwebp does it, and lossless stands in where it cannot.
         "webp" if quality < 100 && let Some(bytes) = lossy_webp(image, quality) => return Ok(Encoded { bytes, ext: "webp", note }),
         "webp" => match codecs::webp::WebPEncoder::new_lossless(&mut bytes).write_image(image, w, h, ExtendedColorType::Rgba8) {
             Ok(()) => return Ok(Encoded { bytes, ext: "webp", note }),
-            Err(_) => note = Some("WEBP could not hold this image. Saved as PNG".into()),
+            Err(_) => note = Some(arg(tr("%1 could not hold this image. Saved as PNG"), &[&"WEBP"])),
         },
         // Nothing here writes GIF; ffmpeg does, when it is installed.
         "gif" => match still_gif(image, quality) {
             Some(bytes) => return Ok(Encoded { bytes, ext: "gif", note }),
-            None => note = Some("GIF needs ffmpeg. Saved as PNG".into()),
+            None => note = Some(tr("GIF needs ffmpeg. Saved as PNG").into()),
         },
         _ => {}
     }
@@ -253,7 +254,7 @@ impl Converted {
     /// The toast that says so, for the rule "over `over_mb` MB, to `format`".
     pub fn said(&self, over_mb: u32, format: &str) -> String {
         let size = |bytes: u64| format!("{:.1} {}", bytes as f64 / 1024f64.powi(if bytes < 1 << 20 { 1 } else { 2 }), if bytes < 1 << 20 { "KiB" } else { "MiB" });
-        format!("Over {over_mb} MB, so it was converted to {} ({} instead of {})", format.to_uppercase(), size(self.size), size(self.was))
+        arg(tr("Over %1 MB, so it was converted to %2 (%3 instead of %4)"), &[&over_mb, &format.to_uppercase(), &size(self.size), &size(self.was)])
     }
 }
 

@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-i18n = { path = "../unisic-i18n" }
 unisic-annotate = { path = "../unisic-annotate" }
 # Both already built for gpui: its RenderImage frames, and the grapheme breaks for the caret.
 unicode-segmentation = "1.14"

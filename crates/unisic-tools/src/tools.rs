@@ -1,6 +1,8 @@
 //! ToolCatalog.qml: the tools in the overlay's order with their icons, letter shortcuts and
 //! options, the overlay's Shapes group, and the editor's rail and floating-bar sequences.
 
+use unisic_i18n::trc;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     /// AnnotationCanvas's None: on the overlay the pointer selects the region.
@@ -112,6 +114,13 @@ pub struct Group {
     /// None: the chip shows its active (or first) member's icon.
     pub icon: Option<&'static str>,
     pub members: &'static [&'static str],
+}
+
+impl Group {
+    /// The label in the interface's language.
+    pub fn name(&self) -> &'static str {
+        trc("ToolCatalog", self.label)
+    }
 }
 
 pub const EDITOR_GROUPS: [Group; 3] = [
@@ -230,9 +239,14 @@ impl Spec {
         }
     }
 
+    /// The label in the interface's language.
+    pub fn name(&self) -> &'static str {
+        trc("ToolCatalog", self.label)
+    }
+
     /// labelWithShortcut: the hover tip.
     pub fn label_with_shortcut(&self) -> String {
-        self.key.map_or(self.label.to_owned(), |k| format!("{} ({})", self.label, k.to_ascii_uppercase()))
+        self.key.map_or(self.name().to_owned(), |k| format!("{} ({})", self.name(), k.to_ascii_uppercase()))
     }
 }
 
@@ -370,6 +384,14 @@ mod tests {
         assert_eq!(Tool::for_key("N"), Some(Tool::Step));
         assert_eq!(Tool::for_key("w"), None);
         assert_eq!(Tool::for_key("space"), None);
+    }
+
+    #[test]
+    fn every_label_is_translated() {
+        let labels = TOOLS.iter().map(|s| s.label).chain(EDITOR_GROUPS.iter().map(|g| g.label));
+        for label in labels {
+            assert!(unisic_i18n::known("ToolCatalog", "", label), "{label}");
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ mod draft;
 pub mod sources;
 
 use draft::Draft;
+use unisic_i18n::{arg, tr, trc};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, FocusHandle, FontWeight, GlobalElementId,
     InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Role, ScrollHandle,
@@ -106,7 +107,7 @@ impl ServersPage {
         // One small file, read where the page is built: the list is there on the first frame.
         let uploads = Uploads::open_default().unwrap_or_else(|e| {
             let mut uploads = Uploads::open(std::env::temp_dir().join("unisic-gpui"));
-            uploads.problem = Some(format!("No data folder ({e}). Servers are kept in the temporary folder for now."));
+            uploads.problem = Some(arg(tr("No data folder (%1). Servers are kept in the temporary folder for now."), &[&e]));
             uploads
         });
         Self::over(uploads, cx)
@@ -114,12 +115,12 @@ impl ServersPage {
 
     fn over(mut uploads: Uploads, cx: &mut Context<Self>) -> Self {
         if let Err(e) = agree(&mut uploads, cx) {
-            uploads.problem = Some(format!("Couldn't save the upload servers: {e}"));
+            uploads.problem = Some(arg(tr("Couldn't save the upload servers: %1"), &[&e]));
         }
         let problem = uploads.problem.clone().or_else(|| {
             unisic_upload::find_curl()
                 .is_none()
-                .then(|| "The curl program was not found. Install curl: Unisic uploads through it.".to_string())
+                .then(|| tr("The curl program was not found. Install curl: Unisic uploads through it.").to_string())
         });
         let mut this = Self {
             uploads,
@@ -207,7 +208,7 @@ impl ServersPage {
     /// A write to the store: a failure is shown, success shows in the list itself.
     fn stored(&mut self, result: io::Result<()>, cx: &mut Context<Self>) {
         if let Err(e) = result {
-            show_toast(format!("Couldn't save the upload servers: {e}"), cx);
+            show_toast(arg(tr("Couldn't save the upload servers: %1"), &[&e]), cx);
         }
         name_top(&self.uploads, cx);
         cx.notify();
@@ -229,7 +230,7 @@ impl ServersPage {
 
     fn import(&mut self, path: &Path, cx: &mut Context<Self>) {
         match self.uploads.import_sxcu(path) {
-            Ok(name) => show_toast(format!("Imported “{name}”"), cx),
+            Ok(name) => show_toast(arg(tr("Imported “%1”"), &[&name]), cx),
             Err(e) => show_toast(e, cx),
         }
         name_top(&self.uploads, cx);
@@ -239,9 +240,9 @@ impl ServersPage {
     /// The system's file dialog (on Linux the portal's FileChooser), then the import.
     fn pick_sxcu(&mut self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(unisic_kit::dialog::open_file(
-            "Import ShareX uploader (.sxcu)",
+            tr("Import ShareX uploader (.sxcu)"),
             "",
-            "ShareX custom uploader (*.sxcu *.json);;All files (*)",
+            &[tr("ShareX custom uploader (*.sxcu *.json)"), tr("All files (*)")].join(";;"),
         ));
         cx.spawn(async move |this, cx| {
             let picked = picked.await;
@@ -251,7 +252,7 @@ impl ServersPage {
                         this.import(path, cx);
                     }
                 }
-                Ok(Err(e)) => show_toast(format!("The file dialog could not be opened: {e}"), cx),
+                Ok(Err(e)) => show_toast(arg(tr("The file dialog could not be opened: %1"), &[&e]), cx),
                 // Closed without a file.
                 Ok(Ok(None)) | Err(_) => {}
             });
@@ -297,7 +298,7 @@ impl ServersPage {
                 name_top(&self.uploads, cx);
                 self.close_sheet(cx);
             }
-            Err(e) => show_toast(format!("Couldn't save the upload servers: {e}"), cx),
+            Err(e) => show_toast(arg(tr("Couldn't save the upload servers: %1"), &[&e]), cx),
         }
     }
 
@@ -325,7 +326,7 @@ impl ServersPage {
             .cursor(if held { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .track_focus(&focus)
             .role(Role::Button)
-            .aria_label(format!("Move {name}"))
+            .aria_label(arg(tr("Move %1"), &[&name]))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -343,7 +344,7 @@ impl ServersPage {
                 d.child(icon("drag-handle", 16.).text_color(mix(TEXT_TERTIARY, rgb(TEXT_PRIMARY), shade))).when(
                     h > 0. && !held,
                     // The tip is cut for a 40 px anchor; the grip is 24 wide.
-                    |d| d.child(div().absolute().top_0().left(px(-8.)).size(px(40.)).child(hover_tip("Drag to the top to make it the default".into(), h))),
+                    |d| d.child(div().absolute().top_0().left(px(-8.)).size(px(40.)).child(hover_tip(tr("Drag to the top to make it the default").into(), h))),
                 )
             });
         let row = div()
@@ -391,7 +392,7 @@ impl ServersPage {
                                     .text_color(rgb(TEXT_PRIMARY))
                                     .child(name.clone()),
                             )
-                            .when(default, |d| d.child(chip("Default", ACCENT)))
+                            .when(default, |d| d.child(chip(trc("DestinationsPage", "Default"), ACCENT)))
                             .when(!s.needs().is_empty(), |d| d.child(chip(s.needs(), DANGER))),
                     )
                     .child(
@@ -417,13 +418,13 @@ impl ServersPage {
                     .when(!s.builtin, |d| {
                         d.child(
                             icon_button(id("delete"), "line-trash", 16., false)
-                                .aria_label(format!("Delete {name}"))
+                                .aria_label(arg(trc("DestinationsPage", "Delete %1"), &[&name]))
                                 .on_click(cx.listener(move |this, _, _, cx| this.remove(&for_delete, cx))),
                         )
                     })
                     .child(
                         icon_button(id("edit"), "line-pencil", 16., false)
-                            .aria_label(format!("Edit {name}"))
+                            .aria_label(arg(tr("Edit %1"), &[&name]))
                             .on_click(cx.listener(move |this, _, _, cx| this.open_sheet(draft.clone(), cx))),
                     ),
             );
@@ -481,15 +482,15 @@ impl ServersPage {
         let sheet = self.sheet;
         let (color, title, detail, link) = match &self.test {
             Test::Idle => return None,
-            Test::Running(_) => (TEXT_SECONDARY.rgba(), "Testing the upload…", "", ""),
+            Test::Running(_) => (TEXT_SECONDARY.rgba(), tr("Testing the upload…"), "", ""),
             Test::Done(Ok(url)) if url.is_empty() => (
                 rgb(SUCCESS),
-                "Upload worked, but no link came back. Set a public URL base so the copied link points at the uploaded file.",
+                tr("Upload worked, but no link came back. Set a public URL base so the copied link points at the uploaded file."),
                 "",
                 "",
             ),
-            Test::Done(Ok(url)) => (rgb(SUCCESS), "Upload worked. The server answered with:", "", url.as_str()),
-            Test::Done(Err(e)) => (rgb(DANGER), "Upload failed", e.as_str(), ""),
+            Test::Done(Ok(url)) => (rgb(SUCCESS), tr("Upload worked. The server answered with:"), "", url.as_str()),
+            Test::Done(Err(e)) => (rgb(DANGER), tr("Upload failed"), e.as_str(), ""),
         };
         let running = matches!(self.test, Test::Running(_));
         Some(
@@ -509,7 +510,7 @@ impl ServersPage {
                         text_field(("test-link", sheet), link.to_string(), "", "")
                             .read_only()
                             .w_full()
-                            .aria_label("Upload test result"),
+                            .aria_label(tr("Upload test result")),
                     )
                 })
                 .when(!detail.is_empty(), |d| {
@@ -560,89 +561,89 @@ impl ServersPage {
             .gap(px(SPACING_M))
             .children(self.test_banner())
             // The caret lands here, so the sheet is usable from the keyboard as it opens.
-            .child(labeled("Name", "", field("name", &s.name, "e.g. my-server", |d| &mut d.name).autofocus()))
+            .child(labeled(tr("Name"), "", field("name", &s.name, tr("e.g. my-server"), |d| &mut d.name).autofocus()))
             .child(labeled(
-                "Type",
-                "http for web APIs and public hosts, curl for FTP/SFTP and S3.",
+                tr("Type"),
+                tr("http for web APIs and public hosts, curl for FTP/SFTP and S3."),
                 combo_box("type", &["http", "curl"], s.curl as usize).on_select(pick(|d, ix| d.curl = ix == 1)).w_full(),
             ))
             .child(labeled(
-                "Request URL",
+                tr("Request URL"),
                 if s.curl {
-                    "%file% is replaced by the file name. Without it the name is added at the end, which is what FTP and SFTP folders want."
+                    tr("%file% is replaced by the file name. Without it the name is added at the end, which is what FTP and SFTP folders want.")
                 } else {
-                    "%file% is replaced by the file name. Without it the address is sent exactly as typed."
+                    tr("%file% is replaced by the file name. Without it the address is sent exactly as typed.")
                 },
                 var_field(
                     0,
                     file_runs,
                     if s.curl {
-                        "sftp://host/path/  or  https://host/upload/%file%"
+                        tr("sftp://host/path/  or  https://host/upload/%file%")
                     } else {
-                        "https://host/api/upload  or  https://host/put/%file%"
+                        tr("https://host/api/upload  or  https://host/put/%file%")
                     },
                     |d| &mut d.url,
                 ),
             ))
             .when(http, |d| {
-                d.child(labeled("Request body", "", combo_box("body", BODY, s.body).on_select(pick(|d, ix| d.body = ix)).w_full()))
+                d.child(labeled(tr("Request body"), "", combo_box("body", BODY, s.body).label(|_, o| tr(o)).on_select(pick(|d, ix| d.body = ix)).w_full()))
             })
             .when(multipart, |d| {
-                d.child(labeled("File form field name", "", field("form-name", &s.form_name, "file", |d| &mut d.form_name)))
+                d.child(labeled(tr("File form field name"), "", field("form-name", &s.form_name, "file", |d| &mut d.form_name)))
             })
             .when(http && s.body == 1, |d| {
                 d.child(labeled(
-                    "JSON body",
-                    "$base64$ is the file itself, $filename$ its name, $mime$ its type.",
+                    tr("JSON body"),
+                    tr("$base64$ is the file itself, $filename$ its name, $mime$ its type."),
                     var_field(1, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
                 ))
             })
             .when(multipart && !vgy_me, |d| {
                 d.child(labeled(
-                    "Extra form fields (JSON)",
+                    tr("Extra form fields (JSON)"),
                     "",
                     field("args", &s.args, r#"e.g. {"reqtype":"fileupload"}"#, |d| &mut d.args),
                 ))
             })
             .when(multipart && vgy_me, |d| {
-                d.child(labeled("vgy.me user key", "", field("user-key", &s.user_key, "e.g. your-user-key", |d| &mut d.user_key)))
+                d.child(labeled(tr("vgy.me user key"), "", field("user-key", &s.user_key, tr("e.g. your-user-key"), |d| &mut d.user_key)))
                     .child(note(
-                        "User key from https://vgy.me/account/details#userkeys. Required because vgy.me does not allow anonymous uploads.",
+                        tr("User key from https://vgy.me/account/details#userkeys. Required because vgy.me does not allow anonymous uploads."),
                     ))
             })
             .child(labeled(
-                "URL extractor",
+                tr("URL extractor"),
                 if s.curl {
-                    "Reads the link out of what the server answers. Leave it empty for a plain file server that answers nothing, and fill in the public URL base below instead."
+                    tr("Reads the link out of what the server answers. Leave it empty for a plain file server that answers nothing, and fill in the public URL base below instead.")
                 } else {
                     ""
                 },
-                var_field(2, var_runs, "$text$, $json:files[0].url$ or $regex:…$", |d| &mut d.url_path),
+                var_field(2, var_runs, tr("$text$, $json:files[0].url$ or $regex:…$"), |d| &mut d.url_path),
             ))
             .when(imgur, |d| {
-                d.child(labeled("Imgur Client-ID", "", field("client-id", &s.client_id, "e.g. 1a2b3c4d5e6f7g8", |d| &mut d.client_id)))
+                d.child(labeled(tr("Imgur Client-ID"), "", field("client-id", &s.client_id, tr("e.g. 1a2b3c4d5e6f7g8"), |d| &mut d.client_id)))
                     .child(note(
-                        "Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery.",
+                        tr("Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery."),
                     ))
             })
             .when(!imgur, |d| {
                 d.child(labeled(
-                    "Headers (JSON)",
+                    tr("Headers (JSON)"),
                     "",
                     field("headers", &s.headers, r#"e.g. {"Authorization":"Bearer x"}"#, |d| &mut d.headers),
                 ))
             })
             .when(s.curl, |d| {
-                d.child(labeled("Credentials", "", field("user", &s.user, "user:password (curl -u)", |d| &mut d.user)))
+                d.child(labeled(tr("Credentials"), "", field("user", &s.user, tr("user:password (curl -u)"), |d| &mut d.user)))
                     .child(labeled(
-                        "S3 region (optional)",
-                        "Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object's address unless a public URL base is set. A public object needs the store's own policy or an x-amz-acl header.",
-                        field("s3-region", &s.s3_region, "e.g. eu-central-1", |d| &mut d.s3_region),
+                        tr("S3 region (optional)"),
+                        tr("Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object's address unless a public URL base is set. A public object needs the store's own policy or an x-amz-acl header."),
+                        field("s3-region", &s.s3_region, tr("e.g. eu-central-1"), |d| &mut d.s3_region),
                     ))
                     .child(labeled(
-                        "Public URL base (optional)",
-                        "Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied.",
-                        field("public-base", &s.public_base, "https://host/dir/", |d| &mut d.public_base),
+                        tr("Public URL base (optional)"),
+                        tr("Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied."),
+                        field("public-base", &s.public_base, tr("https://host/dir/"), |d| &mut d.public_base),
                     ))
             });
 
@@ -706,7 +707,7 @@ impl ServersPage {
                             .text_size(px(FONT_XL))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child(if s.original().is_empty() { "New server" } else { "Edit server" }),
+                            .child(if s.original().is_empty() { tr("New server") } else { tr("Edit server") }),
                     )
                     .child(
                         div()
@@ -727,7 +728,7 @@ impl ServersPage {
                             .gap(px(SPACING_S))
                             .when(s.curl, |d| {
                                 d.child(note(
-                                    "A test upload really writes unisic-test.png to this server. Unisic cannot remove it again.",
+                                    tr("A test upload really writes unisic-test.png to this server. Unisic cannot remove it again."),
                                 ))
                             })
                             .child(
@@ -741,7 +742,7 @@ impl ServersPage {
                                             can_test,
                                             button(
                                                 "test",
-                                                if testing { "Testing…" } else { "Test upload" },
+                                                if testing { tr("Testing…") } else { tr("Test upload") },
                                                 "upload-cloud",
                                                 Variant::Tonal,
                                                 false,
@@ -760,7 +761,7 @@ impl ServersPage {
                                             .child(key_stop(
                                                 ("cancel-stop", sheet),
                                                 true,
-                                                button("cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(close)),
+                                                button("cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(close)),
                                                 |this, cx| this.close_sheet(cx),
                                                 window,
                                                 cx,
@@ -768,7 +769,7 @@ impl ServersPage {
                                             .child(key_stop(
                                                 ("save-stop", sheet),
                                                 can_save,
-                                                button("save", "Save", "", Variant::Filled, false)
+                                                button("save", tr("Save"), "", Variant::Filled, false)
                                                     .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                                                     .when(!can_save, |b| disabled(b, 0.4)),
                                                 |this, cx| this.save(cx),
@@ -880,22 +881,22 @@ impl Render for ServersPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(page_title("Servers"))
+                    .child(page_title(tr("Servers")))
                     .child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(if self.uploads.options.copy_link {
-                        "Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard."
+                        tr("Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard.")
                     } else {
-                        "Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl."
+                        tr("Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl.")
                     })),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("add", "Add custom server", "line-plus", "").on_click(cx.listener(|this, _, _, cx| {
+                    .child(header_button("add", tr("Add custom server"), "line-plus", "").on_click(cx.listener(|this, _, _, cx| {
                         this.open_sheet(Draft::new_server(), cx);
                     })))
                     .child(
-                        header_button("import", "Import .sxcu", "folder-open", "")
+                        header_button("import", tr("Import .sxcu"), "folder-open", "")
                             .on_click(cx.listener(|this, _, _, cx| this.pick_sxcu(cx))),
                     ),
             );
@@ -944,7 +945,7 @@ impl Render for ServersPage {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(section_label("Upload order"))
+                    .child(section_label(tr("Upload order")))
                     .child(
                         div()
                             .flex()
@@ -957,12 +958,12 @@ impl Render for ServersPage {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(rgb(TEXT_PRIMARY))
                                     .cursor_pointer()
-                                    .child("Failure Chain")
+                                    .child(tr("Failure Chain"))
                                     .on_click(cx.listener(toggle_chain)),
                             )
                             .child(
                                 mini_switch("chain", self.uploads.options.failure_chain)
-                                    .aria_label("Failure Chain")
+                                    .aria_label(tr("Failure Chain"))
                                     .on_click(cx.listener(toggle_chain)),
                             ),
                     ),
@@ -975,7 +976,7 @@ impl Render for ServersPage {
                     .text_color(TEXT_SECONDARY)
                     // Cut to two lines in a short window: the whole text is then in the tip.
                     .fade("chain-help-tip", 0., ANIM_FAST, move |d, _, h| {
-                        d.child(div().when(compact, |d| d.line_clamp(2).text_ellipsis()).child(CHAIN_HELP)).when(compact && h > 0., |d| {
+                        d.child(div().when(compact, |d| d.line_clamp(2).text_ellipsis()).child(tr(CHAIN_HELP))).when(compact && h > 0., |d| {
                             d.child(gpui::deferred(
                                 div().absolute().top_full().left_0().pt(px(4.)).opacity(h).child(
                                     div()
@@ -987,7 +988,7 @@ impl Render for ServersPage {
                                         .border_1()
                                         .border_color(alpha(0xFFFFFF, 0.18))
                                         .text_color(rgb(TOOLTIP_TEXT))
-                                        .child(CHAIN_HELP),
+                                        .child(tr(CHAIN_HELP)),
                                 ),
                             ))
                         })
@@ -996,7 +997,7 @@ impl Render for ServersPage {
             .child(div().h(px(4.)))
             .when(rows.is_empty(), |d| {
                 d.child(div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
-                    "No upload destinations yet. Add one to send captures straight to your own server or a public host.",
+                    tr("No upload destinations yet. Add one to send captures straight to your own server or a public host."),
                 ))
             })
             .child(div().relative().flex().flex_col().gap(px(8.)).children(rows).children(tracker));
@@ -1062,6 +1063,7 @@ const PATH_VARS: &[Var] = &[
 // bottom edge. The chips are no Tab stops: each field's hint names its variables.
 fn var_bar(input: &Entity<TextInput>, vars: &'static [Var], viewport: &ScrollHandle) -> impl IntoElement + use<> {
     let chips = vars.iter().map(|&(token, label, description, back)| {
+        let (label, description) = (tr(label), tr(description));
         let input = input.clone();
         mark(
             div()

@@ -156,9 +156,35 @@ fn game(entry: &str, tz: &jiff::tz::TimeZone, locale: &str) -> (String, String, 
 /// modifier. With none set that is C on Linux; elsewhere Qt asks the system, which this
 /// port does not, and en_US stands in.
 fn locale_name() -> String {
-    let set = ["LC_ALL", "LC_TIME", "LANG"].into_iter().find_map(|v| std::env::var(v).ok().filter(|l| !l.is_empty()));
-    let name = set.unwrap_or_else(|| if cfg!(target_os = "linux") { "C" } else { "en_US" }.into());
-    name.split(['.', '@']).next().unwrap_or_default().to_owned()
+    category("LC_TIME").unwrap_or_else(|| if cfg!(target_os = "linux") { "C" } else { "en_US" }.into())
+}
+
+// What the environment says for one locale category, without codeset and modifier.
+fn category(name: &str) -> Option<String> {
+    let set = ["LC_ALL", name, "LANG"].into_iter().find_map(|v| std::env::var(v).ok().filter(|l| !l.is_empty()))?;
+    Some(set.split(['.', '@']).next().unwrap_or_default().to_owned())
+}
+
+/// QLocale::system().name() as the interface language reads it: LC_ALL, LC_MESSAGES,
+/// LANG, and over a locale that is not C the first entry of LANGUAGE ("pl_PL", "de").
+/// On Windows the user's locale; "C" where nothing says.
+pub fn system_locale() -> String {
+    #[cfg(windows)]
+    {
+        let mut name = [0u16; 85];
+        // SAFETY: the buffer is LOCALE_NAME_MAX_LENGTH wide and its length is passed.
+        let len = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+        String::from_utf16_lossy(&name[..(len.max(1) - 1) as usize]).replace('-', "_")
+    }
+    #[cfg(not(windows))]
+    messages_locale(category("LC_MESSAGES"), std::env::var("LANGUAGE").ok())
+}
+
+#[cfg(any(not(windows), test))]
+fn messages_locale(locale: Option<String>, language: Option<String>) -> String {
+    let locale = locale.filter(|l| l != "POSIX").unwrap_or_else(|| "C".into());
+    let first = language.as_deref().and_then(|l| l.split(':').next()).filter(|l| !l.is_empty() && locale != "C");
+    first.map_or(locale.clone(), |l| l.split(['.', '@']).next().unwrap_or_default().to_owned())
 }
 
 /// QLocale(locale).toString(when, QLocale::ShortFormat): the short date, a space, the
@@ -218,6 +244,18 @@ fn qt_format(pattern: &str, t: &jiff::Zoned, am: &str, pm: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_interface_locale_is_messages_then_the_first_of_language() {
+        let of = |locale: Option<&str>, language: Option<&str>| super::messages_locale(locale.map(Into::into), language.map(Into::into));
+        assert_eq!(of(Some("pl_PL"), None), "pl_PL");
+        assert_eq!(of(Some("pl_PL"), Some("de:en")), "de");
+        assert_eq!(of(Some("pl_PL"), Some("")), "pl_PL");
+        // Qt leaves LANGUAGE alone under C, and POSIX is C.
+        assert_eq!(of(Some("C"), Some("de")), "C");
+        assert_eq!(of(Some("POSIX"), Some("de")), "C");
+        assert_eq!(of(None, Some("de")), "C");
+    }
+
     use super::*;
 
     #[test]

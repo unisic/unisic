@@ -13,6 +13,7 @@ use gpui::{
     prelude::*, px, radians, size, Rgba,
 };
 use std::{f32::consts::PI, rc::Rc, time::Instant};
+use unisic_i18n::tr;
 
 // UComboBox's popup: rows of rowH, 6 px padding, at most 340 tall.
 const ROW_H: f32 = 34.;
@@ -174,7 +175,10 @@ pub struct ComboBox {
     tip: Option<SharedString>,
     search: bool,
     font_preview: bool,
+    label: Option<Label>,
 }
+
+type Label = Rc<dyn Fn(usize, &'static str) -> &'static str>;
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
 struct Face(Box<dyn FnOnce(f32) -> AnyElement>, Rgba, Rgba);
@@ -210,6 +214,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         tip: None,
         search: false,
         font_preview: false,
+        label: None,
     }
 }
 
@@ -246,6 +251,13 @@ impl ComboBox {
     /// the row the arrows reached, else the first match.
     pub fn searchable(mut self) -> Self {
         self.search = true;
+        self
+    }
+
+    /// What option `ix` reads as, given its text: the page translates the options that
+    /// are the interface's and leaves a user's names. The page still gets indices.
+    pub fn label(mut self, f: impl Fn(usize, &'static str) -> &'static str + 'static) -> Self {
+        self.label = Some(Rc::new(f));
         self
     }
 
@@ -313,7 +325,13 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview, label } = self;
+        let count = options.len();
+        // What the options read as; the indices stay those of `options`.
+        let options: std::borrow::Cow<[&'static str]> = match label {
+            Some(label) => options.iter().enumerate().map(|(ix, option)| label(ix, option)).collect(),
+            None => options.into(),
+        };
         let (value_text, on_custom) = match custom {
             Some((t, f)) => (Some(t), Some(f)),
             None => (None, None),
@@ -460,7 +478,7 @@ impl RenderOnce for ComboBox {
                         }
                         cx.notify();
                     });
-                } else if let Some(ix) = walk(None, selected, step, options.len()).filter(|&ix| ix != selected)
+                } else if let Some(ix) = walk(None, selected, step, count).filter(|&ix| ix != selected)
                     && let Some(f) = &key_select
                 {
                     // Closed, the arrows step the value in place.
@@ -583,7 +601,7 @@ impl RenderOnce for ComboBox {
             .when(search, |d| {
                 let filter_state = state.clone();
                 d.child(
-                    text_field(("search", state.read(cx).opens), "", "Search…", "")
+                    text_field(("search", state.read(cx).opens), "", tr("Search…"), "")
                         .autofocus()
                         .w_full()
                         .h(px(34.))
@@ -613,7 +631,7 @@ impl RenderOnce for ComboBox {
             .when(on_custom.is_some(), |d| {
                 let typed_state = state.clone();
                 d.child(div().w_full().h(px(1.)).flex_none().bg(DIVIDER)).child(
-                    text_field(("custom", state.read(cx).opens), "", "Custom…", "")
+                    text_field(("custom", state.read(cx).opens), "", tr("Custom…"), "")
                         .w_full()
                         .h(px(34.))
                         .flex_none()

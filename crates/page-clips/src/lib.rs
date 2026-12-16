@@ -1,6 +1,7 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 use unisic_kit::{kit::*, settings, theme::*};
 use page_capture::recent_item;
+use unisic_i18n::{arg, tr, trc};
 use page_record::{game_tag, replay};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Entity, FontWeight, ObjectFit, Rgba, Role, SharedString, Stateful, Toggled,
@@ -22,6 +23,11 @@ const AUTO_IDS: &[&str] = &["off", "launch", "game"];
 const STYLE_IDS: &[&str] = &["pill", "compact", "dot", "tinted"];
 const FRAME_IDS: &[&str] = &["original", "16:9", "9:16", "1:1"];
 const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
+
+// A combo's entry as ClipsPage.qml's qsTr gives it; the lengths and sizes are not translated there.
+fn option(source: &'static str) -> &'static str {
+    trc("ClipsPage", source)
+}
 
 pub struct ClipsPage {
     // The capture history; the Clips strip shows its saved clips.
@@ -48,7 +54,7 @@ impl ClipsPage {
         let combo_w = |entries: &[&'static str], least: f32| {
             let m = entries
                 .iter()
-                .map(|e| text_width(window, e, 14., FontWeight::NORMAL, None))
+                .map(|e| text_width(window, option(e), 14., FontWeight::NORMAL, None))
                 .fold(0., f32::max);
             (m.ceil() + 50.).max(least)
         };
@@ -56,9 +62,10 @@ impl ClipsPage {
         let combo = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str, ids: &'static [&'static str]| {
             let at = settings::word_at(ids, &settings::text(cx, name));
             combo_box(id, options, at)
+                .label(|_, o| option(o))
                 .inert(id == "style" && !settings::flag(cx, "clipIndicator"))
                 .on_select(move |&ix: &usize, _, cx| settings::set(cx, name, ids[ix]))
-                .aria_label(format!("{label}: {}", options[at]))
+                .aria_label(arg(tr("%1: %2"), &[&label, &option(options[at])]))
         };
         let combo_row = |id, label, options, name, ids, w: f32| inspector_row(label, "", combo(id, label, options, name, ids).w(px(w)));
         let switch = |id: &'static str, label: &'static str, name: &'static str| {
@@ -71,31 +78,31 @@ impl ClipsPage {
         let size = SIZE_IDS.iter().position(|&v| v == settings::int(cx, "clipShortSide")).unwrap_or(0);
 
         inspector("clipsAside")
-            .aria_label("Clip options")
+            .aria_label(tr("Clip options"))
             .child(
                 inspector_section(compact, true)
-                    .child(section_label("Instant replay").id("replayHeading").role(Role::Heading))
+                    .child(section_label(tr("Instant replay")).id("replayHeading").role(Role::Heading))
                     .child(inspector_row(
-                        "Replay length",
+                        trc("RecordPage", "Replay length"),
                         "",
                         settings::value_combo("length", cx, "instantReplaySeconds", LENGTHS).w(px(104.)),
                     ))
                     .child(combo_row(
                         "source",
-                        "What to record",
+                        tr("What to record"),
                         SOURCES,
                         "clipSource",
                         SOURCE_IDS,
                         combo_w(SOURCES, 150.),
                     ))
-                    .child(labeled("Start automatically", combo("auto", "Start automatically", AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
-                    .child(switch("systemAudio", "Record system audio", "clipSystemAudio"))
-                    .child(switch("mic", "Record microphone", "clipMicrophone"))
-                    .child(switch("osd", "On-screen indicator", "clipIndicator"))
+                    .child(labeled(tr("Start automatically"), combo("auto", tr("Start automatically"), AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
+                    .child(switch("systemAudio", tr("Record system audio"), "clipSystemAudio"))
+                    .child(switch("mic", tr("Record microphone"), "clipMicrophone"))
+                    .child(switch("osd", tr("On-screen indicator"), "clipIndicator"))
                     .child(
                         combo_row(
                             "style",
-                            "Indicator style",
+                            tr("Indicator style"),
                             STYLES,
                             "clipIndicatorStyle",
                             STYLE_IDS,
@@ -103,30 +110,31 @@ impl ClipsPage {
                         )
                         .map(|r| if settings::flag(cx, "clipIndicator") { r } else { disabled(r, 0.5) }),
                     )
-                    .child(switch("session", "Keep the whole session", "clipKeepSession")),
+                    .child(switch("session", tr("Keep the whole session"), "clipKeepSession")),
             )
             .child(inspector_divider())
             .child(
                 inspector_section(compact, false)
-                    .child(section_label("Clip editor"))
-                    .child(switch("openReplay", "Open saved clips in the editor", "clipOpenReplay"))
+                    .child(section_label(tr("Clip editor")))
+                    .child(switch("openReplay", tr("Open saved clips in the editor"), "clipOpenReplay"))
                     .child(combo_row(
                         "frame",
-                        "Default frame",
+                        tr("Default frame"),
                         FRAMES,
                         "clipAspect",
                         FRAME_IDS,
                         combo_w(FRAMES, 130.),
                     ))
                     .child(inspector_row(
-                        "Default clip size",
+                        tr("Default clip size"),
                         "",
                         combo_box("size", SIZES, size)
+                            .label(|_, o| option(o))
                             .on_select(|&ix: &usize, _, cx| settings::set(cx, "clipShortSide", SIZE_IDS[ix]))
-                            .aria_label(format!("Default clip size: {}", SIZES[size]))
+                            .aria_label(arg(tr("%1: %2"), &[&tr("Default clip size"), &option(SIZES[size])]))
                             .w(px(combo_w(SIZES, 130.))),
                     ))
-                    .child(button("allClipSettings", "All clip settings", "", Variant::Tonal, true).w_full().on_click(|_, window, cx| open_settings("Clips", "", window, cx))),
+                    .child(button("allClipSettings", tr("All clip settings"), "", Variant::Tonal, true).w_full().on_click(|_, window, cx| open_settings("Clips", "", window, cx))),
             )
     }
 }
@@ -149,17 +157,14 @@ impl Render for ClipsPage {
         let available = page_record::available(cx);
 
         let lede: SharedString = if !available {
-            "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.".into()
+            tr("Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.").into()
         } else if active && pending {
-            format!(
-                "Instant replay is running and keeps the last {len} ({} from its next start). Save a clip when something worth keeping happens.",
-                length_label(chosen_secs)
-            )
+            arg(tr("Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens."), &[&len, &length_label(chosen_secs)])
             .into()
         } else if active {
-            format!("Instant replay is running and keeps the last {len}. Save a clip when something worth keeping happens.").into()
+            arg(tr("Instant replay is running and keeps the last %1. Save a clip when something worth keeping happens."), &[&len]).into()
         } else {
-            "Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.".into()
+            tr("Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.").into()
         };
 
         let cell_w = ((w - 2. * 14.) / 3.).floor();
@@ -169,8 +174,8 @@ impl Render for ClipsPage {
                 Tile {
                     icon: if active { "stop" } else { "media-record" },
                     icon_color: rgb(if active { DANGER } else { REC_DOT }),
-                    title: if active { "Stop replay" } else { "Start replay" },
-                    sub: (if active { "Running" } else { "Off" }).into(),
+                    title: if active { tr("Stop replay") } else { trc("ClipsPage", "Start replay") },
+                    sub: (if active { tr("Running") } else { trc("ClipsPage", "Off") }).into(),
                     hotkey: settings::keys(cx, "hotkeyReplayToggle"),
                     enabled: active || available,
                 },
@@ -186,8 +191,8 @@ impl Render for ClipsPage {
                 Tile {
                     icon: "document-save",
                     icon_color: rgb(ACCENT),
-                    title: "Save clip",
-                    sub: format!("The last {len}").into(),
+                    title: tr("Save clip"),
+                    sub: arg(tr("The last %1"), &[&len]).into(),
                     hotkey: settings::keys(cx, "hotkeyInstantReplay"),
                     enabled: active,
                 },
@@ -201,8 +206,8 @@ impl Render for ClipsPage {
                 Tile {
                     icon: "line-film",
                     icon_color: rgb(ACCENT),
-                    title: "Edit a clip",
-                    sub: "Cut any recording".into(),
+                    title: tr("Edit a clip"),
+                    sub: tr("Cut any recording").into(),
                     hotkey: settings::keys(cx, "hotkeyTrimVideo"),
                     enabled: true,
                 },
@@ -229,12 +234,12 @@ impl Render for ClipsPage {
         };
 
         let played_note = if !playing.is_empty() {
-            Some(format!("Playing now: {playing}. Clips and sessions are named after it."))
+            Some(arg(tr("Playing now: %1. Clips and sessions are named after it."), &[&playing]))
         } else if games.is_empty() {
             Some(if settings::text(cx, "instantReplayAuto") == "game" || active {
-                "No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.".into()
+                tr("No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.").into()
             } else {
-                "Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.".into()
+                tr("Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.").into()
             })
         } else {
             None
@@ -259,9 +264,9 @@ impl Render for ClipsPage {
 
         let [top1, top2] = self.strip_tops;
         let sessions_empty = if settings::flag(cx, "clipKeepSession") {
-            "Every instant replay session is saved here when it stops. Click one to cut clips from it."
+            tr("Every instant replay session is saved here when it stops. Click one to cut clips from it.")
         } else {
-            "Turn on Keep the whole session to save every instant replay session here and cut clips from it later."
+            tr("Turn on Keep the whole session to save every instant replay session here and cut clips from it later.")
         };
 
         let col = div()
@@ -276,7 +281,7 @@ impl Render for ClipsPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(page_title("Clips"))
+                    .child(page_title(trc("ClipsPage", "Clips")))
                     .child(div().text_size(px(13.)).text_color(if available {
                         TEXT_SECONDARY.rgba()
                     } else {
@@ -288,7 +293,7 @@ impl Render for ClipsPage {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(section_label("Instant replay"))
+                    .child(section_label(tr("Instant replay")))
                     .child(div().flex().gap(px(14.)).children(tiles)),
             )
             .child(
@@ -296,7 +301,7 @@ impl Render for ClipsPage {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(section_label("Recently played"))
+                    .child(section_label(tr("Recently played")))
                     .children(played_note.map(|t| {
                         div().text_size(px(13.)).text_color(TEXT_SECONDARY).child(t)
                     }))
@@ -304,8 +309,8 @@ impl Render for ClipsPage {
             )
             .child(recent_strip_on(
                 "clipsSessionGrid",
-                "Recordings",
-                "Session recordings",
+                tr("Recordings"),
+                tr("Session recordings"),
                 sessions_empty,
                 &sessions,
                 w,
@@ -316,9 +321,9 @@ impl Render for ClipsPage {
             ))
             .child(recent_strip_on(
                 "clipsRecentGrid",
-                "Clips",
-                "Recent clips",
-                "Saved clips show up here. Click one to cut it.",
+                trc("ClipsPage", "Clips"),
+                tr("Recent clips"),
+                tr("Saved clips show up here. Click one to cut it."),
                 &clips,
                 w,
                 page_h - 2. * col_y - top2,
@@ -345,9 +350,9 @@ impl Render for ClipsPage {
 
 fn length_label(s: u32) -> String {
     if s < 60 {
-        format!("{s} s")
+        arg(tr("%1 s"), &[&s])
     } else {
-        format!("{} min", (s as f32 / 60.).round())
+        arg(tr("%1 min"), &[&(s as f32 / 60.).round()])
     }
 }
 
@@ -440,7 +445,7 @@ fn game_card(
         .cursor_pointer()
         .role(Role::CheckBox)
         .aria_label(name)
-        .aria_description(format!("Last played {when}"))
+        .aria_description(arg(tr("Last played %1"), &[&when]))
         .aria_toggled(if checked { Toggled::True } else { Toggled::False })
         .child(
             div()

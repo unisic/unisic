@@ -18,6 +18,7 @@ pub use redact::{MARKER, redact, redact_with};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use unisic_i18n::{arg, tr};
 use std::{
     fs, io,
     io::Write,
@@ -360,7 +361,7 @@ impl Uploads {
         if this.ensure_builtins()
             && let Err(e) = this.persist()
         {
-            this.problem = Some(format!("Couldn't save the upload servers: {e}"));
+            this.problem = Some(arg(tr("Couldn't save the upload servers: %1"), &[&e]));
         }
         this
     }
@@ -393,9 +394,9 @@ impl Uploads {
                 let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                 let aside = self.dir.join(format!("destinations.json.broken-{secs}"));
                 let _ = fs::rename(&path, &aside);
-                self.problem = Some(format!(
-                    "The upload servers file was damaged. It was kept as {} and only the built-in servers were loaded.",
-                    aside.display()
+                self.problem = Some(arg(
+                    tr("The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded."),
+                    &[&aside.display()],
                 ));
             }
         }
@@ -500,12 +501,12 @@ impl Uploads {
     /// Imports a ShareX custom uploader and makes it the active server. Returns its
     /// name, or why the file cannot be used.
     pub fn import_sxcu(&mut self, path: &Path) -> Result<String, String> {
-        let raw = fs::read(path).map_err(|_| format!("Cannot open {}", path.display()))?;
+        let raw = fs::read(path).map_err(|_| arg(tr("Cannot open %1"), &[&path.display()]))?;
         let fallback = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let dest = sxcu::to_destination(&raw, &fallback)?;
         let name = dest.name.clone();
         let saved = self.save_destination(dest, "").and_then(|()| self.set_active(&name));
-        saved.map(|()| name).map_err(|e| format!("Couldn't save the upload servers: {e}"))
+        saved.map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
     }
 
     /// What an upload tries: `primary` (a server picked for this upload; "" for the
@@ -537,7 +538,7 @@ pub fn settings_cli(args: &[String]) -> Option<i32> {
             if let Some(list) = done.destinations {
                 Uploads::open_default()
                     .and_then(|mut u| u.replace_all(list, &s.active_destination()))
-                    .map_err(|e| format!("Couldn't save the upload servers: {e}"))?;
+                    .map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))?;
             }
             println!("Settings imported: {} applied, {} skipped", done.applied, done.skipped.len());
             println!("Restart a running Unisic to apply them");

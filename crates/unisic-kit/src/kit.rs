@@ -16,6 +16,7 @@ use gpui::{
     Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
 };
 use std::{path::Path, rc::Rc, sync::Arc};
+use unisic_i18n::tr;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Variant {
@@ -763,17 +764,17 @@ pub fn shortcut_list(
                 .child(
                     icon_button("remove", "close", 10., false)
                         .size(px(20.))
-                        .aria_label("Remove this binding")
+                        .aria_label(tr("Remove this binding"))
                         .aria_description(name.clone())
                         .on_click(move |_, window, cx| on_remove(&i, window, cx)),
                 )
         }))
         .when(n < 4, |d| {
             let label: SharedString = match recording {
-                Some((_, "")) => "Press shortcut...".into(),
+                Some((_, "")) => tr("Press shortcut...").into(),
                 Some((_, held)) => format!("{held}+...").into(),
-                None if n == 0 => "+ Add shortcut".into(),
-                None => "+ Add alternative".into(),
+                None if n == 0 => tr("+ Add shortcut").into(),
+                None => tr("+ Add alternative").into(),
             };
             let add = div()
                 .id("add")
@@ -1249,7 +1250,7 @@ fn tile_name(title: &str, sub: &str, hotkey: &[String]) -> String {
     if hotkey.is_empty() {
         format!("{title}, {sub}")
     } else {
-        format!("{title}, {sub}, shortcut {}", hotkey.join("+"))
+        unisic_i18n::arg(tr("%1, %2, shortcut %3"), &[&title, &sub, &hotkey.join("+")])
     }
 }
 
@@ -1358,8 +1359,8 @@ pub fn source_tile(
         hotkey_row.children(t.hotkey.iter().map(|k| kbd(k.clone())))
     } else if t.bindable {
         hotkey_row
-            .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child("No hotkey yet,"))
-            .child(link("setHotkey", "set one").aria_description("Open Settings at Hotkeys").debug_selector(|| "setHotkey".into()).on_click(move |_, window, cx| {
+            .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child(tr("No hotkey yet,")))
+            .child(link("setHotkey", tr("set one")).aria_description(tr("Open Settings at Hotkeys")).debug_selector(|| "setHotkey".into()).on_click(move |_, window, cx| {
                 // Its own click, never also the tile's, which would start a capture.
                 cx.stop_propagation();
                 match t.hotkey_search {
@@ -1613,7 +1614,7 @@ pub fn recent_strip_on(
                 .items_center()
                 .justify_between()
                 .child(section_label(title))
-                .child(link("openHistory", "Open History").on_click(move |_, window, cx| open_history(None, window, cx))),
+                .child(link("openHistory", tr("Open History")).on_click(move |_, window, cx| open_history(None, window, cx))),
         )
         .child(
             div()

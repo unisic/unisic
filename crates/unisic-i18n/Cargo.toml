@@ -1,0 +1,8 @@
+[package]
+name = "unisic-i18n"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+# Reads the original's Qt Linguist catalogues; the version resvg already brings in.
+roxmltree = "0.21.3"

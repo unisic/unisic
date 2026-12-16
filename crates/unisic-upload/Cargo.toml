@@ -7,6 +7,7 @@ edition.workspace = true
 # There is no HTTP client or TLS stack among them, so every transfer goes through the
 # curl program, which the curl destinations need anyway.
 [dependencies]
+unisic-i18n = { path = "../unisic-i18n" }
 base64 = "0.23"
 dirs = "6"
 image = { version = "0.25.10", default-features = false, features = ["png"] }

@@ -12,6 +12,7 @@ use image::{
     imageops::{self, FilterType},
 };
 use serde::{Deserialize, Serialize};
+use unisic_i18n::{arg, tr};
 use std::{
     collections::HashSet,
     fs,
@@ -563,7 +564,7 @@ impl Store {
             let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(self.json(), &aside)?;
             eprintln!("unisic-gpui: history.json unreadable: {e}");
-            problem(format!("Your capture history was damaged. It was kept as {} and a new history started.", aside.display()));
+            problem(arg(tr("Your capture history was damaged. It was kept as %1 and a new history started."), &[&aside.display()]));
             Ok(Vec::new())
         })
     }
@@ -578,7 +579,7 @@ impl Store {
             .and_then(|()| fs::rename(&tmp, self.json()));
         if let Err(e) = &written {
             let _ = fs::remove_file(&tmp);
-            problem(format!("Couldn't save the capture history: {e}"));
+            problem(arg(tr("Couldn't save the capture history: %1"), &[&e]));
         }
         written
     }
@@ -592,7 +593,7 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
     for entry in removed.iter().filter(|e| e.file.exists()) {
         if let Err(e) = trash::delete(&entry.file) {
             eprintln!("unisic-gpui: {}: not moved to the trash: {e}", entry.file.display());
-            problem(format!("Could not move {} to trash; the file is still on disk", entry.file.display()));
+            problem(arg(tr("Could not move %1 to trash; the file is still on disk"), &[&entry.file.display()]));
         }
     }
     Ok(removed.iter().map(Entry::id).collect())

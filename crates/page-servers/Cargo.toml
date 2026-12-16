@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 gpui.workspace = true
 unisic-kit = { path = "../unisic-kit" }
+unisic-i18n = { path = "../unisic-i18n" }
 unisic-upload = { path = "../unisic-upload" }
 unisic-after = { path = "../unisic-after" }
 serde_json = "1"

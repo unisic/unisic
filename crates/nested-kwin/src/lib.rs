@@ -31,8 +31,9 @@ impl NestedKwin {
         std::fs::write(dir.join("kwinrc"), "[Xwayland]\nXwaylandEisNoPrompt=true\nXwaylandEavesdrops=All\n").ok()?;
         let file = dir.join("display");
         let session = format!("sh -c 'echo $DISPLAY > {}; exec sleep 60'", file.display());
+        // Its lock screen can start locked, and a locked server drops what XTEST sends.
         let kwin = Command::new("dbus-run-session")
-            .args(["--", "kwin_wayland", "--virtual", "--xwayland", "--width", "640", "--height", "480"])
+            .args(["--", "kwin_wayland", "--no-lockscreen", "--virtual", "--xwayland", "--width", "640", "--height", "480"])
             .args(["--output-count", &outputs.to_string(), "--socket", &id, "--exit-with-session", &session])
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")

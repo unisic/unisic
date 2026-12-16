@@ -20,6 +20,8 @@ pub struct Store {
     system: themes::System,
     // Counts the reads of the themes folder, for a view that lists its themes.
     theme_files: usize,
+    // The `uiLanguage` the interface language was last resolved from; None before `init`.
+    language: Option<String>,
     save: Option<Task<()>>,
 }
 
@@ -39,6 +41,7 @@ pub fn init(cx: &mut App) {
     let seeded = themes::seed(&themes::themes_dir(), settings.themes_seeded_files());
     settings.set_themes_seeded_files(seeded);
     init_with(cx, settings);
+    apply_language(cx);
     // UNISIC_GPUI_SET="name=value;name=value" changes settings as a control would,
     // so a run can be driven without the pointer.
     if let Ok(list) = std::env::var("UNISIC_GPUI_SET") {
@@ -53,7 +56,7 @@ pub fn init(cx: &mut App) {
 pub fn init_with(cx: &mut App, settings: Settings) {
     let (theme, system) = (settings.theme_name(), system(cx));
     theme::apply(&themes::palette(&theme, &system));
-    cx.set_global(Store { settings, theme, system, theme_files: 0, save: None });
+    cx.set_global(Store { settings, theme, system, theme_files: 0, language: None, save: None });
     // Dropping the global writes too, but gpui does not promise to drop it on quit.
     cx.on_app_quit(|cx| {
         let saved = cx.global_mut::<Store>().settings.save();
@@ -93,7 +96,22 @@ pub fn theme_files(cx: &App) -> usize {
     cx.try_global::<Store>().map_or(0, |store| store.theme_files)
 }
 
+// AppContext::applyLanguage: the setting `uiLanguage` or the system's language, in force
+// for every text drawn from now on. Only a process that called `init` has a language;
+// one that did not (a test) keeps the source texts.
+fn apply_language(cx: &mut App) {
+    let store = cx.global_mut::<Store>();
+    let wanted = store.settings.ui_language();
+    if store.language.as_deref() != Some(wanted.as_str()) {
+        unisic_i18n::set_language(unisic_i18n::resolve(&wanted, &unisic_settings::filename::system_locale()));
+        store.language = Some(wanted);
+    }
+}
+
 fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
+    if cx.global::<Store>().language.is_some() {
+        apply_language(cx);
+    }
     let store = cx.global_mut::<Store>();
     let name = store.settings.theme_name();
     if name != store.theme || (system_changed && name == "system") || files_changed {

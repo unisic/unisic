@@ -15,6 +15,7 @@ use gpui::{
     prelude::*, px, quad, relative, size,
 };
 use std::{ops::Range, rc::Rc, time::Instant};
+use unisic_i18n::tr;
 
 /// The text field that last drew with the keyboard.
 pub(crate) struct Typing(pub(crate) FocusHandle);
@@ -756,7 +757,7 @@ pub fn header_search(input: &Entity<TextInput>) -> TextField {
     TextField {
         input: Some(input.clone()),
         header: true,
-        ..text_field("search", "", "Search actions, settings and captures", "line-search").w(px(440.)).h(px(30.))
+        ..text_field("search", "", tr("Search actions, settings and captures"), "line-search").w(px(440.)).h(px(30.))
     }
 }
 

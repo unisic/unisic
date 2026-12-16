@@ -4199,6 +4199,7 @@ dependencies = [
  "unisic-after",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
@@ -6157,6 +6158,7 @@ dependencies = [
  "gpui",
  "image",
  "resvg",
+ "unisic-i18n",
  "unisic-settings",
 ]
 
@@ -6216,6 +6218,7 @@ dependencies = [
  "jiff 0.2.46",
  "libc",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -69,7 +69,7 @@ impl Unisic {
         }
     }
 
-    fn rail_item(&self, page: Page, cx: &mut Context<Self>) -> kit::Animated<Stateful<Div>> {
+    fn rail_item(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> kit::Animated<Stateful<Div>> {
         let icon = match page {
             Page::Capture => "line-camera",
             Page::Record => "line-record",
@@ -79,7 +79,7 @@ impl Unisic {
             Page::Servers => "line-upload",
             Page::Settings => "line-sliders",
         };
-        kit::sidebar_item(icon, trc("Main", page.label()), self.page == page)
+        kit::sidebar_item(window, icon, trc("Main", page.label()), self.page == page)
             .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
     }
 
@@ -211,7 +211,7 @@ impl Unisic {
         ))
     }
 
-    fn rail(&self, cx: &mut Context<Self>) -> Div {
+    fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut top = div().flex().flex_col().gap(px(4.));
         for (i, page) in Page::RAIL.into_iter().enumerate() {
             // Main.qml splits the make pages from the look-back pages after Edit.
@@ -225,7 +225,7 @@ impl Unisic {
                         .child(div().w(px(28.)).h(px(1.)).bg(alpha(ACCENT, 0.14))),
                 );
             }
-            top = top.child(self.rail_item(page, cx));
+            top = top.child(self.rail_item(page, window, cx));
         }
         div()
             .w(px(RAIL_WIDTH))
@@ -239,7 +239,7 @@ impl Unisic {
             .border_r_1()
             .border_color(alpha(ACCENT, 0.08))
             .child(top)
-            .child(self.rail_item(Page::Settings, cx))
+            .child(self.rail_item(Page::Settings, window, cx))
     }
 
     fn header(&mut self, frameless: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -619,7 +619,7 @@ impl Render for Unisic {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(self.rail(cx))
+                    .child(self.rail(window, cx))
                     // The page slot is bounded both ways, so a page root can be size_full
                     // and scroll inside; kit::page_size gives the same size as a number.
                     .child(

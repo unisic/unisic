@@ -1,5 +1,6 @@
 // The native "Install now": install.sh, fetched and checked, run in a terminal the user
-// watches (it asks for the login password). Fetching, the terminal's argument list and
+// watches. Its `gpui` channel puts this port's AppImage in ~/.local, beside the copy
+// under /usr. Fetching, the terminal's argument list and
 // the helper script are here; nothing in this file starts a terminal but `Launch::run`.
 
 use std::ffi::{OsStr, OsString};
@@ -102,9 +103,8 @@ pub fn wrapper(installer: &str, prefix: &str, beta: bool) -> String {
     format!(
         "#!/usr/bin/env bash\n\
          echo 'Updating Unisic to the latest version...'\n\
-         echo 'You may be asked for your login password.'\n\
          echo\n\
-         bash {} --self-update native {}{pre}\n\
+         bash {} --self-update gpui {}{pre}\n\
          status=$?\n\
          echo\n\
          if [ \"$status\" -eq 0 ]; then echo 'Update finished. You can close this window.'; else echo \"The update did not finish (exit $status). You can close this window.\"; fi\n\
@@ -214,15 +214,14 @@ mod tests {
     fn the_helper_script_quotes_its_paths_and_the_plan_starts_nothing() {
         let expected = "#!/usr/bin/env bash\n\
             echo 'Updating Unisic to the latest version...'\n\
-            echo 'You may be asked for your login password.'\n\
             echo\n\
-            bash '/c/it'\\''s/install.sh' --self-update native '/home/a b/.local' pre\n\
+            bash '/c/it'\\''s/install.sh' --self-update gpui '/home/a b/.local' pre\n\
             status=$?\n\
             echo\n\
             if [ \"$status\" -eq 0 ]; then echo 'Update finished. You can close this window.'; else echo \"The update did not finish (exit $status). You can close this window.\"; fi\n\
             read -rp 'Press Enter to close this window... ' _ || true\n";
         assert_eq!(wrapper("/c/it's/install.sh", "/home/a b/.local", true), expected);
-        assert!(wrapper("/c/install.sh", "/home/u/.local", false).contains("bash '/c/install.sh' --self-update native '/home/u/.local'\n"));
+        assert!(wrapper("/c/install.sh", "/home/u/.local", false).contains("bash '/c/install.sh' --self-update gpui '/home/u/.local'\n"));
 
         let dir = scratch("plan");
         let installer = dir.join("install.sh");

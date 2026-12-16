@@ -641,7 +641,7 @@ fn update_prompt(version: &str) -> AnyElement {
             div()
                 .text_size(px(FONT_S))
                 .text_color(TEXT_TERTIARY)
-                .child(tr("A terminal window will open and ask for your login password to update the installed package.")),
+                .child(tr("\"Install now\" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.")),
         )
         .child(
             div()

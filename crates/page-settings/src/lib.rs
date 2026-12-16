@@ -352,7 +352,7 @@ fn update_note(install: &Install) -> &'static str {
             InstallKind::Aur => tr("Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use."),
             InstallKind::AppImage => tr("The AppImage location is read-only - it can't update itself from here."),
             InstallKind::System if install.can_install_via_script() => {
-                tr("\"Install now\" opens a terminal and asks for your password to install the new package. Your package manager will also update it in time.")
+                tr("\"Install now\" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.")
             }
             InstallKind::System => tr("This install updates natively through your package manager (the package set up its repository)."),
         }

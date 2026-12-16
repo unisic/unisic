@@ -1324,6 +1324,8 @@ mod tests {
         assert_eq!(detect("KDE", |_| true), Backend::Manual);
         let text = manual_text(Backend::Manual, &[bind("capture-region", "Region", "Meta+Shift+S"), bind("measure", "Measure", " ")]);
         assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nniri"));
-        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut(s) to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
+        // Another test in this binary may set the system's language first: pin one.
+        unisic_i18n::set_language("en");
+        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
     }
 }

@@ -32,3 +32,4 @@ Could not copy the capture: %1
 scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet
 Trimming a recording is not part of this build yet
 Printing is not part of this build yet
+"Install now" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.

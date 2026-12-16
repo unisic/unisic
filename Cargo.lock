@@ -6191,6 +6191,7 @@ dependencies = [
  "rxing",
  "unicode-bidi",
  "unicode-segmentation",
+ "unisic-i18n",
  "windows 0.62.2",
 ]
 
@@ -6277,6 +6278,7 @@ dependencies = [
  "libc",
  "serde_json",
  "sha2",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-log",
  "unisic-upload",

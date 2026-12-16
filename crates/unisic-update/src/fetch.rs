@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::Digest;
+use unisic_i18n::tr;
 
 const USER_AGENT: &str = concat!("Unisic/", env!("CARGO_PKG_VERSION"), " (screenshot tool)");
 /// The original's transfer timeout for the feed and the installer script.
@@ -29,8 +30,8 @@ pub fn protocols(url: &str) -> Option<&'static str> {
 }
 
 fn curl(url: &str, secs: u64, limit: u64) -> Result<Command, String> {
-    let proto = protocols(url).ok_or("only https addresses are read")?;
-    let program = unisic_upload::find_curl().ok_or("the curl program was not found")?;
+    let proto = protocols(url).ok_or(tr("only https addresses are read"))?;
+    let program = unisic_upload::find_curl().ok_or(tr("the curl program was not found"))?;
     let mut cmd = Command::new(program);
     // -q first: no ~/.curlrc. --globoff: brackets in a release's address are not a range.
     cmd.args(["-q", "-sS", "-L", "--globoff", "--proto", proto, "--proto-redir", proto, "-A", USER_AGENT]);
@@ -67,7 +68,7 @@ pub fn get(url: &str, accept: Option<&str>, limit: u64) -> Result<(u16, Vec<u8>)
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     if out.len() as u64 >= limit + 16 || status.code() == Some(63) {
-        return Err("the answer is too large".into());
+        return Err(tr("the answer is too large").into());
     }
     if !status.success() || !matches!(read, Some(Ok(_))) {
         return Err(said(child.stderr.take(), status.code()));
@@ -98,7 +99,7 @@ pub fn download(url: &str, file: File, size: u64, progress: &AtomicU32) -> Resul
         if got > size || Instant::now() > end {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(if got > size { "the download is larger than the release says" } else { "the download took too long" }.into());
+            return Err(if got > size { tr("the download is larger than the release says") } else { tr("the download took too long") }.into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }

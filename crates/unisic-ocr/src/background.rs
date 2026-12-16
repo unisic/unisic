@@ -16,6 +16,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use unisic_i18n::{arg, tr};
 
 /// A file pinned twice: by a release URL and by size and SHA-256, so neither can change under a user.
 /// The two are statics, told apart by address.
@@ -125,11 +126,11 @@ pub fn ready() -> bool {
 /// The loaded runtime's version, or why it cannot do this; empty when there is none.
 pub fn runtime_info() -> String {
     match runtime() {
-        Ok(rt) if crate::minor(&rt.version) >= MIN_RUNTIME => format!("ONNX Runtime {}", rt.version),
+        Ok(rt) if crate::minor(&rt.version) >= MIN_RUNTIME => arg(tr("ONNX Runtime %1"), &[&rt.version]),
         Ok(rt) => {
-            let old = format!("ONNX Runtime {} is too old, {}.{} or newer is needed", rt.version, MIN_RUNTIME.0, MIN_RUNTIME.1);
+            let old = arg(tr("ONNX Runtime %1 is too old, %2 or newer is needed"), &[&rt.version, &format!("{}.{}", MIN_RUNTIME.0, MIN_RUNTIME.1)]);
             // ort holds one runtime per process, so the newer copy waits for the next start.
-            if downloaded_runtime().is_some_and(|p| p.exists()) { format!("{old}; the downloaded one is used after a restart") } else { old }
+            if downloaded_runtime().is_some_and(|p| p.exists()) { arg(tr("%1; the downloaded one is used after a restart"), &[&old]) } else { old }
         }
         Err(_) => String::new(),
     }
@@ -149,13 +150,13 @@ fn describe(found: bool, info: &str, can_download: bool, model: bool) -> String 
     let runtime = if found || (!can_download && !info.is_empty()) {
         info.to_owned()
     } else if can_download && !info.is_empty() {
-        format!("{info}; a newer one is downloaded with the model")
+        arg(tr("%1; a newer one is downloaded with the model"), &[&info])
     } else if can_download {
-        "ONNX Runtime: not installed, it is downloaded with the model".to_owned()
+        tr("ONNX Runtime: not installed, it is downloaded with the model").to_owned()
     } else {
-        "ONNX Runtime: not installed - install the onnxruntime package from your distribution".to_owned()
+        tr("ONNX Runtime: not installed - install the onnxruntime package from your distribution").to_owned()
     };
-    format!("{runtime}\n{}", if model { "Model: downloaded" } else { "Model: not downloaded" })
+    format!("{runtime}\n{}", if model { tr("Model: downloaded") } else { tr("Model: not downloaded") })
 }
 
 /// Whether there is anything to download.
@@ -237,7 +238,7 @@ fn download(progress: impl Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
     let total: u64 = queue.iter().map(|p| p.bytes).sum();
     let mut done = 0;
     for pin in queue {
-        let dest = pin_path(pin).ok_or("Cannot write the download: there is no data folder")?;
+        let dest = pin_path(pin).ok_or(tr("Cannot write the download: there is no data folder"))?;
         if !fetch(pin, &dest, |got| progress((done + got) as f32 / total as f32), cancel)? {
             return Ok(());
         }
@@ -282,7 +283,7 @@ const TOO_LARGE: &str = "The download is larger than expected, so it was not kep
 /// One pinned file into `dest` through curl: streamed into a side file, checked, then renamed
 /// into place. Ok(false) for a cancel.
 fn fetch(pin: &Pin, dest: &Path, progress: impl Fn(u64), cancel: &AtomicBool) -> Result<bool, String> {
-    let cannot_write = |e: std::io::Error| format!("Cannot write {}: {e}", dest.display());
+    let cannot_write = |e: std::io::Error| arg(tr("Cannot write %1: %2"), &[&dest.display(), &e]);
     std::fs::create_dir_all(dest.parent().unwrap_or(Path::new("/"))).map_err(cannot_write)?;
     let part = PathBuf::from(format!("{}.part", dest.display()));
     let agent = concat!("Unisic/", env!("CARGO_PKG_VERSION"), " (screenshot tool)");
@@ -296,11 +297,11 @@ fn fetch(pin: &Pin, dest: &Path, progress: impl Fn(u64), cancel: &AtomicBool) ->
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Download failed: {}", if e.kind() == std::io::ErrorKind::NotFound { "the curl program was not found".into() } else { e.to_string() }))?;
+        .map_err(|e| arg(tr("Download failed: %1"), &[&if e.kind() == std::io::ErrorKind::NotFound { tr("the curl program was not found").into() } else { e.to_string() }]))?;
     let status = wait(&mut curl, cancel, || {
         let got = size(&part);
         progress(got.min(pin.bytes));
-        if got > pin.bytes { Err(TOO_LARGE.into()) } else { Ok(()) }
+        if got > pin.bytes { Err(tr(TOO_LARGE).into()) } else { Ok(()) }
     });
     let checked = match status {
         Ok(None) => {
@@ -322,20 +323,20 @@ fn fetch(pin: &Pin, dest: &Path, progress: impl Fn(u64), cancel: &AtomicBool) ->
 
 fn curl_error(code: Option<i32>, stderr: &str) -> String {
     match code {
-        Some(63) => TOO_LARGE.into(),
-        Some(28) => "Download stopped: nothing arrived for a minute".into(),
-        _ => format!("Download failed: {}", stderr.strip_prefix("curl: ").unwrap_or(stderr)),
+        Some(63) => tr(TOO_LARGE).into(),
+        Some(28) => tr("Download stopped: nothing arrived for a minute").into(),
+        _ => arg(tr("Download failed: %1"), &[&stderr.strip_prefix("curl: ").unwrap_or(stderr)]),
     }
 }
 
 /// The file has the pin's size and SHA-256 (sha256sum, part of every Linux base system).
 fn verify(file: &Path, pin: &Pin) -> Result<(), String> {
-    let bad = || "The download does not match the expected file, so it was not kept".to_owned();
+    let bad = || tr("The download does not match the expected file, so it was not kept").to_owned();
     if size(file) != pin.bytes {
         return Err(bad());
     }
     let input = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let out = Command::new("sha256sum").stdin(input).output().map_err(|e| format!("Cannot check the download: {e}"))?;
+    let out = Command::new("sha256sum").stdin(input).output().map_err(|e| arg(tr("Cannot check the download: %1"), &[&e]))?;
     let sum = String::from_utf8_lossy(&out.stdout);
     if out.status.success() && sum.split_whitespace().next() == Some(pin.sha256) { Ok(()) } else { Err(bad()) }
 }
@@ -366,12 +367,12 @@ fn install_runtime(archive: &Path, cancel: &AtomicBool) -> Result<bool, String> 
                 std::fs::rename(staging.join(RUNTIME_FILE), dir.join(RUNTIME_FILE)).map(|()| true).map_err(|e| e.to_string())
             }
             // tar can fail without a word; that is still a failure.
-            Some(status) => Err(Some(stderr_of(&mut tar)).filter(|o| !o.is_empty()).unwrap_or_else(|| format!("tar exited with code {}", status.code().unwrap_or(-1)))),
+            Some(status) => Err(Some(stderr_of(&mut tar)).filter(|o| !o.is_empty()).unwrap_or_else(|| arg(tr("tar exited with code %1"), &[&status.code().unwrap_or(-1)]))),
         }
     });
     let _ = std::fs::remove_file(archive);
     let _ = std::fs::remove_dir_all(&staging);
-    unpacked.map_err(|why| format!("Cannot unpack ONNX Runtime: {why}"))
+    unpacked.map_err(|why| arg(tr("Cannot unpack ONNX Runtime: %1"), &[&why]))
 }
 
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -411,7 +412,7 @@ fn available_mib() -> Option<u64> {
 /// load. Errors are the user's message.
 pub fn remove(image: &RgbaImage) -> Result<RgbaImage, String> {
     if BUSY.swap(true, Ordering::SeqCst) {
-        return Err("Background removal is already running".into());
+        return Err(tr("Background removal is already running").into());
     }
     let result = remove_now(image);
     BUSY.store(false, Ordering::SeqCst);
@@ -420,14 +421,13 @@ pub fn remove(image: &RgbaImage) -> Result<RgbaImage, String> {
 
 fn remove_now(image: &RgbaImage) -> Result<RgbaImage, String> {
     if !ready() {
-        return Err("Background removal needs ONNX Runtime and its model - see Settings > Editor".into());
+        return Err(tr("Background removal needs ONNX Runtime and its model - see Settings > Editor").into());
     }
     let need = RUN_MIB.max(MODEL_MIB + image.width() as u64 * image.height() as u64 * CUT_BYTES_PER_PIXEL / (1024 * 1024));
     if let Some(free) = available_mib().filter(|&free| free < need) {
-        return Err(format!(
-            "Background removal needs about {:.1} GB of free memory and {:.1} GB is free - close something and try again",
-            need as f64 / 1024.,
-            free as f64 / 1024.
+        return Err(arg(
+            tr("Background removal needs about %1 GB of free memory and %2 GB is free - close something and try again"),
+            &[&format!("{:.1}", need as f64 / 1024.), &format!("{:.1}", free as f64 / 1024.)],
         ));
     }
     STOP.store(false, Ordering::SeqCst);
@@ -445,7 +445,7 @@ fn remove_now(image: &RgbaImage) -> Result<RgbaImage, String> {
     }
     cut.map_err(|why| {
         eprintln!("unisic-gpui: background removal: {why}");
-        format!("Background removal failed: {why}")
+        arg(tr("Background removal failed: %1"), &[&why])
     })
 }
 
@@ -634,6 +634,7 @@ mod tests {
         assert!(verify(&file, &Pin { url: "", bytes: 3, sha256: &MODEL.sha256 }).is_err());
         let _ = std::fs::remove_file(&file);
         assert_eq!(curl_error(Some(63), ""), TOO_LARGE);
+        assert!(unisic_i18n::known("", "", TOO_LARGE));
         assert_eq!(curl_error(Some(28), ""), "Download stopped: nothing arrived for a minute");
         assert_eq!(curl_error(Some(22), "curl: (22) The requested URL returned error: 404"), "Download failed: (22) The requested URL returned error: 404");
     }

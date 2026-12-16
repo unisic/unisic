@@ -338,7 +338,7 @@ pub(crate) fn read(image: &RgbaImage, langs: &str, auto: bool, boxes: bool, fail
     let fail = |why: String| Err(failed.clone().unwrap_or(why));
     let api = match api() {
         Ok(api) => api,
-        Err(_) => return fail(NOT_INSTALLED.into()),
+        Err(_) => return fail(unisic_i18n::tr(NOT_INSTALLED).into()),
     };
     let mut langs = langs.to_owned();
     if auto {
@@ -349,7 +349,7 @@ pub(crate) fn read(image: &RgbaImage, langs: &str, auto: bool, boxes: bool, fail
     }
     let base = Base::new(api);
     if !init(&base, &langs) {
-        return fail(format!("OCR language data for \"{langs}\" not found. Install the Tesseract language packs"));
+        return fail(unisic_i18n::arg(unisic_i18n::tr("OCR language data for \"%1\" not found. Install the Tesseract language packs"), &[&langs]));
     }
     // Sparse text, not one block, for the glyphs: a screenshot is a scatter of labels and cards, and
     // one block joins a sidebar and the column beside it into garbled lines.

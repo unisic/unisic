@@ -8,6 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use unisic_i18n::{arg, tr};
+
 use crate::feed::ASSET_PREFIX;
 use crate::{fetch, find_in, stage};
 
@@ -55,16 +57,16 @@ fn write_script(path: &Path, body: &[u8]) -> std::io::Result<()> {
 
 /// fetchInstallerScript: install.sh into `dir`, which is made for the user alone.
 pub fn fetch(dir: &Path) -> Result<PathBuf, String> {
-    stage::private_dir(dir).map_err(|_| "cannot create the cache folder")?;
+    stage::private_dir(dir).map_err(|_| tr("cannot create the cache folder"))?;
     let (status, body) = fetch::get(&url(), None, LIMIT)?;
     if !(200..300).contains(&status) {
-        return Err(format!("the server answered HTTP {status}"));
+        return Err(arg(tr("the server answered HTTP %1"), &[&status]));
     }
     if !is_installer(&body) {
-        return Err("the downloaded file is not the Unisic installer".into());
+        return Err(tr("the downloaded file is not the Unisic installer").into());
     }
     let file = dir.join("install.sh");
-    write_script(&file, &body).map_err(|_| format!("cannot write {}", file.display()))?;
+    write_script(&file, &body).map_err(|_| arg(tr("cannot write %1"), &[&file.display()]))?;
     Ok(file)
 }
 
@@ -126,11 +128,11 @@ impl Launch {
     /// launchInstallerTerminal up to the start: finds the terminal and writes the
     /// helper script beside the fetched installer.
     pub fn plan(installer: &Path, found: Option<(String, PathBuf)>, home: &Path, beta: bool) -> Result<Self, Refused> {
-        let Some((_, exe)) = found else { return Err(("No terminal program was found to run the installer.".into(), "no terminal found".into())) };
+        let Some((_, exe)) = found else { return Err((tr("No terminal program was found to run the installer.").into(), tr("no terminal found").into())) };
         let script = installer.with_file_name("run-update.sh");
         let body = installer.to_str().zip(home.join(".local").to_str().map(str::to_owned)).map(|(installer, prefix)| wrapper(installer, &prefix, beta));
         if body.and_then(|body| write_script(&script, body.as_bytes()).ok()).is_none() {
-            return Err((format!("Update failed: cannot write {}", script.display()), "cannot write the helper script".into()));
+            return Err((arg(tr("Update failed: cannot write %1"), &[&script.display()]), tr("cannot write the helper script").into()));
         }
         Ok(Self { argv: terminal_argv(&exe, &script), exe })
     }
@@ -143,15 +145,15 @@ impl Launch {
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         match cmd.spawn() {
             Ok(_) => Ok(self.exe.file_name().unwrap_or_default().to_string_lossy().into_owned()),
-            Err(_) => Err(("Could not open a terminal to run the installer.".into(), "the terminal failed to start".into())),
+            Err(_) => Err((tr("Could not open a terminal to run the installer.").into(), tr("the terminal failed to start").into())),
         }
     }
 }
 
 /// installViaScript after its gate: fetch, plan, start the terminal.
 pub fn install(beta: bool) -> Result<String, Refused> {
-    let fetched = cache_dir().ok_or("cannot create the cache folder".to_owned()).and_then(|dir| fetch(&dir));
-    let installer = fetched.map_err(|why| (format!("Update failed: {why}"), why));
+    let fetched = cache_dir().ok_or(tr("cannot create the cache folder").to_owned()).and_then(|dir| fetch(&dir));
+    let installer = fetched.map_err(|why| (arg(tr("Update failed: %1"), &[&why]), why));
     let home = dirs::home_dir().unwrap_or_default();
     Launch::plan(&installer?, terminal(), &home, beta)?.run()
 }
@@ -160,7 +162,7 @@ pub fn install(beta: bool) -> Result<String, Refused> {
 /// and needs no native install.
 pub fn verify() -> Result<String, String> {
     let found = terminal();
-    fetch(&cache_dir().ok_or("cannot create the cache folder")?)?;
+    fetch(&cache_dir().ok_or(tr("cannot create the cache folder"))?)?;
     let (name, _) = found.ok_or("no terminal emulator found")?;
     Ok(format!("installer OK, terminal: {name}"))
 }

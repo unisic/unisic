@@ -7,6 +7,7 @@ edition.workspace = true
 # tree, so the feed, the installer script and the download go through the curl program.
 [dependencies]
 gpui.workspace = true
+unisic-i18n = { path = "../unisic-i18n" }
 unisic-kit = { path = "../unisic-kit" }
 unisic-log = { path = "../unisic-log" }
 # find_curl and the data folder, which is this port's own.

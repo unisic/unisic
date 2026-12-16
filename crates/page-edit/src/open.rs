@@ -6,6 +6,7 @@ use crate::editor;
 use gpui::{App, ClipboardEntry, ClipboardItem, ExternalData, FontWeight, Global, div, prelude::*, px};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
+use unisic_i18n::{arg, tr};
 use unisic_kit::{kit::*, theme::*};
 
 /// The sentence at the bottom of the main window: the kit's toast, the one every crate shares.
@@ -69,25 +70,22 @@ pub fn load(path: &Path) -> Result<RgbaImage, String> {
     Ok(image.into_rgba8())
 }
 
-// What a recording gets when no crate has named a trim window (set_recordings).
-const NO_TRIM: &str = "Trimming a recording is not part of this build yet";
-
 fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
     path.file_name().unwrap_or_default().to_string_lossy()
 }
 
 /// What openPath does with `path`: the image to open, or the sentence that says why not.
 fn route(path: &Path) -> Result<RgbaImage, String> {
-    let Ok(meta) = std::fs::metadata(path) else { return Err(format!("Can't find {}", file_name(path))) };
+    let Ok(meta) = std::fs::metadata(path) else { return Err(arg(tr("Can't find %1"), &[&file_name(path)])) };
     if meta.is_dir() {
-        return Err("Unisic opens files, not folders".into());
+        return Err(tr("Unisic opens files, not folders").into());
     }
     match editable_kind(path) {
-        Some(Kind::Video) => Err(NO_TRIM.into()),
+        Some(Kind::Video) => Err(tr("Trimming a recording is not part of this build yet").into()),
         // shortcut: no AVIF decoder in this build (the image crate needs the native dav1d),
         // so an .avif lands on this refusal where the original opens it.
-        Some(Kind::Image) => load(path).map_err(|_| format!("Can't open {} for editing", file_name(path))),
-        None => Err("Unisic cannot edit this file type".into()),
+        Some(Kind::Image) => load(path).map_err(|_| arg(tr("Can't open %1 for editing"), &[&file_name(path)])),
+        None => Err(tr("Unisic cannot edit this file type").into()),
     }
 }
 
@@ -118,21 +116,21 @@ pub fn open_path(path: PathBuf, cx: &mut App) {
 /// those are never fetched.
 fn route_drop(paths: &[PathBuf], remote: bool) -> (Option<String>, Option<&PathBuf>) {
     if paths.is_empty() {
-        let why = if remote { "Unisic can only open files from this computer" } else { "Nothing to open in that drop" };
+        let why = if remote { tr("Unisic can only open files from this computer") } else { tr("Nothing to open in that drop") };
         return (Some(why.into()), None);
     }
     let openable: Vec<&PathBuf> = paths.iter().filter(|p| editable_kind(p).is_some()).collect();
     let Some(&chosen) = openable.first() else {
         let folder = paths.iter().any(|p| p.is_dir());
-        return (Some(if folder { "Unisic opens files, not folders" } else { "Unisic cannot edit this file type" }.into()), None);
+        return (Some(if folder { tr("Unisic opens files, not folders") } else { tr("Unisic cannot edit this file type") }.into()), None);
     };
     // A stale drag whose file is gone gets "Can't find" from open_path, not this note too.
     let note = (paths.len() > 1 && chosen.exists()).then(|| {
         let name = file_name(chosen);
         if openable.len() > 1 {
-            format!("Opened {name}. Drop one file at a time to open the others.")
+            arg(tr("Opened %1. Drop one file at a time to open the others."), &[&name])
         } else {
-            format!("Opened {name}. Nothing else in that drop is a file Unisic can open.")
+            arg(tr("Opened %1. Nothing else in that drop is a file Unisic can open."), &[&name])
         }
     });
     (note, Some(chosen))
@@ -162,10 +160,10 @@ pub fn data_verdict(data: &ExternalData) -> Verdict {
 /// What a drop with no local file gives: the image to open, or the note saying why not.
 fn route_data(data: &ExternalData) -> Result<RgbaImage, &'static str> {
     match data {
-        ExternalData::RemoteUrls => Err("Unisic can only open files from this computer"),
+        ExternalData::RemoteUrls => Err(tr("Unisic can only open files from this computer")),
         ExternalData::Image(bytes) => image::load_from_memory(bytes)
             .map(|image| image.into_rgba8())
-            .map_err(|_| "Unisic cannot open what you dropped"),
+            .map_err(|_| tr("Unisic cannot open what you dropped")),
     }
 }
 
@@ -187,7 +185,7 @@ pub fn paste(cx: &mut App) {
 
 /// `paste` of what the clipboard held.
 pub fn paste_item(item: Option<ClipboardItem>, cx: &mut App) {
-    let Some(item) = item else { return show_toast("The clipboard is empty", cx) };
+    let Some(item) = item else { return show_toast(tr("The clipboard is empty"), cx) };
     let entries = item.entries();
     let image = entries.iter().find_map(|e| match e {
         ClipboardEntry::Image(i) => image::load_from_memory(&i.bytes).ok().map(|i| i.into_rgba8()),
@@ -207,7 +205,7 @@ pub fn paste_item(item: Option<ClipboardItem>, cx: &mut App) {
     // The first file that can open wins; with none, the first one goes on to be refused.
     match files.iter().find(|p| editable_kind(p).is_some()).or(files.first()) {
         Some(&path) => open_path(path.clone(), cx),
-        None => show_toast("The clipboard holds no image to paste", cx),
+        None => show_toast(tr("The clipboard holds no image to paste"), cx),
     }
 }
 
@@ -228,9 +226,9 @@ const ANY_FILE: &str = "All files (*)";
 /// openFileForEditing's title and name filters for `kind`.
 fn open_dialog_texts(kind: OpenKind) -> (&'static str, String) {
     match kind {
-        OpenKind::Image => ("Open an image to edit", [IMAGES, VIDEOS, ANY_FILE].join(";;")),
-        OpenKind::Video => ("Open a recording to trim", [VIDEOS, IMAGES, ANY_FILE].join(";;")),
-        OpenKind::Any => ("Open image or recording", [BOTH, IMAGES, VIDEOS, ANY_FILE].join(";;")),
+        OpenKind::Image => (tr("Open an image to edit"), [IMAGES, VIDEOS, ANY_FILE].map(tr).join(";;")),
+        OpenKind::Video => (tr("Open a recording to trim"), [VIDEOS, IMAGES, ANY_FILE].map(tr).join(";;")),
+        OpenKind::Any => (tr("Open image or recording"), [BOTH, IMAGES, VIDEOS, ANY_FILE].map(tr).join(";;")),
     }
 }
 
@@ -302,10 +300,10 @@ pub fn drop_overlay(cx: &mut App) -> Option<impl IntoElement + use<>> {
     let verdict = over.verdict?;
     let will_open = matches!(verdict, Verdict::Image | Verdict::Video);
     let (glyph, headline) = match verdict {
-        Verdict::Image => ("image", "Drop to open in the editor"),
-        Verdict::Video => ("play", "Drop to open in the trim window"),
-        Verdict::No => ("close", "Unisic cannot open this"),
-        Verdict::Maybe => ("image", "Drop to try opening it"),
+        Verdict::Image => ("image", tr("Drop to open in the editor")),
+        Verdict::Video => ("play", tr("Drop to open in the trim window")),
+        Verdict::No => ("close", tr("Unisic cannot open this")),
+        Verdict::Maybe => ("image", tr("Drop to try opening it")),
     };
     // The 2 px border is inside QML's 32 px margin.
     let card = div()
@@ -322,7 +320,7 @@ pub fn drop_overlay(cx: &mut App) -> Option<impl IntoElement + use<>> {
         .border_color(if will_open { ACCENT_FULL } else { DIVIDER })
         .child(icon(glyph, 44.).text_color(if will_open { ACCENT_FULL } else { TEXT_TERTIARY }))
         .child(txt(FONT_L).w_full().text_center().font_weight(FontWeight::SEMIBOLD).child(headline))
-        .child(txt(FONT_M).w_full().text_center().text_color(TEXT_SECONDARY).child("Images open in the editor, recordings in the trim window."));
+        .child(txt(FONT_M).w_full().text_center().text_color(TEXT_SECONDARY).child(tr("Images open in the editor, recordings in the trim window.")));
     Some(
         div()
             .absolute()
@@ -396,6 +394,11 @@ mod tests {
     }
 
     #[test]
+    fn the_file_filters_are_named_in_every_language() {
+        assert!([IMAGES, VIDEOS, BOTH, ANY_FILE].iter().all(|filter| unisic_i18n::known("", "", filter)));
+    }
+
+    #[test]
     fn the_open_dialog_is_named_for_its_kind_and_lists_that_kind_first() {
         let first = |kind| {
             let (title, filters) = open_dialog_texts(kind);
@@ -432,8 +435,8 @@ mod tests {
         assert_eq!(why("shot.txt").unwrap(), "Unisic cannot edit this file type");
         assert_eq!(why("notes.png").unwrap(), "Can't open notes.png for editing");
         assert_eq!(why("gone.png").unwrap(), "Can't find gone.png");
-        assert_eq!(why("two.gif").unwrap(), NO_TRIM);
-        assert_eq!(why("clip.mp4").unwrap(), NO_TRIM);
+        assert_eq!(why("two.gif").unwrap(), "Trimming a recording is not part of this build yet");
+        assert_eq!(why("clip.mp4").unwrap(), "Trimming a recording is not part of this build yet");
         assert_eq!(route(&dir).err().unwrap(), "Unisic opens files, not folders");
         std::fs::remove_dir_all(&dir).unwrap();
     }

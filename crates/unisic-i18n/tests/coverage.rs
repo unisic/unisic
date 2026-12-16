@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 // The sources translated so far, from the workspace root.
-const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src"];
+const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/page-capture/src", "crates/page-edit/src", "crates/unisic-tools/src", "crates/unisic-annotate/src", "crates/unisic-after/src"];
 // Not converted yet, though inside a converted crate.
 const LEFT: &[&str] = &["dev.rs"];
 

@@ -20,6 +20,7 @@ pub use window::{Defaults, Editor};
 use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, point, px, size};
 use image::RgbaImage;
 use std::path::PathBuf;
+use unisic_i18n::tr;
 
 /// Opens `image` in an editor window. With `path` it is that file being edited, and Save
 /// overwrites it (after asking); without, it is a fresh capture and Save writes a new file
@@ -60,7 +61,7 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         // Frameless like the main window unless useSystemDecoration; a compositor that
         // refuses gets its own title bar.
         window_decorations: Some(decorations(unisic_kit::settings::get(cx).use_system_decoration())),
-        titlebar: Some(TitlebarOptions { title: Some("Unisic Editor".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(tr("Unisic Editor").into()), ..Default::default() }),
         app_id: Some("app.unisic.UnisicGpui".into()),
         ..Default::default()
     };

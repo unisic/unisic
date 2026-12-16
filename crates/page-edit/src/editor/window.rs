@@ -24,6 +24,7 @@ use std::{
 };
 use unisic_after::{save, template};
 use unisic_annotate::Arrange;
+use unisic_i18n::{arg, tr, trn};
 use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY, rgb};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
@@ -251,7 +252,7 @@ impl Editor {
     }
 
     pub fn title(&self) -> &'static str {
-        if self.overwrites() { "Unisic Editor (editing saved image)" } else { "Unisic Editor" }
+        if self.overwrites() { tr("Unisic Editor (editing saved image)") } else { tr("Unisic Editor") }
     }
 
     /// dirty: there is work no save, copy or upload has taken out.
@@ -299,7 +300,7 @@ impl Editor {
 
     pub(super) fn file_name(&self) -> String {
         let path = self.saved.as_ref().or(self.path.as_ref());
-        path.and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned())
+        path.and_then(|p| p.file_name()).map_or(tr("Untitled").into(), |n| n.to_string_lossy().into_owned())
     }
 
     pub(super) fn bounds(&self) -> [f32; 4] {
@@ -328,7 +329,7 @@ impl Editor {
             return self.session.status.clone().into();
         }
         let (w, h) = ops::size(&self.marks);
-        format!("{w} × {h} px · {} shape(s) · {}", self.marks.items().len(), unisic_kit::settings::text(cx, "imageFormat").to_uppercase()).into()
+        format!("{w} × {h} px · {} · {}", trn("%n shape(s)", self.marks.items().len() as i64), unisic_kit::settings::text(cx, "imageFormat").to_uppercase()).into()
     }
 
     /// commitPendingText: a text still being typed becomes a mark before anything exports,
@@ -569,7 +570,7 @@ impl Editor {
                 .detach();
             }
             SessionCommand::RemoveBackground => {
-                self.set_status("Removing the background…", false);
+                self.set_status(tr("Removing the background…"), false);
                 self.removing = true;
                 let image = self.composited();
                 self.session.sync(&self.marks);
@@ -765,11 +766,11 @@ impl Editor {
                 let beside = self.overwrites() && !overwrote;
                 self.set_status(
                     if overwrote {
-                        format!("Saved (overwrote {name})")
+                        arg(tr("Saved (overwrote %1)"), &[&name])
                     } else if beside {
-                        format!("Saved as {name}")
+                        arg(tr("Saved as %1"), &[&name])
                     } else {
-                        format!("Saved to {}", to.display())
+                        arg(tr("Saved to %1"), &[&to.display()])
                     },
                     true,
                 );
@@ -784,9 +785,9 @@ impl Editor {
             // overwriteImageFile: the file keeps its name, so it cannot become a PNG here.
             Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
                 self.apply(session::gif_needs_ffmpeg(true), cx);
-                self.say("Save failed");
+                self.say(tr("Save failed"));
             }
-            Err(_) => self.say("Save failed"),
+            Err(_) => self.say(tr("Save failed")),
         }
     }
 
@@ -797,7 +798,7 @@ impl Editor {
         let options = unisic_after::Options { format: ext.into(), ..save_options(cx) };
         match self.new_capture(&image, &options, false, cx) {
             Ok(to) => self.saved_to(to, image, cx),
-            Err(_) => self.say("Save failed"),
+            Err(_) => self.say(tr("Save failed")),
         }
     }
 
@@ -828,7 +829,7 @@ impl Editor {
     }
 
     fn saved_to(&mut self, to: PathBuf, image: RgbaImage, cx: &mut Context<Self>) {
-        self.set_status(format!("Saved to {}", to.display()), true);
+        self.set_status(arg(tr("Saved to %1"), &[&to.display()]), true);
         record(to.clone(), image, cx);
         self.saved = Some(to);
     }
@@ -849,10 +850,10 @@ impl Editor {
                         self.apply(session::gif_needs_ffmpeg(false), cx);
                         self.saved_to(saved.path, image, cx);
                     }
-                    Err(_) => self.say("Save failed"),
+                    Err(_) => self.say(tr("Save failed")),
                 }
             }
-            Err(_) => self.say("Save failed"),
+            Err(_) => self.say(tr("Save failed")),
         }
         cx.notify();
     }
@@ -872,8 +873,8 @@ impl Editor {
         let chosen = cx.prompt_for_new_path_with(
             &dir,
             Some(name.as_deref().unwrap_or("Untitled.png")),
-            Some("Save capture as…"),
-            &unisic_kit::dialog::name_filters("Images (*.png *.jpg *.jpeg *.webp);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;WebP image (*.webp);;All files (*)"),
+            Some(tr("Save capture as…")),
+            &unisic_kit::dialog::name_filters(tr("Images (*.png *.jpg *.jpeg *.webp);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;WebP image (*.webp);;All files (*)")),
         );
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(to))) = chosen.await {
@@ -914,7 +915,7 @@ impl Editor {
     }
 
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(session::INSERT_TITLE, unisic_kit::dialog::pictures(), "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)"));
+        let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr(session::INSERT_TITLE), unisic_kit::dialog::pictures(), tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)")));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
@@ -1047,6 +1048,7 @@ mod tests {
     #[gpui::test]
     fn an_open_editor_follows_the_layout_the_hidden_tools_and_the_format(cx: &mut gpui::TestAppContext) {
         use unisic_kit::settings;
+        unisic_i18n::set_language("en");
         let dir = std::env::temp_dir().join(format!("unisic-edit-follow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
@@ -1054,7 +1056,7 @@ mod tests {
         let pen = |e: &Editor| e.sequence().contains(&Entry::Tool(Tool::Pen));
         view.update(cx, |e, cx| {
             assert!(e.layout == Layout::Panels && pen(e));
-            assert_eq!(e.status_line(cx), "40 × 30 px · 0 shape(s) · PNG");
+            assert_eq!(e.status_line(cx), "40 × 30 px · 0 shapes · PNG");
             // The dev command's layout holds while other settings change.
             e.layout = Layout::Top;
         });
@@ -1064,7 +1066,7 @@ mod tests {
             settings::set(cx, "editorLayout", "floating");
             settings::set(cx, "imageFormat", "webp");
         });
-        view.update(cx, |e, cx| assert_eq!((e.layout, e.status_line(cx)), (Layout::Floating, "40 × 30 px · 0 shape(s) · WEBP".into())));
+        view.update(cx, |e, cx| assert_eq!((e.layout, e.status_line(cx)), (Layout::Floating, "40 × 30 px · 0 shapes · WEBP".into())));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -15,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use unisic_i18n::{arg, tr, trc, trn};
 use unisic_annotate::{
     Color, Point,
     ocr::{Finding, Glyph, Ocr},
@@ -149,7 +150,7 @@ impl Session {
     }
 
     pub fn copied(&mut self) {
-        self.set_status("Copied to clipboard", true);
+        self.set_status(tr("Copied to clipboard"), true);
     }
 
     pub fn uploading(&self) -> bool {
@@ -160,7 +161,7 @@ impl Session {
     /// the original.
     pub fn begin_upload(&mut self, image: RgbaImage, history_file: Option<PathBuf>) -> UploadJob {
         self.uploads += 1;
-        self.set_status("Uploading…", false);
+        self.set_status(trc("EditorSession", "Uploading…"), false);
         UploadJob { image, history_file, edits: self.edits }
     }
 
@@ -171,20 +172,11 @@ impl Session {
         match result {
             Ok(links) => {
                 // The original says "link copied" whatever the options did with the link.
-                self.set_status(format!("Uploaded, link copied: {}", links.link()), edits == self.edits);
-                let toast = if !links.note.is_empty() {
-                    links.note.clone()
-                } else if links.url.is_empty() {
-                    "Uploaded".into()
-                } else if links.copy {
-                    "Uploaded, link copied".into()
-                } else {
-                    format!("Uploaded: {}", links.link())
-                };
-                After { copy: links.copy.then(|| links.link().to_owned()), toast: Some(toast), important: false }
+                self.set_status(arg(tr("Uploaded, link copied: %1"), &[&links.link()]), edits == self.edits);
+                After { copy: links.copy.then(|| links.link().to_owned()), toast: Some(links.toast(links.copy)), important: false }
             }
             Err(e) => {
-                self.set_status(format!("Upload failed: {e}"), false);
+                self.set_status(arg(trc("EditorSession", "Upload failed: %1"), &[&e]), false);
                 After::default()
             }
         }
@@ -216,11 +208,11 @@ impl Session {
         self.seq += 1;
         (self.ocr_mode, self.ocr_base) = (true, Some(base.clone()));
         if reuse {
-            self.set_status(OCR_HINT, false);
+            self.set_status(tr(OCR_HINT), false);
             return None;
         }
         self.ocr_busy = true;
-        self.set_status("Recognizing text…", false);
+        self.set_status(tr("Recognizing text…"), false);
         Some(OcrJob { image: base.clone(), seq: self.seq })
     }
 
@@ -249,9 +241,9 @@ impl Session {
         } else if !error.is_empty() {
             self.set_status(error, false);
         } else if self.ocr.glyphs().is_empty() {
-            self.set_status("No text found", false);
+            self.set_status(tr("No text found"), false);
         } else {
-            self.set_status(OCR_HINT, false);
+            self.set_status(tr(OCR_HINT), false);
         }
     }
 
@@ -259,28 +251,28 @@ impl Session {
     pub fn copy_ocr_selection(&mut self) -> After {
         let text = self.ocr.selected_text();
         if text.is_empty() {
-            self.set_status("No text selected", false);
+            self.set_status(tr("No text selected"), false);
             return After::default();
         }
-        self.set_status("Copied selected text", true);
+        self.set_status(tr("Copied selected text"), true);
         After { copy: Some(text), ..After::default() }
     }
 
     /// Marker bands over the selected text, one undo step. `color` is `ocr_highlight_color`'s.
     pub fn highlight_ocr_selection(&mut self, marks: &mut Marks, color: Color, width: f32) {
         let items = self.ocr.highlight(color, width);
-        self.commit_bars(marks, items, "Highlighted selected text");
+        self.commit_bars(marks, items, tr("Highlighted selected text"));
     }
 
     /// Black bars over the selected text, one undo step.
     pub fn redact_ocr_selection(&mut self, marks: &mut Marks, width: f32) {
         let items = self.ocr.redact(width);
-        self.commit_bars(marks, items, "Redacted selected text");
+        self.commit_bars(marks, items, tr("Redacted selected text"));
     }
 
     fn commit_bars(&mut self, marks: &mut Marks, items: Vec<unisic_annotate::Item>, done: &str) {
         if items.is_empty() {
-            return self.set_status("No text selected", false);
+            return self.set_status(tr("No text selected"), false);
         }
         marks.add_all(items);
         // The mode stays on, so the next selection can follow.
@@ -315,9 +307,8 @@ impl Session {
 
     fn report_sensitive(&mut self, ocr_error: &str) {
         let text = match (ocr_error, self.findings.len()) {
-            ("", 0) => "Nothing sensitive found".into(),
-            ("", 1) => "Found 1 item to cover".into(),
-            ("", n) => format!("Found {n} items to cover"),
+            ("", 0) => tr("Nothing sensitive found").into(),
+            ("", n) => trn("Found %n item(s) to cover", n as i64),
             (error, _) => error.to_owned(),
         };
         self.set_status(text, false);
@@ -412,7 +403,7 @@ pub fn upload_blocking(job: &UploadJob, name: &str, format: &str, quality: u8) -
 
 /// Copy text (AppContext::ocrImage): the toast while it runs.
 pub fn copy_text_started() -> After {
-    After::toast("Recognizing text…")
+    After::toast(tr("Recognizing text…"))
 }
 
 /// The text of the whole picture, a barcode's payload first. Blocking.
@@ -423,8 +414,8 @@ pub fn copy_text_blocking(image: &RgbaImage, options: &unisic_ocr::Options) -> R
 pub fn copy_text_done(result: Result<String, String>) -> After {
     match result {
         Err(e) => After { important: true, ..After::toast(e) },
-        Ok(text) if text.is_empty() => After::toast("No text found"),
-        Ok(text) => After { copy: Some(text), toast: Some("Text copied".into()), important: false },
+        Ok(text) if text.is_empty() => After::toast(tr("No text found")),
+        Ok(text) => After { copy: Some(text), toast: Some(tr("Text copied").into()), important: false },
     }
 }
 
@@ -432,15 +423,15 @@ pub fn copy_text_done(result: Result<String, String>) -> After {
 /// PNG goes instead (saveImageExact).
 pub fn gif_needs_ffmpeg(over_its_file: bool) -> After {
     if over_its_file {
-        After { important: true, ..After::toast("GIF needs ffmpeg. Use Save as to write another format") }
+        After { important: true, ..After::toast(tr("GIF needs ffmpeg. Use Save as to write another format")) }
     } else {
-        After::toast("GIF needs ffmpeg. Saved as PNG")
+        After::toast(tr("GIF needs ffmpeg. Saved as PNG"))
     }
 }
 
 /// App.ocrFile: the text of a picture on disk, as Copy text has it.
 pub fn ocr_file(path: &Path, cx: &mut App) {
-    let Ok(image) = image::open(path) else { return apply(After::toast("Nothing to recognize"), cx) };
+    let Ok(image) = image::open(path) else { return apply(After::toast(tr("Nothing to recognize")), cx) };
     apply(copy_text_started(), cx);
     let (image, options) = (image.to_rgba8(), ocr_options(cx));
     let done = cx.background_spawn(async move { copy_text_blocking(&image, &options) });
@@ -456,7 +447,7 @@ pub fn insert_image_file(marks: &mut Marks, path: &Path, centre: Point) -> After
     if ops::insert_file(marks, path, centre) {
         return After::default();
     }
-    After::toast(format!("Could not open {} as a picture", path.file_name().unwrap_or_default().to_string_lossy()))
+    After::toast(arg(tr("Could not open %1 as a picture"), &[&path.file_name().unwrap_or_default().to_string_lossy()]))
 }
 
 
@@ -465,8 +456,8 @@ pub fn insert_image_file(marks: &mut Marks, path: &Path, centre: Point) -> After
 pub fn background_removed(started: u64, now: u64, result: Result<RgbaImage, String>) -> (String, Option<RgbaImage>) {
     match result {
         Err(why) => (why, None),
-        Ok(_) if started != now => ("The picture changed while the background was being removed - run it again".into(), None),
-        Ok(cut) => ("Background removed".into(), Some(cut)),
+        Ok(_) if started != now => (tr("The picture changed while the background was being removed - run it again").into(), None),
+        Ok(cut) => (tr("Background removed").into(), Some(cut)),
     }
 }
 
@@ -647,13 +638,14 @@ mod tests {
         let quiet = unisic_upload::Links { url: "https://h.test/a".into(), ..Default::default() };
         assert_eq!(toast(&mut s, quiet), After { copy: None, toast: Some("Uploaded: https://h.test/a".into()), important: false });
         assert_eq!(toast(&mut s, unisic_upload::Links::default()), After { copy: None, toast: Some("Uploaded".into()), important: false });
-        let short = unisic_upload::Links { short_url: "https://s.test/x".into(), note: "imgur failed, uploaded to ftp. timeout".into(), ..links("https://h.test/a") };
-        assert_eq!(toast(&mut s, short), After { copy: Some("https://s.test/x".into()), toast: Some("imgur failed, uploaded to ftp. timeout".into()), important: false });
+        let short = unisic_upload::Links { short_url: "https://s.test/x".into(), server: "ftp".into(), fell_back_from: "imgur".into(), fell_back_why: "timeout".into(), ..links("https://h.test/a") };
+        assert_eq!(toast(&mut s, short), After { copy: Some("https://s.test/x".into()), toast: Some("imgur failed, uploaded to ftp, link copied. timeout".into()), important: false });
         assert_eq!(s.status, "Uploaded, link copied: https://s.test/x");
     }
 
     #[test]
     fn the_scan_reports_in_english_plurals_and_leaves_the_mode_it_entered() {
+        unisic_i18n::set_language("en");
         let mut s = Session::default();
         let base = base();
         let job = s.scan_sensitive(&base).expect("the scan has to recognise first");
@@ -775,6 +767,7 @@ mod tests {
     /// address under a black bar and the words beside it untouched.
     #[test]
     fn auto_redact_covers_an_address_end_to_end() {
+        unisic_i18n::set_language("en");
         if let Err(why) = unisic_ocr::paddle_usable() {
             eprintln!("skipped: PaddleOCR cannot run here ({why})");
             return;

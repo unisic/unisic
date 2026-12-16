@@ -7,6 +7,7 @@ use super::{
 use gpui::{Anchor, AnyElement, Context, CursorStyle, Div, FontWeight, Keystroke, Role, Window, anchored, deferred, div, point, prelude::*, px};
 use std::time::Instant;
 use unisic_annotate::Arrange;
+use unisic_i18n::{tr, trc, trn};
 use unisic_kit::{kit::*, theme::*};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -54,17 +55,17 @@ const ARRANGE: [(&str, &str, Arrange); 4] = [
 fn save_items(ffmpeg: bool) -> Vec<Item> {
     let save = "document-save";
     vec![
-        item("Save as…", save, "Ctrl+Shift+S", false, Command::SaveAs),
-        item("Save as PNG", save, "Default", true, Command::SaveFormat("png")),
-        item("Save as JPEG", save, "", false, Command::SaveFormat("jpg")),
-        item("Save as WebP", save, "", false, Command::SaveFormat("webp")),
-        Item { enabled: ffmpeg, ..item("Save as GIF", save, if ffmpeg { "" } else { "Needs ffmpeg" }, false, Command::SaveFormat("gif")) },
+        item(tr("Save as…"), save, "Ctrl+Shift+S", false, Command::SaveAs),
+        item(tr("Save as PNG"), save, trc("EditorWindow", "Default"), true, Command::SaveFormat("png")),
+        item(tr("Save as JPEG"), save, "", false, Command::SaveFormat("jpg")),
+        item(tr("Save as WebP"), save, "", false, Command::SaveFormat("webp")),
+        Item { enabled: ffmpeg, ..item(tr("Save as GIF"), save, if ffmpeg { "" } else { tr("Needs ffmpeg") }, false, Command::SaveFormat("gif")) },
     ]
 }
 
 /// "Delete %n shape(s)" past one, as the chip and the menu both say it.
 pub fn delete_label(count: usize) -> String {
-    if count > 1 { format!("Delete {count} shape(s)") } else { "Delete shape".into() }
+    if count > 1 { trn("Delete %n shape(s)", count as i64) } else { tr("Delete shape").into() }
 }
 
 pub fn items(kind: MenuKind, floating: bool, selected: usize) -> Vec<Item> {
@@ -78,25 +79,25 @@ fn ffmpeg() -> bool {
 }
 
 fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> Vec<Item> {
-    let arrange = |first_sep: bool| ARRANGE.iter().enumerate().map(move |(i, (label, hint, to))| item(label, "", hint, first_sep && i == 0, Command::Arrange(*to)));
+    let arrange = |first_sep: bool| ARRANGE.iter().enumerate().map(move |(i, (label, hint, to))| item(tr(label), "", hint, first_sep && i == 0, Command::Arrange(*to)));
     match kind {
         MenuKind::Save => save_items(ffmpeg),
         MenuKind::More => {
             let mut all = if floating { save_items(ffmpeg) } else { Vec::new() };
             all.extend([
-                item("Select text…", "select", "", floating, Command::Session(SessionCommand::StartOcrPick)),
-                item("Rotate left", "object-rotate-left", "", true, Command::Turn(Turn::Left)),
-                item("Rotate right", "object-rotate-right", "", false, Command::Turn(Turn::Right)),
-                item("Flip horizontally", "object-flip-horizontal", "", false, Command::Turn(Turn::FlipH)),
-                item("Flip vertically", "object-flip-vertical", "", false, Command::Turn(Turn::FlipV)),
-                item("Resize…", "transform-scale", "", false, Command::Resize),
-                item("Print…", "document-print", "Ctrl+P", true, Command::Session(SessionCommand::Print)),
+                item(tr("Select text…"), "select", "", floating, Command::Session(SessionCommand::StartOcrPick)),
+                item(tr("Rotate left"), "object-rotate-left", "", true, Command::Turn(Turn::Left)),
+                item(tr("Rotate right"), "object-rotate-right", "", false, Command::Turn(Turn::Right)),
+                item(tr("Flip horizontally"), "object-flip-horizontal", "", false, Command::Turn(Turn::FlipH)),
+                item(tr("Flip vertically"), "object-flip-vertical", "", false, Command::Turn(Turn::FlipV)),
+                item(tr("Resize…"), "transform-scale", "", false, Command::Resize),
+                item(tr("Print…"), "document-print", "Ctrl+P", true, Command::Session(SessionCommand::Print)),
             ]);
             all
         }
         MenuKind::Arrange => arrange(false).collect(),
         MenuKind::Shape => {
-            let mut all = vec![item("Duplicate", "", "Ctrl+D", false, Command::Duplicate)];
+            let mut all = vec![item(tr("Duplicate"), "", "Ctrl+D", false, Command::Duplicate)];
             all.extend(arrange(true));
             all.push(item(&delete_label(selected), "", "Del", true, Command::Delete));
             all
@@ -301,9 +302,9 @@ impl Editor {
     // through the system's message box.
     pub(super) fn dialog_view(&self, dialog: &Dialog, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (title, text, accept, variant) = match dialog {
-            Dialog::Overwrite => ("Overwrite file?", "This replaces the original saved image with your edited version. This can't be undone.", "Save", Variant::Filled),
-            Dialog::Discard => ("Discard annotations?", "You have unsaved annotations. Close the editor and discard them?", "Discard", Variant::Danger),
-            Dialog::Resize(_) => ("Resize image", "Up to 16384 px a side and 64 megapixels in total.", "Resize", Variant::Filled),
+            Dialog::Overwrite => (tr("Overwrite file?"), tr("This replaces the original saved image with your edited version. This can't be undone."), tr("Save"), Variant::Filled),
+            Dialog::Discard => (tr("Discard annotations?"), tr("You have unsaved annotations. Close the editor and discard them?"), trc("EditorWindow", "Discard"), Variant::Danger),
+            Dialog::Resize(_) => (tr("Resize image"), tr("Up to 16384 px a side and 64 megapixels in total."), tr("Resize"), Variant::Filled),
         };
         let form = match dialog {
             Dialog::Resize(form) => Some(form),
@@ -347,10 +348,10 @@ impl Editor {
             .border_color(DIVIDER)
             .child(txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(title))
             .children(form.map(|f| {
-                div().flex().items_center().gap(px(SPACING_S)).child(field(0, "Width in pixels", f, cx)).child(dim("×")).child(field(1, "Height in pixels", f, cx)).child(dim("px"))
+                div().flex().items_center().gap(px(SPACING_S)).child(field(0, tr("Width in pixels"), f, cx)).child(dim("×")).child(field(1, tr("Height in pixels"), f, cx)).child(dim("px"))
             }))
             .children(form.map(|f| {
-                let keep = switch("keep-aspect", f.keep).aria_label("Keep aspect ratio").on_click(cx.listener(|this, _, _, cx| {
+                let keep = switch("keep-aspect", f.keep).aria_label(tr("Keep aspect ratio")).on_click(cx.listener(|this, _, _, cx| {
                     this.with_form(
                         |f| {
                             f.keep = !f.keep;
@@ -359,7 +360,7 @@ impl Editor {
                         cx,
                     )
                 }));
-                div().flex().items_center().gap(px(SPACING_M)).child(keep).child(txt(FONT_M).child("Keep aspect ratio"))
+                div().flex().items_center().gap(px(SPACING_M)).child(keep).child(txt(FONT_M).child(tr("Keep aspect ratio")))
             }))
             .when(form.is_none_or(|f| f.refused), |d| d.child(txt(FONT_S + 1.).text_color(if form.is_some() { rgb(DANGER) } else { TEXT_SECONDARY.rgba() }).child(text)))
             .child(
@@ -367,7 +368,7 @@ impl Editor {
                     .flex()
                     .justify_end()
                     .gap(px(SPACING_S))
-                    .child(button("dialog-cancel", "Cancel", "", Variant::Ghost, false).on_click(cx.listener(|this, _, window, cx| this.dialog_done(false, window, cx))))
+                    .child(button("dialog-cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(|this, _, window, cx| this.dialog_done(false, window, cx))))
                     .child(button("dialog-accept", accept, "", variant, false).on_click(cx.listener(|this, _, window, cx| this.dialog_done(true, window, cx)))),
             );
         div()
@@ -401,6 +402,7 @@ mod tests {
 
     #[test]
     fn the_menus_row_by_row() {
+        unisic_i18n::set_language("en");
         let more = labels(MenuKind::More, false, 0);
         assert_eq!(more.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), [
             "Select text…",
@@ -426,7 +428,7 @@ mod tests {
             6,
             &("Duplicate".to_string(), "Ctrl+D", false),
             &("Bring to front".to_string(), "Ctrl+Shift+]", true),
-            &("Delete 3 shape(s)".to_string(), "Del", true)
+            &("Delete 3 shapes".to_string(), "Del", true)
         ));
         assert_eq!(labels(MenuKind::Shape, false, 1)[5].0, "Delete shape");
     }

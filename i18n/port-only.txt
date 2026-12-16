@@ -9,3 +9,9 @@ The file dialog could not be opened: %1
 Could not run curl (%1). Is it installed?
 The server did not finish within %1 s; the upload was stopped
 Lost track of curl: %1
+. Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.
+. Install an xdg-desktop-portal backend for your desktop.
+Could not copy the capture: %1
+scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet
+Trimming a recording is not part of this build yet
+Printing is not part of this build yet

@@ -5,6 +5,7 @@ use flate2::{Compression, write::ZlibEncoder};
 use gpui::{App, AppContext as _};
 use image::RgbaImage;
 use std::{io::Write, path::Path};
+use unisic_i18n::{arg, tr};
 use unisic_kit::feedback::show_toast;
 
 /// The page-setup the dialog answers with, in millimetres.
@@ -114,13 +115,13 @@ pub fn print_file(path: &Path, cx: &mut App) {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     match image::open(path) {
         Ok(image) => print(image.to_rgba8(), name, cx),
-        Err(_) => show_toast(cx, format!("Can't open {name} to print"), true),
+        Err(_) => show_toast(cx, arg(tr("Can't open %1 to print"), &[&name]), true),
     }
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 fn print_blocking(_: &RgbaImage, _: &str) -> Result<(), String> {
-    Err("Printing is not part of this build yet".into())
+    Err(tr("Printing is not part of this build yet").into())
 }
 
 /// Where the picture lands on a printer page of `page` device pixels at `dpi`, the
@@ -187,11 +188,11 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
             GlobalFree(dialog.hDevMode);
         }
         if !accepted {
-            return if refused == 0 { Ok(()) } else { Err(format!("Printing is not available: error {refused:#06x}")) };
+            return if refused == 0 { Ok(()) } else { Err(arg(tr("Printing is not available: %1"), &[&format_args!("error {refused:#06x}")])) };
         }
         let dc = dialog.hDC;
         if dc.is_null() {
-            return Err(format!("Printing failed: {printer}"));
+            return Err(arg(tr("Printing failed: %1"), &[&printer]));
         }
         let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
         let doc = DOCINFOW { cbSize: size_of::<DOCINFOW>() as i32, lpszDocName: name.as_ptr(), ..Default::default() };
@@ -215,7 +216,7 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
             }
         }
         DeleteDC(dc);
-        if printed { Ok(()) } else { Err(format!("Printing failed: {printer}")) }
+        if printed { Ok(()) } else { Err(arg(tr("Printing failed: %1"), &[&printer])) }
     }
 }
 
@@ -226,18 +227,18 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
     use zbus::zvariant::{Fd, OwnedValue, Value};
     const IFACE: Option<&str> = Some("org.freedesktop.portal.Print");
 
-    let bus = zbus::blocking::Connection::session().map_err(|e| format!("Printing is not available: {e}"))?;
+    let bus = zbus::blocking::Connection::session().map_err(|e| arg(tr("Printing is not available: %1"), &[&e]))?;
     let mut page_setup = HashMap::<&str, Value>::new();
     // A hint only: the dialog opens turned the picture's way.
     if image.width() > image.height() {
         page_setup.insert("Orientation", Value::from("landscape"));
     }
     let (code, results) = request(&bus, |options| bus.call_method(DEST, PATH, IFACE, "PreparePrint", &("", title, HashMap::<&str, Value>::new(), &page_setup, options)))
-        .map_err(|e| format!("Printing is not available: {e}"))?;
+        .map_err(|e| arg(tr("Printing is not available: %1"), &[&e]))?;
     match code {
         0 => {}
         1 => return Ok(()),
-        _ => return Err(format!("Printing is not available: {}", text(&results, "error"))),
+        _ => return Err(arg(tr("Printing is not available: %1"), &[&text(&results, "error")])),
     }
     let setup: HashMap<String, OwnedValue> = results.get("page-setup").and_then(|v| v.try_clone().ok()).and_then(|v| v.try_into().ok()).unwrap_or_default();
     let mm = |key: &str| setup.get(key).and_then(|v| v.downcast_ref::<f64>().ok()).unwrap_or(0.);
@@ -248,7 +249,7 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
         margins: ["MarginTop", "MarginBottom", "MarginLeft", "MarginRight"].map(mm),
     };
     let token = results.get("token").and_then(|v| v.downcast_ref::<u32>().ok()).unwrap_or(0);
-    let unprepared = || "Could not prepare the page for printing".to_string();
+    let unprepared = || tr("Could not prepare the page for printing").to_string();
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let file = std::env::temp_dir().join(format!("unisic-gpui-print-{}-{}.pdf", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::write(&file, pdf(image, &setup)).map_err(|_| unprepared())?;
@@ -259,11 +260,11 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
             options.insert("token", Value::from(token));
             bus.call_method(DEST, PATH, IFACE, "Print", &("", title, Fd::from(pdf.as_fd()), options))
         })
-        .map_err(|e| format!("Printing failed: {e}"))
+        .map_err(|e| arg(tr("Printing failed: %1"), &[&e]))
     });
     let _ = std::fs::remove_file(&file);
     match done? {
-        (2, results) => Err(format!("Printing failed: {}", text(&results, "error"))),
+        (2, results) => Err(arg(tr("Printing failed: %1"), &[&text(&results, "error")])),
         _ => Ok(()),
     }
 }

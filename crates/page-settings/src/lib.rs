@@ -1357,7 +1357,7 @@ impl SettingsPage {
     fn rail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         // (child index in the pane, title): the untitled banner group is a pane child too.
         let titles: Vec<(usize, &'static str)> =
-            PANES[self.tab].iter().enumerate().filter(|(_, g)| !g.title.is_empty() && shown(g, cx)).map(|(c, g)| (c, g.title)).collect();
+            PANES[self.tab].iter().enumerate().filter(|(_, g)| !g.title.is_empty() && shown(g, cx)).map(|(c, g)| (c, t(g.title))).collect();
         // Jedna grupa to nie lista: nie ma miedzy czym skakac.
         let sections = if titles.len() > 1 { titles } else { vec![] };
         let current = self.current_section(&sections);

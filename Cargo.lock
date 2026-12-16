@@ -6144,6 +6144,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "trash",
+ "unisic-i18n",
  "uuid",
 ]
 
@@ -6293,6 +6294,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "unisic-i18n",
  "unisic-settings",
  "url",
 ]

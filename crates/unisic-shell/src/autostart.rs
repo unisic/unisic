@@ -3,8 +3,9 @@
 // the host never reads, so there the Background portal writes the entry instead.
 // On Windows (DesktopShell_win.cpp) it is a value under the user's Run key.
 
-use unisic_i18n::tr;
 use std::{io, path::PathBuf};
+#[cfg(target_os = "linux")]
+use unisic_i18n::tr;
 use unisic_settings::Settings;
 
 fn path() -> io::Result<PathBuf> {
@@ -140,6 +141,7 @@ mod windows {
     use super::{run_command, switched_off};
     use crate::APP_ID;
     use std::io;
+    use unisic_i18n::{arg, tr};
     use windows_registry::{CURRENT_USER, Type};
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -175,12 +177,12 @@ mod windows {
         }
         let place = format!(r"HKEY_CURRENT_USER\{RUN}\{APP_ID}");
         if on {
-            return write().map_err(|_| io::Error::other(unisic_i18n::arg(tr("Could not enable autostart: cannot write %1"), &[&place])));
+            return write().map_err(|_| io::Error::other(arg(tr("Could not enable autostart: cannot write %1"), &[&place])));
         }
         // Already gone is not a failure, as with QSettings::remove.
         let run = CURRENT_USER.options().read().write().open(RUN);
         let removed = run.and_then(|run| if run.get_type(APP_ID).is_ok() { run.remove_value(APP_ID) } else { Ok(()) });
-        removed.map_err(|_| io::Error::other(unisic_i18n::arg(tr("Could not disable autostart: cannot remove %1"), &[&place])))
+        removed.map_err(|_| io::Error::other(arg(tr("Could not disable autostart: cannot remove %1"), &[&place])))
     }
 
     /// refreshAutostartIfStale: a command that no longer names this program (the portable

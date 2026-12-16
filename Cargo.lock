@@ -6144,6 +6144,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "unisic-i18n"
+version = "0.1.0"
+dependencies = [
+ "roxmltree",
+]
+
+[[package]]
 name = "unisic-kit"
 version = "0.1.0"
 dependencies = [

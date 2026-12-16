@@ -10,6 +10,7 @@ use page_edit::editor::{
 use std::{sync::Arc, time::Instant};
 use unisic_annotate::ocr::Glyph;
 use unisic_capture::image::{Rgba, imageops};
+use unisic_i18n::tr;
 use unisic_ocr::background;
 
 /// ocrBoxTestImage: two bold numbers side by side.
@@ -192,10 +193,12 @@ pub(super) fn background_removal() -> String {
     }
     let picture = disc();
     let started = Instant::now();
+    let memory = tr("Background removal needs about %1 GB of free memory and %2 GB is free - close something and try again");
+    let short_of_memory = |e: &str| memory.split("%1").flat_map(|part| part.split("%2")).all(|part| e.contains(part));
     let out = match background::remove(&picture) {
         // The refusals that come before any work: too little free memory or a run started
         // meanwhile, which are the machine, not a defect.
-        Err(e) if e.starts_with("Background removal needs about") || e.contains("already running") => return format!("SKIP ({e})"),
+        Err(e) if short_of_memory(&e) || e == tr("Background removal is already running") => return format!("SKIP ({e})"),
         Err(e) => return format!("FAIL ({e})"),
         Ok(out) => out,
     };

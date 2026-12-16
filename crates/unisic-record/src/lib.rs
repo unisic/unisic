@@ -41,6 +41,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use unisic_i18n::{arg, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
@@ -319,7 +320,7 @@ impl Recorder {
         let thread = thread::spawn(move || {
             let mut result = run(&theirs, open, output, &path, &options);
             if let (Err(e), Some(kept)) = (&result, theirs.kept.lock().unwrap().take()) {
-                result = Err(format!("{e}. The session recording is kept in {}", kept.display()));
+                result = Err(format!("{e}. {}", arg(tr("The session recording is kept in %1"), &[&kept.display()])));
             }
             theirs.set(Phase::Done);
             result
@@ -395,8 +396,8 @@ impl Recorder {
     /// Blocks while the segments are copied and joined; call it off the UI thread. `game`
     /// goes into the name when it is not empty. The ring keeps running.
     pub fn save_replay(&self, game: &str, seconds: u32) -> Result<PathBuf, String> {
-        let Ok(_one) = self.shared.saving.try_lock() else { return Err("A clip is already being saved".into()) };
-        let ring = self.shared.ring.lock().unwrap().clone().ok_or("Start instant replay first")?;
+        let Ok(_one) = self.shared.saving.try_lock() else { return Err(tr("A clip is already being saved").into()) };
+        let ring = self.shared.ring.lock().unwrap().clone().ok_or(tr("Start instant replay first"))?;
         ring.save(game, seconds, &self.shared.abort)
     }
 
@@ -411,7 +412,7 @@ impl Recorder {
     /// aborted, and for an instant replay, which leaves no file of its own.
     pub fn finish(mut self) -> Result<Option<Finished>, String> {
         let thread = self.thread.take().expect("finish is the only taker");
-        thread.join().unwrap_or_else(|_| Err("the recorder crashed".into()))
+        thread.join().unwrap_or_else(|_| Err(tr("the recorder crashed").into()))
     }
 }
 
@@ -610,6 +611,14 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| a.to_string()).collect()
 }
 
+/// GifRecorder's failures: the user reads `said`, the log keeps what the program printed.
+fn logged(said: &'static str) -> impl Fn(String) -> String {
+    move |e| {
+        eprintln!("unisic-record: {e}");
+        said.into()
+    }
+}
+
 /// Waits for `child`; None when the recording was aborted meanwhile (the guard kills it).
 fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String> {
     loop {
@@ -693,22 +702,27 @@ fn drain(mut child: ffmpeg::Child, temp: &Path, stall: Duration, shared: &Shared
             return Ok(None);
         }
         if let Some(ended) = child.poll() {
-            break ended;
+            break ended.map_err(|e| (e, child.code().map_or_else(|| tr("Recording encoder crashed").into(), |code| arg(tr("Recording encoder failed (code %1)"), &[&code]))));
         }
         if size() != seen {
             (seen, since) = (size(), Instant::now());
         } else if since.elapsed() >= stall {
-            break Err(format!("the encoder made no progress for {} s after the stop", stall.as_secs()));
+            let e = format!("the encoder made no progress for {} s after the stop", stall.as_secs());
+            break Err((e, tr("Recording encoder hung and nothing could be salvaged").into()));
         }
         thread::sleep(Duration::from_millis(10));
     };
     drop(child);
     match ended {
-        Err(e) if size() > 0 => {
+        Err((e, _)) if size() > 0 => {
             eprintln!("unisic-gpui: {e}; converting what it wrote");
             Ok(Some(()))
         }
-        ended => ended.map(Some),
+        Err((e, said)) => {
+            eprintln!("unisic-record: {e}");
+            Err(said)
+        }
+        Ok(()) => Ok(Some(())),
     }
 }
 
@@ -741,7 +755,7 @@ fn run(
     if replay {
         fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
     } else if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.is_dir()) {
-        return Err(format!("{} is not a folder", dir.display()));
+        return Err(arg(tr("%1 is not a folder"), &[&dir.display()]));
     }
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
 
@@ -754,7 +768,7 @@ fn run(
             return Ok(None);
         }
         if waiting.elapsed() > Duration::from_secs(15) {
-            return Err(format!("{} sent no frame in 15 s", source.name()));
+            return Err(arg(tr("%1 sent no frame in 15 s"), &[&source.name()]));
         }
         thread::sleep(Duration::from_millis(5));
     }
@@ -773,7 +787,8 @@ fn run(
     let (width, height, format) = (frame.width, frame.height, frame.format);
     let frame_bytes = width as usize * height as usize * 4;
     if frame_bytes == 0 || frame.data.len() != frame_bytes {
-        return Err(format!("{} sent a bad first frame ({width}x{height}, {} bytes)", source.name(), frame.data.len()));
+        eprintln!("unisic-record: {} sent a bad first frame ({width}x{height}, {} bytes)", source.name(), frame.data.len());
+        return Err(tr("PipeWire returned an invalid stream size").into());
     }
 
     // Only now: a recording given up while its source opens must leave nothing to clean.
@@ -835,12 +850,14 @@ fn run(
     for (i, (fifo, serial)) in sound.fifos.iter().enumerate() {
         let log = scratch.0.join(format!("pw-record-{i}.log"));
         let child = ffmpeg::Child::helper("pw-record", &audio::pw_record_args(serial, fifo), &log);
-        app_audio.push(child.map_err(|e| format!("pw-record could not capture the selected application audio: {e}"))?);
+        app_audio.push(child.map_err(logged(tr("pw-record could not capture the selected application audio")))?);
     }
     let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
-    let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| match encoder.poll() {
-        Some(Err(said)) => said,
-        _ => format!("writing to ffmpeg: {e}"),
+    let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| {
+        // Its pipe breaks a moment before it can be reaped with its exit code.
+        let ended = (0..100).find_map(|_| encoder.poll().or_else(|| { thread::sleep(Duration::from_millis(10)); None }));
+        eprintln!("unisic-record: writing to ffmpeg: {e}; {}", ended.and_then(Result::err).unwrap_or_default());
+        encoder.code().map_or_else(|| tr("Recording encoder crashed").into(), |code| arg(tr("Recording encoder stopped unexpectedly (code %1)"), &[&code]))
     };
     if let Err(e) = stdin.write_all(&mkv::header(width, height, format.fourcc(), fps)) {
         return Err(died(&mut encoder, e));
@@ -1023,10 +1040,8 @@ fn run(
         let cut = scratch.0.join("rec.cut.mkv");
         let spans: Vec<(f64, f64)> = pauses.iter().map(|(from, to)| (from.as_secs_f64(), to.as_secs_f64())).collect();
         let args = ffmpeg::pause_excise_args(&input, &path_str(&cut), &spans, sound.has_audio());
-        match wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared) {
-            Ok(Some(())) => {}
-            Ok(None) => return Ok(None),
-            Err(e) => return Err(format!("removing the paused sections failed: {e}")),
+        if wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared).map_err(logged(tr("Removing the paused sections failed")))?.is_none() {
+            return Ok(None);
         }
         let _ = fs::remove_file(&intermediate);
         input = path_str(&cut);
@@ -1048,8 +1063,9 @@ fn run(
         args.push(path_str(path));
         vec![args]
     };
+    let failed = if output == Output::Gif { tr("GIF conversion failed") } else { tr("Video conversion failed") };
     for args in passes {
-        if wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared)?.is_none() {
+        if wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared).map_err(logged(failed))?.is_none() {
             return Ok(None);
         }
     }

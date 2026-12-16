@@ -8,6 +8,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use std::{fs, thread};
+use unisic_i18n::{arg, tr};
 
 /// Segments in a ring that keeps `seconds`: two more than the clip needs, one being
 /// written and one about to be overwritten.
@@ -202,7 +203,7 @@ impl Ring {
         self.export(&self.dir, &segments, out_dir, stem("Session", game), cancel).map(Some).map_err(|e| {
             eprintln!("unisic-record: session export failed: {e}");
             match keep_failed(&self.dir) {
-                Some(kept) => format!("Session not saved. Its recording is kept in {}", kept.display()),
+                Some(kept) => arg(tr("Session not saved. Its recording is kept in %1"), &[&kept.display()]),
                 None => e,
             }
         })
@@ -214,7 +215,7 @@ impl Ring {
         // Bare names: ffmpeg resolves them beside the list.
         let concat: String = names.iter().map(|name| format!("file '{name}'\n")).collect();
         let list = dir.join("concat.txt");
-        fs::write(&list, concat).map_err(|_| "Could not prepare the replay export".to_string())?;
+        fs::write(&list, concat).map_err(|_| tr("Could not prepare the replay export").to_string())?;
 
         fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
         let out = (0..)
@@ -228,7 +229,7 @@ impl Ring {
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
             if cancel.load(Relaxed) {
-                break Err("Instant replay stopped before the clip was saved".to_string());
+                break Err(tr("Instant replay stopped before the clip was saved").to_string());
             }
             if let Some(ended) = child.poll() {
                 break ended;
@@ -248,7 +249,7 @@ impl Ring {
     pub fn save(&self, game: &str, seconds: u32, cancel: &AtomicBool) -> Result<PathBuf, String> {
         let mut segments = ring_order(&self.dir);
         if segments.is_empty() {
-            return Err("Instant replay needs at least one completed segment".into());
+            return Err(tr("Instant replay needs at least one completed segment").into());
         }
         // A full ring's oldest file is the next one the muxer truncates, maybe while it is read.
         if segments.len() > 1 && segments.len() + 1 >= self.segments {
@@ -268,12 +269,12 @@ impl Ring {
         let mut names = Vec::new();
         for (i, (source, before)) in sources.iter().zip(&stamps).enumerate() {
             if cancel.load(Relaxed) {
-                return Err("Instant replay stopped before the clip was saved".into());
+                return Err(tr("Instant replay stopped before the clip was saved").into());
             }
             let name = format!("{i:04}.mkv");
             let copied = fs::copy(source, snapshot.0.join(&name)).is_ok();
             if !copied || before.is_none() || stamp(source) != *before {
-                return Err("Could not snapshot the replay segments".into());
+                return Err(tr("Could not snapshot the replay segments").into());
             }
             names.push(name);
         }

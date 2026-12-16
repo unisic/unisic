@@ -20,6 +20,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
+use unisic_i18n::{tr, trc};
 use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_record::Phase;
 
@@ -355,14 +356,14 @@ impl Render for Border {
                     .font_weight(FontWeight::BOLD)
                     .whitespace_nowrap()
                     .text_color(rgb(REC_BADGE_TEXT))
-                    .child(format!("{}  {}", if paused { "PAUSED" } else { "REC" }, clock(secs))),
+                    .child(format!("{}  {}", if paused { tr("PAUSED") } else { tr("REC") }, clock(secs))),
             )
             .child(div().w(px(1.)).h(px(16.)).bg(alpha(REC_BADGE_TEXT, 0.22)))
             .child(
-                badge_button("rec-pause", if paused { "play" } else { "pause" }, if paused { "Resume recording" } else { "Pause recording" })
+                badge_button("rec-pause", if paused { "play" } else { "pause" }, if paused { tr("Resume recording") } else { tr("Pause recording") })
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| ask("pause", cx))),
             )
-            .child(badge_button("rec-stop", "stop", "Stop recording").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| ask("stop", cx))))
+            .child(badge_button("rec-stop", "stop", trc("RecordBorder", "Stop recording")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| ask("stop", cx))))
             // Laid out over the badge, so its bounds are the badge's: the only place that takes clicks.
             .child(
                 canvas(

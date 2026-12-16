@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+unisic-i18n = { path = "../unisic-i18n" }
 # load-dynamic: ONNX Runtime is dlopen()ed at run time, so ort-sys's build script links and downloads nothing.
 # api-20: the oldest runtime the original accepts for PP-OCRv6 (1.20, Fedora 43).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }

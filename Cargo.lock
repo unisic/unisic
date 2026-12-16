@@ -4167,6 +4167,7 @@ dependencies = [
  "unisic-after",
  "unisic-capture",
  "unisic-history",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-record",
  "unisic-shell",
@@ -6191,6 +6192,7 @@ dependencies = [
  "rxing",
  "unicode-bidi",
  "unicode-segmentation",
+ "unisic-i18n",
  "windows 0.62.2",
 ]
 
@@ -6206,6 +6208,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "unisic-capture",
+ "unisic-i18n",
  "unisic-settings",
  "wayland-client",
  "wayland-protocols-plasma",
@@ -6278,6 +6281,7 @@ dependencies = [
  "libc",
  "serde_json",
  "sha2",
+ "unisic-i18n",
  "unisic-kit",
  "unisic-log",
  "unisic-upload",

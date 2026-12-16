@@ -628,7 +628,7 @@ impl Capture {
         }
         let unique = GUID::new().map_or(qpc_now() as u128, |guid| guid.to_u128());
         let url = format!(r"\\.\pipe\unisic-audio-{}-{unique:032x}", std::process::id());
-        const SETUP: &str = "Could not set up audio recording";
+        let setup = unisic_i18n::tr("Could not set up audio recording");
         // SAFETY: the event is owned, and closed, by `shared`.
         shared.stop = unsafe { CreateEventW(None, true, false, None) }.map_or(0, |event| event.0 as isize);
         if shared.stop != 0 {
@@ -636,12 +636,12 @@ impl Capture {
         }
         if shared.pipe == -1 {
             eprintln!("unisic-record: could not create the audio pipe: {}", std::io::Error::last_os_error());
-            return Err(SETUP.into());
+            return Err(setup.into());
         }
         let shared = Arc::new(shared);
         let (tx, rx) = mpsc::sync_channel(1);
         let theirs = shared.clone();
-        let thread = thread::Builder::new().name("unisic-audio".into()).spawn(move || run(theirs, tx)).map_err(|_| SETUP.to_string())?;
+        let thread = thread::Builder::new().name("unisic-audio".into()).spawn(move || run(theirs, tx)).map_err(|_| setup.to_string())?;
         // Opening an endpoint is a local call into the audio service that takes a few
         // milliseconds; a service that does not answer must not hold the recording up.
         let format = match rx.recv_timeout(Duration::from_secs(3)) {
@@ -657,7 +657,7 @@ impl Capture {
                 // SAFETY: the event is alive while `shared` is.
                 let _ = unsafe { SetEvent(handle(shared.stop)) };
                 eprintln!("unisic-record: the Windows audio service did not answer");
-                return Err("The Windows audio service is not responding".into());
+                return Err(unisic_i18n::tr("The Windows audio service is not responding").into());
             }
         };
         Ok(Self { shared, thread: Some(thread), input: super::pcm_input(format.ffmpeg, format.rate(), format.channels(), &url) })

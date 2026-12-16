@@ -9,3 +9,20 @@ The file dialog could not be opened: %1
 Could not run curl (%1). Is it installed?
 The server did not finish within %1 s; the upload was stopped
 Lost track of curl: %1
+a recording is already running
+A clip is already being saved
+the recorder crashed
+%1 is not a folder
+%1 sent no frame in 15 s
+Instant replay stopped before the clip was saved
+screen recording is not supported on this system yet
+%1; the downloaded one is used after a restart
+Cannot write the download: there is no data folder
+Cannot check the download: %1
+the curl program was not found
+only https addresses are read
+the answer is too large
+the download is larger than the release says
+the download took too long
+the server answered HTTP %1
+the release publishes no size or checksum to check the download against - nothing was installed

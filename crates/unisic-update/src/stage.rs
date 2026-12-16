@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
+use unisic_i18n::{arg, tr};
+
 use crate::feed::{self, Asset};
 use crate::{fetch, version};
 
@@ -456,32 +458,32 @@ pub fn unpack(pkg: &Path, ver_dir: &Path) -> bool {
 pub fn download(install: &Install, asset: &Asset, progress: &AtomicU32) -> Result<PathBuf, String> {
     // The name becomes a file name and the checksum is what the install stands on.
     if !feed::is_install_asset(&asset.name, cfg!(windows)) || asset.size == 0 || asset.size > MAX_PACKAGE || asset.sha256.len() != 64 {
-        return Err("Update failed: the release publishes no size or checksum to check the download against - nothing was installed".into());
+        return Err(arg(tr("Update failed: %1"), &[&tr("the release publishes no size or checksum to check the download against - nothing was installed")]));
     }
     let dir = match &install.appimage {
         Some(image) => image.parent().unwrap_or(Path::new("")).to_owned(),
         None => {
-            private_dir(&install.staging).map_err(|_| format!("Update failed: cannot create {}", install.staging.display()))?;
+            private_dir(&install.staging).map_err(|_| arg(tr("Update failed: cannot create %1"), &[&install.staging.display()]))?;
             install.staging.clone()
         }
     };
     let part = dir.join(format!("{}.part", asset.name));
-    let file = create_new(&part, 0o600).map_err(|_| format!("Update failed: cannot write {}", part.display()))?;
+    let file = create_new(&part, 0o600).map_err(|_| arg(tr("Update failed: cannot write %1"), &[&part.display()]))?;
     let checked = fetch::download(&asset.url, file, asset.size, progress).and_then(|()| {
         // A cut file must never be renamed over a working app.
         if fs::metadata(&part).map_or(0, |m| m.len()) != asset.size {
-            return Err("download looks truncated".into());
+            return Err(tr("download looks truncated").into());
         }
-        let got = fetch::sha256(&part).map_err(|_| "cannot write the file")?;
+        let got = fetch::sha256(&part).map_err(|_| tr("cannot write the file"))?;
         if got != asset.sha256 {
             unisic_log::warn(&format!("Update checksum mismatch for {} - expected {} got {got}", asset.name, asset.sha256));
-            return Err("the download does not match the checksum published with the release - nothing was installed".into());
+            return Err(tr("the download does not match the checksum published with the release - nothing was installed").into());
         }
-        set_executable(&part, install.appimage.as_deref()).map_err(|_| "cannot write the file".to_owned())
+        set_executable(&part, install.appimage.as_deref()).map_err(|_| tr("cannot write the file").to_owned())
     });
     checked.map(|()| part.clone()).map_err(|why| {
         let _ = fs::remove_file(&part);
-        format!("Update failed: {why}")
+        arg(tr("Update failed: %1"), &[&why])
     })
 }
 
@@ -502,7 +504,7 @@ fn set_executable(part: &Path, target: Option<&Path>) -> io::Result<()> {
 pub fn replace(part: &Path, target: &Path) -> Result<(), String> {
     fs::rename(part, target).map_err(|_| {
         let _ = fs::remove_file(part);
-        format!("Update failed: cannot replace {}", target.display())
+        arg(tr("Update failed: %1"), &[&arg(tr("cannot replace %1"), &[&target.display()])])
     })
 }
 
@@ -514,21 +516,21 @@ pub fn stage(install: &Install, part: &Path, name: &str, version: &str) -> Resul
     let _ = fs::remove_file(&pkg);
     if fs::rename(part, &pkg).is_err() {
         let _ = fs::remove_file(part);
-        return Err("Update failed: cannot move the download into place".into());
+        return Err(arg(tr("Update failed: %1"), &[&tr("cannot move the download into place")]));
     }
     let ver_dir = staging.join(version);
     let _ = fs::remove_dir_all(&ver_dir);
     if fs::create_dir_all(&ver_dir).is_err() {
         let _ = fs::remove_file(&pkg);
-        return Err(format!("Update failed: cannot create {}", ver_dir.display()));
+        return Err(arg(tr("Update failed: cannot create %1"), &[&ver_dir.display()]));
     }
     let unpacked = unpack(&pkg, &ver_dir);
     // The unpacked tree is what runs.
     let _ = fs::remove_file(&pkg);
     let done = if !unpacked {
-        Err("Update failed: could not unpack the new version")
+        Err(tr("Update failed: could not unpack the new version"))
     } else {
-        write_pointer(staging, version, &staged_exe(&ver_dir)).map_err(|_| "Update failed: could not write the update pointer")
+        write_pointer(staging, version, &staged_exe(&ver_dir)).map_err(|_| tr("Update failed: could not write the update pointer"))
     };
     match done {
         Ok(()) => prune(staging, version, &install.exe),

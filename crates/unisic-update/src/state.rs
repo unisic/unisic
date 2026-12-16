@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global, Subscription, Task};
+use unisic_i18n::{arg, tr};
 use unisic_kit::settings;
 
 use crate::feed::{self, Asset, Release};
@@ -192,7 +193,7 @@ fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool) -> Result<Optio
     match reply? {
         (404, _) => Ok(None),
         (403 | 429, _) => Err("GitHub rate limit reached - try again later".into()),
-        (status, _) if !(200..300).contains(&status) => Err(format!("the server answered HTTP {status}")),
+        (status, _) if !(200..300).contains(&status) => Err(arg(tr("the server answered HTTP %1"), &[&status])),
         (_, body) => feed::parse(&body, beta, cfg!(windows)).map_err(str::to_owned),
     }
 }
@@ -203,13 +204,13 @@ fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool) -> Result<Optio
 pub fn check(manual: bool, done: impl FnOnce(&Checked, &mut App) + 'static, cx: &mut App) {
     let Some(up) = cx.try_global::<Updater>() else { return };
     if up.busy() {
-        done(&Checked { error: "a check is already running".into(), ..Default::default() }, cx);
+        done(&Checked { error: tr("a check is already running").into(), ..Default::default() }, cx);
         return;
     }
     let (url, beta) = (up.feed.clone(), beta(cx));
     state(cx, |up| {
         up.checking = true;
-        up.status = "Checking for updates…".into();
+        up.status = tr("Checking for updates…").into();
     });
     let reply = cx.background_spawn(async move { fetch::get(&url, Some("application/vnd.github+json"), FEED_LIMIT) });
     cx.spawn(async move |cx| {
@@ -228,8 +229,9 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
             // An automatic check fails in the log and the status line only.
             Err(error) => {
                 unisic_log::warn(&format!("Update check failed: {error}"));
-                up.status = format!("Update check failed: {error}");
-                result.error = error;
+                // The log above keeps the English.
+                result.error = unisic_i18n::translation("", "", &error).map_or(error, str::to_owned);
+                up.status = arg(tr("Update check failed: %1"), &[&result.error]);
             }
             Ok(release) => {
                 result.ok = true;
@@ -240,7 +242,7 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
                     up.asset = release.asset;
                 }
                 up.available = result.update_available;
-                up.status = if up.available { format!("Checked at {at} - version {} is available", up.latest) } else { format!("Checked at {at} - up to date") };
+                up.status = if up.available { arg(tr("Checked at %1 - version %2 is available"), &[&at, &up.latest]) } else { arg(tr("Checked at %1 - up to date"), &[&at]) };
             }
         }
     });
@@ -271,13 +273,13 @@ pub fn download_and_install(cx: &mut App) {
     }
     let (install, version) = (up.install.clone(), up.latest.clone());
     let Some(asset) = up.asset.clone().filter(|_| install.can_self_update()) else {
-        let status = if up.asset.is_none() { NO_INSTALL_ASSET } else { "This install can't update itself" };
+        let status = if up.asset.is_none() { tr(NO_INSTALL_ASSET) } else { tr("This install can't update itself") };
         return state(cx, |up| up.status = status.into());
     };
     state(cx, |up| {
         up.downloading = true;
         up.progress = 0.;
-        up.status = format!("Downloading version {version}…");
+        up.status = arg(tr("Downloading version %1…"), &[&version]);
     });
     let progress = Arc::new(AtomicU32::new(0));
     let download = cx.background_spawn({
@@ -302,7 +304,7 @@ pub fn download_and_install(cx: &mut App) {
         drop(tick);
         let done = match downloaded {
             Ok(Some(part)) => {
-                let installing = format!("Installing version {version}…");
+                let installing = arg(tr("Installing version %1…"), &[&version]);
                 cx.update(|cx| state(cx, |up| up.status = installing));
                 let version = version.clone();
                 cx.background_spawn(async move { stage::stage(&install, &part, &asset.name, &version) }).await
@@ -318,7 +320,7 @@ pub fn download_and_install(cx: &mut App) {
                     Ok(()) => {
                         up.progress = 1.;
                         up.restart_pending = true;
-                        up.status = format!("Update installed - restart to run version {version}");
+                        up.status = arg(tr("Update installed - restart to run version %1"), &[&version]);
                     }
                     Err(why) => up.status = why,
                 }
@@ -335,7 +337,7 @@ pub fn download_and_install(cx: &mut App) {
 pub fn install_via_script(cx: &mut App) {
     let Some(up) = cx.try_global::<Updater>() else { return };
     if !up.install.can_install_via_script() {
-        return emit(Event::Installer(Err("this install can't be updated this way".into())), cx);
+        return emit(Event::Installer(Err(tr("this install can't be updated this way").into())), cx);
     }
     if up.installer_busy {
         return;
@@ -343,7 +345,7 @@ pub fn install_via_script(cx: &mut App) {
     let beta = beta(cx);
     state(cx, |up| {
         up.installer_busy = true;
-        up.status = "Fetching the installer…".into();
+        up.status = tr("Fetching the installer…").into();
     });
     let launched = cx.background_spawn(async move { installer::install(beta) });
     cx.spawn(async move |cx| {
@@ -352,7 +354,7 @@ pub fn install_via_script(cx: &mut App) {
             state(cx, |up| {
                 up.installer_busy = false;
                 up.status = match &launched {
-                    Ok(_) => "A terminal opened to install the update - restart Unisic when it finishes.".into(),
+                    Ok(_) => tr("A terminal opened to install the update - restart Unisic when it finishes.").into(),
                     Err((status, _)) => status.clone(),
                 };
             });
@@ -371,7 +373,7 @@ pub fn simulate_available(version: &str, cx: &mut App) {
     state(cx, |up| {
         up.latest = version.to_owned();
         up.restart_pending = false;
-        up.status = format!("Simulated: version {version} is available");
+        up.status = arg(tr("Simulated: version %1 is available"), &[&version]);
         up.available = true;
     });
     emit(Event::Found(version.to_owned()), cx);
@@ -479,6 +481,8 @@ mod tests {
         }
         assert_eq!(read_reply(Ok((500, vec![])), false).unwrap_err(), "the server answered HTTP 500");
         assert_eq!(read_reply(Ok((200, b"{}".to_vec())), false).unwrap_err(), "malformed release feed");
+        // Translated where they are shown, by these words.
+        assert!(["GitHub rate limit reached - try again later", feed::MALFORMED].iter().all(|e| unisic_i18n::known("", "", e)));
         assert_eq!(read_reply(Err("Could not resolve host: api.github.com".into()), false).unwrap_err(), "Could not resolve host: api.github.com");
     }
 
@@ -539,6 +543,7 @@ mod tests {
         let events = start(install(&dir, false), feed, cx);
         assert_eq!(check_now(true, cx).latest_version, "0.2.0");
         assert_eq!(read(cx, |up| up.status.clone()), NO_INSTALL_ASSET);
+        assert!(unisic_i18n::known("", "", NO_INSTALL_ASSET));
 
         cx.update(|cx| simulate_available("99.0", cx));
         cx.update(|cx| simulate_available("99.0", cx));

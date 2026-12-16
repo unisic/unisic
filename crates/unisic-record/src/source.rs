@@ -1,4 +1,5 @@
 use crate::overlay::PointerSample;
+use unisic_i18n::tr;
 
 // Where frames come from. A source hands over its newest frame when asked; the recorder
 // decides when to ask (the sampler), so a source never paces anything.
@@ -164,7 +165,7 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
                 (stream, placed) = portal::open(false, cursor, fps, Some(&token), false)?;
                 if !portal::stream_matches(placed, *screen, *scale, monitors) {
                     portal::forget(&token);
-                    return Err(format!("The shared screen doesn't match the one the region was selected on - pick \"{name}\" in the sharing dialog"));
+                    return Err(unisic_i18n::arg(tr("The shared screen doesn't match the one the region was selected on - pick \"%1\" in the sharing dialog"), &[name]));
                 }
             }
             // The portal shares the whole monitor the user picked; the region is cut out of it.
@@ -185,14 +186,15 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
 }
 
 /// KWin's screencast, then its stills, then the portal. A KWin pick the user cancelled
-/// ends there: the portal would only ask again with its own picker.
+/// ends there: the portal would only ask again with its own picker. The error is the
+/// portal's, the others go to the log.
 #[cfg(target_os = "linux")]
 fn auto<T>(cast: impl FnOnce() -> Result<T, String>, shot: impl FnOnce() -> Result<T, String>, portal: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     cast().or_else(|a| {
         if a == crate::kwin_window::NOT_PICKED {
-            return Err(a);
+            return Err(tr(crate::kwin_window::NOT_PICKED).into());
         }
-        shot().or_else(|b| portal().map_err(|c| format!("{a}; {b}; {c}")))
+        shot().or_else(|b| portal().inspect_err(|_| eprintln!("unisic-record: no KWin source: {a}; {b}")))
     })
 }
 
@@ -210,7 +212,7 @@ pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Bo
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn open(_: &Target, _: Backend, _: Pointer, _: u32) -> Result<Box<dyn FrameSource>, String> {
-    Err("screen recording is not supported on this system yet".into())
+    Err(tr("screen recording is not supported on this system yet").into())
 }
 
 /// Cuts `crop` (x, y, width, height in pixels) out of every frame of `inner`.
@@ -228,7 +230,8 @@ impl<S: FrameSource> FrameSource for Cropped<S> {
         let [x, y, w, h] = self.crop;
         let whole = &self.whole;
         if x + w > whole.width || y + h > whole.height || w == 0 || h == 0 {
-            return Err(format!("the region does not fit the shared screen ({}x{}); pick the screen the region is on", whole.width, whole.height));
+            eprintln!("unisic-record: the region does not fit the shared screen ({}x{})", whole.width, whole.height);
+            return Err(tr("Selected recording region is outside the chosen screen stream").into());
         }
         (frame.width, frame.height, frame.format) = (w, h, whole.format);
         frame.data.clear();
@@ -277,7 +280,7 @@ mod tests {
         let never = || -> Result<u8, String> { panic!("the portal after a cancelled pick") };
         assert_eq!(auto(fail(crate::kwin_window::NOT_PICKED), fail("no stills"), never), Err(crate::kwin_window::NOT_PICKED.into()));
         assert_eq!(auto(fail("no screencast"), fail("no stills"), || Ok(3)), Ok(3));
-        assert_eq!(auto(fail("a"), fail("b"), fail("c")), Err("a; b; c".into()));
+        assert_eq!(auto(fail("a"), fail("b"), fail("c")), Err("c".into()));
         assert_eq!(auto(|| Ok(1), never, never), Ok(1));
     }
 

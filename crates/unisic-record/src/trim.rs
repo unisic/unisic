@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
 use std::{env, fs, process, thread};
+use unisic_i18n::{arg, tr};
 
 pub const MISSING_PROBE: &str = "Trimming requires ffprobe from the ffmpeg package";
 
@@ -41,11 +42,11 @@ pub fn is_gif(path: &Path) -> bool {
 
 pub fn probe(path: &Path) -> Result<Probe, String> {
     if !path.exists() {
-        return Err("Recording file not found".into());
+        return Err(tr("Recording file not found").into());
     }
     let said = ffprobe(&["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,width,height:format=duration", "-of", "default=nw=1"], path);
-    let probe = parse_probe(&said.map_err(|e| if e == MISSING_PROBE { e } else { "Could not read the recording duration".into() })?);
-    if probe.duration <= 0. { Err("Could not read the recording duration".into()) } else { Ok(probe) }
+    let probe = parse_probe(&said.map_err(|e| tr(if e == MISSING_PROBE { MISSING_PROBE } else { "Could not read the recording duration" }).to_string())?);
+    if probe.duration <= 0. { Err(tr("Could not read the recording duration").into()) } else { Ok(probe) }
 }
 
 // Keyed lines: the order across sections is not a contract worth leaning on.
@@ -117,7 +118,7 @@ fn parse_tracks(json: &str) -> Vec<Track> {
         // MP4 names every nameless track "SoundHandler".
         let label = [tag("title"), tag("name"), tag("handler_name")].into_iter().find(|l| !l.is_empty() && l != "SoundHandler").unwrap_or_default();
         let mix = n == 0 && MIX.contains(&label.as_str());
-        Track { label: if label.is_empty() { format!("Track {}", n + 1) } else { label }, mix }
+        Track { label: if label.is_empty() { arg(tr("Track %1"), &[&(n + 1)]) } else { label }, mix }
     });
     tracks.collect()
 }
@@ -201,7 +202,7 @@ pub fn frame_png(path: &Path, t: f64) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() && !out.stdout.is_empty() { Ok(out.stdout) } else { Err("Could not read this frame".into()) }
+    if out.status.success() && !out.stdout.is_empty() { Ok(out.stdout) } else { Err(tr("Could not read this frame").into()) }
 }
 
 /// The crop of a `w` x `h` source at `aspect` ("16:9", "9:16", "1:1"), slid along its free
@@ -388,9 +389,9 @@ impl Export {
     pub fn output(&self, taken: &[PathBuf]) -> Result<PathBuf, String> {
         let kept: f64 = self.spans().iter().map(|(from, to)| to - from).sum();
         if !self.path.exists() || kept < 0.05 {
-            return Err("Invalid trim range".into());
+            return Err(tr("Invalid trim range").into());
         }
-        ffmpeg::find()?;
+        ffmpeg::find().map_err(|_| tr("Trimming requires ffmpeg"))?;
         let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
         // Whatever a file system or a shell would trip over turns into a dash.
         let clean: String = self.name.chars().map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '-' } else { c }).collect();
@@ -431,7 +432,7 @@ impl Export {
         let webm = self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("webm"));
         let edited = self.gains.iter().any(|g| *g < 0. || !untouched(*g));
         let edit = || match self.mix_track.filter(|m| *m < self.gains.len()) {
-            Some(mix) => audio_remix_args(webm, &self.gains, mix, "Mix"),
+            Some(mix) => audio_remix_args(webm, &self.gains, mix, tr("Mix")),
             None => audio_edit_args(webm, &self.gains),
         };
         if self.lossless && spans.len() == 1 && !reframed {
@@ -466,7 +467,7 @@ impl Export {
             args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
         } else {
             let relative: Vec<(f64, f64)> = spans.iter().map(|(from, to)| (from - first.0, to - first.0)).collect();
-            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, self.mix_track, &self.titles, "Mix");
+            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, self.mix_track, &self.titles, tr("Mix"));
             args.extend(strings(&["-filter_complex", &filter, "-map", "[v]"]));
             args.extend(codec);
             if !audio.is_empty() {
@@ -488,7 +489,7 @@ impl Export {
             let done = run(args, kept, &|f| progress((i as f64 + f) / count), cancel);
             if let Err(e) = done {
                 let _ = fs::remove_file(output);
-                return Err(format!("Trim failed: {e}"));
+                return Err(arg(tr("Trim failed: %1"), &[&e]));
             }
         }
         Ok(())
@@ -520,6 +521,12 @@ mod tests {
         let json = r#"{"streams":[{"index":1,"tags":{"title":"Mix"}},{"index":2,"tags":{"handler_name":"SoundHandler"}},{"index":3,"tags":{"handler_name":"Mix"}}]}"#;
         let tracks = parse_tracks(json);
         assert_eq!(tracks.iter().map(|t| (t.label.as_str(), t.mix)).collect::<Vec<_>>(), [("Mix", true), ("Track 2", false), ("Mix", false)]);
+        // The title an export writes is the mix again when the file is opened, in every language.
+        for code in unisic_i18n::LANGUAGES {
+            let mix = unisic_i18n::translation_in(code, "", "", "Mix").unwrap_or("Mix");
+            assert!(parse_tracks(&json.replace("Mix", mix))[0].mix, "{code}: {mix}");
+        }
+        assert!(unisic_i18n::known("", "", MISSING_PROBE));
     }
 
     #[test]

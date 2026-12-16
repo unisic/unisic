@@ -11,6 +11,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use unisic_i18n::tr;
 
 /// What to record beside the picture. All off is a silent recording.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -197,13 +198,13 @@ pub(crate) fn plan(audio: &Audio, streams: &[AppStream], dir: &Path, shortest_bu
     let mut inputs: Vec<Input> = Vec::new();
     if audio.system {
         push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", "@DEFAULT_MONITOR@"]);
-        inputs.push((inputs.len() + 1, "System audio".into(), false, gain(audio.system_volume)));
+        inputs.push((inputs.len() + 1, tr("System audio").into(), false, gain(audio.system_volume)));
     }
     if audio.microphone {
         // A stale name (an unplugged microphone) makes ffmpeg fail with a visible error rather than record nothing.
         let mic = audio.mic_source.trim();
         push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", if mic.is_empty() { "default" } else { mic }]);
-        inputs.push((inputs.len() + 1, "Microphone".into(), false, gain(audio.mic_volume)));
+        inputs.push((inputs.len() + 1, tr("Microphone").into(), false, gain(audio.mic_volume)));
     }
     // shortcut: streams an application opens after this point are not picked up, as in the original; that needs a pw-dump --monitor watcher.
     for stream in streams.iter().filter(|s| audio.apps.contains(&s.app)).take(MAX_APP_STREAMS) {
@@ -228,16 +229,16 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &std::sync:
         captures.push(capture);
     };
     if audio.system {
-        add(Capture::open(Sound::System, "")?, "System audio".into(), gain(audio.system_volume));
+        add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume));
     }
     if audio.microphone {
-        add(Capture::open(Sound::Microphone, &audio.mic_source)?, "Microphone".into(), gain(audio.mic_volume));
+        add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume));
     }
     // These never end before the recording does, so they are plain inputs, not FIFOs.
     for (device, label) in crate::win::audio::application_targets(&audio.apps) {
         match Capture::open(Sound::Application, &device) {
             Ok(capture) => add(capture, label, None),
-            Err(e) => problems.lock().unwrap().push(format!("Recording without the sound of {label}: {e}")),
+            Err(e) => problems.lock().unwrap().push(unisic_i18n::arg(tr("Recording without the sound of %1: %2"), &[&label, &e])),
         }
     }
     Ok((lay(plan, inputs, audio.separate_tracks, shortest_buf), captures))
@@ -280,7 +281,7 @@ fn lay(mut plan: Plan, inputs: Vec<Input>, separate_tracks: bool, shortest_buf: 
             }
         }
         plan.filters.push(format!("{mix}amix=inputs={}:duration=longest:normalize=0[mix]", inputs.len()));
-        plan.titles = std::iter::once("Mix".to_string()).chain(inputs.iter().map(|i| i.1.clone())).collect();
+        plan.titles = std::iter::once(tr("Mix").to_string()).chain(inputs.iter().map(|i| i.1.clone())).collect();
         for (i, map) in maps.iter().enumerate() {
             push(&mut plan.output, &["-map", map, &format!("-metadata:s:a:{i}"), &format!("title={}", plan.titles[i])]);
         }

@@ -378,7 +378,7 @@ impl Grab {
         };
         let gdi = Gdi::open(rect);
         if gdi.is_none() && dxgi.is_none() {
-            return Err("Could not capture the screen for recording".into());
+            return Err(unisic_i18n::tr("Could not capture the screen for recording").into());
         }
         let min_gap = Duration::from_secs(1) / fps.clamp(1, 60) / 2;
         Ok(Self {

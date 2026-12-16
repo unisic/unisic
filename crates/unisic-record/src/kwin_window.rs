@@ -137,5 +137,6 @@ mod tests {
         assert_eq!(uuid_of(info("")), Err(NOT_PICKED.into()));
         assert_eq!(uuid_of(Some(Default::default())), Err(NOT_PICKED.into()));
         assert_eq!(uuid_of(None), Err(NOT_PICKED.into()));
+        assert!(unisic_i18n::known("", "", NOT_PICKED));
     }
 }

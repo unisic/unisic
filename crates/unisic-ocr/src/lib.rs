@@ -15,6 +15,7 @@ use image::RgbaImage;
 use ort::environment::Environment;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use unisic_i18n::tr;
 
 /// One recognized glyph (single symbol or letter), in reading order. `line` groups glyphs into
 /// text lines and `space_before` marks a word boundary, so a copied range keeps its spacing.
@@ -230,7 +231,7 @@ impl Options {
 
 // Without this the failure would read as "No text found" and nobody would report it.
 pub(crate) fn engine_failed(engine: &str, why: &str) -> String {
-    format!("Text recognition failed ({engine}: {why}). Please report this - Settings › General › Activity log has the details.")
+    unisic_i18n::arg(tr("Text recognition failed (%1: %2). Please report this - Settings › General › Activity log has the details."), &[&engine, &why])
 }
 
 // Windows OCR or PaddleOCR when it is the engine, then Tesseract with that engine's failure
@@ -267,7 +268,7 @@ fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec
 /// `Ok("")` means nothing was found; `Err` is a message for the user.
 pub fn recognize(image: &RgbaImage, options: &Options) -> Result<String, String> {
     if image.width() == 0 || image.height() == 0 {
-        return Err("No image to recognize".into());
+        return Err(tr("No image to recognize").into());
     }
     // A QR (or other code) in the region means the user wants its payload; recognizing the code's
     // pixels yields garbage.
@@ -280,7 +281,7 @@ pub fn recognize(image: &RgbaImage, options: &Options) -> Result<String, String>
 /// The glyphs in `image`, in reading order. No barcode pass: a payload has no glyph geometry.
 pub fn recognize_boxes(image: &RgbaImage, options: &Options) -> Result<Vec<OcrWord>, String> {
     if image.width() == 0 || image.height() == 0 {
-        return Err("No image to recognize".into());
+        return Err(tr("No image to recognize").into());
     }
     run(image, options, true).map(|(_, glyphs)| glyphs)
 }

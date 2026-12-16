@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 // The sources translated so far, from the workspace root.
-const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/unisic-shell/src", "crates/unisic-settings/src", "src"];
+const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/unisic-shell/src", "crates/unisic-settings/src", "crates/page-record/src", "crates/unisic-record/src", "crates/unisic-ocr/src", "crates/unisic-update/src", "src"];
 // Not converted yet, though inside a converted crate.
 const LEFT: &[&str] = &["smoke.rs"];
 

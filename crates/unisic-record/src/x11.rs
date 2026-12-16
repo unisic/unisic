@@ -13,6 +13,7 @@ use x11rb::rust_connection::RustConnection;
 
 use crate::overlay::{PointerSample, Sprite, now_ns};
 use crate::source::{Frame, FrameSource, PixelFormat};
+use unisic_i18n::tr;
 
 /// X11ShmGrabber::isAvailable: an X11 session.
 pub fn session() -> bool {
@@ -20,7 +21,10 @@ pub fn session() -> bool {
 }
 
 fn connect(display: Option<&str>) -> Result<(RustConnection, usize), String> {
-    RustConnection::connect(display).map_err(|e| format!("Could not open the X11 display for recording: {e}"))
+    RustConnection::connect(display).map_err(|e| {
+        eprintln!("unisic-record: no X11 display: {e}");
+        tr("Could not open the X11 display for recording").into()
+    })
 }
 
 /// The monitors as name and x, y, width, height in root pixels; the one under the pointer
@@ -140,11 +144,11 @@ impl Grab {
         let (x0, y0) = (rect[0].max(0), rect[1].max(0));
         let (x1, y1) = ((rect[0] + rect[2]).min(root.width_in_pixels.into()), (rect[1] + rect[3]).min(root.height_in_pixels.into()));
         if x1 - x0 < 2 || y1 - y0 < 2 {
-            return Err("Recording area is outside the screen".into());
+            return Err(tr("Recording area is outside the screen").into());
         }
         let depth = root.root_depth;
         if setup.pixmap_formats.iter().find(|f| f.depth == depth).map(|f| f.bits_per_pixel) != Some(32) {
-            return Err("Unsupported X11 pixel depth for recording".into());
+            return Err(tr("Unsupported X11 pixel depth for recording").into());
         }
         let visual = root.allowed_depths.iter().flat_map(|d| &d.visuals).find(|v| v.visual_id == root.root_visual);
         let (red, blue) = visual.map_or((0, 0), |v| (v.red_mask, v.blue_mask));

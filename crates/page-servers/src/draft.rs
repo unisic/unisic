@@ -1,6 +1,7 @@
 // The edit sheet's form, after DestinationsPage.qml's open() and buildDest(): a
 // destination spread over text fields, and put back together for Save and Test.
 use serde_json::{Map, Value};
+use unisic_i18n::tr;
 use unisic_upload::Destination;
 
 #[derive(Clone, Default)]
@@ -30,11 +31,11 @@ fn json_text(map: &Map<String, Value>) -> String {
 }
 
 /// A JSON object typed into a field; empty text is no object at all.
-fn json_object(text: &str, what: &str) -> Result<Map<String, Value>, String> {
+fn json_object(text: &str, invalid: &str) -> Result<Map<String, Value>, String> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    serde_json::from_str(text).map_err(|_| format!("{what} are not valid JSON. Fix or clear the field"))
+    serde_json::from_str(text).map_err(|_| invalid.to_owned())
 }
 
 impl Draft {
@@ -87,7 +88,7 @@ impl Draft {
         d.name = self.name.trim().into();
         d.request_url = self.url.trim().into();
         if d.request_url.is_empty() {
-            return Err("Enter a request URL".into());
+            return Err(tr("Enter a request URL").into());
         }
         d.kind = if self.curl { "curl" } else { "http" }.into();
         if d.method.is_empty() {
@@ -101,13 +102,13 @@ impl Draft {
             // path. This machine's own loopback (MinIO) never leaves it.
             let https = d.request_url.to_ascii_lowercase().starts_with("https://");
             if !d.s3_region.is_empty() && !https && !unisic_upload::is_local_address(&d.request_url) {
-                return Err("An S3 address must start with https://".into());
+                return Err(tr("An S3 address must start with https://").into());
             }
             d.public_url_base = self.public_base.trim().into();
             // Empty means something here: a plain FTP or SFTP folder answers
             // nothing, and the link comes from the public URL base.
             d.url_path = url_path.into();
-            d.headers = json_object(&self.headers, "Headers")?;
+            d.headers = json_object(&self.headers, tr("Headers are not valid JSON. Fix or clear the field"))?;
         } else {
             d.url_path = if url_path.is_empty() { "$text$" } else { url_path }.into();
             let kind = if d.url_path.starts_with("$json:") { "json" } else { "text" };
@@ -122,7 +123,7 @@ impl Draft {
                     d.headers.insert("Authorization".into(), format!("Client-ID {id}").into());
                 }
             } else {
-                d.headers = json_object(&self.headers, "Headers")?;
+                d.headers = json_object(&self.headers, tr("Headers are not valid JSON. Fix or clear the field"))?;
             }
             if self.body == 1 {
                 d.file_form_name.clear();
@@ -141,7 +142,7 @@ impl Draft {
                         d.arguments.insert("userkey".into(), key.into());
                     }
                 } else {
-                    d.arguments = json_object(&self.args, "Extra form fields")?;
+                    d.arguments = json_object(&self.args, tr("Extra form fields are not valid JSON. Fix or clear the field"))?;
                 }
             }
         }
@@ -152,12 +153,12 @@ impl Draft {
     pub fn build_for_save(&self, names: &[String]) -> Result<Destination, String> {
         let mut d = self.build()?;
         if d.name.is_empty() {
-            return Err("Enter a name".into());
+            return Err(tr("Enter a name").into());
         }
         let renamed = self.original() != d.name;
         // Saving onto another server's name would silently replace its config.
         if renamed && names.contains(&d.name) {
-            return Err("A server with this name already exists".into());
+            return Err(tr("A server with this name already exists").into());
         }
         // A renamed copy of a builtin is a custom server: with the flag it could
         // never be deleted, and the original would come back beside it.

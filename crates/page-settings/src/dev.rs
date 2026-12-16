@@ -602,7 +602,7 @@ fn kwin_record(_: &App, _: &Settings) -> String {
 }
 
 fn notifications(_: &App, _: &Settings) -> String {
-    let (native, card) = (capable("notifications"), capable("layer-shell"));
+    let (native, card) = (capable("notifications"), capable("custom-card"));
     let yn = |b: bool| if b { "y" } else { "n" };
     format!("native={} custom={} -> {}", yn(native), yn(card), if native || card { "PASS" } else { "FAIL" })
 }

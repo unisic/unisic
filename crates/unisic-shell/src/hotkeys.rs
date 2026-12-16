@@ -216,7 +216,7 @@ pub(crate) fn observe_recording(cx: &mut App) {
         let key = event.keystroke.key.as_str();
         let plain = !event.keystroke.modifiers.modified();
         if !(plain && matches!(key, "escape" | "backspace" | "delete")) {
-            let Some(chord) = keys::from_keystroke(&event.keystroke) else {
+            let Some(chord) = keys::from_keystroke(&event.keystroke, event.scan_code) else {
                 // A key that cannot be bound: keep listening, like the original.
                 return cx.stop_propagation();
             };

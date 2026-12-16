@@ -1304,7 +1304,7 @@ impl Trim {
         } else {
             kit::mini_switch_inert("lossless", on).into_any_element()
         };
-        let lossless = kit::inspector_row(tr("Fast lossless cut"), lossless_sub, switch);
+        let lossless = kit::inspector_row_full(tr("Fast lossless cut"), lossless_sub, switch);
         let tracks = self.tracks();
         let audio = (!tracks.is_empty()).then(|| {
             let mut list: Vec<gpui::AnyElement> = Vec::new();

@@ -1087,12 +1087,30 @@ pub fn inspector_heading(title: impl Into<SharedString>, sub: impl Into<SharedSt
 }
 
 /// InspectorRow: label and optional sub ("" for none) on the left, the control on the
-/// right. The sub keeps to two lines, as in QML's compact mode, the only one ported.
-/// Disable with `disabled(row, 0.5)`.
+/// right. The sub keeps to two lines, as in QML's compact mode; `inspector_row_full` shows
+/// all of it. Disable with `disabled(row, 0.5)`.
 pub fn inspector_row(
     label: impl Into<SharedString>,
     sub: impl Into<SharedString>,
     control: impl IntoElement,
+) -> Div {
+    inspector_row_lines(label, sub, control, true)
+}
+
+/// InspectorRow without `compact`: the sub wraps to as many lines as it needs.
+pub fn inspector_row_full(
+    label: impl Into<SharedString>,
+    sub: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> Div {
+    inspector_row_lines(label, sub, control, false)
+}
+
+fn inspector_row_lines(
+    label: impl Into<SharedString>,
+    sub: impl Into<SharedString>,
+    control: impl IntoElement,
+    compact: bool,
 ) -> Div {
     let sub = sub.into();
     div()
@@ -1118,8 +1136,7 @@ pub fn inspector_row(
                         div()
                             .text_size(px(FONT_S))
                             .text_color(TEXT_SECONDARY)
-                            .line_clamp(2)
-                            .text_ellipsis()
+                            .when(compact, |d| d.line_clamp(2).text_ellipsis())
                             .child(sub),
                     )
                 }),

@@ -7,6 +7,8 @@
 mod audio;
 mod color;
 pub mod dev;
+mod leave;
+pub use leave::leave_field_check;
 mod help;
 pub mod notif;
 pub mod previews;
@@ -611,20 +613,40 @@ fn version_button(key: usize) -> unisic_kit::anim::Animated<Stateful<Div>> {
         .child(format!("v{} · {}", env!("CARGO_PKG_VERSION"), unisic_shell::notes::build()))
 }
 
-// Tags a control for the tests, which find it by name to press it.
-#[cfg(test)]
+/// Where the last frame put the controls a check named; set only while that check runs.
+#[derive(Clone, Default)]
+struct Spots(std::rc::Rc<RefCell<HashMap<String, Bounds<Pixels>>>>);
+
+impl gpui::Global for Spots {}
+
+// Tags a control for the tests, which find it by name to press it, and in a dev build
+// for the Developer pane's checks, which ask where it is through `Spots`.
 fn mark(d: Div, name: String) -> Div {
-    d.debug_selector(move || name)
-}
-#[cfg(not(test))]
-fn mark(d: Div, _: String) -> Div {
-    d
+    #[cfg(test)]
+    let d = {
+        let name = name.clone();
+        d.debug_selector(move || name)
+    };
+    if !dev::BUILD {
+        return d;
+    }
+    d.on_children_prepainted(move |bounds, _, cx| {
+        let Some(spots) = cx.try_global::<Spots>() else { return };
+        if let (Some(spot), Some(first)) = (spots.0.borrow_mut().get_mut(&name), bounds.first()) {
+            *spot = bounds[1..].iter().fold(*first, |all, b| all.union(b));
+        }
+    })
 }
 
 impl SettingsPage {
     /// A row's help is up, so the window's drop and Ctrl+V stand down (SettingsPage.qml's modalOpen).
     pub fn modal_open(&self) -> bool {
         self.help.is_some()
+    }
+
+    /// The pane shown and the words in the search.
+    pub fn at(&self) -> (&'static str, &str) {
+        (TABS[self.tab].0, &self.query)
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -4603,6 +4625,22 @@ mod tests {
         assert!(at("notif.delete", cx).right() <= px(520.));
         click("notif.qr", cx);
         assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
+    }
+
+    #[gpui::test]
+    fn the_leave_field_check_passes_and_leaves_the_page_as_it_was(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("leave-field", cx);
+        show(&view, "Hotkeys", cx);
+        let on = saved(&file, cx).open_after_save();
+        // A window that is not the active one cannot give the field the keyboard.
+        assert_eq!(cx.update(|window, cx| leave_field_check(&view, window, cx)), "SKIP (window inactive, the field cannot take focus)");
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let result = cx.update(|window, cx| leave_field_check(&view, window, cx));
+        assert_eq!(result, "PASS (Escape, Enter, click beside, press on a switch, switch still clicks)");
+        assert_eq!(view.read_with(cx, |v, _| v.at().0), "Hotkeys");
+        assert_eq!(saved(&file, cx).open_after_save(), on);
+        assert!(cx.update(|_, cx| cx.try_global::<Spots>().is_none()));
     }
 
     #[gpui::test]

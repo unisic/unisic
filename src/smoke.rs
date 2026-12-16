@@ -15,6 +15,7 @@ mod desk;
 mod edit;
 mod ocr;
 mod record;
+mod shell;
 
 pub use buttons::BUTTONS;
 
@@ -57,6 +58,9 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("keystroke badge", |cx| bg(cx, record::keystroke_badge)),
     ("keystroke capture access", |cx| bg(cx, record::keystroke_access)),
     ("input access fix hint", |cx| bg(cx, record::input_fix_hint)),
+    ("leave filename field", |cx| live(cx, shell::leave_field)),
+    ("capture page layout", |cx| live(cx, shell::capture_layout)),
+    ("header search", |cx| live(cx, shell::header_search)),
     ("editor open", |cx| live(cx, |cx| window_word(cx, |cx| page_edit::editor::open_in_editor(dev_image(), None, cx)))),
     ("editor zoom control", |cx| live(cx, |cx| page_edit::editor::checks::check("editor zoom control", cx))),
     ("editor layouts", |cx| live(cx, |cx| page_edit::editor::checks::check("editor layouts", cx))),

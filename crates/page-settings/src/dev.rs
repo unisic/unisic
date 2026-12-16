@@ -71,9 +71,9 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Shape menu", Run::Check("editor shape menu")),
     ("Sticker library", Run::Check("editor sticker library")),
     ("Auto-redact review", Run::Check("editor auto-redact review")),
-    ("Leave filename field", Run::Off),
-    ("Capture page layout", Run::Off),
-    ("Header search", Run::Off),
+    ("Leave filename field", Run::Check("leave filename field")),
+    ("Capture page layout", Run::Check("capture page layout")),
+    ("Header search", Run::Check("header search")),
     ("Tool shortcuts (editor)", Run::Check("editor open")),
     ("Tool shortcuts (overlay)", Run::Act(Action::CaptureRegion)),
     ("Edit from history", Run::Check("edit from history")),
@@ -324,7 +324,6 @@ pub enum Step {
 }
 
 const UPDATER: Step = Step::Skip("the updater is not in this port");
-const QML: Step = Step::Skip("reads the original's QML page; the port's page has its own tests");
 
 /// The original's steps, in its order; a step's name starts its line.
 pub const STEPS: &[(&str, Step)] = &[
@@ -390,9 +389,9 @@ pub const STEPS: &[(&str, Step)] = &[
     ("keystroke capture access", Step::App),
     ("input access fix hint", Step::App),
     ("custom themes", Step::Here(custom_theme)),
-    ("leave filename field", QML),
-    ("capture page layout", QML),
-    ("header search", QML),
+    ("leave filename field", Step::App),
+    ("capture page layout", Step::App),
+    ("header search", Step::App),
     ("editor open", Step::App),
     ("editor zoom control", Step::App),
     ("editor layouts", Step::App),

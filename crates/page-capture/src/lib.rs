@@ -223,6 +223,10 @@ pub struct CapturePage {
     // The status line's backend and whether it draws the pointer, and whether recording works;
     // read once per visit to the page, off the UI thread.
     backend: Option<(String, bool, bool)>,
+    // The tile column and the option column, and where the last frame put the two rows
+    // of tiles: what `layout_check` reads.
+    scrolls: [gpui::ScrollHandle; 2],
+    tiles: [std::rc::Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>; 2],
     // RecentStrip's minute timer, stopped with the page.
     _ages: gpui::Task<()>,
 }
@@ -283,6 +287,8 @@ impl CapturePage {
             servers,
             curl,
             backend: None,
+            scrolls: Default::default(),
+            tiles: Default::default(),
             _ages: minute_redraw(cx),
         }
     }
@@ -731,15 +737,66 @@ pub fn open_recent(file: &Path, image: bool, cx: &mut App) {
     if image { preview::open(file, cx) } else { cx.open_with_system(file) }
 }
 
+// The tile column's width between its margins, the page's height, and whether the page
+// is the compact one: the default 1060x700 window is, a roomy page spaces everything out.
+fn column(window: &Window) -> (f32, f32, bool) {
+    let (page_w, page_h) = page_size(window);
+    let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
+    (w, page_h, page_h < 760. || w < 4. * 200. + 3. * 14.)
+}
+
+impl CapturePage {
+    fn tile_row(&self, row: usize) -> Div {
+        let tiles = self.tiles[row].clone();
+        div().flex().flex_wrap().on_children_prepainted(move |bounds, _, _| *tiles.borrow_mut() = bounds)
+    }
+
+    /// The page as the last frame drew it, after SmokeTests.cpp capturePageCheck: the
+    /// tiles inside their column, Recent in whole rows with no room for another left
+    /// empty, and nothing to scroll where the page is meant to fit.
+    pub fn layout_check(&self, window: &Window, cx: &App) -> String {
+        let (w, page_h, compact) = column(window);
+        let view = window.viewport_size();
+        let col = self.scrolls[0].bounds();
+        let tiles: Vec<Bounds<Pixels>> = self.tiles.iter().flat_map(|row| row.borrow().clone()).collect();
+        if tiles.len() != 8 {
+            return format!("FAIL ({} tiles drawn, not 4 and 4)", tiles.len());
+        }
+        let (left, right) = (col.left() + px(39.5), col.right() - px(39.5));
+        if tiles.iter().any(|t| t.left() < left || t.right() > right || t.size.width <= px(0.)) {
+            return "FAIL (a tile is outside the column)".into();
+        }
+        let count = self.history.read(cx).len();
+        let col_y = if compact { 20. } else { 28. };
+        let (per_row, _, thumb_h, rows) = recent_grid(w, page_h - 2. * col_y - self.strip_top[0], qt_line(window), count);
+        let shown = count.min((per_row * rows) as usize);
+        let scrolls = self.scrolls.each_ref().map(|s| s.max_offset().y > px(0.5));
+        if rows > 1. && scrolls[0] {
+            return format!("FAIL (the page scrolls with {rows} rows of recent)");
+        }
+        if view.width >= px(1060.) && view.height >= px(700.) {
+            if scrolls[0] {
+                return format!("FAIL (the page scrolls at {}x{} by {})", f32::from(view.width), f32::from(view.height), self.scrolls[0].max_offset().y);
+            }
+            if scrolls[1] {
+                return format!("FAIL (the right column scrolls at {}x{} by {})", f32::from(view.width), f32::from(view.height), self.scrolls[1].max_offset().y);
+            }
+        }
+        // The column's content ends with its bottom margin; a row is a tile and the gap.
+        let room = self.scrolls[0].bounds_for_item(0).map_or(px(0.), |content| col.bottom() - content.bottom());
+        if shown < count && room >= px(thumb_h + 8. + 40. + 14.) {
+            return format!("FAIL (room for another row of recent left empty: {room})");
+        }
+        format!("PASS ({}x{}: {rows} row(s) of {count} recent, tiles inside the column)", f32::from(view.width), f32::from(view.height))
+    }
+}
+
 impl Render for CapturePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(shot) = self.dev_shot.take() {
             cx.defer_in(window, |this, window, cx| if scroll::dev_mode() { this.scroll(window, cx) } else { this.shoot(shot, window, cx) });
         }
-        let (page_w, page_h) = page_size(window);
-        let w = (page_w - INSPECTOR_W - 2. * 40.).max(0.);
-        // The default 1060x700 window is compact; a roomy page spaces everything out.
-        let compact = page_h < 760. || w < 4. * 200. + 3. * 14.;
+        let (w, page_h, compact) = column(window);
         let (min_card, spacing) = if compact { (130., 12.) } else { (200., 14.) };
         // Only a count of tiles per row that divides the four, as in QML.
         let fits = ((w + spacing) / (min_card + spacing)).floor();
@@ -835,8 +892,8 @@ impl Render for CapturePage {
             .flex_col()
             .gap(px(if compact { 18. } else { 30. }))
             .child(header)
-            .child(section("Screenshot", div().flex().flex_wrap().gap(px(spacing)).children(shots)))
-            .child(section("More ways to capture", div().flex().flex_wrap().gap(px(spacing)).children(more)))
+            .child(section("Screenshot", self.tile_row(0).gap(px(spacing)).children(shots)))
+            .child(section("More ways to capture", self.tile_row(1).gap(px(spacing)).children(more)))
             .child(recent_strip_on(
                 "captureRecentGrid",
                 "Recent",
@@ -853,7 +910,7 @@ impl Render for CapturePage {
                 },
             ));
         // watch_tops mierzy dzieci podanej kolumny, wiec ta siedzi w kolumnie main_column.
-        let main = main_column_at("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)], col_y);
+        let main = main_column_at("capture-main", [watch_tops(col, cx, [3], |p: &mut Self| &mut p.strip_top)], col_y).track_scroll(&self.scrolls[0]);
 
         let mut number = 0;
         let steps = STEP_SETTINGS.map(|name| settings::flag(cx, name));
@@ -1125,6 +1182,7 @@ impl Render for CapturePage {
         page(
             main,
             inspector("capture-aside")
+                .track_scroll(&self.scrolls[1])
                 .aria_label("Capture options")
                 .child(after)
                 .child(inspector_divider())
@@ -1420,6 +1478,32 @@ mod tests {
         cx.update(|cx| cx.set_global(InFlight(false)));
         let refused = "No region to re-capture yet - take a region screenshot first";
         assert_eq!(ask(cx), (Some(refused.into()), false));
+    }
+
+    #[gpui::test]
+    fn the_layout_check_reads_the_last_frame(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        let entry = |i: usize| Entry::new(Path::new(&format!("/nowhere/{i}.png")), &unisic_capture::image::RgbaImage::new(4, 3));
+        let history = cx.new(|_| (0..40).map(entry).collect::<Vec<_>>());
+        let (page, cx) = cx.add_window_view(|_, cx| CapturePage::new(history.clone(), cx));
+        let check = |cx: &mut gpui::VisualTestContext| {
+            // Two frames: the second has the Recent strip where the first measured it.
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| page.read(cx).layout_check(window, cx))
+        };
+        // Taller than the default window: the test platform's font makes the option
+        // column longer than the 700 px it fits with the real one.
+        cx.simulate_resize(size(px(1200.), px(1000.)));
+        let result = check(cx);
+        assert!(result.starts_with("PASS (1200x1000: ") && result.ends_with(" of 40 recent, tiles inside the column)"), "{result}");
+        // Too low for the option column: it scrolls, which a small window may.
+        cx.simulate_resize(size(px(1060.), px(400.)));
+        assert!(check(cx).starts_with("PASS (1060x400: 1 row(s)"), "{}", check(cx));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[gpui::test]

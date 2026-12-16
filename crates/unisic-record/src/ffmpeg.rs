@@ -11,8 +11,9 @@ use std::{
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
+use unisic_i18n::tr;
 
-pub const MISSING: &str = "ffmpeg was not found on PATH; install it to record";
+pub const MISSING: &str = "ffmpeg could not be started. Is it installed?";
 
 pub fn find() -> Result<PathBuf, String> {
     find_in(env::var_os("PATH").as_deref())
@@ -24,7 +25,7 @@ fn find_in(path: Option<&OsStr>) -> Result<PathBuf, String> {
         .flat_map(env::split_paths)
         .map(|dir| dir.join(exe))
         .find(|file| file.is_file())
-        .ok_or_else(|| MISSING.to_string())
+        .ok_or_else(|| tr(MISSING).to_string())
 }
 
 /// The video encoders this ffmpeg lists; empty when the probe failed, which callers
@@ -106,7 +107,14 @@ impl Child {
                 Ok(())
             });
         }
-        let child = command.spawn().map_err(|e| format!("{name} could not be started: {e}"))?;
+        let child = command.spawn().map_err(|e| {
+            let said = format!("{name} could not be started: {e}");
+            if name != "ffmpeg" {
+                return said;
+            }
+            eprintln!("unisic-record: {said}");
+            tr(MISSING).into()
+        })?;
         Ok(Self { child, log: log.into(), name })
     }
 
@@ -128,6 +136,11 @@ impl Child {
             }
             Err(e) => Some(Err(format!("waiting for {}: {e}", self.name))),
         }
+    }
+
+    /// The exit code once `poll` said it ended; None when a signal ended it.
+    pub fn code(&mut self) -> Option<i32> {
+        self.child.try_wait().ok()??.code()
     }
 
     #[cfg(test)]
@@ -351,6 +364,7 @@ mod tests {
     fn missing_ffmpeg_is_an_error_not_a_panic() {
         assert_eq!(find_in(Some(OsStr::new("/nonexistent-a:/nonexistent-b"))), Err(MISSING.to_string()));
         assert_eq!(find_in(None), Err(MISSING.to_string()));
+        assert!(unisic_i18n::known("", "", MISSING));
     }
 
     #[test]

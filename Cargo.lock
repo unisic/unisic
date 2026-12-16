@@ -6206,6 +6206,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "unisic-capture",
+ "unisic-i18n",
  "unisic-settings",
  "wayland-client",
  "wayland-protocols-plasma",

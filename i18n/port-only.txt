@@ -10,3 +10,9 @@ Could not run curl (%1). Is it installed?
 The server did not finish within %1 s; the upload was stopped
 Lost track of curl: %1
 a recording is already running
+A clip is already being saved
+the recorder crashed
+%1 is not a folder
+%1 sent no frame in 15 s
+Instant replay stopped before the clip was saved
+screen recording is not supported on this system yet

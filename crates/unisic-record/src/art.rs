@@ -122,7 +122,7 @@ impl GameArt {
         }
         match get(url, &headers, MAX_PICTURE)? {
             (404, _) => Ok(Vec::new()),
-            (401 | 403, _) if grid => Err("SteamGridDB refused the API key".into()),
+            (401 | 403, _) if grid => Err(unisic_i18n::tr("SteamGridDB refused the API key").into()),
             (status @ 400.., _) => Err(format!("the server answered {status}")),
             (_, body) => Ok(body),
         }

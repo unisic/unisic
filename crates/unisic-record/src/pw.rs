@@ -154,7 +154,10 @@ fn meta_param(kind: u32, size: pod::Value) -> Result<Vec<u8>, String> {
 
 fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc<Mutex<Latest>>, quit: &AtomicBool) -> Result<(), String> {
     pw::init();
-    let failed = |what: &'static str| move |e: pw::Error| format!("PipeWire: {what}: {e}");
+    let failed = |what: &'static str| move |e: pw::Error| {
+        eprintln!("unisic-record: PipeWire: {what}: {e}");
+        unisic_i18n::tr("Failed to connect to the PipeWire stream").to_string()
+    };
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(failed("no loop"))?;
     let context = pw::context::ContextRc::new(&mainloop, None).map_err(failed("no context"))?;
     let core = match remote {

@@ -14,6 +14,8 @@ pub mod steam;
 #[cfg(windows)]
 pub mod through;
 
+use unisic_i18n::{arg, tr};
+
 pub(crate) type Rect = [i32; 4];
 
 /// QRect::intersected; None when nothing is shared.
@@ -48,7 +50,7 @@ pub(crate) fn physical(rect: Rect, screen: Rect, scale: f64) -> Rect {
 
 /// The area to record: `rect` inside the virtual desktop, at least 2 px each way.
 pub(crate) fn recorded(rect: Rect, desktop: Rect) -> Result<Rect, String> {
-    intersect(rect, desktop).filter(|r| r[2] >= 2 && r[3] >= 2).ok_or_else(|| "Recording area is outside the screen".into())
+    intersect(rect, desktop).filter(|r| r[2] >= 2 && r[3] >= 2).ok_or_else(|| tr("Recording area is outside the screen").into())
 }
 
 /// PointerExtent::around: the screen area a pointer image covers with its hotspot at `pos`.
@@ -291,11 +293,11 @@ pub(crate) fn pcm_input(format: &str, rate: u32, channels: u16, url: &str) -> Ve
 /// Why a source did not open, in AudioCapture_win.cpp's words.
 pub(crate) fn open_error(source: Sound, default_input: bool, hr: u32) -> String {
     match (hr, source) {
-        (ACCESS_DENIED, Sound::Microphone) => "Windows does not let desktop apps use the microphone. Allow it in Settings > Privacy & security > Microphone.".into(),
-        (NOT_FOUND | DEVICE_INVALIDATED, Sound::System) => "There is no playback device to record system audio from".into(),
-        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) if default_input => "No microphone is connected".into(),
-        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) => "The selected microphone is not connected".into(),
-        _ => format!("Could not open the audio device (error 0x{hr:08x})"),
+        (ACCESS_DENIED, Sound::Microphone) => tr("Windows does not let desktop apps use the microphone. Allow it in Settings > Privacy & security > Microphone.").into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::System) => tr("There is no playback device to record system audio from").into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) if default_input => tr("No microphone is connected").into(),
+        (NOT_FOUND | DEVICE_INVALIDATED, Sound::Microphone) => tr("The selected microphone is not connected").into(),
+        _ => arg(tr("Could not open the audio device (error 0x%1)"), &[&format!("{hr:08x}")]),
     }
 }
 

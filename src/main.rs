@@ -13,6 +13,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use pages::Page;
+use unisic_i18n::{tr, trc};
 use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
 use unisic_kit::{anim::AnimateExt, kit, theme::*};
 use unisic_shell::{Action, instance::{Command, Start}};
@@ -78,7 +79,7 @@ impl Unisic {
             Page::Servers => "line-upload",
             Page::Settings => "line-sliders",
         };
-        kit::sidebar_item(icon, page.label(), self.page == page)
+        kit::sidebar_item(icon, trc("Main", page.label()), self.page == page)
             .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
     }
 
@@ -178,7 +179,7 @@ impl Unisic {
             list.push(item(ix, search::row(ix, r.title, r.sub, r.icon, None, ix == pick), cx).into_any_element());
         }
         if !captures.is_empty() {
-            list.push(kit::section_label("Captures").flex_none().pl(px(8.)).pt(px(8.)).pb(px(4.)).into_any_element());
+            list.push(kit::section_label(tr("Captures")).flex_none().pl(px(8.)).pt(px(8.)).pb(px(4.)).into_any_element());
         }
         for (i, e) in captures.into_iter().enumerate() {
             let ix = count + i;
@@ -385,7 +386,7 @@ fn patch_hint() -> impl IntoElement {
         .text_color(rgb(ACCENT))
         .on_click(|_, _, cx| unisic_shell::notes::open(cx))
         .child(arrow)
-        .child("See patch notes")
+        .child(tr("See patch notes"))
         .with_animation("patch-hint", gpui::Animation::new(Duration::from_millis(3 * 1300)), |d, t| d.opacity(pulse(t)))
 }
 
@@ -429,7 +430,7 @@ impl Pills {
 
 /// The activity pill: a save before an upload, as `saving ? saveProgress : uploads.progress`.
 fn activity(saving: Option<Option<f32>>, uploading: Option<Option<f32>>) -> Option<(&'static str, Option<f32>)> {
-    saving.map(|v| ("Saving…", v)).or(uploading.map(|v| ("Uploading…", v)))
+    saving.map(|v| (tr("Saving…"), v)).or(uploading.map(|v| (trc("Main", "Uploading…"), v)))
 }
 
 fn activity_text(what: &str, value: Option<f32>) -> String {
@@ -475,10 +476,10 @@ fn recording_pill(secs: u64, paused: bool, can_pause: bool) -> Div {
             div()
                 .flex()
                 .when(can_pause, |d| {
-                    let (icon, label) = if paused { ("play", "Resume recording") } else { ("pause", "Pause recording") };
+                    let (icon, label) = if paused { ("play", tr("Resume recording")) } else { ("pause", tr("Pause recording")) };
                     d.child(pill_button("pill-pause", icon, label).on_click(|_, _, cx| page_record::session::toggle_pause(cx)))
                 })
-                .child(pill_button("pill-stop", "stop", "Stop recording").on_click(|_, _, cx| page_record::session::stop(cx))),
+                .child(pill_button("pill-stop", "stop", trc("AppContext", "Stop recording")).on_click(|_, _, cx| page_record::session::stop(cx))),
         )
 }
 
@@ -506,8 +507,8 @@ fn replay_pill() -> Div {
         .pl(px(SPACING_S + 2.))
         .pr(px(2.))
         .child(div().size(px(8.)).rounded_full().bg(rgb(DANGER)))
-        .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).child("Clips"))
-        .child(pill_button("pill-replay-stop", "stop", "Stop replay").on_click(|_, _, cx| page_record::replay::stop(cx)))
+        .child(div().text_size(px(FONT_S)).font_weight(FontWeight::SEMIBOLD).child(trc("Main", "Clips")))
+        .child(pill_button("pill-replay-stop", "stop", tr("Stop replay")).on_click(|_, _, cx| page_record::replay::stop(cx)))
 }
 
 /// UWindowResizer: 7 px edges and 14 px corners over the frameless window.
@@ -690,7 +691,7 @@ fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String)
         page_capture::cli_shot(run, cx, move |picked, cx| {
             let saved = match picked {
                 Ok(Some(image)) => page_capture::after::save_cli(image, &output, &format, cx),
-                Ok(None) => Err("Capture canceled".into()),
+                Ok(None) => Err(tr("Capture canceled").into()),
                 Err(e) => Err(e),
             };
             if let Err(e) = &saved {
@@ -737,13 +738,13 @@ fn leave(close: bool, to_tray: bool, busy: bool, editors: usize) -> Leave {
     if close && to_tray {
         Leave::Hide
     } else if busy {
-        Leave::Refuse("Recording in progress. Stop it before closing")
+        Leave::Refuse(tr("Recording in progress. Stop it before closing"))
     } else if editors == 0 {
         Leave::Quit
     } else if close {
         Leave::Hide
     } else {
-        Leave::Refuse("Close the editor first (unsaved annotations)")
+        Leave::Refuse(tr("Close the editor first (unsaved annotations)"))
     }
 }
 
@@ -757,7 +758,7 @@ fn busy(cx: &mut App) -> bool {
 /// autoRestartBlockers, in its order. A capture and its selection overlay are one flag
 /// here, so "selection overlay open" has no line of its own.
 fn blockers(recording: bool, capturing: bool, editors: usize, window: bool) -> Vec<&'static str> {
-    [(recording, "recording"), (capturing, "capture in progress"), (editors > 0, "editor windows open"), (window, "main window visible")]
+    [(recording, tr("recording")), (capturing, tr("capture in progress")), (editors > 0, tr("editor windows open")), (window, tr("main window visible"))]
         .into_iter()
         .filter_map(|(on, what)| on.then_some(what))
         .collect()

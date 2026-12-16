@@ -585,8 +585,13 @@ impl Render for Unisic {
                     let verdict = page_edit::open::verdict(e.drag(cx).paths());
                     page_edit::open::drag_over(verdict, cx)
                 })
-                // gpui hands over local files only, so there is never a remote url to report.
                 .on_drop(|paths: &gpui::ExternalPaths, _, cx| page_edit::open::open_dropped(paths.paths(), false, cx))
+                // A drag with no local file: links from a browser, or bare image bytes.
+                .on_drag_move(|e: &gpui::DragMoveEvent<gpui::ExternalData>, _, cx| {
+                    let verdict = page_edit::open::data_verdict(e.drag(cx));
+                    page_edit::open::drag_over(verdict, cx)
+                })
+                .on_drop(|data: &gpui::ExternalData, _, cx| page_edit::open::open_dropped_data(data, cx))
                 .on_key_down(|e: &gpui::KeyDownEvent, window, cx| {
                     // Tab walks the window's stops (QML's activeFocusOnTab chain).
                     let m = e.keystroke.modifiers;
@@ -837,6 +842,18 @@ fn open_window(start: Page, cx: &mut App) {
                     }
                 })
                 .detach();
+                // hideWindowOnCapture takes the window off the screen, not only what it
+                // draws: a recording has it down for minutes, and a window that draws
+                // nothing is still in the task bar and takes the clicks.
+                let mut down = false;
+                cx.observe_global_in::<page_capture::HiddenForCapture>(window, move |_, window, cx| {
+                    let now = cx.global::<page_capture::HiddenForCapture>().0;
+                    if now != down {
+                        down = now;
+                        window.set_shown(!now);
+                    }
+                })
+                .detach();
                 // The pills read a recorder, the saves and the uploads, which say nothing when
                 // they change: looked at four times a second, redrawn only on a change.
                 cx.spawn(async move |this, cx| {
@@ -911,14 +928,19 @@ fn run_action(action: Action, cx: &mut App) {
                 page_capture::headless(action, history, window.map(Into::into), cx);
             }
         }
-        // One dialog for both: what the file is decides where it opens.
-        Action::EditImage | Action::TrimVideo => page_edit::open::open_dialog(cx),
+        // What the file is decides where it opens; the action only names and orders the dialog.
+        Action::EditImage => page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx),
+        Action::TrimVideo => page_edit::open::open_dialog(page_edit::open::OpenKind::Video, cx),
         Action::UploadFile => page_servers::sources::upload_any_file(cx),
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(page_capture::preview::show_qr, cx),
         action if page_record::ACTIONS.contains(&action) => {
-            // The window steps aside only when the user is in it (or in its tray menu).
-            let owner = window.map(|w| w.into()).filter(|w| unisic_shell::from_tray(cx) || cx.active_window() == Some(*w));
+            // The window steps aside only when hideWindowOnCapture is on and the user is in
+            // it (or in its tray menu) with it on screen: hideOwnWindowForCapture.
+            let tray = unisic_shell::from_tray(cx);
+            let owner = window
+                .map(|w| w.into())
+                .filter(|w| unisic_kit::settings::flag(cx, "hideWindowOnCapture") && page_capture::in_front(*w, tray, cx));
             page_record::run(action, owner, cx)
         }
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),

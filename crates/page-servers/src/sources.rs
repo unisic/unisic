@@ -3,7 +3,7 @@
 //! QR code of the copied text. `upload_path` is also the upload of a capture's file:
 //! what the after-capture step and a History tile call.
 
-use gpui::{App, AppContext, ClipboardEntry, ClipboardItem, Global, PathPromptOptions};
+use gpui::{App, AppContext, ClipboardEntry, ClipboardItem, Global};
 use image::{Rgba, RgbaImage};
 use std::{
     path::{Path, PathBuf},
@@ -198,10 +198,9 @@ fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &
 }
 
 /// "Upload a file…".
-// shortcut: gpui's portal call passes no title and no filter; the original's dialog is
-// titled "Upload a file", lists "All files (*)" and starts in the save folder.
 pub fn upload_any_file(cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Upload".into()) });
+    let start = unisic_kit::settings::text(cx, "saveDirectory");
+    let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file("Upload a file", start, "All files (*)"));
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = chosen.await
             && let Some(path) = paths.into_iter().next()

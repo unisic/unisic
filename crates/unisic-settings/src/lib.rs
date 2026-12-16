@@ -208,6 +208,12 @@ pub fn default_save_dir() -> String {
     user_dir("UNISIC_GPUI_PICTURES", dirs::picture_dir(), "Pictures")
 }
 
+/// QStandardPaths::PicturesLocation, the home folder where there is none: where the
+/// original's picture dialogs start.
+pub fn pictures_dir() -> PathBuf {
+    dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_default()
+}
+
 /// ~/Videos/Unisic-gpui; UNISIC_GPUI_VIDEOS when set.
 pub fn default_video_save_dir() -> String {
     user_dir("UNISIC_GPUI_VIDEOS", dirs::video_dir(), "Videos")

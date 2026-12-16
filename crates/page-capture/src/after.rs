@@ -304,7 +304,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
                 dir.push(Zoned::now().strftime("%Y-%m").to_string());
             }
             let _ = std::fs::create_dir_all(&dir);
-            let asked = history.update(cx, |_, cx| cx.prompt_for_new_path(&dir, Some(&name)));
+            let asked = history.update(cx, |_, cx| cx.prompt_for_new_path_with(&dir, Some(&name), Some("Save capture"), &unisic_kit::dialog::name_filters("Images (*.png *.jpg *.jpeg *.webp)")));
             Some(asked.await.ok().and_then(Result::ok).flatten())
         }
         false => None,

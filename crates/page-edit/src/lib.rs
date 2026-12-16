@@ -238,9 +238,9 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(cx)))
+                            .child(open("editImage", edit_image_art, "Edit an image", "Annotate, crop, blur", "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(cx))),
+                            .child(open("trimVideo", trim_video_art, "Trim a video", "Cut a start and an end", "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
                     ),
             )
             .child(

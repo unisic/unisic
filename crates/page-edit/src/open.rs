@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{App, ClipboardEntry, ClipboardItem, FontWeight, Global, PathPromptOptions, div, prelude::*, px};
+use gpui::{App, ClipboardEntry, ClipboardItem, ExternalData, FontWeight, Global, div, prelude::*, px};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
 use unisic_kit::{kit::*, theme::*};
@@ -150,6 +150,34 @@ pub fn open_dropped(paths: &[PathBuf], remote: bool, cx: &mut App) {
     }
 }
 
+/// Main.qml's payloadVerdict for a drag with no local file: links are never fetched,
+/// pixels always go to the editor.
+pub fn data_verdict(data: &ExternalData) -> Verdict {
+    match data {
+        ExternalData::RemoteUrls => Verdict::No,
+        ExternalData::Image(_) => Verdict::Image,
+    }
+}
+
+/// What a drop with no local file gives: the image to open, or the note saying why not.
+fn route_data(data: &ExternalData) -> Result<RgbaImage, &'static str> {
+    match data {
+        ExternalData::RemoteUrls => Err("Unisic can only open files from this computer"),
+        ExternalData::Image(bytes) => image::load_from_memory(bytes)
+            .map(|image| image.into_rgba8())
+            .map_err(|_| "Unisic cannot open what you dropped"),
+    }
+}
+
+/// A drop of links or of image bytes: the bytes open as a fresh capture, like a paste.
+pub fn open_dropped_data(data: &ExternalData, cx: &mut App) {
+    cx.default_global::<DragOver>().verdict = None;
+    match route_data(data) {
+        Ok(image) => editor::open_in_editor(image, None, cx),
+        Err(why) => show_toast(why, cx),
+    }
+}
+
 /// Ctrl+V and the Edit page's Paste: an image on the clipboard opens as a fresh capture (it
 /// has no file to overwrite), a copied file goes through `open_path`.
 pub fn paste(cx: &mut App) {
@@ -183,14 +211,34 @@ pub fn paste_item(item: Option<ClipboardItem>, cx: &mut App) {
     }
 }
 
-/// The Edit page's "Edit an image" and "Trim a video": the system's file dialog, then
-/// `open_path`. One dialog for both, since what the file is decides where it opens.
-// shortcut: gpui's PathPromptOptions has no title, filters or start folder, so both tiles
-// get the same bare dialog where the original names it ("Open an image to edit", "Open a
-// recording to trim"), lists that kind first and starts in the save folder. Pass them
-// once the prompt takes them.
-pub fn open_dialog(cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
+/// Which files openFileForEditing's dialog lists first; what the picked file is still
+/// decides where it opens.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum OpenKind {
+    Image,
+    Video,
+    Any,
+}
+
+const IMAGES: &str = "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif)";
+const VIDEOS: &str = "Recordings (*.mp4 *.webm *.gif *.mkv *.mov)";
+const BOTH: &str = "Images and recordings (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.avif *.mp4 *.webm *.gif *.mkv *.mov)";
+const ANY_FILE: &str = "All files (*)";
+
+/// openFileForEditing's title and name filters for `kind`.
+fn open_dialog_texts(kind: OpenKind) -> (&'static str, String) {
+    match kind {
+        OpenKind::Image => ("Open an image to edit", [IMAGES, VIDEOS, ANY_FILE].join(";;")),
+        OpenKind::Video => ("Open a recording to trim", [VIDEOS, IMAGES, ANY_FILE].join(";;")),
+        OpenKind::Any => ("Open image or recording", [BOTH, IMAGES, VIDEOS, ANY_FILE].join(";;")),
+    }
+}
+
+/// openFileForEditing: the system's file dialog, named and filtered for `kind` and
+/// starting in the save folder, then `open_path`.
+pub fn open_dialog(kind: OpenKind, cx: &mut App) {
+    let (title, filters) = open_dialog_texts(kind);
+    let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(title, unisic_kit::dialog::save_folder(cx), &filters));
     cx.spawn(async move |cx| {
         if let Ok(Ok(Some(paths))) = chosen.await
             && let Some(path) = paths.into_iter().next()
@@ -325,11 +373,38 @@ mod tests {
         RgbaImage::from_pixel(4, 4, Rgba([1, 2, 3, 255]))
     }
 
+    #[test]
+    fn a_drop_with_no_file_opens_its_pixels_and_refuses_links() {
+        assert_eq!(route_data(&ExternalData::RemoteUrls), Err("Unisic can only open files from this computer"));
+        assert_eq!(data_verdict(&ExternalData::RemoteUrls), Verdict::No);
+
+        let mut png = Vec::new();
+        still().write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let pixels = ExternalData::Image(png.into());
+        assert_eq!(route_data(&pixels), Ok(still()));
+        assert_eq!(data_verdict(&pixels), Verdict::Image);
+
+        let junk = ExternalData::Image(b"not an image".as_slice().into());
+        assert_eq!(route_data(&junk), Err("Unisic cannot open what you dropped"));
+    }
+
     fn two_frames(path: &Path) {
         let mut gif = GifEncoder::new(std::fs::File::create(path).unwrap());
         for _ in 0..2 {
             gif.encode_frame(Frame::from_parts(still(), 0, 0, Delay::from_numer_denom_ms(100, 1))).unwrap();
         }
+    }
+
+    #[test]
+    fn the_open_dialog_is_named_for_its_kind_and_lists_that_kind_first() {
+        let first = |kind| {
+            let (title, filters) = open_dialog_texts(kind);
+            let filters = unisic_kit::dialog::name_filters(&filters);
+            (title, filters[0].name.to_string(), filters.len(), filters.last().unwrap().patterns.clone())
+        };
+        assert_eq!(first(OpenKind::Image), ("Open an image to edit", "Images".into(), 3, vec!["*".into()]));
+        assert_eq!(first(OpenKind::Video), ("Open a recording to trim", "Recordings".into(), 3, vec!["*".into()]));
+        assert_eq!(first(OpenKind::Any), ("Open image or recording", "Images and recordings".into(), 4, vec!["*".into()]));
     }
 
     #[test]

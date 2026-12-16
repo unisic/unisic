@@ -443,7 +443,7 @@ impl HistoryPage {
             return show_toast(cx, "None of the selected captures are saved on disk.", true);
         }
         let home = std::env::home_dir().unwrap_or_default();
-        let asked = dest.is_none().then(|| cx.prompt_for_new_path(&home, Some("unisic-captures.zip")));
+        let asked = dest.is_none().then(|| cx.prompt_for_new_path_with(&home, Some("unisic-captures.zip"), Some("Export captures to ZIP"), &unisic_kit::dialog::name_filters("ZIP archive (*.zip)")));
         cx.spawn(async move |_, cx| {
             let dest = match (dest, asked) {
                 (Some(dest), _) => dest,

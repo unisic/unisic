@@ -1,5 +1,6 @@
 pub mod anim;
 pub mod combo;
+pub mod dialog;
 pub mod feedback;
 pub mod flick;
 pub mod input;

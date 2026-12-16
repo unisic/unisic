@@ -6,7 +6,7 @@ pub mod sources;
 use draft::Draft;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, Div, ElementId, Entity, FocusHandle, FontWeight, GlobalElementId,
-    InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Role, ScrollHandle,
+    InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Role, ScrollHandle,
     SharedString, Stateful, WeakEntity, Window, canvas, div, prelude::*, px, relative,
 };
 use std::{io, path::Path, sync::Arc, time::Duration};
@@ -237,15 +237,12 @@ impl ServersPage {
     }
 
     /// The system's file dialog (on Linux the portal's FileChooser), then the import.
-    /// shortcut: gpui's dialog takes no title or file filter, so it lists every
-    /// file; a file that is not an uploader is refused by the import itself.
     fn pick_sxcu(&mut self, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Import".into()),
-        });
+        let picked = cx.prompt_for_paths(unisic_kit::dialog::open_file(
+            "Import ShareX uploader (.sxcu)",
+            "",
+            "ShareX custom uploader (*.sxcu *.json);;All files (*)",
+        ));
         cx.spawn(async move |this, cx| {
             let picked = picked.await;
             let _ = this.update(cx, |this, cx| match picked {

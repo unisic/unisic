@@ -161,10 +161,8 @@ pub fn held(m: &Modifiers) -> String {
 }
 
 /// A recorded key press as a portable chord, None for a key that cannot be bound.
-// shortcut: maps a shifted symbol to its US digit-row key without checking the physical
-// key (gpui gives no scan code), so Shift+8 on a layout whose `*` sits elsewhere records
-// the wrong key; check the scan code once gpui exposes it.
-pub fn from_keystroke(k: &Keystroke) -> Option<String> {
+/// `scan_code` is the platform's code of the physical key, 0 when unknown.
+pub fn from_keystroke(k: &Keystroke, scan_code: u32) -> Option<String> {
     let mut m = k.modifiers;
     let key = k.key.as_str();
     let name = match key {
@@ -186,8 +184,14 @@ pub fn from_keystroke(k: &Keystroke) -> Option<String> {
                 (Some(c), None) if c.is_ascii_graphic() => {
                     // gpui drops Shift from a shifted symbol; the daemon matches physical
                     // keys and KDE's own settings store "Meta+Shift+1", never "Meta+!".
-                    match SHIFTED.iter().find(|(_, s)| *s == c) {
-                        Some((base, _)) => {
+                    // Only on the US key of that symbol though (ShortcutFormat::portable):
+                    // X11 counts the digit row from 10, evdev and Windows from 2.
+                    let on_us_key = |i: usize| {
+                        let us = 10 + i as u32;
+                        scan_code == 0 || scan_code == us || scan_code + 8 == us
+                    };
+                    match SHIFTED.iter().enumerate().find(|(i, (_, s))| *s == c && on_us_key(*i)) {
+                        Some((_, (base, _))) => {
                             m.shift = true;
                             base.to_string()
                         }
@@ -404,10 +408,17 @@ mod tests {
 
     #[test]
     fn recorded_keys_become_portable_chords() {
-        let rec = |s: &'static str| from_keystroke(&Keystroke::parse(s).unwrap());
+        let on = |s: &'static str, scan| from_keystroke(&Keystroke::parse(s).unwrap(), scan);
+        let rec = |s| on(s, 0);
         assert_eq!(rec("super-shift-s").as_deref(), Some("Meta+Shift+S"));
         // gpui reports Shift+1 as "!" with the shift dropped.
         assert_eq!(rec("super-!").as_deref(), Some("Meta+Shift+1"));
+        // The X11 keycode of the US key, and the evdev or Windows code of the same key.
+        assert_eq!(on("super-*", 17).as_deref(), Some("Meta+Shift+8"));
+        assert_eq!(on("super-*", 9).as_deref(), Some("Meta+Shift+8"));
+        // A layout whose `*` and `!` sit on other keys keeps the symbol.
+        assert_eq!(on("super-*", 35).as_deref(), Some("Meta+*"));
+        assert_eq!(on("super-!", 61).as_deref(), Some("Meta+!"));
         assert_eq!(rec("ctrl-alt-delete").as_deref(), Some("Ctrl+Alt+Del"));
         assert_eq!(rec("f9").as_deref(), Some("F9"));
         assert_eq!(rec("ctrl-space").as_deref(), Some("Ctrl+Space"));

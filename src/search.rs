@@ -95,7 +95,7 @@ pub fn capture_row(e: &Entry) -> (String, &'static str, &'static str) {
 pub fn run(run: Run, window: &mut Window, cx: &mut App) {
     match run {
         Run::Do(action) => unisic_shell::dispatch(action, cx),
-        Run::OpenImage => page_edit::open::open_dialog(cx),
+        Run::OpenImage => page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx),
         Run::Paste => page_edit::open::paste(cx),
         Run::Page(page) => kit::show_page(page, window, cx),
         Run::Pane(pane) => kit::open_settings(pane, "", window, cx),

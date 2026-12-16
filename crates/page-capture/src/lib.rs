@@ -373,16 +373,16 @@ impl CapturePage {
         card::dismiss(cx);
         let owner = window.window_handle().window_id();
         let history = self.history.clone();
+        let tray = unisic_shell::from_tray(cx);
         cx.spawn_in(window, async move |this, cx| {
             wait(delay, cx).await;
-            // AppContext::hideOwnWindowForCapture: hide for a full screen shot, and only while
-            // this window has focus, which says it is on screen and not minimized.
-            // gpui has no hide on Wayland, so the transparent client-decorated window draws
-            // nothing instead. Not for Window: a window that draws nothing is still the
-            // active one; unisic-capture picks the one under ours instead.
+            // AppContext::hideOwnWindowForCapture: the main window sees the flag and goes
+            // off the screen (src/main.rs); where the platform cannot take it away it draws
+            // nothing instead. Not for Window: unisic-capture picks the one under ours.
             let hide = cx
                 .update(|window, cx| {
-                    let hide = hides(options.hide_window, Some(&shot), window.is_window_active());
+                    let front = fronted(window.is_visible(), window.is_window_active(), cx.active_window().is_some(), tray);
+                    let hide = hides(options.hide_window, Some(&shot), front);
                     if hide {
                         cx.set_global(HiddenForCapture(true));
                         window.refresh();
@@ -520,9 +520,21 @@ pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWi
     alone(action, shot, delay, owner, cx, move |picked, cx| cx.spawn(async move |cx| keep(page, history, task, picked, inhibited, cx).await).detach());
 }
 
+/// AppContext's m_otherWindowFocused and the exposed check: the main window is on screen
+/// (`visible`: not minimized, not covered whole) and has the focus, or no window of ours
+/// has it and the tray menu asked, whose user is looking at Unisic too.
+fn fronted(visible: bool, active: bool, ours_active: bool, tray: bool) -> bool {
+    visible && (active || (!ours_active && tray))
+}
+
+/// `fronted` for `owner`, the main window, asked from outside it.
+pub fn in_front(owner: AnyWindowHandle, tray: bool, cx: &mut App) -> bool {
+    let ours_active = cx.active_window().is_some();
+    owner.update(cx, |_, window, _| fronted(window.is_visible(), window.is_window_active(), ours_active, tray)).unwrap_or(false)
+}
+
 /// AppContext::hideOwnWindowForCapture's condition: the setting, a shot that is not of the
-/// active window, and the main window in front, which says it is on screen, not minimized
-/// and that no other window of ours has the focus.
+/// active window, and the main window in front (`fronted`).
 fn hides(hide_window: bool, shot: Option<&Shot>, in_front: bool) -> bool {
     hide_window && shot != Some(&Shot::Now(Target::ActiveWindow)) && in_front
 }
@@ -590,9 +602,10 @@ fn alone(
     done: impl FnOnce(region::Picked, &mut App) + 'static,
 ) {
     let options = options(cx);
+    let tray = unisic_shell::from_tray(cx);
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
-        let in_front = cx.update(|cx| owner.is_some_and(|w| w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)));
+        let in_front = cx.update(|cx| owner.is_some_and(|w| in_front(w, tray, cx)));
         let hide = hides(options.hide_window, shot.as_ref(), in_front);
         let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
         if hide {
@@ -761,7 +774,7 @@ impl Render for CapturePage {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(cx)))
+                    .child(header_button("openImage", "Open image", "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx)))
                     .child(
                         header_button("paste", "Paste", "line-clipboard", "Ctrl V")
                             .aria_description("Open the image on the clipboard in the editor, Ctrl+V")
@@ -1381,6 +1394,23 @@ fn region_dashes() -> Vec<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_hides_only_on_screen_with_the_user_in_it_or_in_its_tray_menu() {
+        assert!(fronted(true, true, true, false));
+        // The tray menu took the focus from every window of ours.
+        assert!(fronted(true, false, false, true));
+        // A hotkey with another application in front, or the editor in front.
+        assert!(!fronted(true, false, false, false));
+        assert!(!fronted(true, false, true, true));
+        // Minimized: show() afterwards would pull it out of the task bar.
+        assert!(!fronted(false, true, true, false));
+        assert!(!fronted(false, false, false, true));
+        assert!(hides(true, Some(&Shot::Now(Target::Screen(String::new()))), true));
+        assert!(!hides(false, None, true));
+        assert!(!hides(true, Some(&Shot::Now(Target::ActiveWindow)), true));
+        assert!(!hides(true, None, false));
+    }
 
     #[test]
     fn a_closed_portal_dialog_is_a_cancel_and_a_failure_says_what_to_do() {

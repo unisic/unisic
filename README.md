@@ -148,7 +148,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the five bundled themes are put in the folder once as files you can edit or delete, an empty folder gets a commented example, a file that does not load is named under Custom themes, and on Linux a saved file or a new Plasma colour scheme shows at once; a file can set every colour key the original reads, the editor's `swatches` included; the system theme reads KDE's kdeglobals only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles and names on kit controls, the dialogs and the toast; Tab and Shift+Tab walk every enabled button, switch, tile, link and field with the original's 2 px accent ring, Enter and Space press, a dialog keeps Tab inside; not audited with a screen reader |
 | Packaging | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
-| Self-update | yes | written: automatic checks, the stable or beta channel, Check now, the AppImage swap, a package install in a terminal, restart when idle. Run only against a local feed: the port has no release yet. "Install now" of a copy under /usr runs the `gpui` channel of unisic.app's `install.sh`, which puts the AppImage in `~/.local` beside it, no password asked. A build from source never updates itself |
+| Self-update | yes | written: automatic checks, the stable or beta channel, Check now, the AppImage swap, a package install in a terminal, restart when idle. Run only against a local feed: the port has no release yet. "Install now" of a copy under /usr runs the `gpui` channel of `install.sh`, which puts the AppImage in `~/.local` beside it, no password asked; that channel is committed in the unisic-website repo but not yet served by unisic.app, so today the fetched script is refused. A build from source never updates itself |
 | Card, frame and pill without a layer shell (GNOME, X11) | an X11 helper process | the same: this binary with `--record-border-helper`, override-redirect windows through XWayland; run in a nested KWin, not on GNOME Shell. One helper takes 125 to 160 MB in a debug build |
 
 ## Where it is better
@@ -277,7 +277,7 @@ Partly done or not proven:
   written; nobody answered the ScreenCast dialog yet, so no recorded frame came from it. GNOME Shell was
   never run.
 - **Updater:** works against a local feed. The port has no release yet, so the
-  `gpui` channel of unisic.app's `install.sh` ran only against a stand-in for GitHub.
+  `gpui` channel of `install.sh` ran only against a stand-in for GitHub and is not yet on unisic.app.
 - **Packaging:** none, built from source.
 - **Verification:** global hotkeys, the tray, notifications, sounds and every desktop other
   than KDE Plasma on Wayland are tested in code and in a nested KWin, not used on a real

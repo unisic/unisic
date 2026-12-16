@@ -452,7 +452,7 @@ The Record page (`qml/pages/RecordPage.qml`) and the Clips page (`qml/pages/Clip
 |---|---|---|---|---|
 | Pause / Resume tile (togglePauseRecording), enabled only while a recording can pause | qml/pages/RecordPage.qml:219-229 | crates/page-record/src/lib.rs:580, crates/page-record/src/lib.rs:598, crates/page-record/src/session.rs:197-203 | done | manual: needs the portal |
 | Pause tile shows hotkeyPauseRecording | qml/pages/RecordPage.qml:227 | crates/page-record/src/lib.rs:580 | done | none |
-| Status under Pause: Not recording / Recording / Paused | qml/pages/RecordPage.qml:224-225 | crates/page-record/src/lib.rs:566-573 (adds the clock, "Starting in N" and "Saving the file") | done | none |
+| Status under Pause: Not recording / Recording / Paused | qml/pages/RecordPage.qml:224-225 | crates/page-record/src/lib.rs:581-589 (adds the clock, "Recording in N…" and "Encoding…", the original's own words from its toasts) | done | none |
 | Countdown before a recording (recordCountdownSec, at most 10 s; none for the replay ring) | src/AppContext.cpp:2367-2375 | crates/page-record/src/session.rs:344-373, crates/page-record/src/lib.rs:569 | done | manual: needs the portal |
 | Stop tile (stopRecording), "Save the file", enabled while recording | qml/pages/RecordPage.qml:230-239 | crates/page-record/src/lib.rs:581, crates/page-record/src/lib.rs:599, crates/page-record/src/session.rs:191-195 | done | manual: needs the portal |
 | Replay tile: Start replay, then Save replay, in both modes; never locked by a recording | qml/pages/RecordPage.qml:240-255 | crates/page-record/src/lib.rs:582-591, crates/page-record/src/lib.rs:600 | done | manual: needs the portal |

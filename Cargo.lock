@@ -4197,6 +4197,7 @@ dependencies = [
  "serde_json",
  "unisic-after",
  "unisic-capture",
+ "unisic-history",
  "unisic-kit",
  "unisic-log",
  "unisic-ocr",
@@ -6128,12 +6129,15 @@ name = "unisic-history"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "hmac",
  "image",
  "jiff 0.2.46",
  "libc",
  "serde",
  "serde_json",
+ "sha2",
  "trash",
+ "uuid",
 ]
 
 [[package]]
@@ -6141,6 +6145,8 @@ name = "unisic-kit"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "image",
+ "resvg",
  "unisic-settings",
 ]
 
@@ -6216,8 +6222,10 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "unisic-capture",
  "unisic-kit",
  "unisic-log",
+ "unisic-record",
  "unisic-settings",
  "wayland-client",
  "windows-registry",

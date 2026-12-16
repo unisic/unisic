@@ -170,7 +170,7 @@ pub struct RecordPage {
     /// The picker showed at the last draw (Video mode); hidden, it forgets `seen`.
     picker_shown: bool,
     /// The chips' icons by icon name, each read once while the picker shows; None for none.
-    icons: HashMap<String, Option<Arc<Image>>>,
+    icons: HashMap<String, Option<AppIcon>>,
     app_audio: bool,
     strip_top: [f32; 1],
     dev: Option<(bool, Kind, Option<u32>, Backend)>,
@@ -710,7 +710,7 @@ impl Render for RecordPage {
                     let checked = apps.contains(&e.id);
                     let label = if e.streams > 1 { format!("{} ({} streams)", e.label, e.streams) } else { e.label.clone() };
                     let id = e.id.clone();
-                    let icon = self.icons.get(&e.icon).cloned().flatten();
+                    let icon = self.icons.get(&e.icon).cloned().flatten().map(|[plain, on]| if checked { on } else { plain });
                     filter_chip(SharedString::from(format!("app-{}", e.id)), label, checked, icon)
                         .when(e.streams == 0, |d| d.opacity(0.6).aria_description("Not playing audio right now"))
                         .on_click(move |_: &ClickEvent, _, cx| {
@@ -770,17 +770,9 @@ async fn poll_apps(page: &WeakEntity<RecordPage>, cx: &mut AsyncApp) -> bool {
     if unread.is_empty() {
         return true;
     }
-    let read: Vec<_> = cx
-        .background_spawn(async move {
-            unread
-                .into_iter()
-                .map(|i| {
-                    let png = art::icon_png(&i).map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b)));
-                    (i, png)
-                })
-                .collect()
-        })
-        .await;
+    // UFilterChip's icon colours: textSecondary (textPrimary, dimmed by the chip), textOnAccent on a checked chip.
+    let colours = [TEXT_PRIMARY, TEXT_ON_ACCENT].map(rgb24);
+    let read: Vec<_> = cx.background_spawn(async move { unread.into_iter().map(|i| { let icon = app_icon(art::icon_png(&i), colours); (i, icon) }).collect() }).await;
     page.update(cx, |page, cx| {
         if page.picker_shown {
             page.icons.extend(read);
@@ -790,8 +782,25 @@ async fn poll_apps(page: &WeakEntity<RecordPage>, cx: &mut AsyncApp) -> bool {
     .is_ok()
 }
 
+/// An application's icon on a chip that is not checked, and on a checked one.
+type AppIcon = [Arc<Image>; 2];
+
+/// The chip's pictures from an icon's PNG: a line glyph in each of the chip's `colours`,
+/// a filled icon as it is in both.
+fn app_icon(png: Option<Vec<u8>>, colours: [u32; 2]) -> Option<AppIcon> {
+    let png = png?;
+    let picture = |bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
+    Some(match colours.map(|c| art::tinted_png(&png, c)) {
+        [Some(plain), Some(on)] => [picture(plain), picture(on)],
+        _ => {
+            let own = picture(png);
+            [own.clone(), own]
+        }
+    })
+}
+
 /// The icon names in `seen` not read yet, each marked as read so a name is read once.
-fn unread_icons(seen: &[AppEntry], icons: &mut HashMap<String, Option<Arc<Image>>>) -> Vec<String> {
+fn unread_icons(seen: &[AppEntry], icons: &mut HashMap<String, Option<AppIcon>>) -> Vec<String> {
     let mut unread = Vec::new();
     for e in seen {
         if !e.icon.is_empty() && !icons.contains_key(&e.icon) {
@@ -821,7 +830,8 @@ fn merge_apps(seen: &mut Vec<AppEntry>, live: Vec<AppEntry>) -> bool {
 }
 
 /// UFilterChip of the kit, as a toggle, with the application's icon before the text
-/// (UIcon at 13 px: an app icon keeps its colours, at the text's opacity).
+/// (UIcon at 13 px: a filled app icon keeps its colours and a line glyph comes in the
+/// text's colour, both at the text's opacity).
 fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<Image>>) -> unisic_kit::anim::Animated<Stateful<Div>> {
     div()
         .id(id)
@@ -901,6 +911,24 @@ mod tests {
             assert!(p.seen.is_empty() && p.icons.is_empty());
             assert!(p.picker_shows(true));
         });
+    }
+
+    #[test]
+    fn a_line_glyph_is_tinted_for_each_chip_state() {
+        use unisic_capture::image::{Rgba, RgbaImage};
+        let png = |opaque_rows: u32| {
+            let image = RgbaImage::from_fn(8, 8, |_, y| Rgba([200, 0, 0, if y < opaque_rows { 255 } else { 0 }]));
+            let mut out = Vec::new();
+            image.write_to(&mut std::io::Cursor::new(&mut out), unisic_capture::image::ImageFormat::Png).unwrap();
+            out
+        };
+        let first = |icon: &Arc<Image>| unisic_capture::image::load_from_memory(icon.bytes()).unwrap().into_rgba8().get_pixel(0, 0).0;
+        let [plain, on] = app_icon(Some(png(2)), [0x102030, 0x405060]).unwrap();
+        assert_eq!((first(&plain), first(&on)), ([0x10, 0x20, 0x30, 255], [0x40, 0x50, 0x60, 255]));
+        let [plain, on] = app_icon(Some(png(8)), [0x102030, 0x405060]).unwrap();
+        assert!(Arc::ptr_eq(&plain, &on));
+        assert_eq!(first(&plain), [200, 0, 0, 255]);
+        assert!(app_icon(None, [0, 0]).is_none());
     }
 
     #[test]

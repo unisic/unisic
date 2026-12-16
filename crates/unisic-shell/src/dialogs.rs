@@ -104,9 +104,10 @@ pub fn tessdata() -> Vec<String> {
 }
 
 /// AppContext::systemDiagnostics. Plain English keys on purpose: it is pasted into bug
-/// reports. No Qt line, and no screenshot cursor or cursor metadata line: the capture
-/// and recording crates do not offer those probes yet.
-fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) -> String {
+/// reports. No Qt line. `blur` is what Better Blur does to us when KWin is on the bus,
+/// `cursor` whether a screenshot draws the pointer in and whether a recording gets it
+/// apart from the picture.
+fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path, blur: Option<&str>, cursor: [bool; 2]) -> String {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(unset)".into());
     let yn = |b: bool| if b { "yes" } else { "no" };
     let mut out = format!("Unisic GPUI {} (build {})\n", env!("CARGO_PKG_VERSION"), crate::notes::build_number());
@@ -119,8 +120,11 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) 
         env("XDG_CURRENT_DESKTOP"),
         env("XDG_SESSION_TYPE"),
         if std::env::var_os("WAYLAND_DISPLAY").is_some() { "yes" } else { "(none)" },
-        yn(on_session_bus("org.kde.KWin")),
+        yn(blur.is_some()),
     );
+    if let Some(blur) = blur {
+        out += &format!("Force blur (Better Blur): {blur}\n");
+    }
     let card = capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
     let why_no_card = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         " (no layer-shell on X11 and no X display for the helper)"
@@ -137,6 +141,8 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path) 
     out += &format!("Native notifications: {}\n", yn(capable("notifications")));
     out += &format!("Custom notification card: {}{}\n", yn(card), if card { "" } else { why_no_card });
     out += &format!("Record region frame: {}\n", yn(capable("record-border")));
+    out += &format!("Screenshot cursor: {}\n", yn(cursor[0]));
+    out += &format!("Cursor metadata: {}\n", yn(cursor[1]));
     out += &format!("Video playback: {}\n", yn(find("ffmpeg", path).is_some()));
     out += &format!("Do not disturb: {}\n", yn(crate::notify::can_hold()));
     out += &format!("Input device access (click/key overlays): {}\n", yn(input_readable()));
@@ -198,7 +204,17 @@ fn first_line(exe: &std::path::Path) -> Option<String> {
 pub fn diagnostics_text(cx: Option<&App>) -> String {
     let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
     let config = cx.map_or_else(|| unisic_settings::config_dir().join("settings.json"), |cx| unisic_kit::settings::get(cx).path().to_owned());
-    diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config)
+    let blur = on_session_bus("org.kde.KWin").then(|| match crate::forceblur::loaded_group() {
+        Some(group) => crate::forceblur::blurs(group, capable("layer-shell")).unwrap_or_else(|| "loaded, leaves Unisic alone".into()),
+        None => "not loaded".into(),
+    });
+    // capCursorMetadata: only Linux has a recording source to ask.
+    #[cfg(target_os = "linux")]
+    let metadata = unisic_record::portal::cursor_metadata();
+    #[cfg(not(target_os = "linux"))]
+    let metadata = false;
+    let cursor = [unisic_capture::next_backend().1, metadata];
+    diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config, blur.as_deref(), cursor)
 }
 
 /// Opens a dialog on request (Settings): closing it latches nothing.
@@ -671,7 +687,9 @@ mod tests {
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
         assert!(rows.contains(&("curl", true, "Found.".into())));
-        let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"));
+        let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"), Some("not loaded"), [true, false]);
+        assert!(text.contains("\nKWin on bus: yes\nForce blur (Better Blur): not loaded\n\n[Capabilities]\n"), "{text}");
+        assert!(text.contains("\nScreenshot cursor: yes\nCursor metadata: no\nVideo playback: "), "{text}");
         assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
         assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
         assert!(text.starts_with(&format!("Unisic GPUI {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
@@ -681,7 +699,8 @@ mod tests {
         assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", dir.join("ffmpeg").display())), "{text}");
         #[cfg(unix)]
         assert!(text.contains("\nVideo playback: yes\n"), "{text}");
-        assert!(diagnostics(std::ffi::OsStr::new(""), "portal", std::path::Path::new("/cfg")).contains("\nVideo playback: no\n"));
+        let bare = diagnostics(std::ffi::OsStr::new(""), "portal", std::path::Path::new("/cfg"), None, [false, true]);
+        assert!(bare.contains("\nVideo playback: no\n") && bare.contains("\nKWin on bus: no\n\n[Capabilities]\n") && bare.contains("\nScreenshot cursor: no\nCursor metadata: yes\n"), "{bare}");
         assert!(text.contains("\nTesseract langpacks: ") && text.contains("\nOCR script-detect (osd): "), "{text}");
         std::fs::remove_dir_all(dir).unwrap();
     }

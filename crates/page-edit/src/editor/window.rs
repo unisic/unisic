@@ -128,6 +128,8 @@ pub struct Editor {
     layout_seen: Layout,
     /// hiddenTools.
     hidden: String,
+    /// The options strip's stickers, swatches and presets: one Tab stop each.
+    pub(super) rings: [std::rc::Rc<unisic_kit::anim::Ring>; 3],
     /// useSystemDecoration as last asked of the compositor.
     pub(super) system_decoration: bool,
     /// Follows the settings while the window is open.
@@ -204,6 +206,7 @@ impl Editor {
         let follow = unisic_kit::settings::observe(cx, move |cx| _ = this.update(cx, Editor::follow_settings));
         Editor {
             marks: Marks::on(Arc::new(image)),
+            rings: Default::default(),
             drawing,
             memory,
             layer: Layer::default(),

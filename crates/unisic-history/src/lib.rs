@@ -5,6 +5,7 @@
 
 pub mod filter;
 pub mod label;
+pub mod stats;
 
 use image::{
     RgbaImage,

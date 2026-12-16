@@ -422,6 +422,26 @@ pub fn tool_chip(
     chip_of(icon_name.clone().into(), icon(&icon_name, icon_size).text_color(rgb(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY })), label.into(), active, enabled)
 }
 
+/// ToolChip in the "system" icon style: the desktop theme's glyph in the chip's colour
+/// when the theme has the name, the bundled glyph otherwise. `bundled` says whether the
+/// app has a glyph of that name; it is asked once per name, size and colour.
+pub fn system_tool_chip(
+    icon_name: impl Into<SharedString>,
+    icon_size: f32,
+    label: impl Into<SharedString>,
+    active: bool,
+    enabled: bool,
+    bundled: impl FnOnce() -> bool,
+) -> Animated<Stateful<Div>> {
+    let icon_name = icon_name.into();
+    let colour = rgb24(if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY });
+    // ponytail: drawn at twice the size, sharp up to a 2x screen; take the window's scale when 3x screens matter.
+    match crate::sysicon::glyph(&icon_name, (icon_size * 2.).round() as u32, colour, bundled) {
+        Some(glyph) => chip_of(icon_name.into(), img(glyph).size(px(icon_size)).flex_none(), label.into(), active, enabled),
+        None => tool_chip(icon_name, icon_size, label, active, enabled),
+    }
+}
+
 /// ToolChip with a glyph for its face instead of an icon: a letter ("B") or an emoji,
 /// at 17 px. An empty `label` shows no tip.
 pub fn glyph_chip(id: impl Into<ElementId>, glyph: impl Into<SharedString>, label: impl Into<SharedString>, active: bool) -> Animated<Stateful<Div>> {

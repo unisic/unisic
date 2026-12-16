@@ -134,57 +134,86 @@ impl Settings {
     /// picture. An entry is "<epoch seconds>\t<name>[\t<cover path>]".
     pub fn games(&self) -> Vec<(String, String, String)> {
         let tz = jiff::tz::TimeZone::system();
-        self.recent_games().iter().map(|e| game(e, &tz, short_format())).collect()
+        let locale = locale_name();
+        self.recent_games().iter().map(|e| game(e, &tz, &locale)).collect()
     }
 }
 
-/// Qt's Locale.ShortFormat date and time in en_US, for a system with no usable locale.
-const EN_US_SHORT: &str = "%-m/%-d/%y, %-I:%M %p";
+/// QLocale's short date and time patterns by locale name, with the AM and PM texts of a
+/// 12 hour pattern and the zero digit; a territory has a row only where it differs from
+/// its language. Read from Qt 6.11.2: QLocale(name).dateFormat(ShortFormat),
+/// timeFormat(ShortFormat), amText(), pmText(), zeroDigit(). 15 KB in the binary.
+const SHORT_FORMATS: &str = include_str!("short_formats.tsv");
 
-fn game(entry: &str, tz: &jiff::tz::TimeZone, format: &str) -> (String, String, String) {
-    use jiff::fmt::strtime;
+fn game(entry: &str, tz: &jiff::tz::TimeZone, locale: &str) -> (String, String, String) {
     let mut f = entry.split('\t');
     let when = f.next().and_then(|s| s.parse().ok()).and_then(|s| jiff::Timestamp::from_second(s).ok());
-    let when = when.map(|t| {
-        let t = t.to_zoned(tz.clone());
-        strtime::format(format, &t).or_else(|_| strtime::format(EN_US_SHORT, &t)).unwrap_or_default()
-    });
+    let when = when.map(|t| short_date_time(&t.to_zoned(tz.clone()), locale));
     (f.next().unwrap_or("").to_owned(), when.unwrap_or_default(), f.next().unwrap_or("").to_owned())
 }
 
-/// Locale.ShortFormat of the system locale (LC_ALL, LC_TIME, LANG) as a strftime format:
-/// glibc's date, then its time without seconds. Qt reads CLDR instead, so a pattern may
-/// differ (en_US: glibc 11/28/2026 09:42 PM, Qt 11/28/26 9:42 PM).
-fn short_format() -> &'static str {
-    static FORMAT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| system_short_format().unwrap_or_else(|| EN_US_SHORT.into()));
-    &FORMAT
+/// The locale Qt takes dates from (LC_ALL, LC_TIME, LANG) without its codeset and
+/// modifier. With none set that is C on Linux; elsewhere Qt asks the system, which this
+/// port does not, and en_US stands in.
+fn locale_name() -> String {
+    let set = ["LC_ALL", "LC_TIME", "LANG"].into_iter().find_map(|v| std::env::var(v).ok().filter(|l| !l.is_empty()));
+    let name = set.unwrap_or_else(|| if cfg!(target_os = "linux") { "C" } else { "en_US" }.into());
+    name.split(['.', '@']).next().unwrap_or_default().to_owned()
 }
 
-#[cfg(target_os = "linux")]
-fn system_short_format() -> Option<String> {
-    use std::ffi::CStr;
-    // SAFETY: the locale object is this function's own, and its strings are copied before it is freed.
-    unsafe {
-        let locale = libc::newlocale(libc::LC_TIME_MASK, c"".as_ptr(), std::ptr::null_mut());
-        if locale.is_null() {
-            return None;
+/// QLocale(locale).toString(when, QLocale::ShortFormat): the short date, a space, the
+/// short time. A locale Qt does not know is C, as there. One pass over the table a call.
+fn short_date_time(when: &jiff::Zoned, locale: &str) -> String {
+    let row = |name: &str| SHORT_FORMATS.lines().find(|l| l.split('\t').next() == Some(name));
+    let language = locale.split('_').next().unwrap_or_default();
+    let mut f = row(locale).or_else(|| row(language)).or_else(|| row("C")).unwrap_or_default().split('\t').skip(1);
+    let mut field = || f.next().unwrap_or_default();
+    let (date, time, am, pm, zero) = (field(), field(), field(), field(), field().chars().next().unwrap_or('0'));
+    let text = format!("{} {}", qt_format(date, when, am, pm), qt_format(time, when, am, pm));
+    // The locale's own digits, counted up from its zero.
+    text.chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(zero as u32 + d)).unwrap_or(c)).collect()
+}
+
+/// A QLocale date or time pattern filled in: d dd M MM yy yyyy h hh H HH m mm, AP for
+/// the day half as the locale writes it, 'quoted' text and everything else as it is.
+/// These are all the fields the short patterns use.
+fn qt_format(pattern: &str, t: &jiff::Zoned, am: &str, pm: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let half = |c: &char| matches!(c, 'A' | 'a');
+    let twelve = chars.windows(2).any(|w| half(&w[0]) && matches!(w[1], 'P' | 'p'));
+    let hour = if twelve { (i32::from(t.hour()) + 11) % 12 + 1 } else { i32::from(t.hour()) };
+    let (mut out, mut i) = (String::new(), 0);
+    while i < chars.len() {
+        let c = chars[i];
+        let run = chars[i..].iter().take_while(|&&x| x == c).count();
+        let number = |v: i32| if run > 1 { format!("{v:02}") } else { v.to_string() };
+        i += run;
+        match c {
+            '\'' => {
+                let text = chars[i..].iter().take_while(|&&x| x != '\'').count();
+                // '' is a quote; an opening quote takes the text up to its closing one.
+                if run % 2 == 0 {
+                    out.extend(std::iter::repeat_n('\'', run / 2));
+                } else {
+                    out.extend(&chars[i..i + text]);
+                    i = (i + text + 1).min(chars.len());
+                }
+            }
+            'd' => out += &number(t.day().into()),
+            'M' => out += &number(t.month().into()),
+            'y' if run == 2 => out += &format!("{:02}", t.year() % 100),
+            'y' => out += &t.year().to_string(),
+            'h' => out += &number(hour),
+            'H' => out += &number(t.hour().into()),
+            'm' => out += &number(t.minute().into()),
+            _ if half(&c) && run == 1 && matches!(chars.get(i), Some('P' | 'p')) => {
+                out += if t.hour() < 12 { am } else { pm };
+                i += 1;
+            }
+            _ => out.extend(std::iter::repeat_n(c, run)),
         }
-        let item = |i| CStr::from_ptr(libc::nl_langinfo_l(i, locale)).to_string_lossy().into_owned();
-        let (date, time) = (item(libc::D_FMT), item(libc::T_FMT));
-        libc::freelocale(locale);
-        (!date.is_empty()).then(|| format!("{date} {}", short_time(&time)))
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn system_short_format() -> Option<String> {
-    None
-}
-
-/// A strftime time without its seconds, as Locale.ShortFormat shows it.
-#[cfg(any(target_os = "linux", test))]
-fn short_time(time: &str) -> String {
-    time.replace("%r", "%I:%M %p").replace("%T", "%H:%M").replace(":%S", "")
+    out
 }
 
 #[cfg(test)]
@@ -216,14 +245,39 @@ mod tests {
     #[test]
     fn a_recent_game_is_split_into_name_and_time() {
         let utc = jiff::tz::TimeZone::UTC;
-        assert_eq!(game("1795902120\tHades II\t/c.jpg", &utc, EN_US_SHORT), ("Hades II".into(), "11/28/26, 9:42 PM".into(), "/c.jpg".into()));
-        assert_eq!(game("x", &utc, EN_US_SHORT), Default::default());
-        // pl_PL's glibc formats; a format jiff cannot write falls back to en_US.
-        let pl = format!("%d.%m.%Y {}", short_time("%T"));
-        assert_eq!(game("1795902120\tHades II", &utc, &pl).1, "28.11.2026 21:42");
-        assert_eq!(game("1795902120\tHades II", &utc, "%").1, "11/28/26, 9:42 PM");
-        assert_eq!(short_time("%r"), "%I:%M %p");
-        assert_eq!(short_time("%H:%M:%S"), "%H:%M");
+        assert_eq!(game("1795902120\tHades II\t/c.jpg", &utc, "en_US"), ("Hades II".into(), "11/28/26 9:42\u{202f}PM".into(), "/c.jpg".into()));
+        assert_eq!(game("x", &utc, "en_US"), Default::default());
+    }
+
+    #[test]
+    fn a_date_reads_as_qt_writes_it_in_the_locale() {
+        let utc = jiff::tz::TimeZone::UTC;
+        let evening = jiff::civil::date(2026, 11, 28).at(21, 42, 5, 0).to_zoned(utc.clone()).unwrap();
+        let night = jiff::civil::date(2026, 3, 5).at(0, 7, 0, 0).to_zoned(utc).unwrap();
+        // What QLocale(name).toString(dateTime, QLocale::ShortFormat) of Qt 6.11.2 answers.
+        for (locale, late, early) in [
+            ("en_US", "11/28/26 9:42\u{202f}PM", "3/5/26 12:07\u{202f}AM"),
+            ("pl_PL", "28.11.2026 21:42", "5.03.2026 00:07"),
+            ("bg_BG", "28.11.26\u{202f}\u{433}. 21:42", "5.03.26\u{202f}\u{433}. 0:07"),
+            ("fr_CA", "2026-11-28 21 h 42", "2026-03-05 00 h 07"),
+            ("en_GB", "28/11/2026 21:42", "05/03/2026 00:07"),
+            ("ja_JP", "2026/11/28 21:42", "2026/03/05 0:07"),
+            ("hi_IN", "28/11/26 9:42 pm", "5/3/26 12:07 am"),
+            ("ar_EG", "\u{662}\u{668}\u{200f}/\u{661}\u{661}\u{200f}/\u{662}\u{660}\u{662}\u{666} \u{669}:\u{664}\u{662} \u{645}", "\u{665}\u{200f}/\u{663}\u{200f}/\u{662}\u{660}\u{662}\u{666} \u{661}\u{662}:\u{660}\u{667} \u{635}"),
+            ("C", "28 11 2026 21:42", "5 03 2026 00:07"),
+            // A locale Qt does not know is C.
+            ("xx_YY", "28 11 2026 21:42", "5 03 2026 00:07"),
+        ] {
+            assert_eq!((short_date_time(&evening, locale), short_date_time(&night, locale)), (late.into(), early.into()), "{locale}");
+        }
+        assert_eq!(qt_format("d''M 'hh mm' hh a", &evening, "AM", "PM"), "28'11 hh mm 21 a");
+        // Every row has its five fields and only the fields the formatter knows.
+        for row in SHORT_FORMATS.lines() {
+            let f: Vec<&str> = row.split('\t').collect();
+            assert_eq!(f.len(), 6, "{row}");
+            let unquoted: String = format!("{} {}", f[1], f[2]).split('\'').step_by(2).collect();
+            assert!(unquoted.chars().filter(char::is_ascii_alphabetic).all(|c| "dMyhHmAp".contains(c)), "{row}");
+        }
     }
 
     #[test]

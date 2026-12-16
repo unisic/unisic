@@ -7,7 +7,7 @@ use crate::{
     presets,
 };
 use gpui::{
-    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
+    AnyElement, App, DispatchPhase, Div, FontWeight, KeyDownEvent, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, RenderImage, Rgba, SharedString, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::{
@@ -116,7 +116,7 @@ pub fn tool_chip_for(t: Tool, icons: &crate::tools::Icons, icon: f32, active: bo
         None => s.label.to_string(),
     };
     let act = act.clone();
-    tool_chip(icons.of(t), icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
+    icons.chip(t, icon, label, active, true).on_click(move |_, w, cx| act(Action::Pick(t), w, cx)).into_any_element()
 }
 
 /// Where the bar sits, which decides how a width, an arrowhead and the colour opener look.
@@ -146,6 +146,9 @@ pub struct Bar<'a> {
     pub sticker_art: &'a [Option<Arc<RenderImage>>],
     /// `fonts(cx)`.
     pub fonts: &'static [&'static str],
+    /// The host's stickers, swatches and presets rings, kept over frames: each group is
+    /// then one Tab stop. None leaves every item a stop of its own.
+    pub rings: Option<&'a [Rc<Ring>; 3]>,
 }
 
 static FONTS: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -311,26 +314,67 @@ struct Built {
     title: Option<(&'static str, Option<String>)>,
 }
 
+/// One item of a group: a control the keyboard reaches, or the rule between two runs.
+enum Dot {
+    Stop(Animated<Stateful<Div>>),
+    Rule(AnyElement),
+}
+
+/// A group's ring with the item Tab lands on, and what a screen reader says of the group.
+struct Roving<'a> {
+    ring: Option<&'a Rc<Ring>>,
+    entry: usize,
+    name: &'static str,
+    hint: &'static str,
+}
+
 /// Items laid where `flow` put them, lines `pitch` apart. DotGroup's keys: Left and Right
 /// walk the keyboard along the items and stop at the ends; Space picks, the item's own key.
-fn group(items: Vec<AnyElement>, flow: &Flow, item_h: f32) -> Item {
+/// With a ring the group is one Tab stop, entered at `entry`.
+fn group(items: Vec<Dot>, roving: Roving, flow: &Flow, item_h: f32) -> Item {
     let h = flow.lines as f32 * (item_h + PROPS_GAP) - PROPS_GAP;
-    let n = items.len();
-    let placed = items.into_iter().zip(&flow.at).enumerate().map(|(i, (el, &(line, x)))| {
-        div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP))).child(el).on_key_down(move |e: &KeyDownEvent, window, cx| {
-            if e.keystroke.modifiers.modified() {
-                return;
-            }
-            match e.keystroke.key.as_str() {
-                "left" if i > 0 => window.focus_prev(cx),
-                "right" if i + 1 < n => window.focus_next(cx),
-                "left" | "right" => {}
-                _ => return,
-            }
-            cx.stop_propagation();
+    let n = items.iter().filter(|d| matches!(d, Dot::Stop(_))).count();
+    if let Some(ring) = roving.ring {
+        ring.keep(n);
+    }
+    let entry = roving.entry.min(n.saturating_sub(1));
+    let mut i = 0;
+    let placed: Vec<Div> = items
+        .into_iter()
+        .zip(&flow.at)
+        .map(|(dot, &(line, x))| {
+            let cell = div().absolute().left(px(x)).top(px(line as f32 * (item_h + PROPS_GAP)));
+            let stop = match dot {
+                Dot::Rule(rule) => return cell.child(rule),
+                Dot::Stop(stop) => stop,
+            };
+            let (at, ring) = (i, roving.ring.cloned());
+            i += 1;
+            cell.child(match &ring {
+                Some(ring) => stop.in_ring(ring, at, at == entry),
+                None => stop,
+            })
+            .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                if e.keystroke.modifiers.modified() {
+                    return;
+                }
+                let by = match e.keystroke.key.as_str() {
+                    "left" => -1,
+                    "right" => 1,
+                    _ => return,
+                };
+                match &ring {
+                    Some(ring) => ring.step(at, by, window, cx),
+                    None if by < 0 && at > 0 => window.focus_prev(cx),
+                    None if by > 0 && at + 1 < n => window.focus_next(cx),
+                    None => {}
+                }
+                cx.stop_propagation();
+            })
         })
-    });
-    (div().relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed).into_any_element(), flow.width, h.max(0.))
+        .collect();
+    let all = div().id(roving.name).role(gpui::Role::Group).aria_label(roving.name).aria_description(roving.hint).relative().flex_none().w(px(flow.width)).h(px(h.max(0.))).children(placed);
+    (all.into_any_element(), flow.width, h.max(0.))
 }
 
 /// Presses and drags of the left button over the parent, as a point in it and its size.
@@ -471,7 +515,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             chip(Tool::Ellipse.spec().icon, "Ellipse", state.spot_round, Action::SpotRound(true)),
         ])]),
         Cell::Stickers => {
-            let chips: Vec<AnyElement> = sticker_choices(bar.quick_stickers)
+            let chips: Vec<Dot> = sticker_choices(bar.quick_stickers)
                 .enumerate()
                 .map(|(i, name)| {
                     let (act, on) = (act.clone(), state.sticker_name == name);
@@ -480,11 +524,13 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                         Some(art) => picture_chip(("sticker", i), art, "", on).aria_label(name.to_owned()),
                         None => glyph_chip(("sticker", i), name.to_owned(), "", on).aria_label(name.to_owned()),
                     };
-                    chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)).into_any_element()
+                    Dot::Stop(chip.on_click(move |_, w, cx| act(Action::Sticker(i), w, cx)))
                 })
                 .collect();
+            let entry = sticker_choices(bar.quick_stickers).position(|name| state.sticker_name == name).unwrap_or(0);
+            let roving = Roving { ring: bar.rings.map(|r| &r[0]), entry, name: "Sticker", hint: "Left and right arrows move between the stickers, Space picks one" };
             let flow = balanced(&vec![CHIP; chips.len()], PROPS_GAP, group_room(bar.group_limit, 7.));
-            untitled(vec![group(chips, &flow, CHIP)])
+            untitled(vec![group(chips, roving, &flow, CHIP)])
         }
         Cell::StickerMore => {
             untitled(vec![modes(vec![chip("view-more", "All stickers…", false, Action::AllStickers), chip("line-image", "Picture from a file…", false, Action::PictureFile)])])
@@ -506,15 +552,15 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let flow = flow(&widths, PROPS_GAP, group_room(bar.group_limit, if inspector { 34. } else { 43. }));
             let a_dot = |id: (&'static str, usize), name: &'static str, c: u32| {
                 let act = act.clone();
-                color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)).into_any_element()
+                Dot::Stop(color_dot_sized(id, c, c == color, dot).aria_label(format!("{name} #{c:06x}")).on_click(move |_, w, cx| act(Action::Color(c), w, cx)))
             };
-            let mut dots: Vec<AnyElement> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
+            let mut dots: Vec<Dot> = palette.iter().enumerate().map(|(i, &c)| a_dot(("swatch", i), "Stroke color", c)).collect();
             if !recent.is_empty() {
                 // The line between the palette and the recent colours, gone where it would
                 // start a line or leave no room for a dot after it.
                 let x = flow.at[palette.len()].1;
                 let shown = x > 0. && x + 1. + PROPS_GAP + dot <= flow.width;
-                dots.push(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element());
+                dots.push(Dot::Rule(div().w(px(1.)).h(px(dot)).flex().items_center().child(div().w(px(1.)).h(px(16.)).when(shown, |d| d.bg(DIVIDER))).into_any_element()));
                 dots.extend(recent.iter().enumerate().map(|(i, &c)| a_dot(("recent", i), "Recent stroke color", c)));
             }
             let more = act.clone();
@@ -542,7 +588,10 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 let picking = state.picker().is_some_and(|p| p.target == Target::Stroke);
                 (icon_button("more-colors", "color-picker", 16., picking).size(px(30.)).aria_label("More colors").on_click(open).into_any_element(), 30., 30.)
             };
-            Built { items: vec![group(dots, &flow, dot), opener], title: inspector.then_some(("Color", None)) }
+            // The ring enters on the swatch of the colour in use, the first when the picker gave it.
+            let entry = palette.iter().chain(&recent).position(|&c| c == color).unwrap_or(0);
+            let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: "Stroke color", hint: "Left and right arrows move between the swatches, Space picks one" };
+            Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some(("Color", None)) }
         }
         Cell::WidthSlider => {
             // The range grows to hold a width set elsewhere (a preset, the digit keys).
@@ -615,7 +664,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let list = presets::list();
             let mut items = Vec::new();
             if !list.is_empty() {
-                let dots: Vec<AnyElement> = list
+                let dots: Vec<Dot> = list
                     .iter()
                     .enumerate()
                     .map(|(i, preset)| {
@@ -624,15 +673,17 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                         let (apply, remove) = (act.clone(), act.clone());
                         // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
                         // for a chip. The spoken name carries it.
-                        color_dot(("preset", i), color, state.matches_preset(preset))
+                        let dot = color_dot(("preset", i), color, state.matches_preset(preset))
                             .aria_label(format!("Style preset {}, {width} px. Middle-click to delete this preset", i + 1))
                             .on_click(move |_, w, cx| apply(Action::PresetApply(i), w, cx))
-                            .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx))
-                            .into_any_element()
+                            .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx));
+                        Dot::Stop(dot)
                     })
                     .collect();
                 let flow = flow(&vec![DOT; dots.len()], PROPS_GAP, group_room(bar.group_limit, 53.));
-                items.push(group(dots, &flow, DOT));
+                let entry = list.iter().position(|preset| state.matches_preset(preset)).unwrap_or(0);
+                let roving = Roving { ring: bar.rings.map(|r| &r[2]), entry, name: "Style presets", hint: "Left and right arrows move between the presets, Space applies one" };
+                items.push(group(dots, roving, &flow, DOT));
             }
             if list.len() < presets::MAX_PRESETS {
                 items.push(chip("line-plus", "Save current style as a preset", false, Action::PresetSave));
@@ -712,14 +763,18 @@ pub fn props(state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Option<(A
 /// square, the hue bar, the opacity bar (a fill and a text background have one), the
 /// palette as squares, the row of eyedropper, preview and hex, and Done.
 const POPUP_PAD: f32 = 20.;
+/// The picker's own width; a row of more swatches than fit asks for more, never for less.
 const POPUP_W: f32 = 240.;
+
+/// The width of the popup's parts for `squares` swatches.
+fn popup_w(squares: usize) -> f32 {
+    POPUP_W.max(squares as f32 * (SQUARE + 6.) - 6.)
+}
+
 const POPUP_GAP: f32 = 12.;
 const SV_H: f32 = 150.;
 const BAR_H: f32 = 18.;
 const SQUARE: f32 = 22.;
-// shortcut: the original widens the popup to a longer row of swatches; here the row
-// holds the ones that fit in POPUP_W, and the rest are on the tool bar.
-const SQUARES: usize = ((POPUP_W + 6.) / (SQUARE + 6.)) as usize;
 const ROW_H: f32 = 34.;
 const DONE_W: f32 = 66.;
 /// UColorPopup's own checkerboard under the opacity, not themed there either.
@@ -736,7 +791,7 @@ fn popup_tops(alpha: bool) -> [f32; 5] {
 
 /// The popup's size, for the host that places it.
 pub fn popup_size(alpha: bool) -> (f32, f32) {
-    (POPUP_W + 2. * POPUP_PAD, popup_tops(alpha)[4] + ROW_H + POPUP_PAD)
+    (popup_w(swatches().len()) + 2. * POPUP_PAD, popup_tops(alpha)[4] + ROW_H + POPUP_PAD)
 }
 
 /// What a press at `p` (from the popup's corner) does, or a drag when `press` is false:
@@ -745,7 +800,9 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     let alpha = picker.target.has_alpha();
     let [hue, opacity, squares, row, footer] = popup_tops(alpha);
     let (x, y) = (p.0 - POPUP_PAD, p.1);
-    let ratio = (x / POPUP_W).clamp(0., 1.);
+    let palette = swatches();
+    let width = popup_w(palette.len());
+    let ratio = (x / width).clamp(0., 1.);
     let within = |top: f32, h: f32| (top..=top + h).contains(&y);
     let [h, s, v] = picker.hsv;
     if within(POPUP_PAD, SV_H) {
@@ -758,19 +815,19 @@ fn popup_pick(p: (f32, f32), picker: &Picker, press: bool) -> Option<Action> {
     if alpha && within(opacity, BAR_H) {
         return Some(Action::Alpha(ratio));
     }
-    if !press || !(0. ..=POPUP_W).contains(&x) {
+    if !press || !(0. ..=width).contains(&x) {
         return None;
     }
     if within(squares, SQUARE) {
         let i = (x / (SQUARE + 6.)) as usize;
-        let [_, r, g, b] = swatches().get(i).filter(|_| i < SQUARES && x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
+        let [_, r, g, b] = palette.get(i).filter(|_| x - i as f32 * (SQUARE + 6.) <= SQUARE)?.to_be_bytes();
         let [h, s, v] = crate::color::to_hsv([r, g, b, 255]);
         return Some(Action::Hsv(h, s, v));
     }
     if within(row, ROW_H) {
         return (x <= ROW_H).then_some(Action::Eyedrop);
     }
-    (within(footer, ROW_H) && x >= POPUP_W - DONE_W).then_some(Action::PickerDone)
+    (within(footer, ROW_H) && x >= width - DONE_W).then_some(Action::PickerDone)
 }
 
 /// The colour popup while one is open (UColorPopup, in the scene and not a dialog window:
@@ -793,15 +850,16 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
     };
     let [hue_top, opacity_top, squares_top, row_top, footer_top] = popup_tops(alpha_bar);
     let size = popup_size(alpha_bar);
-    let at = |top: f32, h: f32| div().absolute().left(px(POPUP_PAD)).top(px(top)).w(px(POPUP_W)).h(px(h));
+    let width = size.0 - 2. * POPUP_PAD;
+    let at = |top: f32, h: f32| div().absolute().left(px(POPUP_PAD)).top(px(top)).w(px(width)).h(px(h));
     // A bar's handle: 6 wide, 2 px taller than the bar at both ends.
     let handle = |top: f32, ratio: f32| {
-        div().absolute().left(px(POPUP_PAD + ratio * POPUP_W - 3.)).top(px(top - 2.)).w(px(6.)).h(px(BAR_H + 4.)).rounded(px(3.)).bg(solid).border_2().border_color(rgb(MEDIA_TEXT))
+        div().absolute().left(px(POPUP_PAD + ratio * width - 3.)).top(px(top - 2.)).w(px(6.)).h(px(BAR_H + 4.)).rounded(px(3.)).bg(solid).border_2().border_color(rgb(MEDIA_TEXT))
     };
     // The rainbow as six runs between the pure hues.
     let stops = [0., 60., 120., 180., 240., 300., 360.].map(|h| rgb(rgb_of(crate::color::from_hsv([h, 1., 1.]))));
     let runs = stops.windows(2).map(|w| div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(w[0], 0.), linear_color_stop(w[1], 1.)))).collect::<Vec<_>>();
-    let squares = swatches().into_iter().take(SQUARES).map(|c| {
+    let squares = swatches().into_iter().map(|c| {
         let on = c == rgb_of(color);
         div().size(px(SQUARE)).flex_none().rounded(px(RADIUS_S)).bg(rgb(c)).map(|d| if on { d.border_2().border_color(rgb(ACCENT)) } else { d.border_1().border_color(DIVIDER) })
     });
@@ -829,7 +887,7 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
         .child(
             div()
                 .absolute()
-                .left(px(POPUP_PAD + s * POPUP_W - 7.))
+                .left(px(POPUP_PAD + s * width - 7.))
                 .top(px(POPUP_PAD + (1. - v) * SV_H - 7.))
                 .size(px(14.))
                 .rounded_full()
@@ -840,7 +898,8 @@ pub fn color_popup(state: &Drawing, act: &Act) -> Option<(AnyElement, (f32, f32)
         .child(at(hue_top, BAR_H).rounded(px(9.)).overflow_hidden().flex().children(runs))
         .child(handle(hue_top, h / 360.))
         .when(alpha_bar, |d| {
-            let dark = (0..(POPUP_W / 6.) as usize * 3).filter(|i| (i % 40 + i / 40) % 2 == 1).map(|i| div().absolute().left(px((i % 40) as f32 * 6.)).top(px((i / 40) as f32 * 6.)).size(px(6.)).bg(rgb(CHECKER.1)));
+            let across = (width / 6.).ceil() as usize;
+            let dark = (0..across * 3).filter(|i| (i % across + i / across) % 2 == 1).map(move |i| div().absolute().left(px((i % across) as f32 * 6.)).top(px((i / across) as f32 * 6.)).size(px(6.)).bg(rgb(CHECKER.1)));
             let clear = Rgba { a: 0., ..solid };
             d.child(
                 at(opacity_top, BAR_H)
@@ -901,27 +960,45 @@ mod tests {
         cell_list(context_props(tool, None), variant, TEXT)
     }
 
-    struct Dots(Vec<usize>);
+    struct Dots(Vec<usize>, Option<Rc<Ring>>);
 
     impl Render for Dots {
         fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-            let dots = (0..3).map(|i| color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))).into_any_element()).collect();
+            let dots = (0..3).map(|i| Dot::Stop(color_dot(("dot", i), 0, false).on_click(cx.listener(move |v: &mut Dots, _, _, _| v.0.push(i))))).collect();
             let after = color_dot("after", 0, false).on_click(cx.listener(|v: &mut Dots, _, _, _| v.0.push(9)));
-            div().size_full().child(group(dots, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+            let roving = Roving { ring: self.1.as_ref(), entry: 1, name: "Dots", hint: "" };
+            div().size_full().child(group(dots, roving, &flow(&[DOT; 3], PROPS_GAP, 1000.), DOT).0).child(after)
+        }
+    }
+
+    fn press(keys: &'static str, cx: &mut gpui::VisualTestContext) {
+        for key in keys.split(' ') {
+            match key {
+                "tab" => cx.update(|window, cx| window.focus_next(cx)),
+                "back" => cx.update(|window, cx| window.focus_prev(cx)),
+                _ => {
+                    cx.simulate_keystrokes(key);
+                    cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+                }
+            }
+            cx.run_until_parked();
         }
     }
 
     #[gpui::test]
     fn left_and_right_walk_a_group_and_stop_at_its_ends(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![]));
-        cx.update(|window, cx| window.focus_next(cx));
-        for keys in ["right right right space", "left space", "left left space"] {
-            for key in keys.split(' ') {
-                cx.simulate_keystrokes(key);
-                cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
-            }
-        }
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], None));
+        press("tab right right right space left space left left space", cx);
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
+    }
+
+    // Tab lands on the entry item and next leaves the group, from whichever item the arrows
+    // reached; coming back lands on the entry item again.
+    #[gpui::test]
+    fn a_group_with_a_ring_is_one_tab_stop(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], Some(Rc::default())));
+        press("tab space left space left space tab space back space right right space tab space", cx);
+        assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [1, 0, 0, 9, 1, 2, 9]);
     }
 
     struct Widths(f32, Rc<RefCell<Vec<Action>>>);
@@ -1067,5 +1144,7 @@ mod tests {
         let fill = Picker { target: Target::Fill, ..picker };
         assert_eq!(popup_pick((POPUP_PAD + POPUP_W / 4., opacity + 9.), &fill, false), Some(Action::Alpha(0.25)));
         assert_eq!((popup_size(false), popup_size(true)), ((280., 346.), (280., 376.)));
+        // Eight swatches still fit the picker's 240; a ninth widens it by one square and its gap.
+        assert_eq!([7, 8, 9, 12].map(popup_w), [240., 240., 246., 330.]);
     }
 }

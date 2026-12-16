@@ -193,6 +193,13 @@ pub fn rgb(c: u32) -> Rgba {
     Rgba { a: 1., ..resolve(c) }
 }
 
+/// The colour `c` of the theme in use as a plain 0xRRGGBB, for pixels drawn by hand.
+pub fn rgb24(c: u32) -> u32 {
+    let c = resolve(c);
+    let byte = |v: f32| (v * 255.).round() as u32;
+    byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b)
+}
+
 /// Theme.alpha(c, a): the colour `c` at opacity `a`.
 pub fn alpha(c: u32, a: f32) -> Rgba {
     Rgba { a, ..resolve(c) }

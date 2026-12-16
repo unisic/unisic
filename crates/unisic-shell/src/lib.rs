@@ -12,6 +12,7 @@
 pub mod autostart;
 pub mod binder;
 pub mod dialogs;
+pub mod forceblur;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
@@ -451,14 +452,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 // dispatchHotkey's guard: only `--hotkey` goes through it, the emergency stop excepted.
                 Event::Run(run) if run.hotkey && run.action != Action::StopRecording && cx.global::<Shell>().hotkeys.recording.is_some() => {}
                 Event::Run(run) => launch(run, cx),
-                Event::Menu(action) => {
-                    let handler = cx.global::<Shell>().handler.clone();
-                    cx.defer(move |cx| {
-                        cx.global_mut::<Shell>().from_tray = true;
-                        handler(action, cx);
-                        cx.global_mut::<Shell>().from_tray = false;
-                    });
-                }
+                Event::Menu(action) => start(action, cx),
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);
                     cx.refresh_windows();
@@ -485,6 +479,18 @@ pub fn dispatch(action: Action, cx: &mut App) {
     // Deferred: a tile's click arrives inside its window's update, where the handler
     // could not reach that window.
     cx.defer(move |cx| handler(action, cx));
+}
+
+/// `dispatch` for a start that never stops what runs: a row of the tray menu, a record
+/// tile of the Capture page (the original's start functions return while one records).
+pub fn start(action: Action, cx: &mut App) {
+    let Some(shell) = cx.try_global::<Shell>() else { return };
+    let handler = shell.handler.clone();
+    cx.defer(move |cx| {
+        cx.global_mut::<Shell>().from_tray = true;
+        handler(action, cx);
+        cx.global_mut::<Shell>().from_tray = false;
+    });
 }
 
 /// A launch's action, this process's own or a second launch's.

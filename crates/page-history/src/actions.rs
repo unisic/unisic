@@ -111,7 +111,7 @@ pub fn export_zip(files: &[PathBuf], dest: &Path) -> Result<String, String> {
         return Ok(arg(tr("Exported %1 captures to %2"), &[&members.len(), &dest.display()]));
     }
     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    Err(arg(tr("Export failed: %1"), &[&if said.is_empty() { format!("zip exited with code {}", out.status.code().unwrap_or(-1)) } else { said }]))
+    Err(arg(tr("Export failed: %1"), &[&if said.is_empty() { arg(tr("zip exited with code %1"), &[&out.status.code().unwrap_or(-1)]) } else { said }]))
 }
 
 // No zip library is linked: Info-ZIP, as the original on Linux.
@@ -142,7 +142,7 @@ fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result
         fs::hard_link(file, &staged).or_else(|_| fs::copy(file, &staged).map(drop)).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
         tar.arg(member);
     }
-    tar.output().map_err(|_| "Could not run the “zip” program.".to_string())
+    tar.output().map_err(|_| tr("Could not run the “zip” program.").to_string())
 }
 
 #[cfg(test)]

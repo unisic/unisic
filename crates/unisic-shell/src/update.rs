@@ -88,8 +88,8 @@ fn on_event(event: &Event, cx: &mut App) {
             if script {
                 return dialogs::show(dialogs::Dialog::Update, cx);
             }
-            let auto = if own { " - updating automatically" } else { "" };
-            crate::toast(format!("Unisic {version} is available{auto}"), cx);
+            let text = if own { tr("Unisic %1 is available - updating automatically") } else { tr("Unisic %1 is available") };
+            crate::toast(arg(text, &[&version]), cx);
         }
         Event::Installer(Ok(_)) => crate::toast(tr("Opened a terminal to install the update."), cx),
         Event::Installer(Err(detail)) => unisic_kit::feedback::show_toast(cx, &arg(tr("Couldn't start the update: %1"), &[&detail]), true),

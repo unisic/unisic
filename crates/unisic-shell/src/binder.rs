@@ -10,7 +10,7 @@
 // and both programs may sit in one store. We never strip the original's entries; the
 // original, matching on "unisic" alone, does strip ours when it installs.
 
-use unisic_i18n::{arg, tr, trc};
+use unisic_i18n::{arg, tr, trc, trn};
 use crate::{Action, Shell};
 use gpui::{App, Div, StyledText, TextRun, div, font, prelude::*, px};
 use regex::Regex;
@@ -800,12 +800,12 @@ pub fn unavailable(cx: &App) -> bool {
 }
 
 fn install_message(desktop: &str, r: &Outcome) -> String {
-    let mut msg = format!("Added {} shortcut{} to {desktop}", r.written, if r.written == 1 { "" } else { "s" });
+    let mut msg = arg(&trn("Added %n shortcut(s) to %1", r.written as i64), &[&desktop]);
     if !r.skipped.is_empty() {
-        msg += &format!(" (skipped, no mappable key: {})", r.skipped.join(", "));
+        msg += &format!(" {}", arg(tr("(skipped, no mappable key: %1)"), &[&r.skipped.join(", ")]));
     }
     if !r.taken.is_empty() {
-        msg += &format!(" {desktop} already uses these keys - change them in Hotkeys: {}", r.taken.join(", "));
+        msg += &format!(" {}", arg(tr("%1 already uses these keys - change them in Hotkeys: %2"), &[&desktop, &r.taken.join(", ")]));
     }
     msg
 }
@@ -988,7 +988,7 @@ pub fn card(cx: &App) -> Div {
                     .flex()
                     .flex_col()
                     .gap(px(SPACING_S))
-                    .child(small(format!("Unisic can add these to {desktop} for you, using the keys above - they stay editable in {desktop}'s own keyboard settings."), TEXT_TERTIARY))
+                    .child(small(arg(tr("Unisic can add these to %1 for you, using the keys above - they stay editable in %1's own keyboard settings."), &[&desktop]), TEXT_TERTIARY))
                     .child(div().flex().items_center().gap(px(SPACING_S)).child(add).child(remove)),
             )
             .child(div().w_full().h(px(1.)).bg(DIVIDER))
@@ -1324,6 +1324,6 @@ mod tests {
         assert_eq!(detect("KDE", |_| true), Backend::Manual);
         let text = manual_text(Backend::Manual, &[bind("capture-region", "Region", "Meta+Shift+S"), bind("measure", "Measure", " ")]);
         assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nniri"));
-        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
+        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut(s) to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
     }
 }

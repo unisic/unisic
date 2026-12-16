@@ -1,7 +1,7 @@
 // The Activity log dialog, after ULogViewer.qml: the lines of unisic_log, a filter, and
 // a tail that follows new lines until the user scrolls up.
 
-use unisic_i18n::{arg, tr, trc};
+use unisic_i18n::{arg, tr, trc, trn};
 use gpui::{ClipboardItem, Context, FontWeight, MouseButton, ScrollHandle, SharedString, Task, Window, div, prelude::*, px};
 use unisic_kit::input::text_field;
 use unisic_kit::kit::{AnimateExt, Variant, button, disabled};
@@ -189,7 +189,7 @@ impl Render for LogView {
                         } else {
                             b.on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                crate::toast(format!("{count} log line{} copied", if count == 1 { "" } else { "s" }), cx);
+                                crate::toast(trn("%n log line(s) copied", count as i64), cx);
                             })
                             .into_any_element()
                         }

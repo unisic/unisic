@@ -41,8 +41,6 @@ pub enum Run {
     /// A button the app registers in Buttons, by name: it opens a window or leaves
     /// something behind, which a step of the smoke test must not.
     App(&'static str),
-    /// A path this build does not have: the button stays, disabled.
-    Off,
 }
 
 /// Every button of the original's list, in its order.
@@ -205,7 +203,6 @@ pub const ACTIONS: &[(&str, Run)] = &[
 pub fn enabled(run: Run, cx: &App) -> bool {
     match run {
         Run::Act(action) => unisic_shell::supports(action, cx),
-        Run::Off => false,
         Run::CrashReport => cfg!(all(target_os = "linux", target_env = "gnu")),
         Run::Autostart => unisic_shell::autostart::SUPPORTED && cx.has_global::<unisic_shell::Shell>(),
         Run::Card(_) => cx.has_global::<unisic_shell::DevCard>(),
@@ -311,7 +308,6 @@ pub fn run(run: Run, cx: &mut App) {
                 button(cx);
             }
         }
-        Run::Off => {}
     }
 }
 

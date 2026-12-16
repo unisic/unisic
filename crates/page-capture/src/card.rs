@@ -423,7 +423,7 @@ impl Card {
     }
 
     /// popUploadMenu: the servers at the pointer, in a menu of the card's own that may
-    /// hang past its edge. A platform with no popups (X11) gets them listed over the card.
+    /// hang past its edge. A platform with no popups (macOS) gets them listed over the card.
     fn servers_menu(&mut self, servers: Vec<String>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let widest = servers.iter().map(|s| text_width(window, s, FONT_M, FontWeight::NORMAL, Some(FONT_FAMILY))).fold(0., f32::max);
         let n = servers.len() as f32;
@@ -889,7 +889,7 @@ impl Render for Card {
         };
         let paused = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now()) || progress.is_some();
         let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
-        // shortcut: with no popup (X11), the servers are listed over the card; more than fit scroll.
+        // shortcut: with no popup (macOS), the servers are listed over the card; more than fit scroll.
         let menu = self.menu.clone().filter(|_| self.popup.is_none()).map(|servers| {
             div()
                 .id("servers")

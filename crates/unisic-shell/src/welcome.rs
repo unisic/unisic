@@ -7,7 +7,7 @@ use gpui::{AnyElement, AnyView, App, Div, FontWeight, Global, SharedString, div,
 use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
-use unisic_kit::kit::{Variant, button, disabled, shortcut_list, switch};
+use unisic_kit::kit::{Variant, button, disabled, field_label, icon, shortcut_list, switch};
 use unisic_kit::theme::*;
 
 use crate::{Action, Shell, hotkeys};
@@ -104,23 +104,31 @@ fn title(text: &'static str, size: f32) -> Div {
     div().text_size(px(size)).font_weight(FontWeight::BOLD).child(text)
 }
 
+/// SettingRow's icon tile, 32 px, or larger for a step's heading.
+fn tile(name: &'static str, size: f32) -> Div {
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(if size > 32. { RADIUS_M } else { RADIUS_S }))
+        .bg(ACCENT_14)
+        .child(icon(name, size * 0.56).text_color(rgb(ACCENT)))
+}
+
+/// A middle step's heading: its icon tile beside the title.
+fn heading(icon: &'static str, text: &'static str) -> Div {
+    div().flex().items_center().gap(px(SPACING_M)).child(tile(icon, 40.)).child(title(trc("UWelcome", text), FONT_XL))
+}
+
 fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text.into())
 }
 
-fn sub(text: impl Into<SharedString>) -> Div {
-    div().text_color(TEXT_SECONDARY).child(text.into())
-}
-
-fn toggle(
-    id: &'static str,
-    label: &'static str,
-    detail: impl Into<SharedString>,
-    value: bool,
-    set: impl Fn(bool, &mut App) + 'static,
-) -> Div {
+/// A card that only tells something: what this desktop cannot do.
+fn info(icon: &'static str, text: impl Into<SharedString>) -> Div {
     div()
-        .w_full()
         .p(px(SPACING_M))
         .flex()
         .items_center()
@@ -129,19 +137,55 @@ fn toggle(
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(DIVIDER)
-        .child(div().flex_1().min_w_0().child(label).child(note(detail)))
+        .child(tile(icon, 32.))
+        .child(div().flex_1().min_w_0().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(text.into()))
+}
+
+fn sub(text: impl Into<SharedString>) -> Div {
+    div().text_color(TEXT_SECONDARY).child(text.into())
+}
+
+fn toggle(
+    id: &'static str,
+    icon: &'static str,
+    label: &'static str,
+    detail: impl Into<SharedString>,
+    value: bool,
+    set: impl Fn(bool, &mut App) + 'static,
+) -> Div {
+    let text = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(label))
+        .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(detail.into()));
+    div()
+        .w_full()
+        .min_h(px(44.))
+        .p(px(SPACING_M))
+        .flex()
+        .items_center()
+        .gap(px(SPACING_M))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .child(tile(icon, 32.))
+        .child(text)
         .child(switch(id, value).aria_label(label).on_click(move |_, _, cx| set(!value, cx)))
 }
 
-fn pref(id: &'static str, label: &'static str, detail: impl Into<SharedString>, value: bool, field: fn(&mut Prefs) -> &mut bool) -> Div {
-    toggle(id, label, detail, value, move |v, cx| edit(cx, |s| *field(&mut s.welcome) = v))
+fn pref(id: &'static str, icon: &'static str, label: &'static str, detail: impl Into<SharedString>, value: bool, field: fn(&mut Prefs) -> &mut bool) -> Div {
+    toggle(id, icon, label, detail, value, move |v, cx| edit(cx, |s| *field(&mut s.welcome) = v))
 }
 
 fn picker(id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, field: fn(&mut Prefs) -> &mut usize) -> Div {
     // The languages name themselves; only "System" is the interface's.
     let ours = move |ix: usize| ix == 0 || !std::ptr::eq(options, LANGUAGES);
     let combo = combo_box(id, options, at).label(move |ix, option| if ours(ix) { trc("UWelcome", option) } else { option }).on_select(move |&ix: &usize, _, cx| edit(cx, |s| *field(&mut s.welcome) = ix));
-    div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label).child(combo.w_full())
+    div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(label)).child(combo.w_full())
 }
 
 /// A global shortcut's recorder with its label and, when another app holds it, the conflict.
@@ -163,8 +207,8 @@ fn keys(shell: &Shell, action: Action, label: &'static str) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(4.))
-        .child(label)
+        .gap(px(8.))
+        .child(field_label(label))
         .child(list)
         .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text)))
 }
@@ -187,7 +231,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             ));
         }
         1 => {
-            add(title(trc("UWelcome", TITLES[1]), FONT_XL));
+            add(heading("line-palette", TITLES[1]));
             add(sub(tr("Both apply as you pick them, so you can see the result right away.")));
             add(gap());
             let (ids, names) = (&shell.themes.1, shell.themes.2);
@@ -197,11 +241,12 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             let combo = combo_box("welcome-theme", names, at)
                 .label(|ix, name| if ix < 4 { trc("UWelcome", name) } else { name })
                 .on_select(move |&ix: &usize, _, cx| edit(cx, |s| s.welcome.theme = ids[ix].clone()));
-            add(div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(tr("Theme")).child(combo.w_full())
+            add(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Theme"))).child(combo.w_full())
                 .child(note(tr("Write your own as a small .json file - Settings › Appearance opens the folder."))));
             add(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language));
             add(pref(
                 "welcome-decoration",
+                "line-window",
                 tr("Use the system window decoration"),
                 tr("On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme."),
                 p.system_decoration,
@@ -209,13 +254,14 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             ));
         }
         2 => {
-            add(title(trc("UWelcome", TITLES[2]), FONT_XL));
+            add(heading("line-camera", TITLES[2]));
             add(sub(tr("Each of these runs on its own, so you can have several at once.")));
             add(gap());
             let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
-            add(pref("welcome-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save));
+            add(pref("welcome-save", "line-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save));
             add(pref(
                 "welcome-copy",
+                "line-clipboard",
                 tr("Copy it to the clipboard"),
                 tr("Ready to paste straight into a chat or document."),
                 p.copy_to_clipboard,
@@ -223,6 +269,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             ));
             add(pref(
                 "welcome-editor",
+                "line-edit",
                 trc("UWelcome", "Open the editor"),
                 tr("Annotate with arrows, text, blur and more before you share it."),
                 p.open_editor,
@@ -230,11 +277,12 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             ));
         }
         3 => {
-            add(title(trc("UWelcome", TITLES[3]), FONT_XL));
+            add(heading("line-sliders", TITLES[3]));
             add(sub(tr("The few habits worth deciding on now.")));
             add(gap());
             add(pref(
                 "welcome-ask",
+                "line-folder",
                 tr("Ask where to save every capture"),
                 tr("Off: files go straight to your captures folder with a generated name."),
                 p.ask_where_to_save,
@@ -243,6 +291,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             let options = o.clone();
             add(toggle(
                 "welcome-tray",
+                "line-tray",
                 tr("Closing the window keeps Unisic in the tray"),
                 tr("Off: closing the window quits, and the hotkeys stop working."),
                 o.close_to_tray,
@@ -251,6 +300,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             let options = o.clone();
             let autostart = toggle(
                 "welcome-autostart",
+                "line-power",
                 tr("Start Unisic at login"),
                 tr("Starts hidden in the tray, so the capture hotkeys work right after you log in."),
                 o.autostart,
@@ -263,7 +313,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             add(if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) });
         }
         4 => {
-            add(title(trc("UWelcome", TITLES[4]), FONT_XL));
+            add(heading("line-card", TITLES[4]));
             add(sub(tr("What pops up after each capture. The preview below is empty - nothing is being captured.")));
             // App.capCustomNotification: a desktop with neither places the notification itself.
             let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
@@ -278,6 +328,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             }));
             add(pref(
                 "welcome-card",
+                "line-card",
                 tr("Show the card after each capture"),
                 tr("Its thumbnail drags straight into another app, and it carries actions like save, upload and edit."),
                 p.show_capture_popup,
@@ -297,7 +348,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             }
         }
         5 => {
-            add(title(trc("UWelcome", TITLES[5]), FONT_XL));
+            add(heading("line-keyboard", TITLES[5]));
             add(sub(if keys_on {
                 tr("These work anywhere, without the Unisic window open.")
             } else {
@@ -307,35 +358,33 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             for (action, label) in KEYS.into_iter().filter(|_| keys_on) {
                 add(keys(shell, action, trc("UWelcome", label)));
             }
-            add(note(if keys_on {
-                tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")
+            add(if keys_on {
+                note(tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys."))
             } else {
-                tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless.")
-            }));
+                info("line-info", tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless."))
+            });
             if !shell.recording_available {
-                add(div().p(px(SPACING_M)).rounded(px(RADIUS_M)).bg(rgb(SURFACE)).border_1().border_color(DIVIDER).child(
-                    sub(tr("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected."))
-                        .text_size(px(FONT_S)),
-                ));
+                add(info("line-record", tr("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected.")));
             }
         }
         6 => {
-            add(title(trc("UWelcome", TITLES[6]), FONT_XL));
+            add(heading("line-film", TITLES[6]));
             add(sub(tr("Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.")));
             add(gap());
             let combo = combo_box("welcome-replay", REPLAY_AUTO, p.replay_auto)
                 .label(|_, option| trc("ClipsPage", option))
                 .on_select(|&ix: &usize, _, cx| edit(cx, |s| s.welcome.replay_auto = ix));
             let mut rows = div().flex().flex_col().gap(px(SPACING_M)).child(
-                div().flex().flex_col().gap(px(6.)).child(tr("Start automatically")).child(combo.w_full()),
+                div().flex().flex_col().gap(px(8.)).child(field_label(tr("Start automatically"))).child(combo.w_full()),
             );
             if keys_on {
                 rows = rows.child(keys(shell, Action::InstantReplay, tr("Save clip (instant replay)")));
             }
-            rows = rows.child(pref("welcome-clip-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
+            rows = rows.child(pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
             if cfg!(target_os = "linux") {
                 rows = rows.child(pref(
                     "welcome-pad",
+                    "line-gamepad",
                     tr("Use a game controller"),
                     tr("Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button."),
                     p.gamepad,
@@ -346,6 +395,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             if crate::discord::available() {
                 rows = rows.child(pref(
                     "welcome-discord",
+                    "line-globe",
                     tr("Show clipping in Discord"),
                     tr("While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer."),
                     p.discord_presence,
@@ -356,11 +406,14 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 add(rows);
                 add(note(tr("Replay length, what to record and more live on the Clips page.")));
             } else {
+                add(info("line-info", trc("ClipsPage", "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")));
                 add(disabled(rows, 0.45));
-                add(note(trc("ClipsPage", "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")));
             }
         }
         _ => {
+            add(div().flex().justify_center().child(
+                div().size(px(88.)).rounded_full().bg(ACCENT_14).flex().items_center().justify_center().child(icon("line-check-circle", 44.).text_color(rgb(ACCENT))),
+            ));
             add(title(trc("UWelcome", TITLES[7]), 30.).text_center());
             let region = shell.hotkeys.binding(Action::CaptureRegion);
             add(sub(if keys_on && !region.is_empty() {
@@ -404,11 +457,14 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                 .min_h_0()
                 .overflow_y_scroll()
                 .pt(px(SPACING_XL))
+                .pb(px(SPACING_M))
                 .px(px(SPACING_XL))
                 .flex()
                 .flex_col()
                 .items_center()
-                .justify_center()
+                // The greeting and the send-off sit in the middle; the steps between
+                // start at one height, so their headings do not jump from step to step.
+                .when(at == 0 || last, |d| d.justify_center())
                 // One tween walks from the old step's number to the new one's, so the
                 // distance left is the fade: a fresh id would start at its target.
                 .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(

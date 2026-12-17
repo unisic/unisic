@@ -3362,7 +3362,7 @@ const CLIPS: &[Group] = &[
                 "line-gamepad",
                 PAD_SWITCH,
                 "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
-                Ctl::Switch(false),
+                Ctl::Switch(true),
             )
             .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers are read on Linux only."),
             row(

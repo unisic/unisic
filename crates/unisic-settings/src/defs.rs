@@ -202,7 +202,7 @@ settings! {
     list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
     // The port's own: the original reads no game controller. Pad chords ("Home+RB"), as
     // the hotkeys keep keys: a list joined by ", ", "" is unbound.
-    bool gamepad_enabled set_gamepad_enabled "gamepadEnabled" "gamepad/enabled" = false;
+    bool gamepad_enabled set_gamepad_enabled "gamepadEnabled" "gamepad/enabled" = true;
     str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = "Home+RB";
     str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = "Home+LB";
 }

@@ -13237,8 +13237,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>Ajoutez des alternatives avec « + Ajouter un raccourci », ou supprimez-en une avec son ×. Tout le reste se trouve dans Réglages › Raccourcis.</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>Ajoutez des alternatives avec « + Ajouter une alternative », ou supprimez-en une avec son ×. Tout le reste se trouve dans Réglages › Raccourcis.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>

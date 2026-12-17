@@ -13237,8 +13237,8 @@ Si applica alla prossima cattura.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>Aggiungi alternative con «+ Aggiungi scorciatoia» oppure rimuovine una con la sua ×. Tutto il resto è in Impostazioni › Scorciatoie.</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>Aggiungi alternative con «+ Aggiungi alternativa» oppure rimuovine una con la sua ×. Tutto il resto è in Impostazioni › Scorciatoie.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>

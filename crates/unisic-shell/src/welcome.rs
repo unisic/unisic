@@ -77,11 +77,11 @@ pub const POPUP_STYLES: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Th
 pub const REPLAY_AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
 pub const POPUP_CORNERS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
 
-const KEYS: [(Action, &str); 4] = [
-    (Action::CaptureFullscreen, "Capture the full screen"),
-    (Action::CaptureRegion, "Capture a region"),
-    (Action::CaptureWindow, "Capture a window"),
-    (Action::RecordVideo, "Record video (start and stop)"),
+const KEYS: [(Action, &str, &str); 4] = [
+    (Action::CaptureFullscreen, "line-monitor", "Capture the full screen"),
+    (Action::CaptureRegion, "line-crop", "Capture a region"),
+    (Action::CaptureWindow, "line-window", "Capture a window"),
+    (Action::RecordVideo, "line-record", "Record video (start and stop)"),
 ];
 
 fn edit(cx: &mut App, f: impl FnOnce(&mut Shell)) {
@@ -207,13 +207,17 @@ fn picker(id: &'static str, label: &'static str, options: &'static [&'static str
     div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(label)).child(combo.w_full())
 }
 
-/// A global shortcut's recorder with its label and, when another app holds it, the conflict.
-fn keys(shell: &Shell, action: Action, label: &'static str) -> Div {
+/// A global shortcut as a row of a `group`, like Settings › Hotkeys: the icon and label,
+/// the recorder under the label and, when another app holds the key, the conflict.
+fn keys(shell: &Shell, action: Action, icon: &'static str, label: &'static str) -> Div {
     let recording = shell.hotkeys.recording.as_ref().filter(|r| r.action == action);
+    let conflict = shell.hotkeys.conflicts.get(&action).cloned();
+    // The chips and the recorder carry the conflict line as their description.
+    let name = conflict.as_ref().map_or(label.into(), |text| format!("{label}. {text}"));
     let list = shortcut_list(
         ("welcome-keys", action as usize),
         shell.hotkeys.binding(action),
-        label,
+        name,
         recording.map(|r| (&r.focus, r.held.as_str())),
         move |window, cx| hotkeys::record(action, window, cx),
         move |&i, _, cx| {
@@ -222,16 +226,16 @@ fn keys(shell: &Shell, action: Action, label: &'static str) -> Div {
         },
     )
     .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
-    let conflict = shell.hotkeys.conflicts.get(&action).cloned();
-    div()
+    let text = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(8.))
-        .child(field_label(label))
+        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(label))
         .child(list)
-        .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text)))
+        .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text)));
+    div().w_full().px(px(SPACING_M)).py(px(10.)).flex().items_start().gap(px(SPACING_M)).child(tile(icon, 32.)).child(text)
 }
 
 fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
@@ -373,10 +377,8 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 if keys_on { tr("These work anywhere, without the Unisic window open.") } else { tr("This desktop does not let Unisic register global shortcuts.") },
             ));
             if keys_on {
-                for pair in KEYS.chunks(2) {
-                    add(div().flex().gap(px(SPACING_L)).children(pair.iter().map(|&(action, label)| keys(shell, action, trc("UWelcome", label)))));
-                }
-                add(note(tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")));
+                add(group(KEYS.iter().map(|&(action, icon, label)| keys(shell, action, icon, trc("UWelcome", label))).collect()));
+                add(note(tr("Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")));
             } else {
                 add(info("line-info", tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless.")));
             }
@@ -393,8 +395,11 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 .label(|_, option| trc("ClipsPage", option))
                 .on_select(|&ix: &usize, _, cx| edit(cx, |s| s.welcome.replay_auto = ix));
             let start = div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Start automatically"))).child(combo.w_full());
-            let top = div().flex().gap(px(SPACING_L)).child(start).when(keys_on, |d| d.child(keys(shell, Action::InstantReplay, tr("Save clip (instant replay)"))));
-            let mut rows = vec![pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone)];
+            let mut rows = Vec::new();
+            if keys_on {
+                rows.push(keys(shell, Action::InstantReplay, "line-film", tr("Save clip (instant replay)")));
+            }
+            rows.push(pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
             if cfg!(target_os = "linux") {
                 rows.push(pref(
                     "welcome-pad",
@@ -416,7 +421,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                     |p| &mut p.discord_presence,
                 ));
             }
-            let all = div().flex().flex_col().gap(px(SPACING_M)).child(top).child(group(rows));
+            let all = div().flex().flex_col().gap(px(SPACING_M)).child(start).child(group(rows));
             if shell.recording_available {
                 add(all);
                 add(note(tr("Replay length, what to record and more live on the Clips page.")));

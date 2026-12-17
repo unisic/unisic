@@ -13237,8 +13237,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>Fügen Sie Alternativen über „+ Tastenkürzel hinzufügen“ hinzu oder entfernen Sie eine über ihr ×. Alles Weitere finden Sie unter Einstellungen › Tastenkürzel.</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>Fügen Sie Alternativen über „+ Alternative hinzufügen“ hinzu oder entfernen Sie eine über ihr ×. Alles Weitere finden Sie unter Einstellungen › Tastenkürzel.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>

@@ -12821,8 +12821,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+35"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>用“+ 添加快捷键”添加备选，用其 × 移除。其余选项都在 设置 › 快捷键 中。</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>用“+ 添加备用快捷键”添加备选，用其 × 移除。其余选项都在 设置 › 快捷键 中。</translation>
     </message>
     <message>
         <location line="+1"/>

@@ -13245,8 +13245,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>Dodaj alternatywy przyciskiem „+ Dodaj skrót”, a usuń dany skrót jego ×. Cała reszta jest w Ustawienia › Skróty.</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>Dodaj alternatywy przyciskiem „+ Dodaj alternatywę”, a usuń dany skrót jego ×. Cała reszta jest w Ustawienia › Skróty.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>

@@ -13245,8 +13245,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
-        <source>Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
-        <translation>Добавляйте запасные кнопкой «+ Добавить сочетание» или убирайте крестиком. Всё остальное находится в «Настройки › Горячие клавиши».</translation>
+        <source>Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.</source>
+        <translation>Добавляйте запасные кнопкой «+ Запасное сочетание» или убирайте крестиком. Всё остальное находится в «Настройки › Горячие клавиши».</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>

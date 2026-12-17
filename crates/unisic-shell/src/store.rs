@@ -20,6 +20,7 @@ pub(crate) struct Stored {
 // The setting values behind the Welcome tour's pickers, in the pickers' order.
 const LANGUAGES: &[&str] = &["system", "en", "pl", "es", "it", "fr", "ru", "de", "zh_CN"];
 const POPUP_STYLES: &[&str] = &["casual", "compact", "small", "minimal", "thumbnail"];
+const REPLAY_AUTO: &[&str] = &["off", "launch", "game"];
 const POPUP_CORNERS: &[&str] = &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
 
 pub(crate) fn read(s: &Settings) -> Stored {
@@ -44,6 +45,10 @@ pub(crate) fn read(s: &Settings) -> Stored {
             show_capture_popup: s.show_capture_popup(),
             popup_style: at(POPUP_STYLES, s.capture_popup_style(), d.popup_style),
             popup_corner: at(POPUP_CORNERS, s.capture_popup_position(), d.popup_corner),
+            replay_auto: at(REPLAY_AUTO, s.instant_replay_auto(), d.replay_auto),
+            clip_microphone: s.clip_microphone(),
+            gamepad: s.gamepad_enabled(),
+            discord_presence: s.discord_presence(),
         },
         show_welcome: s.show_welcome(),
         system_check_seen: s.system_check_seen(),
@@ -57,7 +62,7 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
     let was = read(s);
     let (o, p, wo, wp) = (&now.options, &now.prefs, &was.options, &was.prefs);
     let hidden = o.tray_hidden.iter().map(|a| a.id()).collect::<Vec<_>>().join(",");
-    let changes: [(bool, &str, Value); 15] = [
+    let changes: [(bool, &str, Value); 19] = [
         (o.close_to_tray != wo.close_to_tray, "minimizeToTrayOnClose", o.close_to_tray.into()),
         (o.tray_hidden != wo.tray_hidden, "hiddenTrayItems", hidden.into()),
         (p.theme != wp.theme, "themeName", p.theme.as_str().into()),
@@ -70,6 +75,10 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
         (p.show_capture_popup != wp.show_capture_popup, "showCapturePopup", p.show_capture_popup.into()),
         (p.popup_style != wp.popup_style, "capturePopupStyle", POPUP_STYLES[p.popup_style].into()),
         (p.popup_corner != wp.popup_corner, "capturePopupPosition", POPUP_CORNERS[p.popup_corner].into()),
+        (p.replay_auto != wp.replay_auto, "instantReplayAuto", REPLAY_AUTO[p.replay_auto].into()),
+        (p.clip_microphone != wp.clip_microphone, "clipMicrophone", p.clip_microphone.into()),
+        (p.gamepad != wp.gamepad, "gamepadEnabled", p.gamepad.into()),
+        (p.discord_presence != wp.discord_presence, "discordPresence", p.discord_presence.into()),
         (now.show_welcome != was.show_welcome, "showWelcome", now.show_welcome.into()),
         (now.system_check_seen != was.system_check_seen, "systemCheckSeen", now.system_check_seen.into()),
         (now.shortcuts_installed != was.shortcuts_installed, "desktopShortcutsInstalled", now.shortcuts_installed.into()),
@@ -136,11 +145,14 @@ mod tests {
         now.options.tray_hidden = vec![Action::Measure, Action::OcrRegion];
         now.prefs.popup_corner = 2;
         now.prefs.language = 2;
+        now.prefs.replay_auto = 2;
+        now.prefs.discord_presence = false;
         now.show_welcome = false;
         now.shortcuts_installed = true;
         assert!(write(&now, &mut s));
         assert!(!write(&now, &mut s));
         assert_eq!((s.hidden_tray_items().as_str(), s.capture_popup_position().as_str(), s.ui_language().as_str()), ("measure,ocr-region", "top-right", "pl"));
+        assert_eq!((s.instant_replay_auto().as_str(), s.discord_presence()), ("game", false));
         s.save().unwrap();
         assert_eq!(read(&Settings::open(dir.join("settings.json"))), now);
 

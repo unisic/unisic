@@ -1,4 +1,5 @@
-// The first-run tour, after UWelcome.qml: seven steps over the whole window.
+// The first-run tour, after UWelcome.qml: eight steps over the whole window, the clips one
+// the port's own.
 // shortcut: a new step fades in without the old one fading out.
 
 use unisic_i18n::{arg, tr, trc};
@@ -11,7 +12,7 @@ use unisic_kit::theme::*;
 
 use crate::{Action, Shell, hotkeys};
 
-pub(crate) const STEPS: usize = 7;
+pub(crate) const STEPS: usize = 8;
 /// The step headings, also read out in the dialog's description.
 pub(crate) const TITLES: [&str; STEPS] = [
     "Welcome to Unisic",
@@ -20,6 +21,7 @@ pub(crate) const TITLES: [&str; STEPS] = [
     "How Unisic behaves",
     "The capture card",
     "Your shortcuts",
+    "Save what just happened",
     "You're all set",
 ];
 const DOT: Duration = Duration::from_millis(140);
@@ -39,6 +41,11 @@ pub struct Prefs {
     pub show_capture_popup: bool,
     pub popup_style: usize,
     pub popup_corner: usize,
+    /// Settings::instantReplayAuto, an index in `REPLAY_AUTO`.
+    pub replay_auto: usize,
+    pub clip_microphone: bool,
+    pub gamepad: bool,
+    pub discord_presence: bool,
 }
 
 impl Default for Prefs {
@@ -55,12 +62,17 @@ impl Default for Prefs {
             show_capture_popup: true,
             popup_style: 0,
             popup_corner: 5,
+            replay_auto: 0,
+            clip_microphone: false,
+            gamepad: true,
+            discord_presence: true,
         }
     }
 }
 
 pub const LANGUAGES: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 pub const POPUP_STYLES: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
+pub const REPLAY_AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
 pub const POPUP_CORNERS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
 
 const KEYS: [(Action, &str); 4] = [
@@ -132,6 +144,31 @@ fn picker(id: &'static str, label: &'static str, options: &'static [&'static str
     div().flex_1().min_w_0().flex().flex_col().gap(px(6.)).child(label).child(combo.w_full())
 }
 
+/// A global shortcut's recorder with its label and, when another app holds it, the conflict.
+fn keys(shell: &Shell, action: Action, label: &'static str) -> Div {
+    let recording = shell.hotkeys.recording.as_ref().filter(|r| r.action == action);
+    let list = shortcut_list(
+        ("welcome-keys", action as usize),
+        shell.hotkeys.binding(action),
+        label,
+        recording.map(|r| (&r.focus, r.held.as_str())),
+        move |window, cx| hotkeys::record(action, window, cx),
+        move |&i, _, cx| {
+            let keys = &cx.global::<Shell>().hotkeys;
+            keys.set(action, hotkeys::without(keys.binding(action), i));
+        },
+    )
+    .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
+    let conflict = shell.hotkeys.conflicts.get(&action).cloned();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(label)
+        .child(list)
+        .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text)))
+}
+
 fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     let p = &shell.welcome;
     let o = &shell.options;
@@ -143,7 +180,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
         0 => {
             add(div().flex().justify_center().child(img("unisic.svg").size(px(112.)).grayscale(cfg!(debug_assertions))));
             add(title(trc("UWelcome", TITLES[0]), 30.).text_center());
-            add(sub(tr("Screenshots and screen recording, built for Wayland.")).text_size(px(FONT_L)).text_center());
+            add(sub(tr("Screenshots, screen recording and clips, built for Wayland.")).text_size(px(FONT_L)).text_center());
             add(gap());
             add(div().text_center().text_color(TEXT_TERTIARY).child(
                 tr("Unisic already works with the settings it ships with. The next few steps just let you make it yours - skip them and the defaults stay, or change everything later in Settings."),
@@ -268,28 +305,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             }));
             add(gap());
             for (action, label) in KEYS.into_iter().filter(|_| keys_on) {
-                let label = trc("UWelcome", label);
-                let recording = shell.hotkeys.recording.as_ref().filter(|r| r.action == action);
-                let list = shortcut_list(
-                    ("welcome-keys", action as usize),
-                    shell.hotkeys.binding(action),
-                    label,
-                    recording.map(|r| (&r.focus, r.held.as_str())),
-                    move |window, cx| hotkeys::record(action, window, cx),
-                    move |&i, _, cx| {
-                        let keys = &cx.global::<Shell>().hotkeys;
-                        keys.set(action, hotkeys::without(keys.binding(action), i));
-                    },
-                )
-                .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
-                let conflict = shell.hotkeys.conflicts.get(&action).cloned();
-                add(div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(label)
-                    .child(list)
-                    .children(conflict.map(|text| div().text_size(px(FONT_S)).text_color(rgb(DANGER)).child(text))));
+                add(keys(shell, action, trc("UWelcome", label)));
             }
             add(note(if keys_on {
                 tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")
@@ -303,8 +319,49 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 ));
             }
         }
+        6 => {
+            add(title(trc("UWelcome", TITLES[6]), FONT_XL));
+            add(sub(tr("Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.")));
+            add(gap());
+            let combo = combo_box("welcome-replay", REPLAY_AUTO, p.replay_auto)
+                .label(|_, option| trc("ClipsPage", option))
+                .on_select(|&ix: &usize, _, cx| edit(cx, |s| s.welcome.replay_auto = ix));
+            let mut rows = div().flex().flex_col().gap(px(SPACING_M)).child(
+                div().flex().flex_col().gap(px(6.)).child(tr("Start automatically")).child(combo.w_full()),
+            );
+            if keys_on {
+                rows = rows.child(keys(shell, Action::InstantReplay, tr("Save clip (instant replay)")));
+            }
+            rows = rows.child(pref("welcome-clip-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
+            if cfg!(target_os = "linux") {
+                rows = rows.child(pref(
+                    "welcome-pad",
+                    tr("Use a game controller"),
+                    tr("Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button."),
+                    p.gamepad,
+                    |p| &mut p.gamepad,
+                ));
+            }
+            // Settings shows it only where the build carries a Discord app id.
+            if crate::discord::available() {
+                rows = rows.child(pref(
+                    "welcome-discord",
+                    tr("Show clipping in Discord"),
+                    tr("While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer."),
+                    p.discord_presence,
+                    |p| &mut p.discord_presence,
+                ));
+            }
+            if shell.recording_available {
+                add(rows);
+                add(note(tr("Replay length, what to record and more live on the Clips page.")));
+            } else {
+                add(disabled(rows, 0.45));
+                add(note(trc("ClipsPage", "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")));
+            }
+        }
         _ => {
-            add(title(trc("UWelcome", TITLES[6]), 30.).text_center());
+            add(title(trc("UWelcome", TITLES[7]), 30.).text_center());
             let region = shell.hotkeys.binding(Action::CaptureRegion);
             add(sub(if keys_on && !region.is_empty() {
                 arg(tr("Press %1 to grab your first region - or use the tray icon and the Capture page."), &[&region])
@@ -397,4 +454,33 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                     .child(tr("Skip setup")),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use unisic_i18n::{known, needs_context};
+
+    #[test]
+    fn the_clips_step_is_translated() {
+        let plain = [
+            "Screenshots, screen recording and clips, built for Wayland.",
+            "Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.",
+            "Start automatically",
+            "Save clip (instant replay)",
+            "Record microphone",
+            "Your voice.",
+            "Use a game controller",
+            "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
+            "Show clipping in Discord",
+            "While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
+            "Replay length, what to record and more live on the Clips page.",
+        ];
+        for text in plain {
+            assert!(known("", "", text) && !needs_context(text), "{text}");
+        }
+        for text in super::REPLAY_AUTO.iter().chain(&["Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen."]) {
+            assert!(known("ClipsPage", "", text), "{text}");
+        }
+        assert!(super::TITLES.iter().all(|t| known("UWelcome", "", t)));
+    }
 }

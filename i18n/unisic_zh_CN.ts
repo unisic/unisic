@@ -12512,6 +12512,18 @@ Applies to the next capture.</source>
 <context>
     <name>UWelcome</name>
     <message>
+        <source>Save what just happened</source>
+        <translation>保存刚刚发生的精彩</translation>
+    </message>
+    <message>
+        <source>Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.</source>
+        <translation>即时回放会在后台保留屏幕最近的片段，事情发生之后也能保存剪辑。</translation>
+    </message>
+    <message>
+        <source>Replay length, what to record and more live on the Clips page.</source>
+        <translation>回放长度、录制内容等更多选项位于“剪辑”页面。</translation>
+    </message>
+    <message>
         <location filename="../qml/components/UWelcome.qml" line="+203"/>
         <location line="+20"/>
         <source>Skip setup</source>
@@ -12525,8 +12537,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+8"/>
-        <source>Screenshots and screen recording, built for Wayland.</source>
-        <translation>为 Wayland 打造的截图与录屏工具。</translation>
+        <source>Screenshots, screen recording and clips, built for Wayland.</source>
+        <translation>为 Wayland 打造的截图、录屏与剪辑工具。</translation>
     </message>
     <message>
         <location line="+9"/>

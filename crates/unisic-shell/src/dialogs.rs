@@ -750,7 +750,7 @@ mod tests {
         assert_eq!(identity(Dialog::Log, 0).0, "Activity log");
         assert!(identity(Dialog::Notes, 0).0.starts_with("What's new in Unisic "));
         let (name, about) = identity(Dialog::Welcome, 3);
-        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 7: How Unisic behaves")));
+        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 8: How Unisic behaves")));
     }
 
     #[test]

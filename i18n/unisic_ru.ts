@@ -12936,6 +12936,18 @@ Applies to the next capture.</source>
 <context>
     <name>UWelcome</name>
     <message>
+        <source>Save what just happened</source>
+        <translation>Сохраните то, что только что произошло</translation>
+    </message>
+    <message>
+        <source>Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.</source>
+        <translation>Мгновенный повтор держит в фоне последние мгновения экрана, поэтому клип можно сохранить уже после того, как что-то произошло.</translation>
+    </message>
+    <message>
+        <source>Replay length, what to record and more live on the Clips page.</source>
+        <translation>Длина повтора, что записывать и другое есть на странице «Клипы».</translation>
+    </message>
+    <message>
         <location filename="../qml/components/UWelcome.qml" line="203"/>
         <location filename="../qml/components/UWelcome.qml" line="223"/>
         <source>Skip setup</source>
@@ -12949,8 +12961,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="280"/>
-        <source>Screenshots and screen recording, built for Wayland.</source>
-        <translation>Снимки экрана и запись экрана, созданные для Wayland.</translation>
+        <source>Screenshots, screen recording and clips, built for Wayland.</source>
+        <translation>Снимки экрана, запись экрана и клипы, созданные для Wayland.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="289"/>

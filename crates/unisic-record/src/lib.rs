@@ -1222,22 +1222,6 @@ mod tests {
         }
     }
 
-    /// One picture, then nothing newer: a still screen.
-    struct Still(Bars, bool);
-
-    impl FrameSource for Still {
-        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
-            if std::mem::replace(&mut self.1, true) {
-                return Ok(false);
-            }
-            self.0.latest(frame)
-        }
-
-        fn name(&self) -> &'static str {
-            "still"
-        }
-    }
-
     /// Bars at half the size from the sixth frame on: a window resized while it is recorded.
     struct Resized(Bars);
 

@@ -4,16 +4,49 @@ use crate::Settings;
 use std::hash::{BuildHasher, Hasher};
 
 /// `template` with its tokens filled in and made safe as a file name on every
-/// platform: %date%, %time%, %datetime%, %unix%, %rand% and %i% (`counter`).
+/// platform: %date%, %time%, %datetime%, %unix%, %rand% and %i% (`counter`);
+/// %window% and %process% only as `with_app` fills them, `expand` drops them.
 /// FilenameTemplate::help: each variable's token and its name on the chip.
-pub const VARS: [(&str, &str); 6] = [
+pub const VARS: [(&str, &str); 8] = [
     ("%date%", "Date"),
     ("%time%", "Time"),
     ("%datetime%", "Date and time"),
     ("%unix%", "Unix time"),
     ("%rand%", "Random"),
     ("%i%", "Counter"),
+    ("%window%", "Window"),
+    ("%process%", "Program"),
 ];
+
+/// `template` with %window% (the title) and %process% (the program) of the window in
+/// front filled in. An empty one goes with one separator beside it, so
+/// "Unisic_%date%_%window%" without a title is "Unisic_%date%" and not "Unisic_%date%_".
+pub fn with_app(template: &str, window: &str, process: &str) -> String {
+    let mut t = template.to_owned();
+    for (token, value) in [("%window%", window), ("%process%", process)] {
+        // A title can hold anything; a name stays one line and short enough for a path.
+        let value: String = value.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let value: String = value.trim().chars().take(80).collect();
+        let value = value.trim_end();
+        if !value.is_empty() {
+            t = t.replace(token, value);
+            continue;
+        }
+        let separator = |c: Option<char>| c.is_some_and(|c| "_- .".contains(c));
+        while let Some(at) = t.find(token) {
+            let end = at + token.len();
+            let range = if separator(t[..at].chars().next_back()) {
+                at - 1..end
+            } else if separator(t[end..].chars().next()) {
+                at..end + 1
+            } else {
+                at..end
+            };
+            t.replace_range(range, "");
+        }
+    }
+    t
+}
 
 /// The template cut into runs, true for a variable: what a field draws as a token.
 pub fn pills(text: &str) -> Vec<(&str, bool)> {
@@ -37,6 +70,7 @@ pub fn expand(template: &str, counter: i32, now: &jiff::Zoned) -> String {
         "" => "Unisic_%date%_%time%",
         t => t,
     };
+    let t = &with_app(t, "", "");
     // Eight hex digits, new every call, as the start of a UUID is in the original.
     let rand = std::collections::hash_map::RandomState::new().build_hasher().finish() as u32;
     let t = t
@@ -257,6 +291,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn an_unknown_window_goes_with_one_separator() {
+        assert_eq!(with_app("Unisic_%date%_%window%", "", ""), "Unisic_%date%");
+        assert_eq!(with_app("%process% %date%", "", ""), "%date%");
+        assert_eq!(with_app("%process%-%window%_%i%", "", ""), "%i%");
+        assert_eq!(with_app("a%window%b", "", ""), "ab");
+        assert_eq!(with_app("%process%_%window%", " Unisic\tissues\n ", "firefox"), "firefox_Unisic issues");
+        assert_eq!(with_app("%window%", &"x".repeat(200), "").len(), 80);
+        let now = jiff::Zoned::now();
+        assert_eq!(expand("%window%_%i%", 3, &now), "3");
+        assert_eq!(expand(&with_app("%process%_%window%", "a/b: c", "kate"), 3, &now), "kate_a_b_ c");
+    }
 
     #[test]
     fn the_template_is_cut_at_its_variables() {

@@ -4428,6 +4428,22 @@
         <source>A number that goes up by one with each saved capture.</source>
         <translation>Число, растущее на единицу с каждым сохранённым снимком.</translation>
     </message>
+    <message>
+        <source>Window</source>
+        <translation>Окно</translation>
+    </message>
+    <message>
+        <source>The title of the window in front when the capture was taken.</source>
+        <translation>Заголовок окна на переднем плане в момент снимка.</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>Программа</translation>
+    </message>
+    <message>
+        <source>The program of that window, as firefox.</source>
+        <translation>Программа этого окна, например firefox.</translation>
+    </message>
 </context>
 <context>
     <name>GameArt</name>
@@ -9054,8 +9070,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3605"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)</source>
-        <translation>Шаблон имени файла. Доступные подстановки: %date%, %time%, %datetime%, %unix%, %rand%, %i% (счётчик)</translation>
+        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
+        <translation>Шаблон имени файла. Доступные подстановки: %date%, %time%, %datetime%, %unix%, %rand%, %i% (счётчик), %window%, %process% (окно на переднем плане)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3621"/>

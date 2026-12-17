@@ -89,6 +89,33 @@ try {{
     Ok(parse_rect(&rect))
 }
 
+/// The caption, program pid and window class of the active window, or where that is
+/// KWin's own or ours, of the topmost normal window under it; None when there is none.
+pub fn focused_window() -> Result<Option<(String, Option<u32>, String)>, String> {
+    let own = std::process::id();
+    let text = ask_script("focused", |answer| {
+        format!(
+            r#"var t = "";
+try {{
+    var theirs = function (w) {{ return w && w.normalWindow && !w.minimized && w.pid != {own} && w.resourceClass != "kwin_wayland"; }};
+    var w = workspace.activeWindow || workspace.activeClient;
+    var s = workspace.stackingOrder;
+    for (var i = s.length - 1; !theirs(w) && i >= 0; i--) w = s[i];
+    if (theirs(w)) t = [w.pid, w.resourceClass, w.caption].join("\n");
+}} catch (e) {{}}
+{answer}(t);
+"#
+        )
+    })?;
+    Ok(parse_focused(&text))
+}
+
+fn parse_focused(text: &str) -> Option<(String, Option<u32>, String)> {
+    let mut lines = text.splitn(3, '\n');
+    let (pid, class, caption) = (lines.next()?, lines.next()?, lines.next()?);
+    Some((caption.to_owned(), pid.parse().ok().filter(|p| *p > 0), class.to_owned()))
+}
+
 fn parse_rect(text: &str) -> Option<[i32; 4]> {
     let v: Vec<i32> = text.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
     let [x, y, w, h] = v[..] else { return None };
@@ -286,6 +313,14 @@ mod tests {
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 4).unwrap().as_raw(), &[3, 2, 1, 255]);
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 16).unwrap().as_raw(), &[1, 2, 3, 255]);
         assert!(raw_to_image(vec![0; 4], 1, 1, 4, 13).is_err());
+    }
+
+    #[test]
+    fn the_focused_window_is_pid_class_and_caption() {
+        let firefox = ("Docs\nnotes - Firefox".to_owned(), Some(42), "firefox".to_owned());
+        assert_eq!(parse_focused("42\nfirefox\nDocs\nnotes - Firefox"), Some(firefox));
+        assert_eq!(parse_focused("0\n\nDesktop"), Some(("Desktop".to_owned(), None, String::new())));
+        assert_eq!(parse_focused(""), None);
     }
 
     // Runs a read-only script in the live KWin: cargo test -p unisic-capture -- --ignored live_window

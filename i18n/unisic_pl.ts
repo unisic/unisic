@@ -4428,6 +4428,22 @@
         <source>A number that goes up by one with each saved capture.</source>
         <translation>Liczba rosnąca o jeden przy każdym zapisanym zrzucie.</translation>
     </message>
+    <message>
+        <source>Window</source>
+        <translation>Okno</translation>
+    </message>
+    <message>
+        <source>The title of the window in front when the capture was taken.</source>
+        <translation>Tytuł okna na wierzchu w chwili zrzutu.</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>Program</translation>
+    </message>
+    <message>
+        <source>The program of that window, as firefox.</source>
+        <translation>Program tego okna, np. firefox.</translation>
+    </message>
 </context>
 <context>
     <name>GameArt</name>
@@ -7505,8 +7521,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3605"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)</source>
-        <translation>Szablon nazwy pliku. Dostępne tokeny: %date%, %time%, %datetime%, %unix%, %rand%, %i% (licznik)</translation>
+        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
+        <translation>Szablon nazwy pliku. Dostępne tokeny: %date%, %time%, %datetime%, %unix%, %rand%, %i% (licznik), %window%, %process% (okno na wierzchu)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3621"/>

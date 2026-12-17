@@ -3658,7 +3658,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "",
                 "",
                 Ctl::Stack(&[
-                    note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)"),
+                    note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)"),
                     row("", "", "", Ctl::Bare(&Ctl::Field("Unisic_%date%_%time%", "", 0.))).set(Bind::Text("filenameTemplate")),
                     row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)).set(Bind::FileName),
                 ], 4.),

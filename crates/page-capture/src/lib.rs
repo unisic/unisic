@@ -508,13 +508,25 @@ pub fn delay_now(cx: &mut App) -> (u32, Option<Action>) {
 pub async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
     if delay_ms < 1000 {
         cx.background_executor().timer(Duration::from_millis(delay_ms.into())).await;
-        return;
+    } else {
+        for left in (1..=delay_ms.div_ceil(1000)).rev() {
+            cx.update(|cx| unisic_kit::feedback::show_toast(cx, arg(tr("Capture in %1…"), &[&left]), false));
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
     }
-    for left in (1..=delay_ms.div_ceil(1000)).rev() {
-        cx.update(|cx| unisic_kit::feedback::show_toast(cx, arg(tr("Capture in %1…"), &[&left]), false));
-        cx.background_executor().timer(Duration::from_secs(1)).await;
-    }
+    // The window in front when the shot is taken, asked only for a template that names it.
+    let template = cx.update(|cx| settings::text(cx, "filenameTemplate"));
+    let front = match template.contains("%window%") || template.contains("%process%") {
+        true => cx.background_spawn(async { unisic_capture::focused_app() }).await,
+        false => None,
+    };
+    cx.update(|cx| cx.set_global(Front(front)));
 }
+
+/// The window in front at the last capture, for %window% and %process% in its file name.
+pub struct Front(pub Option<unisic_capture::Focused>);
+
+impl Global for Front {}
 
 /// A capture with no Capture page to run it: the window is closed to the tray, or shows
 /// another page (`owner`, hidden for the shot as the page hides it). A failure goes to

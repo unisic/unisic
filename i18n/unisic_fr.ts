@@ -4422,6 +4422,22 @@
         <source>A number that goes up by one with each saved capture.</source>
         <translation>Un nombre qui monte de un à chaque capture enregistrée.</translation>
     </message>
+    <message>
+        <source>Window</source>
+        <translation>Fenêtre</translation>
+    </message>
+    <message>
+        <source>The title of the window in front when the capture was taken.</source>
+        <translation>Le titre de la fenêtre au premier plan lors de la capture.</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>Programme</translation>
+    </message>
+    <message>
+        <source>The program of that window, as firefox.</source>
+        <translation>Le programme de cette fenêtre, comme firefox.</translation>
+    </message>
 </context>
 <context>
     <name>GameArt</name>
@@ -9047,8 +9063,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3605"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)</source>
-        <translation>Modèle de nom de fichier. Jetons disponibles : %date%, %time%, %datetime%, %unix%, %rand%, %i% (compteur)</translation>
+        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
+        <translation>Modèle de nom de fichier. Jetons disponibles : %date%, %time%, %datetime%, %unix%, %rand%, %i% (compteur), %window%, %process% (la fenêtre au premier plan)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3621"/>

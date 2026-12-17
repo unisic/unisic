@@ -12,7 +12,7 @@ use std::{
 };
 use windows_sys::{
     Win32::{
-        Foundation::{GetLastError, HWND, LPARAM, POINT, RECT},
+        Foundation::{CloseHandle, GetLastError, HWND, LPARAM, POINT, RECT},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
@@ -22,12 +22,12 @@ use windows_sys::{
                 MonitorFromRect, ReleaseDC, SRCCOPY, SelectObject,
             },
         },
-        System::Threading::GetCurrentProcessId,
+        System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
                 CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumWindows, GW_OWNER, GetCursorInfo, GetCursorPos, GetIconInfo, ICONINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
-                GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+                GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
                 IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
                 WS_EX_TOOLWINDOW,
             },
@@ -201,6 +201,27 @@ fn capture_target() -> Option<HWND> {
         let mut top: HWND = null_mut();
         EnumWindows(Some(pick_top), &raw mut top as LPARAM);
         (!top.is_null()).then_some(top)
+    }
+}
+
+/// The window `capture_target` picks, with its title and its executable's name.
+pub fn focused_app() -> Option<crate::Focused> {
+    let window = capture_target()?;
+    unsafe {
+        let mut title = [0u16; 512];
+        let len = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        let mut exe = [0u16; 1024];
+        let mut size = exe.len() as u32;
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let named = !handle.is_null() && QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, exe.as_mut_ptr(), &mut size) != 0;
+        if !handle.is_null() {
+            CloseHandle(handle);
+        }
+        let exe = PathBuf::from(String::from_utf16_lossy(&exe[..if named { size as usize } else { 0 }]));
+        let process = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        Some(crate::Focused { title: String::from_utf16_lossy(&title[..len]), process })
     }
 }
 

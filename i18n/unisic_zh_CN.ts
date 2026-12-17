@@ -4204,6 +4204,22 @@
         <source>A number that goes up by one with each saved capture.</source>
         <translation>每保存一次截图递增 1 的数字。</translation>
     </message>
+    <message>
+        <source>Window</source>
+        <translation>窗口</translation>
+    </message>
+    <message>
+        <source>The title of the window in front when the capture was taken.</source>
+        <translation>截图时最前方窗口的标题。</translation>
+    </message>
+    <message>
+        <source>Program</source>
+        <translation>程序</translation>
+    </message>
+    <message>
+        <source>The program of that window, as firefox.</source>
+        <translation>该窗口所属的程序，例如 firefox。</translation>
+    </message>
 </context>
 <context>
     <name>GameArt</name>
@@ -8299,8 +8315,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+289"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter)</source>
-        <translation>文件名模板。可用占位符：%date% %time% %datetime% %unix% %rand% %i%（计数）</translation>
+        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
+        <translation>文件名模板。可用占位符：%date% %time% %datetime% %unix% %rand% %i%（计数） %window% %process%（最前方的窗口）</translation>
     </message>
     <message>
         <location line="+16"/>

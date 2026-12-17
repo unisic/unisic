@@ -8,6 +8,7 @@ edition.workspace = true
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 jiff = "0.2.46"
 unisic-i18n = { path = "../unisic-i18n" }
+unisic-settings = { path = "../unisic-settings" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31.15"

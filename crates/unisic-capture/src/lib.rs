@@ -122,6 +122,26 @@ pub fn active_window() -> Option<[i32; 4]> {
     None
 }
 
+/// The window in front when a capture begins, for %window% and %process% in its file name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Focused {
+    pub title: String,
+    /// The program's executable without its path and extension, as `firefox`.
+    pub process: String,
+}
+
+/// The window in front now and its program, unless it is one of ours. KWin (a KWin
+/// script, blocks for up to two seconds), an X11 session and Windows can say; None
+/// anywhere else (GNOME and wlroots on Wayland keep it to themselves).
+pub fn focused_app() -> Option<Focused> {
+    #[cfg(target_os = "linux")]
+    return linux::focused_app();
+    #[cfg(windows)]
+    return windows::focused_app();
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
 /// AppContext's windowCrop: the part of a window's rect on the monitor showing most of it
 /// (its centre may be off screen), with that monitor's index. None when it is on no
 /// monitor or under 2 px either way: nothing to record.

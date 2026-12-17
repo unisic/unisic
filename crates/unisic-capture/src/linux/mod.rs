@@ -372,6 +372,30 @@ pub fn active_window() -> Option<[i32; 4]> {
     Session::detect(Some(&bus)).kwin.then(|| kwin::active_window().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten())?
 }
 
+/// `crate::focused_app` here: KWin's script where KWin runs, else EWMH on an X11 session.
+pub fn focused_app() -> Option<crate::Focused> {
+    let bus = Connection::session().ok();
+    let session = Session::detect(bus.as_ref());
+    let (title, pid, class) = match session.kwin {
+        true => kwin::focused_window().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten()?,
+        false if session.x11 => x11::focused_window()?,
+        false => return None,
+    };
+    if pid == Some(std::process::id()) {
+        return None;
+    }
+    let process = pid.and_then(program).unwrap_or(class);
+    Some(crate::Focused { title, process })
+}
+
+/// The executable's name of process `pid`, or its command name where its executable
+/// cannot be read (another user's process).
+fn program(pid: u32) -> Option<String> {
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    let name = exe.as_deref().and_then(std::path::Path::file_name).map(|n| n.to_string_lossy().into_owned());
+    name.or_else(|| std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|c| c.trim_end().to_owned())).filter(|n| !n.is_empty())
+}
+
 pub fn screens() -> Vec<(String, u32, u32)> {
     let outputs = screencopy::outputs().unwrap_or_default();
     outputs.into_iter().filter(|(name, _)| !name.is_empty()).map(|(name, [_, _, w, h])| (name, w.max(0) as u32, h.max(0) as u32)).collect()

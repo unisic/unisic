@@ -275,6 +275,8 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         // The shutter the moment it lands: a full screen shot shows nothing else.
         unisic_shell::sound::capture(cx);
         let mut options = crate::options_for(task, cx);
+        let front = cx.try_global::<crate::Front>().and_then(|f| f.0.clone()).unwrap_or_default();
+        options.template = template::with_app(&options.template, &front.title, &front.process);
         options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
         cx.set_global(crate::region::CopyAsked(false));
         (options, watermark(cx))

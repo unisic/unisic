@@ -36,6 +36,22 @@ pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     Some((name, rect.map(|v| (v as f32 / scale).round() as i32), scale))
 }
 
+/// The active window's title, its program's pid and its window class, from EWMH
+/// (_NET_ACTIVE_WINDOW, _NET_WM_NAME, _NET_WM_PID, WM_CLASS); None when there is none.
+pub fn focused_window() -> Option<(String, Option<u32>, String)> {
+    use x11rb::protocol::xproto::AtomEnum;
+    let (conn, n) = RustConnection::connect(None).ok()?;
+    let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom);
+    let prop = |window: u32, name: Option<u32>| conn.get_property(false, window, name?, AtomEnum::ANY, 0, 1024).ok()?.reply().ok();
+    let window = prop(conn.setup().roots[n].root, atom("_NET_ACTIVE_WINDOW"))?.value32()?.next().filter(|w| *w != 0)?;
+    let text = |name: &str| prop(window, atom(name)).map(|p| String::from_utf8_lossy(&p.value).into_owned()).filter(|t| !t.is_empty());
+    let title = text("_NET_WM_NAME").or_else(|| text("WM_NAME")).unwrap_or_default();
+    let pid = prop(window, atom("_NET_WM_PID")).and_then(|p| p.value32()?.next());
+    // WM_CLASS is "instance\0class\0".
+    let class = text("WM_CLASS").and_then(|c| c.split('\0').nth(1).map(str::to_owned)).unwrap_or_default();
+    Some((title, pid, class))
+}
+
 fn pointer_first(mut monitors: Vec<(bool, String, [i32; 4])>, pointer: Option<(i32, i32)>) -> Vec<(String, [i32; 4])> {
     let under = |[x, y, w, h]: [i32; 4]| pointer.is_some_and(|(px, py)| (x..x + w).contains(&px) && (y..y + h).contains(&py));
     monitors.sort_by_key(|(primary, _, rect)| (!under(*rect), !primary));

@@ -359,7 +359,16 @@ impl RenderOnce for ComboBox {
         let custom_h = if on_custom.is_some() { CUSTOM_H } else { 0. };
         let search_h = if search { SEARCH_H } else { 0. };
         let want_h = (len as f32 * ROW_H + 2. * LIST_PAD + custom_h + search_h).min(LIST_MAX_H);
-        let want_w = if search { SEARCH_W } else { 0. };
+        // A narrow field (a speed next to a timeline) widens its list to the longest option:
+        // row padding, text, the gap and the tick. Font previews would shape every family.
+        let want_w = if search {
+            SEARCH_W
+        } else if font_preview {
+            0.
+        } else {
+            let widest = entries.iter().map(|&i| crate::kit::text_width(window, options[i], FONT_M, gpui::FontWeight::NORMAL, None)).fold(0., f32::max);
+            (widest + 20. + 5. + 15. + 2. * LIST_PAD).ceil()
+        };
         let (open, shown, hover, ring, place) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
                 s.keyboard = keyboard_now;

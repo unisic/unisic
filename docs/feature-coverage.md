@@ -2567,7 +2567,7 @@ Covers the tray, window lifetime and single instance, start at login, the first-
 | Step 6: global shortcut recorders, no-hotkeys and no-recording notes | qml/components/UWelcome.qml:597-675 | crates/unisic-shell/src/welcome.rs:258-300 | done | manual: needs real keyboard |
 | Step 7 (port only): clips: start automatically, Save clip shortcut, clip microphone, game controller, Discord presence | none | crates/unisic-shell/src/welcome.rs (step 6), crates/unisic-shell/src/store.rs | done | `the_clips_step_is_translated` (crates/unisic-shell/src/welcome.rs), `the_settings_hold_what_the_shell_changes` (crates/unisic-shell/src/store.rs) |
 | Step 8: send-off naming the region key | qml/components/UWelcome.qml:696-716 | crates/unisic-shell/src/welcome.rs:301-312 | done | none |
-| Skip setup, Back, Next, step dots, Left/Right/Enter/Escape | qml/components/UWelcome.qml:162-165, qml/components/UWelcome.qml:196-224, qml/components/UWelcome.qml:753-759 | crates/unisic-shell/src/welcome.rs:322-395, crates/unisic-shell/src/dialogs.rs:409-418 | done | manual: needs real keyboard |
+| Skip setup, Back, Next, step rail (the dots in the original; any step a click away), Left/Right/Enter/Escape | qml/components/UWelcome.qml:162-165, qml/components/UWelcome.qml:196-224, qml/components/UWelcome.qml:753-759 | crates/unisic-shell/src/welcome.rs:450-565, crates/unisic-shell/src/dialogs.rs:409-418 | done | manual: needs real keyboard |
 | Reopen from Settings without consuming the latch | qml/pages/SettingsPage.qml:1654, qml/Main.qml:808-810 | crates/page-settings/src/lib.rs:2299, crates/unisic-shell/src/dialogs.rs:205-207 | done | none |
 
 ### Updates and release notes

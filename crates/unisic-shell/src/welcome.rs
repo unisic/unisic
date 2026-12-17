@@ -1,5 +1,5 @@
 // The first-run tour, after UWelcome.qml: eight steps over the whole window, the clips one
-// the port's own.
+// the port's own. A rail of the steps on the left takes the place of the original's dots.
 // shortcut: a new step fades in without the old one fading out.
 
 use unisic_i18n::{arg, tr, trc};
@@ -24,7 +24,8 @@ pub(crate) const TITLES: [&str; STEPS] = [
     "Save what just happened",
     "You're all set",
 ];
-const DOT: Duration = Duration::from_millis(140);
+/// The step column's width: wide enough that every step fits the default window.
+const CONTENT: f32 = 600.;
 const FADE: Duration = Duration::from_millis(160);
 
 /// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
@@ -104,7 +105,7 @@ fn title(text: &'static str, size: f32) -> Div {
     div().text_size(px(size)).font_weight(FontWeight::BOLD).child(text)
 }
 
-/// SettingRow's icon tile, 32 px, or larger for a step's heading.
+/// SettingRow's icon tile, 32 px.
 fn tile(name: &'static str, size: f32) -> Div {
     div()
         .size(px(size))
@@ -112,14 +113,33 @@ fn tile(name: &'static str, size: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(if size > 32. { RADIUS_M } else { RADIUS_S }))
+        .rounded(px(RADIUS_S))
         .bg(ACCENT_14)
         .child(icon(name, size * 0.56).text_color(rgb(ACCENT)))
 }
 
-/// A middle step's heading: its icon tile beside the title.
-fn heading(icon: &'static str, text: &'static str) -> Div {
-    div().flex().items_center().gap(px(SPACING_M)).child(tile(icon, 40.)).child(title(trc("UWelcome", text), FONT_XL))
+/// A middle step's heading and the line under it; the rail beside already names the step.
+fn heading(text: &'static str, sub: impl Into<SharedString>) -> Div {
+    div()
+        .pb(px(SPACING_S))
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_S))
+        .child(title(trc("UWelcome", text), FONT_XL))
+        .child(div().text_color(TEXT_SECONDARY).child(sub.into()))
+}
+
+/// Settings rows sharing one card, a hairline between them: a column of separate cards
+/// would not fit the window.
+fn group(rows: Vec<Div>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(DIVIDER)
+        .children(rows.into_iter().enumerate().map(|(i, row)| row.when(i > 0, |d| d.border_t_1().border_color(DIVIDER))))
 }
 
 fn note(text: impl Into<SharedString>) -> Div {
@@ -163,15 +183,12 @@ fn toggle(
         .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(detail.into()));
     div()
         .w_full()
-        .min_h(px(44.))
-        .p(px(SPACING_M))
+        .min_h(px(56.))
+        .px(px(SPACING_M))
+        .py(px(10.))
         .flex()
         .items_center()
         .gap(px(SPACING_M))
-        .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(DIVIDER)
         .child(tile(icon, 32.))
         .child(text)
         .child(switch(id, value).aria_label(label).on_click(move |_, _, cx| set(!value, cx)))
@@ -205,6 +222,8 @@ fn keys(shell: &Shell, action: Action, label: &'static str) -> Div {
     .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
     let conflict = shell.hotkeys.conflicts.get(&action).cloned();
     div()
+        .flex_1()
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(px(8.))
@@ -217,23 +236,19 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     let p = &shell.welcome;
     let o = &shell.options;
     let keys_on = shell.hotkeys.backend != hotkeys::Backend::None;
-    let gap = || div().h(px(SPACING_S));
     let mut v: Vec<AnyElement> = Vec::new();
     let mut add = |e: Div| v.push(e.into_any_element());
     match shell.step {
         0 => {
-            add(div().flex().justify_center().child(img("unisic.svg").size(px(112.)).grayscale(cfg!(debug_assertions))));
+            add(div().flex().justify_center().child(img("unisic.svg").size(px(96.)).grayscale(cfg!(debug_assertions))));
             add(title(trc("UWelcome", TITLES[0]), 30.).text_center());
-            add(sub(tr("Screenshots, screen recording and clips, built for Wayland.")).text_size(px(FONT_L)).text_center());
-            add(gap());
-            add(div().text_center().text_color(TEXT_TERTIARY).child(
+            add(div().text_size(px(FONT_L)).text_color(TEXT_SECONDARY).text_center().child(tr("Screenshots, screen recording and clips, built for Wayland.")));
+            add(div().pt(px(SPACING_S)).text_center().text_color(TEXT_TERTIARY).child(
                 tr("Unisic already works with the settings it ships with. The next few steps just let you make it yours - skip them and the defaults stay, or change everything later in Settings."),
             ));
         }
         1 => {
-            add(heading("line-palette", TITLES[1]));
-            add(sub(tr("Both apply as you pick them, so you can see the result right away.")));
-            add(gap());
+            add(heading(TITLES[1], tr("Both apply as you pick them, so you can see the result right away.")));
             let (ids, names) = (&shell.themes.1, shell.themes.2);
             // Math.max(0, indexOf): a theme whose file is gone shows as the first entry.
             let at = ids.iter().position(|id| *id == p.theme).unwrap_or(0);
@@ -241,62 +256,55 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             let combo = combo_box("welcome-theme", names, at)
                 .label(|ix, name| if ix < 4 { trc("UWelcome", name) } else { name })
                 .on_select(move |&ix: &usize, _, cx| edit(cx, |s| s.welcome.theme = ids[ix].clone()));
-            add(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Theme"))).child(combo.w_full())
-                .child(note(tr("Write your own as a small .json file - Settings › Appearance opens the folder."))));
-            add(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language));
-            add(pref(
+            add(div()
+                .flex()
+                .gap(px(SPACING_M))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Theme"))).child(combo.w_full()))
+                .child(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language)));
+            add(note(tr("Write your own as a small .json file - Settings › Appearance opens the folder.")));
+            add(group(vec![pref(
                 "welcome-decoration",
                 "line-window",
                 tr("Use the system window decoration"),
                 tr("On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme."),
                 p.system_decoration,
                 |p| &mut p.system_decoration,
-            ));
+            )]));
         }
         2 => {
-            add(heading("line-camera", TITLES[2]));
-            add(sub(tr("Each of these runs on its own, so you can have several at once.")));
-            add(gap());
+            add(heading(TITLES[2], tr("Each of these runs on its own, so you can have several at once.")));
             let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
-            add(pref("welcome-save", "line-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save));
-            add(pref(
-                "welcome-copy",
-                "line-clipboard",
-                tr("Copy it to the clipboard"),
-                tr("Ready to paste straight into a chat or document."),
-                p.copy_to_clipboard,
-                |p| &mut p.copy_to_clipboard,
-            ));
-            add(pref(
-                "welcome-editor",
-                "line-edit",
-                trc("UWelcome", "Open the editor"),
-                tr("Annotate with arrows, text, blur and more before you share it."),
-                p.open_editor,
-                |p| &mut p.open_editor,
-            ));
+            add(group(vec![
+                pref("welcome-save", "line-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save),
+                pref(
+                    "welcome-copy",
+                    "line-clipboard",
+                    tr("Copy it to the clipboard"),
+                    tr("Ready to paste straight into a chat or document."),
+                    p.copy_to_clipboard,
+                    |p| &mut p.copy_to_clipboard,
+                ),
+                pref(
+                    "welcome-editor",
+                    "line-edit",
+                    trc("UWelcome", "Open the editor"),
+                    tr("Annotate with arrows, text, blur and more before you share it."),
+                    p.open_editor,
+                    |p| &mut p.open_editor,
+                ),
+            ]));
         }
         3 => {
-            add(heading("line-sliders", TITLES[3]));
-            add(sub(tr("The few habits worth deciding on now.")));
-            add(gap());
-            add(pref(
-                "welcome-ask",
-                "line-folder",
-                tr("Ask where to save every capture"),
-                tr("Off: files go straight to your captures folder with a generated name."),
-                p.ask_where_to_save,
-                |p| &mut p.ask_where_to_save,
-            ));
+            add(heading(TITLES[3], tr("The few habits worth deciding on now.")));
             let options = o.clone();
-            add(toggle(
+            let tray = toggle(
                 "welcome-tray",
                 "line-tray",
                 tr("Closing the window keeps Unisic in the tray"),
                 tr("Off: closing the window quits, and the hotkeys stop working."),
                 o.close_to_tray,
                 move |v, cx| crate::set_options(crate::Options { close_to_tray: v, ..options.clone() }, cx),
-            ));
+            );
             let options = o.clone();
             let autostart = toggle(
                 "welcome-autostart",
@@ -310,11 +318,21 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                     }
                 },
             );
-            add(if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) });
+            add(group(vec![
+                pref(
+                    "welcome-ask",
+                    "line-folder",
+                    tr("Ask where to save every capture"),
+                    tr("Off: files go straight to your captures folder with a generated name."),
+                    p.ask_where_to_save,
+                    |p| &mut p.ask_where_to_save,
+                ),
+                tray,
+                if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) },
+            ]));
         }
         4 => {
-            add(heading("line-card", TITLES[4]));
-            add(sub(tr("What pops up after each capture. The preview below is empty - nothing is being captured.")));
+            add(heading(TITLES[4], tr("What pops up after each capture. The preview below is empty - nothing is being captured.")));
             // App.capCustomNotification: a desktop with neither places the notification itself.
             let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
             if let Some(preview) = preview {
@@ -326,14 +344,14 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             } else {
                 tr("This style is just the filename, so it carries no action buttons.")
             }));
-            add(pref(
+            add(group(vec![pref(
                 "welcome-card",
                 "line-card",
                 tr("Show the card after each capture"),
                 tr("Its thumbnail drags straight into another app, and it carries actions like save, upload and edit."),
                 p.show_capture_popup,
                 |p| &mut p.show_capture_popup,
-            ));
+            )]));
             let row = div()
                 .flex()
                 .gap(px(SPACING_M))
@@ -348,41 +366,35 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             }
         }
         5 => {
-            add(heading("line-keyboard", TITLES[5]));
-            add(sub(if keys_on {
-                tr("These work anywhere, without the Unisic window open.")
+            add(heading(
+                TITLES[5],
+                if keys_on { tr("These work anywhere, without the Unisic window open.") } else { tr("This desktop does not let Unisic register global shortcuts.") },
+            ));
+            if keys_on {
+                for pair in KEYS.chunks(2) {
+                    add(div().flex().gap(px(SPACING_L)).children(pair.iter().map(|&(action, label)| keys(shell, action, trc("UWelcome", label)))));
+                }
+                add(note(tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")));
             } else {
-                tr("This desktop does not let Unisic register global shortcuts.")
-            }));
-            add(gap());
-            for (action, label) in KEYS.into_iter().filter(|_| keys_on) {
-                add(keys(shell, action, trc("UWelcome", label)));
+                add(info("line-info", tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless.")));
             }
-            add(if keys_on {
-                note(tr("Add alternatives with “+ Add shortcut”, or remove one with its ×. Everything else lives in Settings › Hotkeys."))
-            } else {
-                info("line-info", tr("Bind the capture keys in your desktop's own keyboard settings instead. The tray icon and the Capture page work regardless."))
-            });
             if !shell.recording_available {
                 add(info("line-record", tr("Screen recording is unavailable on this desktop - it needs the ScreenCast portal. Screenshots are unaffected.")));
             }
         }
         6 => {
-            add(heading("line-film", TITLES[6]));
-            add(sub(tr("Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.")));
-            add(gap());
+            add(heading(TITLES[6], tr("Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.")));
+            if !shell.recording_available {
+                add(info("line-info", trc("ClipsPage", "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")));
+            }
             let combo = combo_box("welcome-replay", REPLAY_AUTO, p.replay_auto)
                 .label(|_, option| trc("ClipsPage", option))
                 .on_select(|&ix: &usize, _, cx| edit(cx, |s| s.welcome.replay_auto = ix));
-            let mut rows = div().flex().flex_col().gap(px(SPACING_M)).child(
-                div().flex().flex_col().gap(px(8.)).child(field_label(tr("Start automatically"))).child(combo.w_full()),
-            );
-            if keys_on {
-                rows = rows.child(keys(shell, Action::InstantReplay, tr("Save clip (instant replay)")));
-            }
-            rows = rows.child(pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
+            let start = div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Start automatically"))).child(combo.w_full());
+            let top = div().flex().gap(px(SPACING_L)).child(start).when(keys_on, |d| d.child(keys(shell, Action::InstantReplay, tr("Save clip (instant replay)"))));
+            let mut rows = vec![pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone)];
             if cfg!(target_os = "linux") {
-                rows = rows.child(pref(
+                rows.push(pref(
                     "welcome-pad",
                     "line-gamepad",
                     tr("Use a game controller"),
@@ -393,7 +405,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
             }
             // Settings shows it only where the build carries a Discord app id.
             if crate::discord::available() {
-                rows = rows.child(pref(
+                rows.push(pref(
                     "welcome-discord",
                     "line-globe",
                     tr("Show clipping in Discord"),
@@ -402,12 +414,12 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                     |p| &mut p.discord_presence,
                 ));
             }
+            let all = div().flex().flex_col().gap(px(SPACING_M)).child(top).child(group(rows));
             if shell.recording_available {
-                add(rows);
+                add(all);
                 add(note(tr("Replay length, what to record and more live on the Clips page.")));
             } else {
-                add(info("line-info", trc("ClipsPage", "Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.")));
-                add(disabled(rows, 0.45));
+                add(disabled(all, 0.45));
             }
         }
         _ => {
@@ -422,8 +434,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 tr("Take your first capture from the tray icon or the Capture page.").into()
             })
             .text_center());
-            add(gap());
-            add(div().text_center().text_color(TEXT_TERTIARY).child(tr("Enjoy Unisic.")));
+            add(div().pt(px(SPACING_S)).text_center().text_color(TEXT_TERTIARY).child(tr("Enjoy Unisic.")));
         }
     }
     v
@@ -434,74 +445,63 @@ pub struct CardPreview(pub AnyView);
 
 impl Global for CardPreview {}
 
-pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
-    let at = shell.step;
-    let dots = (0..STEPS).map(move |i| {
+/// The steps down the left, the way an installer lists them: done ones carry a check,
+/// and any of them is one click away.
+fn rail(at: usize) -> Div {
+    let item = move |i: usize| {
+        let (now, done) = (i == at, i < at);
+        let mark = div()
+            .size(px(22.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .text_size(px(FONT_S))
+            .font_weight(FontWeight::MEDIUM)
+            .map(|d| match (now, done) {
+                (true, _) => d.bg(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)).child((i + 1).to_string()),
+                (_, true) => d.bg(ACCENT_14).child(icon("checkmark", 12.).text_color(rgb(ACCENT))),
+                _ => d.border_1().border_color(DIVIDER).text_color(TEXT_TERTIARY).child((i + 1).to_string()),
+            });
         div()
-            .h(px(8.))
-            .rounded(px(4.))
-            .bg(if i == at { rgb(ACCENT) } else { DIVIDER.rgba() })
-            .ease_to(("welcome-dot", i), f32::from(u8::from(i == at)), DOT, OUT_CUBIC, |d, t| d.w(px(8. + 12. * t)))
-    });
-    let last = at == STEPS - 1;
+            .id(("welcome-rail", i))
+            .px(px(10.))
+            .py(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(RADIUS_S))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .map(|d| if now { d.bg(ACCENT_14).font_weight(FontWeight::MEDIUM) } else { d.text_color(if done { TEXT_SECONDARY } else { TEXT_TERTIARY }) })
+            .on_click(move |_, _, cx| {
+                let from = cx.global::<Shell>().step;
+                go(i as isize - from as isize, cx)
+            })
+            .child(mark)
+            .child(div().min_w_0().child(trc("UWelcome", TITLES[i])))
+    };
     div()
-        .size_full()
-        .relative()
+        .w(px(236.))
+        .flex_none()
+        .h_full()
+        .px(px(SPACING_M))
+        .py(px(SPACING_L))
         .flex()
         .flex_col()
-        .bg(rgb(BACKGROUND))
-        .child(
-            div()
-                .id("welcome-stage")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .pt(px(SPACING_XL))
-                .pb(px(SPACING_M))
-                .px(px(SPACING_XL))
-                .flex()
-                .flex_col()
-                .items_center()
-                // The greeting and the send-off sit in the middle; the steps between
-                // start at one height, so their headings do not jump from step to step.
-                .when(at == 0 || last, |d| d.justify_center())
-                // One tween walks from the old step's number to the new one's, so the
-                // distance left is the fade: a fresh id would start at its target.
-                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
-                    "welcome-step",
-                    at as f32,
-                    FADE,
-                    OUT_CUBIC,
-                    move |d, v| d.opacity(1. - (at as f32 - v).abs().min(1.)),
-                )),
-        )
-        .child(
-            div()
-                .pt(px(SPACING_M))
-                .pb(px(SPACING_XL))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(SPACING_M))
-                .child(div().flex().items_center().gap(px(8.)).children(dots))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(SPACING_S))
-                        .when(at > 0, |d| d.child(button("welcome-back", tr("Back"), "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
-                        .child(
-                            button("welcome-next", if last { tr("Start using Unisic") } else { tr("Next") }, "", Variant::Filled, true)
-                                .on_click(|_, _, cx| go(1, cx)),
-                        ),
-                ),
-        )
-        .when(!last, |d| {
+        .gap(px(2.))
+        .bg(rgb(SURFACE))
+        .border_r_1()
+        .border_color(DIVIDER)
+        .children((0..STEPS).map(item))
+        .child(div().flex_1())
+        .when(at < STEPS - 1, |d| {
             d.child(
                 div()
                     .id("welcome-skip")
-                    .absolute()
-                    .top(px(SPACING_XL))
-                    .right(px(SPACING_XL))
+                    .px(px(10.))
+                    .py(px(8.))
                     .text_size(px(FONT_S))
                     .text_color(TEXT_TERTIARY)
                     .hover_fade(|d| d.text_color(TEXT_SECONDARY))
@@ -510,6 +510,58 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                     .child(tr("Skip setup")),
             )
         })
+}
+
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
+    let at = shell.step;
+    let last = at == STEPS - 1;
+    let column = || div().w_full().max_w(px(CONTENT));
+    div().size_full().flex().bg(rgb(BACKGROUND)).child(rail(at)).child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                // Every step fits the default window; the scroll is for one made smaller.
+                div()
+                    .id("welcome-stage")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .pt(px(SPACING_XL))
+                    .pb(px(SPACING_M))
+                    .px(px(SPACING_XL))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    // The greeting and the send-off sit in the middle; the steps between
+                    // start at the top, so their headings do not jump from step to step.
+                    .when(at == 0 || last, |d| d.justify_center())
+                    // One tween walks from the old step's number to the new one's, so the
+                    // distance left is the fade: a fresh id would start at its target.
+                    .child(column().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
+                        "welcome-step",
+                        at as f32,
+                        FADE,
+                        OUT_CUBIC,
+                        move |d, v| d.opacity(1. - (at as f32 - v).abs().min(1.)),
+                    )),
+            )
+            .child(
+                div().px(px(SPACING_XL)).pt(px(SPACING_M)).pb(px(SPACING_L)).flex().justify_center().child(
+                    column()
+                        .flex()
+                        .justify_end()
+                        .gap(px(SPACING_S))
+                        .when(at > 0, |d| d.child(button("welcome-back", tr("Back"), "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
+                        .child(
+                            button("welcome-next", if last { tr("Start using Unisic") } else { tr("Next") }, "", Variant::Filled, true)
+                                .on_click(|_, _, cx| go(1, cx)),
+                        ),
+                ),
+            ),
+    )
 }
 
 #[cfg(test)]

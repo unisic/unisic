@@ -37,6 +37,7 @@ pub enum Mode {
 }
 
 impl Mode {
+    #[cfg(target_os = "linux")]
     fn arg(self) -> &'static str {
         match self {
             Mode::Frame => "frame",

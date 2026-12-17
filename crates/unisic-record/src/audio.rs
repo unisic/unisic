@@ -504,6 +504,7 @@ pub fn final_args(webm: bool, titles: &[Option<String>]) -> Vec<String> {
 }
 
 /// The arguments of the pw-record that writes the stream `serial` into `fifo`.
+#[cfg(not(windows))]
 pub(crate) fn pw_record_args(serial: &str, fifo: &Path) -> Vec<String> {
     // node.dont-fallback: a target that went away between pw-dump and here must fail,
     // not link to the default source, which is the microphone.

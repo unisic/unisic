@@ -10,7 +10,6 @@ unisic-kit = { path = "../unisic-kit" }
 unisic-settings = { path = "../unisic-settings" }
 unisic-log = { path = "../unisic-log" }
 unisic-capture = { path = "../unisic-capture" }
-unisic-record = { path = "../unisic-record" }
 unisic-update = { path = "../unisic-update" }
 # Everything below is in the tree already (zbus and gpui pull it in).
 async-channel = "2"
@@ -52,6 +51,7 @@ resvg = { version = "0.49", default-features = false, features = ["text", "syste
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+unisic-record = { path = "../unisic-record" }
 serde = "1"
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 # In the tree already (gpui, unisic-record): what the compositor offers, for the

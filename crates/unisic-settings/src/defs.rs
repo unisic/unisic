@@ -146,7 +146,7 @@ settings! {
     bool clip_status_dot set_clip_status_dot "clipStatusDot" "clips/statusDot" = false;
     str clip_status_corner set_clip_status_corner "clipStatusCorner" "clips/statusCorner" = "top-right";
     // Off by default: it tells everyone who sees the profile which game is played and recorded.
-    bool discord_presence set_discord_presence "discordPresence" "clips/discordPresence" = false;
+    bool discord_presence set_discord_presence "discordPresence" "clips/discordPresence" = true;
     str clip_source set_clip_source "clipSource" "clips/source" = "screen";
     list recent_games set_recent_games "recentGames" "clips/recentGames";
     str steam_grid_db_key set_steam_grid_db_key "steamGridDbKey" "clips/steamGridDbKey" = "";

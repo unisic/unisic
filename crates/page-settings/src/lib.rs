@@ -3467,7 +3467,7 @@ const CLIPS: &[Group] = &[
                 "line-globe",
                 "Show clipping in Discord",
                 "While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
-                Ctl::Switch(false),
+                Ctl::Switch(true),
             )
             .set(Bind::Flag("discordPresence")).shown("?discord"),
         ],

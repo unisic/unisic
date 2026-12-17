@@ -198,7 +198,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   digital silence (a dead jack, a muted or unplugged input) a toast says so, instead of
   a clip whose voice track is found empty afterwards.
 - **Clipping shows in Discord.** With Settings, Clips, "Show clipping in Discord" on
-  (off by default), a running ring puts Unisic on the user's Discord profile, "Clipping
+  (the default), a running ring puts Unisic on the user's Discord profile, "Clipping
   <game>" once a game is detected, with the time since it started, a Steam game's cover
   beside the Unisic logo and a Get Unisic button. It goes away when the ring stops, and
   a restarted Discord gets it again within a minute. The original has none.

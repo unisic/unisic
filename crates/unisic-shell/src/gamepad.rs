@@ -211,7 +211,13 @@ pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
     let recording = (!again).then(|| {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // The pad is read whatever window is active, and the Home button itself often
+        // raises another one (Steam, the desktop's overlay): only a click elsewhere in
+        // this window ends it.
         let _blur = window.on_focus_out(&focus, cx, |_, window, cx| {
+            if !window.is_window_active() {
+                return;
+            }
             cx.global_mut::<crate::Shell>().gamepad.listen(None);
             window.refresh();
         });
@@ -219,6 +225,16 @@ pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
     });
     cx.global_mut::<crate::Shell>().gamepad.listen(recording);
     window.refresh();
+}
+
+/// UNISIC_GPUI_PAD_RECORD="instant-replay": starts that pad row's recorder, since a test
+/// cannot click its add button; the buttons come from a pad, real or uinput.
+pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
+    let Ok(id) = std::env::var("UNISIC_GPUI_PAD_RECORD") else { return };
+    match Action::from_id(&id).filter(|a| setting(*a).is_some()) {
+        Some(action) => record(action, window, cx),
+        None => eprintln!("UNISIC_GPUI_PAD_RECORD: no pad row {id:?}"),
+    }
 }
 
 /// The chord list of `action`'s row without its `index`th chord.

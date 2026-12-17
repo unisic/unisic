@@ -576,7 +576,7 @@ pub struct SettingsPage {
     bg_delete: bool,
     // A redraw is due while the background removal download runs.
     bg_tick: std::cell::Cell<bool>,
-    // UNISIC_GPUI_HOTKEY_RECORD czeka na pierwsza klatke.
+    // UNISIC_GPUI_HOTKEY_RECORD and UNISIC_GPUI_PAD_RECORD wait for the first frame.
     dev_record: bool,
     // The watermark preview as last painted, with the settings it was painted from.
     stamp: RefCell<Option<(String, Arc<RenderImage>)>>,
@@ -2731,6 +2731,7 @@ impl Render for SettingsPage {
         }
         if std::mem::take(&mut self.dev_record) {
             window.defer(cx, hotkeys::dev_record);
+            window.defer(cx, unisic_shell::gamepad::dev_record);
         }
         let compact = page_size(window).1 < 760.;
         div()

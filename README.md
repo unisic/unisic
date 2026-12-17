@@ -257,8 +257,11 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   port's own history would lose its stars.
 - **The game controller is Linux only, and no physical one was pressed.** It is read from
   evdev; Windows has no controller input yet. Decoding, chords and detection are
-  unit-tested, and a virtual pad (uinput) plugged in while the replay ran saved a clip
-  with LB+RB, but no physical controller was used. Analog triggers (LT and RT on an
+  unit-tested, a virtual pad (uinput) plugged in while the replay ran saved a clip with
+  LB+RB, and one with the Xbox Bluetooth pad's button codes recorded Select+A on the
+  Clips pane and saved a clip with it, but no physical controller was pressed. Recording
+  a chord keeps listening while another window is active, since the Home button often
+  raises one. Analog triggers (LT and RT on an
   Xbox pad read by `xpad`) and older pads without the standard button codes are not
   seen, and Steam may also act on the Home button.
 - **A second codebase to keep in step.** Every change to the C++ app's interface has to
@@ -432,7 +435,8 @@ that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
 backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_HOME`),
 `UNISIC_GPUI_PANE=hotkeys:end` opens a settings pane scrolled to its end (`capture:2` at its third card),
 `UNISIC_GPUI_HOTKEY_RECORD="<action id>=<gpui keystroke>"` records a chord on the Hotkeys pane
-(an empty keystroke leaves the recorder listening), `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]|log|notes|shortcuts`
+(an empty keystroke leaves the recorder listening), `UNISIC_GPUI_PAD_RECORD=instant-replay|replay-toggle`
+starts that controller row's recorder for a pad to press, `UNISIC_GPUI_DIALOG=system-check|welcome[:<step>]|log|notes|shortcuts`
 opens that dialog and `UNISIC_GPUI_DIALOG=first-run` runs the first-run check, which a dev
 run otherwise skips. `UNISIC_GPUI_CONFIG` is the folder that holds `settings.json` and
 `themes/` (by default `~/.config/unisic-gpui`), `UNISIC_GPUI_VIDEOS` the default recordings

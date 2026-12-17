@@ -33,6 +33,9 @@ pub struct Games {
     rest: Option<Task<()>>,
     /// What Discord was last asked to show.
     shown: Option<Clipping>,
+    /// The Developer pane's "Emulate a game": it counts as detected, whatever the
+    /// detector sees.
+    emulated: Option<Game>,
 }
 
 struct Handle(Entity<Games>);
@@ -102,8 +105,19 @@ pub fn update(cx: &mut App) {
     }
 }
 
+/// The Developer pane's "Emulate a game": `game` runs as if detected, until the next call.
+/// Returns whether it is on now.
+pub fn emulate(game: Game, cx: &mut App) -> bool {
+    let games = games(cx);
+    let on = games.read(cx).emulated.is_none();
+    games.update(cx, |g, _| g.emulated = on.then(|| game.clone()));
+    set(on.then_some(game), cx);
+    on
+}
+
 fn set(found: Option<Game>, cx: &mut App) {
     let games = games(cx);
+    let found = games.read(cx).emulated.clone().or(found);
     let was = games.read(cx).game.clone();
     if was == found {
         return;

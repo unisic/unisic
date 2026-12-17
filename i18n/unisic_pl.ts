@@ -577,6 +577,18 @@
         <translation>Dev: odliczanie zakończone - nagrywanie zaczęłoby się teraz</translation>
     </message>
     <message>
+        <source>Emulate a game</source>
+        <translation>Emuluj grę</translation>
+    </message>
+    <message>
+        <source>Dev: emulating Counter-Strike 2 - Discord shows it while instant replay runs</source>
+        <translation>Dev: emulacja Counter-Strike 2 - Discord pokazuje ją, gdy działa powtórka błyskawiczna</translation>
+    </message>
+    <message>
+        <source>Dev: game emulation off</source>
+        <translation>Dev: emulacja gry wyłączona</translation>
+    </message>
+    <message>
         <location filename="../src/diag/SmokeTests.cpp" line="3195"/>
         <source>Dev: full-screen countdown finished - recording would start now</source>
         <translation>Dev: odliczanie pełnoekranowe zakończone - nagrywanie zaczęłoby się teraz</translation>

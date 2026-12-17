@@ -194,6 +194,7 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Active window geometry", Run::Check("active window geometry")),
     ("Game picture (SteamGridDB)", Run::Check("game picture (SteamGridDB)")),
     ("Game picture (Wikipedia)", Run::Check("game picture (Wikipedia)")),
+    ("Emulate a game", Run::App("emulate game")),
     ("Record countdown", Run::App("record countdown")),
     ("Full-screen countdown", Run::App("full-screen countdown")),
     ("Toggle autostart", Run::Autostart),

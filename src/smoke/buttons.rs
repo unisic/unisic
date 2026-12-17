@@ -30,6 +30,7 @@ pub const BUTTONS: &[(&str, Button)] = &[
     ("trim recording", trim_recording),
     ("record countdown", |cx| countdown(false, cx)),
     ("full-screen countdown", |cx| countdown(true, cx)),
+    ("emulate game", emulate_game),
 ];
 
 // A button's answer goes to the log too: a toast is gone in four seconds.
@@ -339,6 +340,16 @@ fn countdown(whole: bool, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Counter-Strike 2 counts as running, for "while a game is running", the clips' names,
+/// "Recently played" and Discord with no game installed; a second press ends it.
+fn emulate_game(cx: &mut App) {
+    let game = unisic_record::game::Game { name: "Counter-Strike 2".into(), pid: 0, cover: String::new(), steam_app: 730 };
+    match page_record::game::emulate(game, cx) {
+        true => toast(tr("Dev: emulating Counter-Strike 2 - Discord shows it while instant replay runs"), cx),
+        false => toast(tr("Dev: game emulation off"), cx),
+    }
 }
 
 #[cfg(test)]

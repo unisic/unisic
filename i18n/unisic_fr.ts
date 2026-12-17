@@ -986,6 +986,18 @@
         <translation>Dev : compte à rebours terminé - l’enregistrement démarrerait maintenant</translation>
     </message>
     <message>
+        <source>Emulate a game</source>
+        <translation>Émuler un jeu</translation>
+    </message>
+    <message>
+        <source>Dev: emulating Counter-Strike 2 - Discord shows it while instant replay runs</source>
+        <translation>Dev : émulation de Counter-Strike 2 - Discord l’affiche tant que la relecture instantanée tourne</translation>
+    </message>
+    <message>
+        <source>Dev: game emulation off</source>
+        <translation>Dev : émulation de jeu désactivée</translation>
+    </message>
+    <message>
         <location filename="../src/diag/SmokeTests.cpp" line="3208"/>
         <source>Save capture (dev test)</source>
         <translation>Enregistrer la capture (test dev)</translation>

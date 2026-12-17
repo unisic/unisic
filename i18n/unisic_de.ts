@@ -986,6 +986,18 @@
         <translation>Dev: Countdown beendet - die Aufnahme würde jetzt starten</translation>
     </message>
     <message>
+        <source>Emulate a game</source>
+        <translation>Spiel emulieren</translation>
+    </message>
+    <message>
+        <source>Dev: emulating Counter-Strike 2 - Discord shows it while instant replay runs</source>
+        <translation>Dev: Counter-Strike 2 wird emuliert - Discord zeigt es, solange die Sofortwiedergabe läuft</translation>
+    </message>
+    <message>
+        <source>Dev: game emulation off</source>
+        <translation>Dev: Spielemulation aus</translation>
+    </message>
+    <message>
         <location filename="../src/diag/SmokeTests.cpp" line="3208"/>
         <source>Save capture (dev test)</source>
         <translation>Aufnahme speichern (Entwicklertest)</translation>

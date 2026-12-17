@@ -989,6 +989,18 @@
         <translation>Dev: 倒计时结束，录制此时会开始</translation>
     </message>
     <message>
+        <source>Emulate a game</source>
+        <translation>模拟游戏</translation>
+    </message>
+    <message>
+        <source>Dev: emulating Counter-Strike 2 - Discord shows it while instant replay runs</source>
+        <translation>Dev: 正在模拟 Counter-Strike 2，即时回放运行时 Discord 会显示</translation>
+    </message>
+    <message>
+        <source>Dev: game emulation off</source>
+        <translation>Dev: 游戏模拟已关闭</translation>
+    </message>
+    <message>
         <location line="+38"/>
         <source>Save capture (dev test)</source>
         <translation>保存截图（开发测试）</translation>

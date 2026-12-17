@@ -2,21 +2,27 @@
 //! untouched image (m_base), never the other marks, and the spotlights share one dim.
 
 use super::{box_of, paint, stroke};
-use crate::{Item, Point, Shape};
+use crate::{Item, Outside, Point, Shape};
 use resvg::tiny_skia::{
     BlendMode, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapRef,
     Rect, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 pub(super) fn samples_base(shape: &Shape) -> bool {
-    matches!(shape, Shape::Blur(..) | Shape::Pixelate(..) | Shape::Erase(..) | Shape::Magnify { src: Some(_), .. } | Shape::Spotlight { blur: true, .. })
+    matches!(shape, Shape::Blur(..) | Shape::Pixelate(..) | Shape::Erase(..) | Shape::Magnify { src: Some(_), .. })
+        || matches!(shape, Shape::Spotlight { outside, .. } if outside.blur)
 }
 
 /// drawSpotlights: one dim under every other mark, each spotlight a hole in it. Dimmed
 /// one by one, a second spotlight would darken the first one's hole. The outside is one
-/// area, so it is also blurred once if any spotlight asks.
+/// area with one look, the first spotlight's (the drawing keeps them all the same).
 pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform, base: Option<PixmapRef>) {
-    let blur = items.iter().any(|i| matches!(i.shape, Shape::Spotlight { blur: true, .. }));
+    let Some(look) = items.iter().find_map(|i| match i.shape {
+        Shape::Spotlight { outside, .. } => Some(outside),
+        _ => None,
+    }) else {
+        return;
+    };
     let holes = items.iter().filter_map(|i| match i.shape {
         Shape::Spotlight { a, b, round, .. } => {
             let r = box_of(a, b)?;
@@ -35,15 +41,19 @@ pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform,
         return;
     }
     mask.invert();
-    // Down to a twelfth and smoothly back up, as the original's two scaled() calls. One
-    // twelfth-size copy (under 1 MB for 4K) per composite.
-    let small = base.filter(|_| blur).and_then(|base| shrink(base, [0, 0, w, h], ((w / 12).max(1), (h / 12).max(1)), true));
+    // Down to 1/soft (a twelfth by default) and smoothly back up, as the original's two
+    // scaled() calls. One such copy per composite: under 1 MB for 4K at a twelfth, 8 MB at
+    // the softest setting allowed below (a half).
+    let soft = look.soft.clamp(Outside::SOFT.0, Outside::SOFT.1) as u32;
+    let small = base.filter(|_| look.blur).and_then(|base| shrink(base, [0, 0, w, h], ((w / soft).max(1), (h / soft).max(1)), true));
     if let Some(small) = &small {
         let up = Transform::from_scale(w as f32 / small.width() as f32, h as f32 / small.height() as f32);
         let soft = Paint { shader: Pattern::new(small.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1., up), ..Default::default() };
         pixmap.fill_rect(all, &soft, Transform::identity(), Some(&mask));
     }
-    pixmap.fill_rect(all, &paint([0, 0, 0, if small.is_some() { 90 } else { 150 }]), Transform::identity(), Some(&mask));
+    // Blurred, the original dims less: 90 for 150.
+    let dim = look.dim.min(Outside::DIM.1) as f32 * 2.55 * if small.is_some() { 0.6 } else { 1. };
+    pixmap.fill_rect(all, &paint([0, 0, 0, dim.round() as u8]), Transform::identity(), Some(&mask));
 }
 
 pub(super) fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, base: Option<PixmapRef>, origin: Point) {

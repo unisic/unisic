@@ -2,7 +2,7 @@
 
 mod effects;
 
-use crate::{Color, Head, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
+use crate::{Color, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
@@ -41,14 +41,10 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
     let paint = paint(item.color);
     match &item.shape {
         Shape::Pen(points) => stroke_points(pixmap, points, &paint, w, at),
-        Shape::Highlight(points) => {
-            let mut paint = self::paint([item.color[0], item.color[1], item.color[2], 255]);
-            paint.blend_mode = BlendMode::Multiply;
-            stroke_points(pixmap, points, &paint, w.max(1.), at);
-        }
+        Shape::Highlight(points) => stroke_points(pixmap, points, &marker(item.color), w.max(1.), at),
         Shape::Line(a, b) => stroke(pixmap, polyline(&[*a, *b]), &paint, &round, at),
         Shape::Arrow(tail, tip) => {
-            let both = item.head == Head::Both;
+            let both = item.head.both();
             let (shaft, head) = arrow_parts(*tail, *tip, w);
             let (back_shaft, back) = if both { arrow_parts(*tip, *tail, w) } else { (None, None) };
             // With a head at each end the shaft stops short of both, and needs room for the two.
@@ -62,9 +58,10 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
                 stroke(pixmap, polyline(&[a, b]), &paint, &flat, at);
             }
             for h in [head, back].into_iter().flatten() {
-                match item.head {
-                    Head::Open => stroke(pixmap, polyline(&[h[1], h[0], h[2]]), &paint, &round, at),
-                    _ => fill(pixmap, polygon(&h), &paint, at),
+                if item.head.open() {
+                    stroke(pixmap, polyline(&[h[1], h[0], h[2]]), &paint, &round, at);
+                } else {
+                    fill(pixmap, polygon(&h), &paint, at);
                 }
             }
         }
@@ -127,11 +124,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
             let line = sk::Rect::from_xywh(r.left(), r.bottom() + t * 0.5, r.width(), t).map(PathBuilder::from_rect);
             fill(pixmap, line, &self::paint([item.color[0], item.color[1], item.color[2], 255]), at);
         }
-        Shape::Band(a, b) => {
-            let mut paint = self::paint([item.color[0], item.color[1], item.color[2], 255]);
-            paint.blend_mode = BlendMode::Multiply;
-            fill(pixmap, box_of(*a, *b).map(PathBuilder::from_rect), &paint, at);
-        }
+        Shape::Band(a, b) => fill(pixmap, box_of(*a, *b).map(PathBuilder::from_rect), &marker(item.color), at),
         Shape::Image { a, b, picture, src } => picture_into(pixmap, at, box_of(*a, *b), picture, *src),
         Shape::Sticker { a, b, picture } => {
             // fitCentred: the largest box of the picture's aspect inside the drag, centred.
@@ -182,6 +175,16 @@ fn label(pixmap: &mut PixmapMut, at: Transform, text: &str, center: Point, size:
 fn paint(c: Color) -> Paint<'static> {
     let mut paint = Paint { anti_alias: true, ..Default::default() };
     paint.set_color_rgba8(c[0], c[1], c[2], c[3]);
+    paint
+}
+
+/// The highlighter's ink, multiplied into the picture like a marker's. A near-white one
+/// would change nothing that way (white times any color is that color), so it screens at
+/// half strength instead and lightens dark ground.
+fn marker(c: Color) -> Paint<'static> {
+    let light = c[..3].iter().all(|&v| v > 200);
+    let mut paint = paint([c[0], c[1], c[2], if light { 128 } else { 255 }]);
+    paint.blend_mode = if light { BlendMode::Screen } else { BlendMode::Multiply };
     paint
 }
 
@@ -293,7 +296,7 @@ fn demultiply(rgba: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Annotations, DEFAULT_COLOR, HIGHLIGHT_COLOR};
+    use crate::{Annotations, DEFAULT_COLOR, HIGHLIGHT_COLOR, Head, Outside};
 
     const W: u32 = 120;
 
@@ -361,6 +364,20 @@ mod tests {
     }
 
     #[test]
+    fn a_white_highlight_lightens_dark_ground() {
+        let mut img = canvas(0);
+        let mut marker = item(Shape::Highlight(vec![[10., 60.], [110., 60.]]), 20.);
+        marker.color = [255, 255, 255, 255];
+        let mut band = item(Shape::Band([10., 90.], [110., 110.]), 1.);
+        band.color = [255, 255, 255, 255];
+        composite(&mut img, W, W, [0., 0.], &[marker, band]);
+        for p in [px(&img, 60, 60), px(&img, 60, 100)] {
+            assert!(p[0].abs_diff(128) <= 2 && p[0] == p[1] && p[1] == p[2] && p[3] == 255, "{p:?}");
+        }
+        assert_eq!(px(&img, 60, 30), [0, 0, 0, 255]);
+    }
+
+    #[test]
     fn arrow_head_is_filled_at_the_tip() {
         let img = drawn(&[item(Shape::Arrow([10., 60.], [110., 60.]), 4.)], [0., 0.]);
         assert_eq!(px(&img, 105, 60), DEFAULT_COLOR);
@@ -386,6 +403,10 @@ mod tests {
         // The tail: a head there only with both, and then the shaft starts after it.
         assert_eq!((px(&filled, 20, 64), px(&open, 20, 64), px(&both, 20, 64)), ([255; 4], [255; 4], DEFAULT_COLOR));
         assert_eq!((px(&both, 12, 60), px(&both, 60, 60), px(&both, 8, 60)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
+        // Both open: strokes at each end, no fill inside either head.
+        let both_open = arrow(Head::BothOpen);
+        assert_eq!((px(&both_open, 100, 61), px(&both_open, 20, 61)), ([255; 4], [255; 4]));
+        assert_eq!((px(&both_open, 100, 55), px(&both_open, 20, 55), px(&both_open, 20, 65)), (DEFAULT_COLOR, DEFAULT_COLOR, DEFAULT_COLOR));
         // Too short for two heads and a shaft: the heads alone.
         let mut short = item(Shape::Arrow([40., 60.], [70., 60.]), 4.);
         short.head = Head::Both;
@@ -475,7 +496,7 @@ mod tests {
 
     #[test]
     fn spotlights_share_one_dim() {
-        let spot = |a, b, round| item(Shape::Spotlight { a, b, round, blur: false }, 4.);
+        let spot = |a, b, round| item(Shape::Spotlight { a, b, round, outside: Outside::default() }, 4.);
         let img = drawn(&[spot([20., 20.], [70., 70.], false), spot([50., 50.], [100., 100.], true)], [0., 0.]);
         let dim = [105, 105, 105, 255];
         assert_eq!(px(&img, 10, 10), dim);
@@ -492,16 +513,32 @@ mod tests {
     fn a_blurring_spotlight_softens_the_whole_outside_and_dims_it_less() {
         // Stripes 1 px wide: blurred they average out to mid gray, dimmed by 90 of 255.
         let stripes = |x: u32, _: u32| if x % 2 == 0 { 255 } else { 0 };
-        let spot = |blur| item(Shape::Spotlight { a: [40., 40.], b: [80., 80.], round: false, blur }, 4.);
+        let spot = |blur| item(Shape::Spotlight { a: [40., 40.], b: [80., 80.], round: false, outside: Outside { blur, ..Outside::default() } }, 4.);
         let img = painted(stripes, &[spot(true)]);
         let (even, odd) = (px(&img, 10, 10)[0], px(&img, 11, 10)[0]);
         assert!(even.abs_diff(odd) < 30 && (70..100).contains(&even), "blurred and dimmed: {even} {odd}");
         assert_eq!((px(&img, 60, 60)[0], px(&img, 61, 60)[0]), (255, 0), "the hole stays sharp");
-        // A second, plain spotlight still blurs the shared outside.
-        let both = painted(stripes, &[spot(true), item(Shape::Spotlight { a: [0., 0.], b: [10., 10.], round: false, blur: false }, 4.)]);
+        // The shared outside takes the first spotlight's look.
+        let both = painted(stripes, &[spot(true), item(Shape::Spotlight { a: [0., 0.], b: [10., 10.], round: false, outside: Outside::default() }, 4.)]);
         assert!(px(&both, 20, 20)[0].abs_diff(px(&both, 21, 20)[0]) < 30);
         let plain = painted(stripes, &[spot(false)]);
         assert_eq!((px(&plain, 10, 10)[0], px(&plain, 11, 10)[0]), (105, 0), "only dimmed");
+    }
+
+    #[test]
+    fn the_outside_is_as_dark_and_as_soft_as_asked() {
+        let stripes = |x: u32, _: u32| if x % 2 == 0 { 255 } else { 0 };
+        let spot = |outside| item(Shape::Spotlight { a: [40., 40.], b: [80., 80.], round: false, outside }, 4.);
+        let clear = painted(stripes, &[spot(Outside { dim: 0, ..Outside::default() })]);
+        assert_eq!((px(&clear, 10, 10)[0], px(&clear, 11, 10)[0]), (255, 0), "no darkness, no blur: untouched");
+        let dark = painted(stripes, &[spot(Outside { dim: 90, ..Outside::default() })]);
+        assert_eq!(px(&dark, 10, 10)[0], 25, "90 % dark");
+        // Taken down to a half, two 1 px stripes still average to gray; the edge of a block
+        // 40 px wide stays sharper at a half than at a fortieth.
+        let block = |x: u32, _: u32| if x < 60 { 255 } else { 0 };
+        let soft = |soft| painted(block, &[item(Shape::Spotlight { a: [0., 100.], b: [10., 110.], round: false, outside: Outside { blur: true, dim: 0, soft } }, 4.)]);
+        let (light, heavy) = (soft(2), soft(40));
+        assert!(px(&light, 50, 50)[0] > px(&heavy, 50, 50)[0], "{} {}", px(&light, 50, 50)[0], px(&heavy, 50, 50)[0]);
     }
 
     #[test]

@@ -12,7 +12,9 @@
 pub mod autostart;
 pub mod binder;
 pub mod dialogs;
+pub mod discord;
 pub mod forceblur;
+pub mod gamepad;
 pub mod hotkeys;
 pub mod instance;
 pub mod keys;
@@ -30,9 +32,10 @@ use gpui::{App, Global};
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 use unisic_kit::settings;
 
-/// Our own name everywhere the desktop sees us: socket, KGlobalAccel component, tray id,
-/// autostart file. Never the original's `app.unisic.Unisic`.
-pub const APP_ID: &str = "app.unisic.UnisicGpui";
+/// Our own name everywhere the desktop sees us: socket, tray id, autostart file, data
+/// folder. Never the original's `app.unisic.Unisic`; a debug build's ends in `Dev`.
+pub const APP_ID: &str = DESKTOP_ID;
+pub use unisic_capture::DESKTOP_ID;
 
 /// Everything the shell can start. The ids are the original's hotkeyActions() ids and
 /// its tray entry ids, so bindings and scripts read the same in both programs.
@@ -220,6 +223,7 @@ pub enum Event {
     /// A row of the tray menu: a start there never stops what runs, see `from_tray`.
     Menu(Action),
     Hotkeys(hotkeys::Update),
+    Pad(gamepad::Update),
     /// A tray host took the icon, or the last one went away.
     Tray(bool),
     /// A screen picked in the tray's "Capture monitor" submenu, by connector name.
@@ -268,6 +272,7 @@ pub struct Options {
 pub struct Shell {
     pub options: Options,
     pub hotkeys: hotkeys::Hotkeys,
+    pub gamepad: gamepad::Gamepad,
     /// A tray host shows our icon; without one, closing the window must quit.
     pub tray_shown: bool,
     /// What the Welcome tour edits that belongs to the settings crate.
@@ -335,6 +340,7 @@ fn follow_settings(cx: &mut App) {
         set_options(now.options, cx);
     }
     hotkeys::sync(cx);
+    gamepad::sync(cx);
     show_tray_icon(cx);
     if let Some(tray) = cx.global::<Shell>().tray.as_ref() {
         tray.relabel();
@@ -417,6 +423,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.set_global(Shell {
         options,
         hotkeys,
+        gamepad: gamepad::Gamepad::default(),
         tray_shown: false,
         welcome,
         themes: (None, vec![], &[]),
@@ -448,6 +455,8 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
     hotkeys::observe_recording(cx);
+    gamepad::observe_recording(cx);
+    gamepad::sync(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {
             cx.update(|cx| match event {
@@ -462,6 +471,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Menu(action) => start(action, cx),
                 Event::Hotkeys(update) => {
                     hotkeys::applied(update, cx);
+                    cx.refresh_windows();
+                }
+                Event::Pad(update) => {
+                    gamepad::applied(update, cx);
                     cx.refresh_windows();
                 }
                 Event::Tray(shown) => cx.global_mut::<Shell>().tray_shown = shown,

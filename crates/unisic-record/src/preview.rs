@@ -2,7 +2,8 @@
 //! one at a seek or a paced run of them while playing, and while playing its tracks at
 //! their gains, mixed here and played by pw-play (or paplay).
 
-use crate::{ffmpeg, trim};
+use crate::trim::{self, Region};
+use crate::ffmpeg;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -16,14 +17,17 @@ pub struct Frame {
     pub data: Vec<u8>,
 }
 
+/// Each audio track's gain, -1 for a muted one, which track is the recording's mix and
+/// each track's louder or quieter stretches.
+type Gains = (Vec<f64>, Option<usize>, Vec<Vec<Region>>);
+
 #[derive(Default)]
 struct Shared {
     /// Raised by every seek and play: a worker of an older one stops and its frames are dropped.
     generation: AtomicU64,
     playing: AtomicBool,
     frame: Mutex<Option<Frame>>,
-    /// Each audio track's gain, -1 for a muted one, and which track is the recording's mix.
-    gains: Mutex<(Vec<f64>, Option<usize>)>,
+    gains: Mutex<Gains>,
 }
 
 const RATE: usize = 48_000;
@@ -34,17 +38,25 @@ const SINK_LATENCY: f64 = 0.1;
 
 /// VideoPreview's _voicedTracks: with a known mix, or once a track is edited, every track
 /// but the mix is voiced at its gain; otherwise (None) the file's first track as it is.
-fn voiced(gains: &[f64], mix: Option<usize>) -> Option<Vec<usize>> {
-    let edited = gains.iter().enumerate().any(|(i, g)| Some(i) != mix && (*g < 0. || (g - 1.).abs() > 0.001));
+fn voiced(gains: &[f64], mix: Option<usize>, regions: &[Vec<Region>]) -> Option<Vec<usize>> {
+    let shaped = |i: usize| regions.get(i).is_some_and(|r| !r.is_empty());
+    let edited = gains.iter().enumerate().any(|(i, g)| Some(i) != mix && (*g < 0. || (g - 1.).abs() > 0.001 || shaped(i)));
     let tracks: Vec<usize> = (0..gains.len()).filter(|&i| Some(i) != mix).collect();
     (!tracks.is_empty() && (mix.is_some() || edited)).then_some(tracks)
 }
 
-/// The voiced tracks' gains now; AudioOutput tops at 1, so a boost previews at full volume.
-fn gains_of(shared: &Shared, voiced: &Option<Vec<usize>>) -> Vec<f32> {
-    let gains = &shared.gains.lock().unwrap().0;
+/// The voiced tracks' gains at source second `at`; AudioOutput tops at 1, so a boost
+/// previews at full volume.
+fn gains_of(shared: &Shared, voiced: &Option<Vec<usize>>, at: f64) -> Vec<f32> {
+    let (gains, _, regions) = &*shared.gains.lock().unwrap();
     match voiced {
-        Some(tracks) => tracks.iter().map(|&i| gains.get(i).copied().unwrap_or(1.).clamp(0., 1.) as f32).collect(),
+        Some(tracks) => tracks
+            .iter()
+            .map(|&i| {
+                let level = regions.get(i).map_or(1., |r| trim::level_at(r, at));
+                (gains.get(i).copied().unwrap_or(1.) * level).clamp(0., 1.) as f32
+            })
+            .collect(),
         None => vec![1.],
     }
 }
@@ -148,13 +160,13 @@ impl Player {
         }
     }
 
-    /// The tracks' gains (-1 muted) and the mix's index. True when the set of voiced
-    /// tracks changed, which takes a new `play` to be heard.
-    pub fn set_gains(&self, gains: &[f64], mix: Option<usize>) -> bool {
+    /// The tracks' gains (-1 muted), the mix's index and the tracks' regions. True when the
+    /// set of voiced tracks changed, which takes a new `play` to be heard.
+    pub fn set_gains(&self, gains: &[f64], mix: Option<usize>, regions: &[Vec<Region>]) -> bool {
         let mut now = self.shared.gains.lock().unwrap();
-        let before = voiced(&now.0, now.1);
-        *now = (gains.to_vec(), mix);
-        before != voiced(gains, mix)
+        let before = voiced(&now.0, now.1, &now.2);
+        *now = (gains.to_vec(), mix, regions.to_vec());
+        before != voiced(gains, mix, regions)
     }
 
     fn voice(&self, t: f64, speed: f64) {
@@ -162,7 +174,7 @@ impl Player {
         let (shared, path) = (self.shared.clone(), self.path.clone());
         let tracks = {
             let g = shared.gains.lock().unwrap();
-            voiced(&g.0, g.1)
+            voiced(&g.0, g.1, &g.2)
         };
         thread::spawn(move || {
             let began = Instant::now();
@@ -174,12 +186,15 @@ impl Player {
             let Ok((child, mut out)) = ffmpeg::Child::reader(&args, &log) else { return };
             let mut speaker: Option<(ffmpeg::Child, std::process::ChildStdin)> = None;
             let mut skip = 0;
-            let mut gains = gains_of(&shared, &tracks);
+            // A chunk is CHUNK / RATE seconds heard, `speed` times that of the file.
+            let (step, mut at) = (CHUNK as f64 / RATE as f64 * speed, t);
+            let mut gains = gains_of(&shared, &tracks, at);
             let mut bytes = vec![0; CHUNK * 2 * pairs * 4];
             let mut pcm = Vec::with_capacity(CHUNK * 2 * 4);
             while out.read_exact(&mut bytes).is_ok() && current() {
                 let samples: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-                let now = gains_of(&shared, &tracks);
+                at += step;
+                let now = gains_of(&shared, &tracks, at);
                 let mixed = mix(&samples, &gains, &now);
                 gains = now;
                 if speaker.is_none() {
@@ -271,22 +286,27 @@ mod tests {
 
     #[test]
     fn the_stems_are_voiced_once_the_mix_is_known_or_a_track_edited() {
-        assert_eq!(voiced(&[], None), None);
+        assert_eq!(voiced(&[], None, &[]), None);
         // A foreign file: its first track alone, until an edit.
-        assert_eq!(voiced(&[1., 1.], None), None);
-        assert_eq!(voiced(&[1., 0.5], None), Some(vec![0, 1]));
-        assert_eq!(voiced(&[1., -1.], None), Some(vec![0, 1]));
+        assert_eq!(voiced(&[1., 1.], None, &[]), None);
+        assert_eq!(voiced(&[1., 0.5], None, &[]), Some(vec![0, 1]));
+        assert_eq!(voiced(&[1., -1.], None, &[]), Some(vec![0, 1]));
         // A recording of ours: the stems from the start, the mix muted.
-        assert_eq!(voiced(&[1., 1., 1.], Some(0)), Some(vec![1, 2]));
+        assert_eq!(voiced(&[1., 1., 1.], Some(0), &[]), Some(vec![1, 2]));
         // Only a mix: nothing to rebuild it from, so it plays itself.
-        assert_eq!(voiced(&[1.], Some(0)), None);
+        assert_eq!(voiced(&[1.], Some(0), &[]), None);
         let player = Player::new(Path::new("none.mp4"), (2, 2), 0., (2, 2));
-        assert!(!player.set_gains(&[1., 1.], None));
-        assert!(player.set_gains(&[1., 0.2], None));
-        assert!(!player.set_gains(&[1., 0.7], None));
-        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1])), [1., 0.7]);
-        player.set_gains(&[1., -1., 2.], Some(0));
-        assert_eq!(gains_of(&player.shared, &voiced(&[1., -1., 2.], Some(0))), [0., 1.]);
+        assert!(!player.set_gains(&[1., 1.], None, &[]));
+        assert!(player.set_gains(&[1., 0.2], None, &[]));
+        assert!(!player.set_gains(&[1., 0.7], None, &[]));
+        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 0.), [1., 0.7]);
+        player.set_gains(&[1., -1., 2.], Some(0), &[]);
+        assert_eq!(gains_of(&player.shared, &voiced(&[1., -1., 2.], Some(0), &[]), 0.), [0., 1.]);
+        // A quieter stretch voices the stems on its own and counts only where it lies.
+        let quiet = [vec![], vec![Region { from: 1., to: 2., level: 0.25 }]];
+        assert!(player.set_gains(&[1., 1.], None, &quiet));
+        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 0.5), [1., 1.]);
+        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 1.5), [1., 0.25]);
     }
 
     #[test]

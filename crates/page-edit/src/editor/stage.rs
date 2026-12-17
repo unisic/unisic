@@ -10,10 +10,13 @@ use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, ElementInputHandler, EntityInputHandler, HitboxBehavior, Stateful, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PinchEvent, Pixels, Point, Role, ScrollDelta, ScrollEvent, UTF16Selection, Window, canvas, div, fill, outline, point, prelude::*, px, size,
 };
-use std::ops::Range;
+use std::{ops::Range, time::{Duration, Instant}};
 use unisic_i18n::{arg, tr};
-use unisic_kit::{kit::drop_shadow, theme::*};
+use unisic_kit::{kit::{drop_shadow, txt}, theme::*};
 use unisic_tools::{Tool, draw};
+
+/// How long a cut out's gap takes to close.
+const CLOSE: Duration = Duration::from_millis(220);
 
 impl Editor {
     /// handMode: the left button pans instead of drawing.
@@ -133,7 +136,18 @@ impl Editor {
             }
             return cx.notify();
         }
-        if self.drawing.move_to(&mut self.marks, bounds, p, held, draw::mods(&e.modifiers)) {
+        self.drawing.reach = 1. / self.stage().place(&self.view).scale;
+        let moved = self.drawing.move_to(&mut self.marks, bounds, p, held, draw::mods(&e.modifiers));
+        let over = self.drawing.over(&self.marks, p);
+        let sample = (self.drawing.tools.active == Tool::Eyedropper && !self.hand())
+            .then(|| {
+                let (x, y) = (p[0].floor(), p[1].floor());
+                (x >= 0. && y >= 0.).then(|| self.marks.base().get_pixel_checked(x as u32, y as u32)).flatten()
+            })
+            .flatten()
+            .map(|c| (self.local(e.position), c.0));
+        let sampled = std::mem::replace(&mut self.sample, sample) != sample;
+        if moved || sampled || std::mem::replace(&mut self.over, over) != over {
             cx.notify();
         }
     }
@@ -178,6 +192,28 @@ impl Editor {
         cx.notify();
     }
 
+    /// Whether the caret shows now. It blinks while the window is active and wakes the view
+    /// for its next half, one wake at a time; a change to the words shows it again.
+    fn caret_blink(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        const HALF: Duration = Duration::from_millis(530);
+        let Some((_, caret, _)) = self.drawing.typing().filter(|_| window.is_window_active()) else {
+            self.blink_wake = None;
+            return true;
+        };
+        let key = (self.drawing.rev(), caret);
+        if self.blink.0 != key {
+            self.blink = (key, Instant::now());
+        }
+        let since = self.blink.1.elapsed().as_millis();
+        let half = HALF.as_millis();
+        let next = Duration::from_millis((half - since % half) as u64);
+        self.blink_wake = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(next).await;
+            _ = this.update(cx, |_, cx| cx.notify());
+        }));
+        (since / half) % 2 == 0
+    }
+
     /// The picture with its shadow, outline, crop frame and the selection's chrome. Presses
     /// and the wheel count where nothing lies over the stage; a drag goes on past its edge.
     pub(super) fn stage_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -185,16 +221,53 @@ impl Editor {
             let c = rgb(PRIMARY);
             [c.r, c.g, c.b].map(|c| (c * 255.).round() as u8)
         });
-        let key = (self.drawing.rev(), self.marks.changes(), scrim);
         let (marks, drawing) = (&self.marks, &self.drawing);
-        let layer = self.layer.get(key, drawing.dragging(), |_, _| true, window, || {
-            let mut image = ops::rendered(marks, &drawing.pending().collect::<Vec<_>>());
+        let picture = self.bounds();
+        // A drag draws what it changes on its own small layer, over one of the rest made at
+        // its press, so it keeps up with the pointer on any size of picture.
+        let live = drawing.live(marks).and_then(|live| Some((live.area(picture)?, live)));
+        let key = match &live {
+            Some((_, live)) => (Some(live.press), 0, 0, scrim),
+            None => (None, self.drawing.rev(), self.marks.changes(), scrim),
+        };
+        // Into and out of a drag's own layer at once: the layer before it still has the marks.
+        let layer = self.layer.get(key, drawing.dragging(), |a, b| a.0 == b.0, window, || {
+            let mut image = match &live {
+                Some((_, live)) => ops::rendered_without(marks, &live.skip, &[]),
+                None => ops::rendered(marks, &drawing.pending().collect::<Vec<_>>()),
+            };
             if let Some(scrim) = scrim {
                 ops::scrim_unmarked(&mut image, marks.base(), scrim);
             }
             image
         });
-        let (view, stage, crop, chrome) = (self.view, self.stage(), self.crop, self.drawing.chrome(&self.marks));
+        let live = match live {
+            Some((area, live)) => Some((area, self.live_layer.get((drawing.rev(), marks.changes()), false, |_, _| false, window, || live.image(area)))),
+            None => {
+                self.live_layer.clear(window);
+                None
+            }
+        };
+        // A cut out's gap closes over a moment, the picture's far side sliding over the band.
+        let closing = match self.closing.take() {
+            Some(c) if !cx.reduce_motion() && c.start.elapsed() < CLOSE => {
+                window.request_animation_frame();
+                let t = c.start.elapsed().as_secs_f32() / CLOSE.as_secs_f32();
+                let shift = -c.gone * (1. - (1. - t).powi(3));
+                let out = (c.image.clone(), c.columns, c.from, shift, c.size);
+                self.closing = Some(c);
+                Some(out)
+            }
+            Some(c) => {
+                let _ = window.drop_image(c.image);
+                None
+            }
+            None => None,
+        };
+        let (view, stage, crop, mut chrome) = (self.view, self.stage(), self.crop, self.drawing.chrome(&self.marks));
+        if let Some(chrome) = &mut chrome {
+            chrome.caret = self.caret_blink(window, cx);
+        }
         let placed = stage.place(&view);
         let floating = self.layout == Layout::Floating;
         let cursor = if self.pan.is_some() {
@@ -203,6 +276,8 @@ impl Editor {
             if self.ocr_hover.is_some() { CursorStyle::IBeam } else { CursorStyle::Arrow }
         } else if self.hand() {
             if stage.can_pan(&view) { CursorStyle::OpenHand } else { CursorStyle::Arrow }
+        } else if let Some(over) = self.over {
+            over.cursor(self.drawing.dragging())
         } else if self.drawing.tools.active == Tool::Edit {
             CursorStyle::Arrow
         } else {
@@ -296,7 +371,23 @@ impl Editor {
                         let (iw, ih) = (iw as f32, ih as f32);
                         let at = Bounds::from_corners(to([0., 0.]), to([iw, ih]));
                         window.paint_quad(outline(at.dilate(px(1.)), if floating { ACCENT_14 } else { ACCENT_12 }, gpui::BorderStyle::Solid));
-                        let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                        match closing {
+                            Some((old, columns, from, shift, (ow, oh))) => {
+                                let (near, far) = if columns { ([from, ih], [from, 0.]) } else { ([iw, from], [0., from]) };
+                                let whole = Bounds::from_corners(to([0., 0.]), to([ow, oh]));
+                                let _ = window.paint_image(Bounds::from_corners(to([0., 0.]), to(near)), whole, Default::default(), old.clone(), 0, false);
+                                let d = if columns { [shift, 0.] } else { [0., shift] };
+                                let moved = Bounds::from_corners(to(d), to([ow + d[0], oh + d[1]]));
+                                let _ = window.paint_image(Bounds::from_corners(to(far), to([iw, ih])), moved, Default::default(), old, 0, false);
+                            }
+                            None => {
+                                let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
+                            }
+                        }
+                        if let Some(([l, t, r, b], live)) = live {
+                            let area = Bounds::from_corners(to([l, t]), to([r, b]));
+                            let _ = window.paint_image(area, area, Default::default(), live, 0, false);
+                        }
                         for [l, t, r, b] in &picked {
                             window.paint_quad(fill(Bounds::from_corners(to([*l, *t]), to([*r, *b])), alpha(ACCENT, 0.45)));
                         }
@@ -311,9 +402,12 @@ impl Editor {
                         }
                         // The scrim is in the layer, see `ops::scrim_unmarked`.
                         if let Some((bands, hover, bars)) = &ocr {
-                            let grown = |[l, t, r, b]: [f32; 4], x: f32, y: f32| Bounds::from_corners(to([l - x, t - y]), to([r + x, b + y]));
+                            let grown = |box_: [f32; 4], x: f32, y: f32| {
+                                let [l, t, r, b] = unisic_annotate::ocr::overhang(box_, x, y);
+                                Bounds::from_corners(to([l, t]), to([r, b]))
+                            };
                             for (k, band) in bands.iter().enumerate() {
-                                let (inside, edge) = if *hover == Some(k) { (55., 140.) } else { (22., 70.) };
+                                let (inside, edge) = if *hover == Some(k) { (80., 230.) } else { (40., 170.) };
                                 window.paint_quad(fill(grown(*band, 2., 1.), alpha(ACCENT, inside / 255.)).corner_radii(px(3.)).border_widths(px(1.)).border_color(alpha(ACCENT, edge / 255.)));
                             }
                             for bar in bars {
@@ -360,6 +454,26 @@ impl Editor {
                 .absolute()
                 .inset_0(),
             )
+            // The Eyedropper says what it would pick, by the pointer.
+            .when_some(self.sample.filter(|_| self.drawing.tools.active == Tool::Eyedropper), |d, ((x, y), [r, g, b, _])| {
+                let hex = format!("#{r:02X}{g:02X}{b:02X}");
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(x + 18.))
+                        .top(px(y + 18.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .py(px(4.))
+                        .rounded(px(6.))
+                        .bg(rgb(SURFACE_HI))
+                        .shadow(drop_shadow(SHADOW, 2., 8.))
+                        .child(div().size(px(14.)).rounded_full().border_1().border_color(DIVIDER).bg(gpui::rgb(u32::from_be_bytes([0, r, g, b]))))
+                        .child(txt(12.).text_color(rgb(TEXT_PRIMARY)).child(hex)),
+                )
+            })
     }
 
     fn typed_text(&self) -> Option<&str> {

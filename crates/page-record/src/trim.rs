@@ -1,14 +1,14 @@
 //! TrimWindow.qml: cut a recording down to a selection, drop parts from it, reframe it,
-//! set the volume of its tracks, and save the result as a copy next to the source.
+//! set the volume of its tracks and of parts of them, and save the result as a copy next to the source.
 
 mod edit;
 
 use crate::session;
-use edit::{ASPECTS, Edit, SIZES};
+use edit::{ASPECTS, Edit, MIN_REGION, SIZES};
 use gpui::{
     App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, img, prelude::*, px, size,
+    WindowOptions, canvas, div, fill, img, point, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -18,6 +18,7 @@ use unisic_capture::image::{self, Frame, RgbaImage};
 use unisic_kit::{
     anim::AnimateExt,
     combo::combo_box,
+    feedback::tip,
     input::text_field,
     kit::{self, Variant},
     settings,
@@ -25,13 +26,17 @@ use unisic_kit::{
 };
 use unisic_i18n::{arg, tr, trc};
 use unisic_record::preview::Player;
-use unisic_record::trim::{self, Export, Probe, Temp, Track};
+use unisic_record::trim::{self, Export, Probe, Region, Temp, Track};
 
 const TOP_H: f32 = 44.;
 const INSPECTOR_W: f32 = 320.;
 /// The dock: 16 above, the transport row (32), 12, the timeline (64), 22 below.
 const DOCK_H: f32 = 146.;
 const TRACK_H: f32 = 64.;
+/// A track's lane under the timeline; many tracks share LANES_H between them.
+const LANE_H: f32 = 36.;
+const LANE_GAP: f32 = 6.;
+const LANES_H: f32 = 168.;
 const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 const SPEED_NAMES: &[&str] = &["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"];
 const HAIRLINE: Tint = ACCENT_10;
@@ -53,6 +58,7 @@ const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["O"], "Set end at the playhead"),
     (&["S"], "Split at the playhead"),
     (&["Del"], "Remove or restore the part under the playhead"),
+    (&["↑", "↓"], "Raise or lower the selected part of a track"),
     (&["R"], "Loop the selection"),
     (&["F"], "Open this frame in the editor"),
     (&["+"], "Zoom in on the timeline"),
@@ -83,7 +89,7 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     // that refuses gets its own title bar.
                     window_decorations: Some(page_edit::editor::decorations(settings::get(cx).use_system_decoration())),
                     titlebar: Some(TitlebarOptions { title: Some(trc("TrimWindow", "Trim recording").into()), ..Default::default() }),
-                    app_id: Some("app.unisic.UnisicGpui".into()),
+                    app_id: Some(unisic_shell::DESKTOP_ID.into()),
                     ..Default::default()
                 };
                 Ok(cx.open_window(options, move |window, cx| {
@@ -121,6 +127,11 @@ enum Drag {
     Handle { start: bool },
     Playhead,
     Crop { press: f32, pos: f64 },
+    /// Pressed on a lane outside its parts: draws a cut part once the pointer has gone 4 px.
+    Paint { track: usize, anchor: f64, press_x: f32, before: Vec<Region> },
+    /// Pressed inside a part: its level follows the pointer, 100 px for 100%.
+    Level { track: usize, index: usize, press_y: f32, level: f64 },
+    Edge { track: usize, index: usize, start: bool },
 }
 
 struct Saving {
@@ -156,6 +167,10 @@ pub struct Trim {
     keyframes: Loaded<Vec<f64>>,
     strip: Loaded<(Temp, u32)>,
     tracks: Loaded<Vec<Track>>,
+    /// Per track the loudest sample of each bin, against the loudest of the file.
+    peaks: Loaded<Arc<Vec<Vec<f32>>>>,
+    /// The part of a track the inspector and the arrow keys act on: (track, index).
+    selected: Option<(usize, usize)>,
     view_start: f64,
     view_len: f64,
     drag: Option<Drag>,
@@ -206,6 +221,8 @@ impl Trim {
             keyframes: Loaded::Idle,
             strip: Loaded::Busy,
             tracks: if gif { Loaded::Ready(Vec::new()) } else { Loaded::Busy },
+            peaks: Loaded::Idle,
+            selected: None,
             view_start: 0.,
             view_len: probe.duration,
             drag: None,
@@ -234,15 +251,17 @@ impl Trim {
         if !gif {
             let file = this.path.clone();
             cx.spawn(async move |this, cx| {
-                let tracks = cx.background_spawn(async move { trim::audio_tracks(&file) }).await;
+                let probed = file.clone();
+                let tracks = cx.background_spawn(async move { trim::audio_tracks(&probed) }).await;
+                let count = tracks.as_ref().map_or(0, Vec::len);
                 this.update(cx, |this, cx| {
                     if let Ok(tracks) = &tracks {
-                        this.edit.gains = vec![1.; tracks.len()];
-                        this.edit.muted = vec![false; tracks.len()];
+                        let n = tracks.len();
+                        (this.edit.gains, this.edit.muted, this.edit.regions) = (vec![1.; n], vec![false; n], vec![Vec::new(); n]);
                         // What loading fills in is the starting point, not an edit.
                         let fill = |e: &mut Edit| {
-                            if e.gains.len() != tracks.len() {
-                                (e.gains, e.muted) = (vec![1.; tracks.len()], vec![false; tracks.len()]);
+                            if e.gains.len() != n {
+                                (e.gains, e.muted, e.regions) = (vec![1.; n], vec![false; n], vec![Vec::new(); n]);
                             }
                         };
                         this.history.iter_mut().for_each(fill);
@@ -250,9 +269,27 @@ impl Trim {
                         if this.edit == this.history[this.index] {
                             (this.seen, this.unsettled) = (this.edit.clone(), None);
                         }
-                        this.player.set_gains(&this.edit.live_gains(), tracks.iter().position(|t| t.mix));
+                        this.player.set_gains(&this.edit.live_gains(), tracks.iter().position(|t| t.mix), &this.edit.regions);
+                        this.peaks = if n > 0 { Loaded::Busy } else { Loaded::Idle };
                     }
                     this.tracks = tracks.map_or(Loaded::Failed, Loaded::Ready);
+                    cx.notify();
+                })?;
+                if count == 0 {
+                    return Ok(());
+                }
+                // About 50 bins a second: one per 2 px column at a 16 s view on a 760 px timeline.
+                let bins = ((duration * 50.) as usize).clamp(100, 60_000);
+                let peaks = cx
+                    .background_spawn(async move {
+                        let mut peaks = trim::peaks(&file, count, duration, bins)?;
+                        let top = peaks.iter().flatten().fold(0.01f32, |m, v| m.max(*v));
+                        peaks.iter_mut().flatten().for_each(|v| *v /= top);
+                        Ok::<_, String>(Arc::new(peaks))
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.peaks = peaks.map_or(Loaded::Failed, Loaded::Ready);
                     cx.notify();
                 })
             })
@@ -432,6 +469,7 @@ impl Trim {
         let Some(edit) = index.and_then(|i| self.history.get(i)) else { return };
         self.edit = edit.clone();
         (self.seen, self.unsettled, self.index) = (self.edit.clone(), None, index.unwrap_or(0));
+        self.selected = self.selected.filter(|&(track, i)| self.edit.regions.get(track).is_some_and(|r| i < r.len()));
     }
 
     fn undo(&mut self) {
@@ -484,6 +522,7 @@ impl Trim {
             // Only the in-point snaps: a part starting at a split copies only when that split sits on a keyframe.
             lossless: self.keys().is_some_and(|keys| (trim::snap_start(keys, first, self.duration()) - first).abs() < 0.001),
             gains: self.edit.live_gains(),
+            regions: self.edit.regions.clone(),
             mix_track: tracks.iter().position(|t| t.mix),
             titles: tracks.iter().map(|t| t.label.clone()).collect(),
             crop: self.crop(),
@@ -603,7 +642,7 @@ impl Trim {
             (self.seen, self.unsettled) = (self.edit.clone(), Some(Instant::now()));
             // VideoPreview's trackGains: heard live, through a new start when other tracks sound.
             let mix = if let Loaded::Ready(tracks) = &self.tracks { tracks.iter().position(|t| t.mix) } else { None };
-            if self.player.set_gains(&self.edit.live_gains(), mix) && self.player.playing() {
+            if self.player.set_gains(&self.edit.live_gains(), mix, &self.edit.regions) && self.player.playing() {
                 self.player.play(self.playhead, SPEEDS[self.speed]);
             }
         }
@@ -683,7 +722,11 @@ impl Trim {
             ("end", _) => self.seek_to(self.end_preview()),
             ("r", _) => self.loop_selection = !self.loop_selection,
             ("s", _) => self.edit.split_at(at),
+            ("delete" | "backspace", _) if self.selected.is_some() => self.remove_region(),
             ("delete" | "backspace", _) => self.edit.toggle_drop_at(at),
+            ("up", _) => self.nudge_region(0.05),
+            ("down", _) => self.nudge_region(-0.05),
+            ("escape", _) => self.selected = None,
             ("f", _) => self.grab_frame(cx),
             ("<", _) | (",", true) => self.set_speed(self.speed.saturating_sub(1)),
             (">", _) | (".", true) => self.set_speed(self.speed + 1),
@@ -707,16 +750,26 @@ impl Trim {
             "crop" => self.edit.crop_pos = number.clamp(0., 1.),
             "lossless" => self.set_lossless(true, cx),
             "gain" => self.edit.gains.iter_mut().for_each(|g| *g = number),
+            // region:track:from:to:level
+            "region" => {
+                let v: Vec<f64> = value.split(':').filter_map(|n| n.parse().ok()).collect();
+                if let [track, from, to, level] = v[..]
+                    && let Some(regions) = self.edit.regions.get_mut(track as usize)
+                {
+                    self.selected = Some((track as usize, edit::paint(regions, from, to, level.clamp(0., 2.))));
+                }
+            }
             "name" => self.name = value.to_string(),
             "save" => self.save(cx),
             "undo" => self.undo(),
             "redo" => self.redo(),
             "close" => self.close(window, cx),
             "state" => eprintln!(
-                "trim: {:.2}..{:.2} parts {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
+                "trim: {:.2}..{:.2} parts {:?} regions {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
                 self.edit.start,
                 self.edit.end,
                 self.edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect::<Vec<_>>(),
+                self.edit.regions.iter().map(|r| r.iter().map(|r| (r.from, r.to, r.level)).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 self.playhead,
                 self.player.playing(),
                 self.index,
@@ -742,10 +795,28 @@ impl Trim {
     /// The picture's rectangle in the window: the source fitted into the preview box.
     fn picture_rect(&self, window: &Window) -> [f32; 4] {
         let (w, h) = (f32::from(window.viewport_size().width), f32::from(window.viewport_size().height));
-        let (bw, bh) = ((w - INSPECTOR_W - 40.).max(1.), (h - TOP_H - DOCK_H - 40.).max(1.));
+        let (bw, bh) = ((w - INSPECTOR_W - 40.).max(1.), (h - TOP_H - self.dock_h() - 40.).max(1.));
         let (sw, sh) = (self.probe.width.max(1) as f32, self.probe.height.max(1) as f32);
         let fit = (bw / sw).min(bh / sh);
         [20. + (bw - sw * fit) / 2., TOP_H + 20. + (bh - sh * fit) / 2., sw * fit, sh * fit]
+    }
+
+    /// The tracks drawn as lanes: all but the mix, which the export rebuilds from them.
+    fn lanes(&self) -> Vec<usize> {
+        self.tracks().iter().enumerate().filter(|(_, t)| !t.mix).map(|(i, _)| i).collect()
+    }
+
+    fn lane_h(&self) -> f32 {
+        let n = self.lanes().len().max(1) as f32;
+        ((LANES_H + LANE_GAP) / n - LANE_GAP).min(LANE_H).floor()
+    }
+
+    /// DOCK_H, and the lanes under the timeline after the dock's 12 px gap.
+    fn dock_h(&self) -> f32 {
+        match self.lanes().len() as f32 {
+            0. => DOCK_H,
+            n => DOCK_H + 12. + n * self.lane_h() + (n - 1.) * LANE_GAP,
+        }
     }
 
     fn time_at(&self, x: f32, window: &Window) -> f64 {
@@ -794,6 +865,37 @@ impl Trim {
                 self.edit.shift_from(&before, start, self.duration());
                 self.scrub_to(start);
             }
+            Drag::Paint { track, anchor, press_x, before } => {
+                let mut regions = before;
+                self.selected = None;
+                if (x - press_x).abs() >= 4. {
+                    let (from, to) = (anchor.min(t), anchor.max(t));
+                    if to - from >= MIN_REGION {
+                        // A new part starts as recorded; the bar over it cuts it out or sets it louder or quieter.
+                        self.selected = Some((track, edit::paint(&mut regions, from, to, 1.)));
+                    }
+                }
+                if let Some(r) = self.edit.regions.get_mut(track) {
+                    *r = regions;
+                }
+            }
+            Drag::Level { track, index, press_y, level } => {
+                if let Some(r) = self.edit.regions.get_mut(track).and_then(|r| r.get_mut(index)) {
+                    r.level = (((level + f64::from(press_y - y) / 100.) * 20.).round() / 20.).clamp(0., 2.);
+                }
+            }
+            Drag::Edge { track, index, start } => {
+                let duration = self.duration();
+                let Some(regions) = self.edit.regions.get_mut(track).filter(|r| index < r.len()) else { return };
+                let before = if index > 0 { regions[index - 1].to } else { 0. };
+                let after = regions.get(index + 1).map_or(duration, |r| r.from);
+                let r = &mut regions[index];
+                if start {
+                    r.from = t.min(r.to - MIN_REGION).max(before);
+                } else {
+                    r.to = t.max(r.from + MIN_REGION).min(after);
+                }
+            }
             Drag::Crop { press, pos } => {
                 let [_, _, pw, ph] = self.picture_rect(window);
                 let Some([_, _, cw, ch]) = self.crop() else { return };
@@ -815,9 +917,71 @@ impl Trim {
             Some(Drag::Selection { moving: true, .. }) => self.seek_to(self.edit.start),
             Some(Drag::Selection { moving: false, .. }) => self.seek_to(t),
             Some(Drag::Playhead) => self.scrub_to(t),
+            // A click on a lane, not a drag: it seeks, as one on the timeline does.
+            Some(Drag::Paint { press_x, .. }) if (f32::from(at.x) - press_x).abs() < 4. => self.seek_to(t),
             _ => {}
         }
         cx.notify();
+    }
+
+    /// A press on a track's lane: an edge of a part resizes it, the part itself takes its
+    /// level up or down, and anywhere else picks a new part.
+    fn lane_press(&mut self, track: usize, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        let x = f32::from(e.position.x) - 20.;
+        let regions = self.edit.regions.get(track).cloned().unwrap_or_default();
+        let span = |r: &Region| (self.x_of(r.from, window), self.x_of(r.to, window));
+        // Edges first, at most a quarter of the part in so a narrow one still has a middle.
+        let edge = regions.iter().enumerate().find_map(|(i, r)| {
+            let (a, b) = span(r);
+            let reach = ((b - a) / 4.).min(6.);
+            if (x - a).abs() <= reach {
+                Some((i, true))
+            } else if (x - b).abs() <= reach {
+                Some((i, false))
+            } else {
+                None
+            }
+        });
+        let inside = regions.iter().position(|r| (span(r).0..=span(r).1).contains(&x));
+        self.drag = Some(if let Some((index, start)) = edge {
+            self.selected = Some((track, index));
+            Drag::Edge { track, index, start }
+        } else if let Some(index) = inside {
+            self.selected = Some((track, index));
+            Drag::Level { track, index, press_y: f32::from(e.position.y), level: regions[index].level }
+        } else {
+            self.selected = None;
+            Drag::Paint { track, anchor: self.time_at(f32::from(e.position.x), window), press_x: f32::from(e.position.x), before: regions }
+        });
+        cx.notify();
+    }
+
+    fn region_mut(&mut self) -> Option<&mut Region> {
+        let (track, i) = self.selected?;
+        self.edit.regions.get_mut(track)?.get_mut(i)
+    }
+
+    fn remove_region(&mut self) {
+        if let Some((track, i)) = self.selected.take()
+            && let Some(regions) = self.edit.regions.get_mut(track)
+            && i < regions.len()
+        {
+            regions.remove(i);
+        }
+    }
+
+    fn toggle_cut(&mut self) {
+        if let Some(r) = self.region_mut() {
+            r.level = if r.level == 0. { 1. } else { 0. };
+        }
+    }
+
+    /// Steps of 5%, 0 to 200%.
+    fn nudge_region(&mut self, by: f64) {
+        if let Some(r) = self.region_mut() {
+            r.level = (((r.level + by) * 20.).round() / 20.).clamp(0., 2.);
+        }
     }
 
     fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -903,7 +1067,7 @@ impl Trim {
                     }
                 }))
             })
-            .child(img("unisic.svg").size(px(20.)).flex_none())
+            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
             .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child(trc("TrimWindow", "Trim recording")))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(div().flex_1().min_w_0().flex().child({
@@ -992,7 +1156,7 @@ impl Trim {
             .left(px(bx))
             .top(px(20.))
             .right(px(20.))
-            .bottom(px(DOCK_H + 20.))
+            .bottom(px(self.dock_h() + 20.))
             .rounded(px(RADIUS_M))
             .bg(rgb(MEDIA_BASE))
             .overflow_hidden()
@@ -1264,11 +1428,11 @@ impl Trim {
         }));
         // The kit's slider reports its share on a press and on every step of a drag.
         // The box around it carries the name, as the capture preview's opacity slider.
-        let slide = |id: (&'static str, usize), name: String, ratio: f64, w: f32, set: fn(&mut Edit, usize, f64), cx: &mut Context<Self>| {
+        let slide = |id: (&'static str, usize), name: String, ratio: f64, w: f32, set: fn(&mut Self, usize, f64), cx: &mut Context<Self>| {
             let (this, i) = (cx.weak_entity(), id.1);
             let slider = kit::slider(id, ratio as f32).w(px(w)).on_change(move |ratio, _, cx| {
                 let _ = this.update(cx, |this, cx| {
-                    set(&mut this.edit, i, f64::from(ratio));
+                    set(this, i, f64::from(ratio));
                     cx.notify();
                 });
             });
@@ -1276,7 +1440,7 @@ impl Trim {
         };
         let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.probe.width);
         let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
-        let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |edit, _, ratio| edit.crop_pos = (ratio * 100.).round() / 100., cx);
+        let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |this, _, ratio| this.edit.crop_pos = (ratio * 100.).round() / 100., cx);
         let position = kit::inspector_row(trc("TrimWindow", "Position"), "", position);
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
@@ -1311,6 +1475,11 @@ impl Trim {
             if tracks.iter().any(|t| t.mix) {
                 list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(tr("(the mix track is rebuilt from the tracks below)")).into_any_element());
             }
+            let hint = match tracks.len() {
+                1 => tr("Everything was recorded into one sound track. To edit the game, your voice and each app on a lane of its own, turn on Separate audio tracks before recording."),
+                _ => tr("Drag across a track under the timeline to pick a part of it, then cut it out or make it louder or quieter with the buttons over it."),
+            };
+            list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(hint).into_any_element());
             for (i, track) in tracks.iter().enumerate().filter(|(_, t)| !t.mix) {
                 let kept = !self.edit.muted.get(i).copied().unwrap_or(false);
                 let gain = self.edit.gains.get(i).copied().unwrap_or(1.);
@@ -1325,8 +1494,8 @@ impl Trim {
                     arg(tr("Volume of %1"), &[&track.label]),
                     gain / 2.,
                     GAIN_W,
-                    |edit, i, ratio| {
-                        if let Some(gain) = edit.gains.get_mut(i) {
+                    |this, i, ratio| {
+                        if let Some(gain) = this.edit.gains.get_mut(i) {
                             // Steps of 5%.
                             *gain = ((ratio * 2. / 0.05).round() * 5.).round() / 100.;
                         }
@@ -1337,7 +1506,32 @@ impl Trim {
                 let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { trc("TrimWindow", "off").to_string() });
                 let row = div().w_full().flex().items_center().gap(px(8.));
                 let row = if kept { row.child(slider).child(value) } else { row.child(kit::disabled(div().child(slider), 0.5)).child(value) };
-                list.push(div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(track.label.clone(), "", toggle)).child(row).into_any_element());
+                let part = self.selected.filter(|s| s.0 == i).and_then(|(_, index)| self.edit.regions.get(i)?.get(index).copied());
+                let part = part.map(|r| {
+                    let level = slide(
+                        ("part", i),
+                        arg(tr("Level of this part of %1"), &[&track.label]),
+                        r.level / 2.,
+                        GAIN_W - 34.,
+                        |this, _, ratio| {
+                            if let Some(r) = this.region_mut() {
+                                r.level = ((ratio * 2. * 20.).round() / 20.).clamp(0., 2.);
+                            }
+                        },
+                        cx,
+                    );
+                    let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
+                    let value = value.child(if r.level == 0. { trc("TrimWindow", "off").to_string() } else { format!("{}%", (r.level * 100.).round()) });
+                    let remove = self.tool("line-undo", 14., (26., 26.), tr("Restore this part (Del)"), true, false, cx, |t, _, _| t.remove_region());
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(kit::txt(12.).font_family(FONT_MONO).text_color(rgb(ACCENT)).child(arg(tr("%1 to %2"), &[&fmt(r.from), &fmt(r.to)])))
+                        .child(div().w_full().flex().items_center().gap(px(8.)).child(level).child(value).child(remove))
+                });
+                list.push(div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(track.label.clone(), "", toggle)).child(row).children(part).into_any_element());
             }
             rows(section(tr("Audio tracks")), list)
         });
@@ -1386,6 +1580,157 @@ impl Trim {
             .children(audio)
     }
 
+    /// A lane per track under the timeline: its sound as recorded (faint) and as it will be
+    /// saved, the parts cut or set louder or quieter, and the selection as the timeline shows it.
+    fn lanes_view(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let lanes = self.lanes();
+        if lanes.is_empty() {
+            return None;
+        }
+        let (width, h) = (Self::track_w(window), self.lane_h());
+        let x = |t: f64| self.x_of(t, window);
+        let (x0, x1) = (x(self.edit.start), x(self.edit.end));
+        let band = |left: f32, w: f32| div().absolute().left(px(left)).top_0().w(px(w.max(0.))).h_full();
+        let peaks = if let Loaded::Ready(peaks) = &self.peaks { Some(peaks.clone()) } else { None };
+        let duration = self.duration().max(0.001);
+        let head_x = x(self.playhead);
+        let parts = self.edit.parts();
+        let tracks = self.tracks();
+        let me = cx.weak_entity();
+        let bar = self.part_bar(&lanes, width, h, window, cx);
+        let rows = lanes.into_iter().map(|track| {
+            let label = tracks[track].label.clone();
+            let regions = self.edit.regions.get(track).map_or(&[][..], Vec::as_slice);
+            let muted = self.edit.muted.get(track).copied().unwrap_or(false);
+            let gain = if muted { 0. } else { self.edit.gains.get(track).copied().unwrap_or(1.) };
+            // 2 px columns, each the loudest bin under it, as recorded and as it will sound.
+            let columns: Vec<(f32, f32)> = match peaks.as_ref().and_then(|p| p.get(track)).filter(|b| !b.is_empty()) {
+                Some(bins) => {
+                    let n = bins.len();
+                    (0..(width / 2.).ceil() as usize)
+                        .map(|c| {
+                            let (a, b) = (self.time_at(20. + c as f32 * 2., window), self.time_at(22. + c as f32 * 2., window));
+                            let i = ((a / duration * n as f64) as usize).min(n - 1);
+                            let j = ((b / duration * n as f64).ceil() as usize).clamp(i + 1, n);
+                            let peak = bins[i..j].iter().fold(0f32, |m, v| m.max(*v));
+                            (peak, peak * (gain * trim::level_at(regions, (a + b) / 2.)) as f32)
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
+            };
+            let wave = canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let mid = f32::from(bounds.size.height) / 2.;
+                    for (c, (raw, out)) in columns.iter().enumerate() {
+                        let left = bounds.origin.x + px(c as f32 * 2.);
+                        let mut bar = |v: f32, color: gpui::Rgba| {
+                            let half = (v * mid).clamp(0.5, mid);
+                            window.paint_quad(fill(Bounds::new(point(left, bounds.origin.y + px(mid - half)), size(px(1.5), px(half * 2.))), color));
+                        };
+                        bar(*raw, alpha(ACCENT, 0.18));
+                        bar(*out, alpha(ACCENT, 0.8));
+                    }
+                },
+            )
+            .absolute()
+            .inset_0();
+            let shade = parts.iter().filter(|p| !p.kept).map(|p| band(x(p.start), x(p.end) - x(p.start)).bg(alpha(MEDIA_BASE, 0.6)));
+            let bands = regions.iter().enumerate().map(|(i, r)| {
+                let (a, b) = (x(r.from), x(r.to));
+                let selected = self.selected == Some((track, i));
+                let me = me.clone();
+                let nudge = move |by: f64| {
+                    let me = me.clone();
+                    move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+                        let _ = me.update(cx, |this, cx| {
+                            this.selected = Some((track, i));
+                            this.nudge_region(by);
+                            cx.notify();
+                        });
+                    }
+                };
+                let edge = |left: bool| div().absolute().top_0().h_full().w(px(6.)).when(left, |d| d.left(px(-3.))).when(!left, |d| d.right(px(-3.))).cursor(CursorStyle::ResizeLeftRight);
+                let line = h * (1. - (r.level / 2.) as f32);
+                let level = if r.level == 0. { trc("TrimWindow", "off").to_string() } else { format!("{}%", (r.level * 100.).round()) };
+                band(a, b - a)
+                    .id(("part", track * 10_000 + i))
+                    .role(gpui::Role::Slider)
+                    .aria_label(arg(tr("Part of %1, %2 to %3"), &[&label, &fmt(r.from), &fmt(r.to)]))
+                    .aria_numeric_value(r.level * 100.)
+                    .on_a11y_action(gpui::AccessibleAction::Increment, nudge(0.05))
+                    .on_a11y_action(gpui::AccessibleAction::Decrement, nudge(-0.05))
+                    .bg(if r.level < 1. { alpha(MEDIA_BASE, 0.45) } else { alpha(ACCENT, 0.16) })
+                    .border_1()
+                    .border_color(if selected { rgb(ACCENT) } else { alpha(ACCENT, 0.35) })
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .child(div().absolute().left_0().right_0().top(px((line - 1.).clamp(0., h - 2.))).h(px(2.)).bg(rgb(ACCENT)))
+                    .when(b - a > 34., |d| d.child(div().absolute().left(px(4.)).top(px(1.)).child(kit::txt(10.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(level))))
+                    .child(edge(true))
+                    .child(edge(false))
+            });
+            let reading = matches!(self.peaks, Loaded::Busy).then(|| div().absolute().inset_0().flex().items_center().justify_center().child(kit::txt(10.).text_color(TEXT_TERTIARY).child(tr("Reading the sound…"))));
+            div()
+                .id(("lane", track))
+                .role(gpui::Role::Group)
+                .aria_label(arg(tr("Sound of %1 over time"), &[&label]))
+                .relative()
+                .w_full()
+                .h(px(h))
+                .rounded(px(6.))
+                .bg(rgb(SURFACE_HI))
+                .overflow_hidden()
+                .cursor(CursorStyle::Crosshair)
+                .when(regions.is_empty(), |d| d.tooltip(tip(arg(tr("Drag to pick a part of %1"), &[&label]))))
+                .child(wave)
+                .children(reading)
+                .child(band(0., x0).bg(alpha(MEDIA_BASE, 0.6)))
+                .child(band(x1, width - x1).bg(alpha(MEDIA_BASE, 0.6)))
+                .children(shade)
+                .children(bands)
+                .when((0. ..=width).contains(&head_x), |d| d.child(band(head_x - 1., 2.).bg(rgb(TEXT_PRIMARY))))
+                .child(div().absolute().right(px(6.)).top(px(1.)).px(px(4.)).rounded(px(3.)).bg(alpha(SURFACE, 0.8)).child(kit::txt(10.).text_color(TEXT_SECONDARY).child(label.clone())))
+                .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| this.wheel(e, window, cx)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| this.lane_press(track, e, window, cx)))
+        });
+        Some(div().relative().w_full().flex().flex_col().gap(px(LANE_GAP)).children(rows.collect::<Vec<_>>()).children(bar))
+    }
+
+    /// What can be done to the selected part, over it: cut it out, quieter, louder, restore.
+    fn part_bar(&self, lanes: &[usize], width: f32, h: f32, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        const BAR_W: f32 = 4. * 26. + 44. + 4. * 2. + 6.;
+        let (track, i) = self.selected?;
+        let row = lanes.iter().position(|t| *t == track)?;
+        let r = *self.edit.regions.get(track)?.get(i)?;
+        let mid = (self.x_of(r.from, window) + self.x_of(r.to, window)) / 2.;
+        let level = if r.level == 0. { trc("TrimWindow", "off").to_string() } else { format!("{}%", (r.level * 100.).round()) };
+        Some(
+            div()
+                .absolute()
+                .left(px((mid - BAR_W / 2.).clamp(0., (width - BAR_W).max(0.))))
+                .top(px(row as f32 * (h + LANE_GAP) - 32.))
+                .w(px(BAR_W))
+                .h(px(30.))
+                .px(px(3.))
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .rounded(px(RADIUS_M))
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(alpha(ACCENT, 0.35))
+                .shadow(kit::drop_shadow(SHADOW, 2., 8.))
+                .occlude()
+                .child(self.tool("line-cut", 14., (26., 26.), tr("Cut out this part"), true, r.level == 0., cx, |t, _, _| t.toggle_cut()))
+                .child(self.tool("line-minus", 14., (26., 26.), tr("Quieter (↓)"), r.level > 0., false, cx, |t, _, _| t.nudge_region(-0.1)))
+                .child(kit::txt(12.).w(px(44.)).flex().justify_center().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(level))
+                .child(self.tool("line-plus", 14., (26., 26.), tr("Louder (↑)"), r.level < 2., false, cx, |t, _, _| t.nudge_region(0.1)))
+                .child(self.tool("line-undo", 14., (26., 26.), tr("Restore this part (Del)"), true, false, cx, |t, _, _| t.remove_region()))
+                .into_any_element(),
+        )
+    }
+
     fn modal(&self, body: impl IntoElement) -> gpui::Stateful<gpui::Div> {
         div().id("scrim").absolute().inset_0().occlude().bg(MODAL_SCRIM).flex().items_center().justify_center().child(body)
     }
@@ -1416,7 +1761,7 @@ impl Render for Trim {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .h(px(DOCK_H))
+                    .h(px(self.dock_h()))
                     .bg(rgb(SURFACE))
                     .border_t_1()
                     .border_color(HAIRLINE)
@@ -1426,7 +1771,8 @@ impl Render for Trim {
                     .flex_col()
                     .gap(px(12.))
                     .child(self.transport(cx))
-                    .child(self.timeline(window, cx)),
+                    .child(self.timeline(window, cx))
+                    .children(self.lanes_view(window, cx)),
             );
         let confirm = self.confirm.then(|| {
             let card = div()

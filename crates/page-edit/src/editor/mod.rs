@@ -74,7 +74,7 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         // refuses gets its own title bar.
         window_decorations: Some(decorations(unisic_kit::settings::get(cx).use_system_decoration())),
         titlebar: Some(TitlebarOptions { title: Some(tr("Unisic Editor").into()), ..Default::default() }),
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         ..Default::default()
     };
     cx.open_window(options, |window, cx| {

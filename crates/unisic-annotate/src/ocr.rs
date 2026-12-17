@@ -267,7 +267,7 @@ impl Ocr {
     /// highlightOcrSelection's marks. The caller adds them as one step and clears the
     /// selection (the mode stays on, so actions chain).
     pub fn highlight(&self, color: Color, width: f32) -> Vec<Item> {
-        self.selection_bars().into_iter().map(|[l, t, r, b]| Item::new(Shape::Band([l, t], [r, b]), color, width)).collect()
+        self.selection_bars().into_iter().map(|bar| overhang(bar, 1., 1.)).map(|[l, t, r, b]| Item::new(Shape::Band([l, t], [r, b]), color, width)).collect()
     }
 
     /// redactOcrSelection's marks: opaque black boxes.
@@ -275,6 +275,14 @@ impl Ocr {
         let glyphs: Vec<usize> = self.selection().map_or(Vec::new(), |(lo, hi)| (lo..hi).collect());
         self.bars(&glyphs, true).into_iter().map(|bar| black_bar(bar, width)).collect()
     }
+}
+
+/// A recognized box hugs the glyphs' bodies; a slanted or swashed letter (an italic V)
+/// reaches past it, so a mark over text grows with the line's height, at least `x` and `y`.
+pub fn overhang([l, t, r, b]: [f32; 4], x: f32, y: f32) -> [f32; 4] {
+    let h = b - t;
+    let (x, y) = (x.max(h * 0.12), y.max(h * 0.08));
+    [l - x, t - y, r + x, b + y]
 }
 
 fn black_bar([l, t, r, b]: [f32; 4], width: f32) -> Item {
@@ -320,7 +328,7 @@ pub fn text_highlight(glyphs: &[Glyph], stroke: &[Point], width: f32) -> Option<
             None => lines.push((g.line, g.rect)),
         }
     }
-    (hits >= 2).then(|| lines.into_iter().map(|l| l.1).collect())
+    (hits >= 2).then(|| lines.into_iter().map(|l| overhang(l.1, 1., 1.)).collect())
 }
 
 /// sensitiveCounts: how many findings of each kind, kinds in order of first appearance.
@@ -466,7 +474,9 @@ mod tests {
         ocr.select_all();
         assert_eq!(ocr.selection_bars(), [[0., 0., 42., 10.], [200., 0., 218., 10.], [0., 20., 18., 30.]]);
         let bands = ocr.highlight([255, 234, 112, 255], 4.);
-        assert_eq!((bands.len(), &bands[0].shape), (3, &Shape::Band([0., 0.], [42., 10.])));
+        // A tenth of a 10 high line and more reaches past the glyphs: an italic's overhang.
+        let [l, t, r, b] = overhang([0., 0., 42., 10.], 1., 1.);
+        assert_eq!((bands.len(), &bands[0].shape, [l, t, r, b].map(|v| (v * 10.).round() / 10.)), (3, &Shape::Band([l, t], [r, b]), [-1.2, -1., 43.2, 11.]));
         let bars = ocr.redact(4.);
         assert_eq!(bars[1].shape, Shape::Rect([198., -2.], [220., 12.]));
         assert!(bars[1].fill && bars[1].color == [0, 0, 0, 255] && bars[1].fill_color == [0, 0, 0, 255] && bars[1].redact.is_none());
@@ -505,9 +515,9 @@ mod tests {
     fn a_highlighter_stroke_snaps_to_the_text_it_crossed() {
         let ocr = page();
         let lines = text_highlight(ocr.glyphs(), &[[2., 5.], [38., 6.]], 4.).unwrap();
-        assert_eq!(lines, [[0., 0., 42., 10.]]);
+        assert_eq!(lines, [overhang([0., 0., 42., 10.], 1., 1.)]);
         let two = text_highlight(ocr.glyphs(), &[[14., 5.], [14., 25.]], 4.).unwrap();
-        assert_eq!(two, [[10., 0., 18., 10.], [10., 20., 18., 30.]]);
+        assert_eq!(two, [[10., 0., 18., 10.], [10., 20., 18., 30.]].map(|l| overhang(l, 1., 1.)));
         assert!(text_highlight(ocr.glyphs(), &[[2., 5.], [3., 5.]], 4.).is_none(), "one glyph is not text");
         assert!(text_highlight(ocr.glyphs(), &[[100., 50.], [150., 60.]], 4.).is_none());
     }

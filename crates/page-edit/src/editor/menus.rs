@@ -90,6 +90,7 @@ fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> 
                 item(tr("Rotate right"), "object-rotate-right", "", false, Command::Turn(Turn::Right)),
                 item(tr("Flip horizontally"), "object-flip-horizontal", "", false, Command::Turn(Turn::FlipH)),
                 item(tr("Flip vertically"), "object-flip-vertical", "", false, Command::Turn(Turn::FlipV)),
+                item(tr("Original orientation"), "edit-undo", "", false, Command::Unturn),
                 item(tr("Resize…"), "transform-scale", "", false, Command::Resize),
                 item(tr("Print…"), "document-print", "Ctrl+P", true, Command::Session(SessionCommand::Print)),
             ]);
@@ -169,7 +170,12 @@ impl Dialog {
 
 impl Editor {
     pub(super) fn menu_items(&self, kind: MenuKind) -> Vec<Item> {
-        items(kind, self.layout.floating(), self.drawing.selection().len())
+        let turned = self.orientation() != ops::Orientation::default();
+        let mut all = items(kind, self.layout.floating(), self.drawing.selection().len());
+        for row in all.iter_mut().filter(|r| r.command == Command::Unturn) {
+            row.enabled = turned;
+        }
+        all
     }
 
     /// A right click at `at` (window) on the image pixel `p`: the mark there is selected
@@ -417,15 +423,16 @@ mod tests {
             "Rotate right",
             "Flip horizontally",
             "Flip vertically",
+            "Original orientation",
             "Resize…",
             "Print…"
         ]);
-        assert_eq!(more.iter().map(|r| r.2).collect::<Vec<_>>(), [false, true, false, false, false, false, true]);
-        assert_eq!(more[6].1, "Ctrl+P");
+        assert_eq!(more.iter().map(|r| r.2).collect::<Vec<_>>(), [false, true, false, false, false, false, false, true]);
+        assert_eq!(more[7].1, "Ctrl+P");
         // Floating has no split button: its rows lead the More menu, and Select text gets a divider.
         let floating = labels(MenuKind::More, true, 0);
         assert_eq!(floating[..5], labels(MenuKind::Save, false, 0)[..]);
-        assert_eq!((floating.len(), &floating[5]), (12, &("Select text…".to_string(), "", true)));
+        assert_eq!((floating.len(), &floating[5]), (13, &("Select text…".to_string(), "", true)));
         let save = labels(MenuKind::Save, false, 0);
         assert_eq!(save[0], ("Save as…".to_string(), "Ctrl+Shift+S", false));
         assert_eq!(save[1], ("Save as PNG".to_string(), "Default", true));

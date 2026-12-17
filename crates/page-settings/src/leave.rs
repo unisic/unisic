@@ -33,9 +33,10 @@ pub fn leave_field_check(page: &Entity<SettingsPage>, window: &mut Window, cx: &
     let spots = Spots::default();
     spots.0.borrow_mut().extend([FIELD, SWITCH].map(|name| (name.to_owned(), Bounds::default())));
     cx.set_global(spots.clone());
-    let (was_tab, was_query) = page.update(cx, |p, cx| {
+    // The template is an advanced row.
+    let (was_tab, was_query, was_advanced) = page.update(cx, |p, cx| {
         cx.notify();
-        (std::mem::replace(&mut p.tab, tab), std::mem::take(&mut p.query))
+        (std::mem::replace(&mut p.tab, tab), std::mem::take(&mut p.query), std::mem::replace(&mut p.advanced, [true; 10]))
     });
     let scroll = page.read(cx).scroll[tab].clone();
     let (was_offset, was_on) = (scroll.offset(), settings::flag(cx, SWITCH));
@@ -45,7 +46,7 @@ pub fn leave_field_check(page: &Entity<SettingsPage>, window: &mut Window, cx: &
     }
     scroll.set_offset(was_offset);
     page.update(cx, |p, cx| {
-        (p.tab, p.query) = (was_tab, was_query);
+        (p.tab, p.query, p.advanced) = (was_tab, was_query, was_advanced);
         cx.notify();
     });
     cx.remove_global::<Spots>();
@@ -60,20 +61,26 @@ fn steps(page: &Entity<SettingsPage>, spots: &Spots, scroll: &gpui::ScrollHandle
     if spot(FIELD).size.width <= px(0.) || spot(SWITCH).size.width <= px(0.) {
         return "FAIL (the template field or the switch under it is not in the pane)".into();
     }
-    let view = scroll.bounds();
-    let shift = if spot(FIELD).top() - px(40.) < view.top() {
-        view.top() - spot(FIELD).top() + px(40.)
-    } else if spot(SWITCH).bottom() + px(8.) > view.bottom() {
-        view.bottom() - spot(SWITCH).bottom() - px(8.)
-    } else {
-        px(0.)
+    // The template is an advanced row, drawn after the switch and further than a pane's
+    // height from it: each is scrolled into view before it is pressed. The field keeps
+    // the keyboard when it scrolls away, so the switch half can still leave it.
+    let reveal = |name: &str, window: &mut Window, cx: &mut App| {
+        let (at, view) = (spot(name), scroll.bounds());
+        let shift = if at.top() - px(40.) < view.top() {
+            view.top() - at.top() + px(40.)
+        } else if at.bottom() + px(8.) > view.bottom() {
+            view.bottom() - at.bottom() - px(8.)
+        } else {
+            px(0.)
+        };
+        if shift != px(0.) {
+            scroll.set_offset(point(scroll.offset().x, scroll.offset().y + shift));
+            draw(window, cx);
+            draw(window, cx);
+        }
+        spot(name)
     };
-    if shift != px(0.) {
-        scroll.set_offset(point(scroll.offset().x, scroll.offset().y + shift));
-        draw(window, cx);
-        draw(window, cx);
-    }
-    let (field, switch) = (spot(FIELD), spot(SWITCH));
+    let field = reveal(FIELD, window, cx);
     // The note over the field: the variable bar covers what is under it.
     let beside = point(field.center().x, field.top() - px(10.));
     let input = page.read(cx).template.clone();
@@ -103,6 +110,9 @@ fn steps(page: &Entity<SettingsPage>, spots: &Spots, scroll: &gpui::ScrollHandle
     }
     let on = settings::flag(cx, SWITCH);
     focus(window, cx);
+    let switch = reveal(SWITCH, window, cx);
+    // Beside the switch now: the field is off screen and its note with it.
+    let beside = point(switch.left() - px(16.), switch.center().y);
     down(switch.center(), window, cx);
     let drag = MouseMoveEvent { position: beside, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() };
     window.dispatch_event(PlatformInput::MouseMove(drag), cx);

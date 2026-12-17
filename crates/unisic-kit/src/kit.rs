@@ -13,8 +13,10 @@ use crate::theme::*;
 use gpui::{
     App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, RenderImage, Rgba, Role, SharedString, Stateful, Svg, TextRun,
-    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, svg,
+    Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, svg,
 };
+use gpui::{AnyImageCache, Entity, ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider, Resource};
+use std::collections::HashMap;
 use std::{path::Path, rc::Rc, sync::Arc};
 use unisic_i18n::tr;
 
@@ -282,6 +284,9 @@ pub fn button(
         .id(id.clone())
         .role(Role::Button)
         .h(px(if compact { 34. } else { 42. }))
+        // An even line box as tall as the button: an odd one (13 px at phi is 21) puts the
+        // label's top on a half pixel, which layout rounds down, a pixel below center.
+        .line_height(px(if compact { 34. } else { 42. }))
         .px(px(pad_x))
         .flex()
         .flex_none()
@@ -1450,23 +1455,79 @@ pub struct Recent {
     pub thumb: Option<Arc<Path>>,
 }
 
-/// What a click on a RecentStrip tile does with its file (RecentStrip's onActivated).
-struct RecentOpen(fn(&Path, &mut App));
-
-impl gpui::Global for RecentOpen {}
-
-pub fn set_recent_open(open: fn(&Path, &mut App), cx: &mut App) {
-    cx.set_global(RecentOpen(open));
-}
-
 /// A capture's thumbnail over its bordered box, as the QML Image there: cropped to fill
 /// (PreserveAspectCrop) inside the 1 px border, corners rounded to 7. gpui reads and
 /// decodes it off the UI thread; until then, or when the file is gone, the box's glyph
-/// under it shows. Give the list an image cache (`retain_all`), or every thumbnail ever
+/// under it shows. Give the list an image cache (`drawn_only`), or every thumbnail ever
 /// shown stays decoded in the app-wide asset cache.
 pub fn thumbnail(path: Arc<Path>) -> Img {
     // Sized, not only inset: img() takes the picture's own size where none is set.
     img(path).absolute().inset_0().size_full().rounded(px(7.)).object_fit(ObjectFit::Cover)
+}
+
+/// An image cache that keeps only the pictures its children drew in the last frame.
+/// gpui's `retain_all` keeps each one until the list leaves the screen: the Recent strip,
+/// one new thumbnail a capture, grew 0.6 MB a capture. `provide` runs twice a frame
+/// (layout, then paint); an `img` loads in layout, and in paint unless hidden. A picture
+/// not loaded over three `provide`s, a whole frame, is no longer drawn. Not for children
+/// in a `.cached()` view, whose replayed frames load nothing.
+pub fn drawn_only(id: impl Into<ElementId>) -> DrawnOnly {
+    DrawnOnly(id.into())
+}
+
+pub struct DrawnOnly(ElementId);
+
+/// Each picture with the `provide`s since it was last loaded.
+pub struct DrawnImages(HashMap<u64, (ImageCacheItem, u8)>);
+
+impl DrawnImages {
+    fn new(cx: &mut App) -> Entity<Self> {
+        let cache = cx.new(|_| DrawnImages(HashMap::new()));
+        cx.observe_release(&cache, |cache, cx| {
+            for (item, _) in std::mem::take(&mut cache.0).into_values() {
+                if let Some(Ok(image)) = item.get() {
+                    cx.drop_image(image, None);
+                }
+            }
+        })
+        .detach();
+        cache
+    }
+}
+
+impl ImageCache for DrawnImages {
+    fn load(
+        &mut self,
+        resource: &Resource,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        let (item, idle) = self.0.entry(gpui::hash(resource)).or_insert_with(|| (ImageCacheItem::new(resource, cx), 0));
+        *idle = 0;
+        item.use_image(window)
+    }
+}
+
+impl ImageCacheProvider for DrawnOnly {
+    fn provide(&mut self, window: &mut Window, cx: &mut App) -> AnyImageCache {
+        let cache = window.with_global_id(self.0.clone(), |id, window| {
+            window.with_element_state::<Entity<DrawnImages>, _>(id, |cache, _| {
+                let cache = cache.unwrap_or_else(|| DrawnImages::new(cx));
+                (cache.clone(), cache)
+            })
+        });
+        cache.update(cx, |cache, cx| {
+            cache.0.retain(|_, (item, idle)| {
+                *idle += 1;
+                let drawn = *idle < 3;
+                if !drawn && let Some(Ok(image)) = item.get() {
+                    cx.drop_image(image, Some(window));
+                }
+                drawn
+            })
+        });
+        cache.into()
+    }
 }
 
 /// RecentStrip's GridView sizing: tiles per row, tile width, thumbnail height, rows.
@@ -1503,28 +1564,8 @@ pub fn minute_redraw<T: 'static>(cx: &mut Context<T>) -> gpui::Task<()> {
 /// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
 /// `width` and the `available` height the way QML's GridView does, or `empty` when
 /// there are no items. `lh` is qt_line(window). An item without a thumbnail shows its
-/// stand-in icon.
-pub fn recent_strip(
-    id: impl Into<ElementId>,
-    title: &str,
-    list_name: &'static str,
-    empty: &'static str,
-    items: &[Recent],
-    width: f32,
-    available: f32,
-    lh: f32,
-) -> Stateful<Div> {
-    // The app's opener, named with `set_recent_open`, takes a click on a tile.
-    let files: Vec<_> = items.iter().map(|it| it.file.clone()).collect();
-    recent_strip_on(id, title, list_name, empty, items, width, available, lh, move |item, _, cx| {
-        if let (Some(Some(file)), Some(open)) = (item.map(|i| &files[i]), cx.try_global::<RecentOpen>().map(|o| o.0)) {
-            open(file, cx)
-        }
-    })
-}
-
-/// `recent_strip` whose tiles and link do something: `open(Some(i))` for a click on item
-/// `i`, `open(None)` for "Open History".
+/// stand-in icon. `open(Some(i))` for a click on item `i` (RecentStrip's activate, which
+/// each page words: openToEdit or not), `open(None)` for "Open History".
 pub fn recent_strip_on(
     id: impl Into<ElementId>,
     title: &str,
@@ -1633,7 +1674,7 @@ pub fn recent_strip_on(
         .child(
             div()
                 // Freed with the strip, when the page goes.
-                .image_cache(retain_all("thumbs"))
+                .image_cache(drawn_only("thumbs"))
                 .id("list")
                 .role(Role::List)
                 .aria_label(list_name)

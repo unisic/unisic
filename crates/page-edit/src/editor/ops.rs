@@ -31,9 +31,15 @@ pub fn bounds(marks: &Marks) -> [f32; 4] {
 
 /// The picture with every mark burned in: what Save, Copy and the turns work on.
 pub fn rendered(marks: &Marks, pending: &[Item]) -> RgbaImage {
+    rendered_without(marks, &[], pending)
+}
+
+/// `rendered`, leaving out the marks at `skip`.
+pub fn rendered_without(marks: &Marks, skip: &[usize], pending: &[Item]) -> RgbaImage {
     let mut image = (**marks.base()).clone();
     let (w, h) = image.dimensions();
-    unisic_annotate::composite(&mut image, w, h, [0., 0.], marks.items().iter().chain(pending));
+    let kept = marks.items().iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, item)| item);
+    unisic_annotate::composite(&mut image, w, h, [0., 0.], kept.chain(pending));
     image
 }
 
@@ -90,6 +96,42 @@ fn flatten(marks: &mut Marks, to: impl FnOnce(&RgbaImage) -> RgbaImage) {
 /// replaceBaseFlattened: `image` becomes the picture, the marks burned into it, as one undo step.
 pub fn replace_flattened(marks: &mut Marks, image: RgbaImage) {
     marks.rebase(Arc::new(image), Vec::new());
+}
+
+/// How the picture lies against the one opened: a horizontal flip when `flip`, then `rot`
+/// quarter turns clockwise.
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub struct Orientation {
+    pub flip: bool,
+    pub rot: u8,
+}
+
+impl Orientation {
+    /// This one with `turn` after it. A flip runs the turns the other way, and a vertical
+    /// flip is a horizontal one turned half round.
+    pub fn then(self, turn: Turn) -> Self {
+        let (flip, r) = (self.flip, self.rot);
+        match turn {
+            Turn::Right => Self { flip, rot: (r + 1) % 4 },
+            Turn::Left => Self { flip, rot: (r + 3) % 4 },
+            Turn::FlipH => Self { flip: !flip, rot: (4 - r) % 4 },
+            Turn::FlipV => Self { flip: !flip, rot: (6 - r) % 4 },
+        }
+    }
+}
+
+/// Back to how the picture was opened from lying as `o`: its turns undone, then its flip,
+/// in one undo step.
+pub fn unturn(marks: &mut Marks, o: Orientation) {
+    flatten(marks, |i| {
+        let i = match (4 - o.rot) % 4 {
+            1 => imageops::rotate90(i),
+            2 => imageops::rotate180(i),
+            3 => imageops::rotate270(i),
+            _ => i.clone(),
+        };
+        if o.flip { imageops::flip_horizontal(&i) } else { i }
+    })
 }
 
 pub fn turn(marks: &mut Marks, turn: Turn) {
@@ -221,13 +263,42 @@ pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
     } else {
         image.write_to(&mut bytes, format).map_err(io::Error::other)?;
     }
-    std::fs::write(path, bytes.into_inner())
+    // Beside it, then renamed over it: a full disk mid-write leaves the old file whole.
+    // The old file's permissions carry over; a hard link to it keeps the old picture.
+    let part = path.with_file_name(format!(".{}.{}.part", path.file_name().unwrap_or_default().to_string_lossy(), std::process::id()));
+    let written = std::fs::write(&part, bytes.into_inner())
+        .and_then(|()| std::fs::metadata(path).map_or(Ok(()), |m| std::fs::set_permissions(&part, m.permissions())))
+        .and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use image::Rgba;
+
+    #[test]
+    fn every_way_of_turning_goes_back_to_the_picture_opened() {
+        let all = [Turn::Left, Turn::Right, Turn::FlipH, Turn::FlipV];
+        for a in all {
+            for b in all {
+                for c in all {
+                    let mut marks = ramp(3, 2);
+                    let opened = marks.base().clone();
+                    let mut o = Orientation::default();
+                    for t in [a, b, c] {
+                        turn(&mut marks, t);
+                        o = o.then(t);
+                    }
+                    unturn(&mut marks, o);
+                    assert_eq!(**marks.base(), *opened, "{a:?} {b:?} {c:?}: {o:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_scrim_dims_the_picture_and_leaves_the_marks() {

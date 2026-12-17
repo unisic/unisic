@@ -225,7 +225,8 @@ pub fn default_video_save_dir() -> String {
 pub fn config_dir() -> PathBuf {
     match std::env::var_os("UNISIC_GPUI_CONFIG") {
         Some(dir) => dir.into(),
-        None => dirs::config_dir().unwrap_or_default().join("unisic-gpui"),
+        // A debug build is an app of its own, as the original's dev build: its own settings.
+        None => dirs::config_dir().unwrap_or_default().join(if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" }),
     }
 }
 
@@ -307,7 +308,9 @@ impl Settings {
     }
 
     fn set_aside(&mut self, why: &str) {
-        let backup = self.path.with_extension("json.corrupt");
+        // Dated: a second corrupt file would otherwise replace the first one kept aside.
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let backup = self.path.with_extension(format!("json.corrupt-{secs}"));
         match fs::rename(&self.path, &backup) {
             Ok(()) => {
                 eprintln!("settings file was corrupt ({why}): backed up to {} and started fresh", backup.display());
@@ -409,9 +412,14 @@ impl Settings {
     pub fn import(&mut self, path: &Path) -> Result<Imported, String> {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", arg(tr("Cannot read %1"), &[&path.display()])))?;
         let (file, destinations) = parse(&text).map_err(|_| tr("Not a Unisic settings file").to_owned())?;
+        Ok(Imported { destinations, ..self.import_values(&file) })
+    }
+
+    /// `import` of settings already read: names, or the original's QSettings keys.
+    pub fn import_values(&mut self, file: &Map<String, Value>) -> Imported {
         let (armed, command) = (self.external_action_enabled(), self.external_action_command());
-        let mut done = Imported { destinations, ..Default::default() };
-        for (k, v) in &file {
+        let mut done = Imported::default();
+        for (k, v) in file {
             // Old exports name a setting by its QSettings key, the General ones under
             // a "general" group the original has since folded to the top level.
             let raw = k.strip_prefix("general/").or_else(|| k.strip_prefix("General/")).unwrap_or(k);
@@ -443,7 +451,7 @@ impl Settings {
             self.set_external_action_enabled(false);
             done.action_disarmed = true;
         }
-        Ok(done)
+        done
     }
 }
 
@@ -491,6 +499,8 @@ fn write_private(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
+    // The mode applies only to a file made now: a leftover keeps whatever mode it has.
+    let _ = fs::remove_file(&tmp);
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]

@@ -60,14 +60,18 @@ pub struct Entry {
     pub thumb: Option<PathBuf>,
     /// "image", "gif" or "video".
     pub kind: String,
-    #[serde(rename = "ts")]
+    #[serde(rename = "ts", deserialize_with = "timestamp_or_local")]
     pub time: jiff::Timestamp,
+    /// The C++ Unisic's list has no sizes: 0 until `read_file`.
+    #[serde(default)]
     pub width: u32,
+    #[serde(default)]
     pub height: u32,
     /// Bytes, when the capture was saved; `read_file` puts in what the file has now.
+    #[serde(default)]
     pub size: u64,
-    /// Starred: Delete and Clear all keep the entry and its file.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Starred: Delete and Clear all keep the entry and its file. `fav` in the C++ Unisic's list.
+    #[serde(default, alias = "fav", skip_serializing_if = "std::ops::Not::not")]
     pub favorite: bool,
     /// Where an upload put it; empty until one finishes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -78,6 +82,14 @@ pub struct Entry {
     /// The link that deletes the last upload; empty when none.
     #[serde(default, rename = "deleteUrl", skip_serializing_if = "String::is_empty")]
     pub delete_url: String,
+}
+
+/// A timestamp, or the C++ Unisic's local time without an offset (Qt::ISODate).
+fn timestamp_or_local<'de, D: serde::Deserializer<'de>>(de: D) -> Result<jiff::Timestamp, D::Error> {
+    let text = String::deserialize(de)?;
+    text.parse::<jiff::Timestamp>()
+        .or_else(|_| text.parse::<jiff::civil::DateTime>().and_then(|t| t.to_zoned(jiff::tz::TimeZone::system())).map(|z| z.timestamp()))
+        .map_err(serde::de::Error::custom)
 }
 
 /// What addresses an entry across reloads and filters: its time, in nanoseconds.
@@ -314,7 +326,10 @@ impl Store {
     }
 
     /// UNISIC_GPUI_DATA when set, for dev runs; else ~/.local/share/app.unisic.UnisicGpui
-    /// (the platform's data folder elsewhere), apart from the C++ Unisic's history.
+    /// (the platform's data folder elsewhere), apart from the C++ Unisic's history. A debug
+    /// build shares it with the release one, though its settings and servers are its own.
+    // ponytail: the lock is per process; a dev and a release instance writing in the same
+    // moment can lose one entry. A flock on history.json would close it.
     pub fn default_location() -> io::Result<Self> {
         let dir = std::env::var_os("UNISIC_GPUI_DATA")
             .map(PathBuf::from)
@@ -345,8 +360,10 @@ impl Store {
     pub fn load(&self) -> io::Result<Vec<Entry>> {
         let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.read()?;
+        // No list, or one just set aside as damaged: its thumbnails are not strays, the
+        // list kept aside still names them.
         // A list that cannot be saved is said by `write`, and is still the one to show.
-        if reconcile(&mut entries, &self.thumbs()) {
+        if self.json().exists() && reconcile(&mut entries, &self.thumbs()) {
             let _ = self.write(&entries);
         }
         Ok(entries)
@@ -559,7 +576,18 @@ impl Store {
         if raw.trim_ascii().is_empty() {
             return Ok(Vec::new());
         }
-        serde_json::from_slice(&raw).or_else(|e| {
+        let entries: Result<Vec<Entry>, _> = serde_json::from_slice(&raw);
+        // The C++ Unisic's times are whole seconds; two captures in one second would share an id.
+        let entries = entries.map(|mut entries| {
+            let mut seen = HashSet::new();
+            for e in &mut entries {
+                while !seen.insert(e.time) {
+                    e.time -= jiff::SignedDuration::from_nanos(1);
+                }
+            }
+            entries
+        });
+        entries.or_else(|e| {
             // Set aside rather than overwritten with a list that has lost every entry.
             let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(self.json(), &aside)?;
@@ -753,6 +781,28 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn the_cpp_unisics_list_is_read_and_two_captures_in_one_second_stay_apart() {
+        let dir = temp("cpp");
+        let entry = |fav: bool| format!(r#"{{"deleteUrl":"","fav":{fav},"file":"{}/a.png","kind":"image","thumb":"","ts":"2026-12-16T18:39:14","url":""}}"#, dir.display());
+        fs::write(dir.join("history.json"), format!("[{},{}]", entry(true), entry(false))).unwrap();
+        let entries = Store::new(&dir).read().unwrap();
+        let local = "2026-12-16T18:39:14".parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp();
+        assert_eq!(entries.iter().map(|e| (e.favorite, e.time)).collect::<Vec<_>>(), [(true, local), (false, local - jiff::SignedDuration::from_nanos(1))]);
+        assert_eq!((entries[0].width, entries[0].size), (0, 0));
+    }
+
+    #[test]
+    fn a_damaged_list_keeps_the_thumbnails_it_names() {
+        let dir = temp("damaged");
+        fs::create_dir_all(dir.join("thumbs")).unwrap();
+        fs::write(dir.join("thumbs/1.png"), b"x").unwrap();
+        fs::write(dir.join("history.json"), b"[{").unwrap();
+        assert!(Store::new(&dir).load().unwrap().is_empty());
+        assert!(dir.join("thumbs/1.png").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn entry(file: &Path, thumb: Option<&Path>) -> Entry {
         Entry {
             file: file.into(),
@@ -787,7 +837,8 @@ mod tests {
     fn json_round_trip_keeps_the_original_keys() {
         let dir = temp("json");
         let store = Store::new(&dir);
-        let list = vec![entry(&dir.join("a.png"), Some(&dir.join("thumbs/1.png"))), entry(&dir.join("b.png"), None)];
+        let older = Entry { time: "2025-06-14T12:32:07Z".parse().unwrap(), ..entry(&dir.join("b.png"), None) };
+        let list = vec![entry(&dir.join("a.png"), Some(&dir.join("thumbs/1.png"))), older];
         store.write(&list).unwrap();
         let back = store.read().unwrap();
         let raw = fs::read_to_string(store.json()).unwrap();

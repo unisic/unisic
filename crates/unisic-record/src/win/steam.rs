@@ -122,6 +122,6 @@ impl Steam {
         let app_id = number(KEY, "RunningAppID").filter(|id| *id > 0 && *id <= i32::MAX as u32)?;
         let steam = text(KEY, "SteamPath");
         let dir = self.install_dir(&steam, app_id);
-        Some(Game { name: text(&format!("{KEY}\\Apps\\{app_id}"), "Name"), pid: self.game_root(dir), cover: game::steam_cover(&steam, app_id) })
+        Some(Game { name: text(&format!("{KEY}\\Apps\\{app_id}"), "Name"), pid: self.game_root(dir), cover: game::steam_cover(&steam, app_id), steam_app: app_id })
     }
 }

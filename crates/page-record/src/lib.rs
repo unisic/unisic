@@ -68,12 +68,11 @@ pub fn init(cx: &mut gpui::App) {
     .detach();
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
     page_edit::open::set_recordings(|path, cx| trim::open(path, cx, |e, cx| unisic_kit::feedback::show_toast(cx, e, true)), cx);
-    // A tile of any Recent strip opens its file the same way: a still in the editor, a recording here.
-    unisic_kit::kit::set_recent_open(|file, cx| page_edit::open::open_path(file.into(), cx), cx);
     // A watermark setting changed while recording: the mark is drawn again.
     settings::observe(cx, |cx| {
         stamp::refresh(cx);
         replay::update_dot(cx);
+        replay::settings_changed(cx);
         game::update(cx);
         game::art_settings_changed(cx);
     })
@@ -407,6 +406,22 @@ pub fn options(cx: &App) -> Options {
             Some(stamp::stamp())
         },
         ..defaults
+    }
+}
+
+/// A toast when the microphone a recording or the replay ring is about to use sends only
+/// silence: the recording goes on, but the voice track would stay empty without a word.
+pub(crate) fn warn_silent_mic(audio: &Audio, cx: &mut App) {
+    #[cfg(not(windows))]
+    if audio.microphone {
+        let source = audio.mic_source.clone();
+        cx.spawn(async move |cx| {
+            if cx.background_spawn(async move { audio::mic_silent(&source) }).await == Some(true) {
+                let text = tr("The microphone sends only silence. Check that it is plugged in, switched on and not muted in the system's sound settings");
+                cx.update(|cx| unisic_kit::feedback::show_toast(cx, text, true));
+            }
+        })
+        .detach();
     }
 }
 

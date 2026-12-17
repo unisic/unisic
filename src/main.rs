@@ -1,6 +1,7 @@
 // The Unisic window in gpui: chrome after unisic/qml/Main.qml (44 px header, 76 px
 // rail, frameless with its own window buttons and resize edges), pages in src/pages.
 mod cli;
+mod migrate;
 mod pages;
 mod search;
 mod smoke;
@@ -191,6 +192,8 @@ impl Unisic {
         let room = f32::from(window.viewport_size().height) - top - 8.;
         Some(gpui::deferred(
             div()
+                // Not the app-wide asset cache, which would keep every thumbnail ever found.
+                .image_cache(kit::drawn_only("results"))
                 .id("results")
                 .absolute()
                 .top(px(36.))
@@ -247,7 +250,7 @@ impl Unisic {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(img("unisic.svg").size(px(20.)).flex_none())
+            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
             .child(
                 div()
                     .text_size(px(FONT_M))
@@ -726,6 +729,8 @@ struct Main {
     /// The window went to the tray (Ctrl+W, or close to tray): closing the last other
     /// window then leaves the app there.
     parked: bool,
+    /// The heap handed back a moment after a window closes; a newer close replaces it.
+    trim: Option<gpui::Task<()>>,
 }
 
 impl Global for Main {}
@@ -825,7 +830,7 @@ fn open_window(start: Page, cx: &mut App) {
                 title: Some("Unisic".into()),
                 ..Default::default()
             }),
-            app_id: Some("app.unisic.UnisicGpui".into()),
+            app_id: Some(unisic_shell::DESKTOP_ID.into()),
             ..Default::default()
         },
         move |window, cx| {
@@ -949,6 +954,14 @@ fn run_action(action: Action, cx: &mut App) {
 }
 
 fn main() {
+    // Two malloc arenas, set before any thread starts. glibc gives each thread its own,
+    // 64 MB reserved apiece, and freed thumbnails and capture buffers left them half used:
+    // 150 captures in a row left 212 MB of them; with two, the whole app stayed near 200 MB.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only sets a malloc parameter; no allocation is in flight on another thread yet.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Answered before anything else starts, as the original's are.
     match args.iter().find(|a| *a == "--help" || *a == "--version").map(String::as_str) {
@@ -965,6 +978,8 @@ fn main() {
             page_record::run_helper(&args[0], &args[1..], cx);
         });
     }
+    // Before anything reads or writes this app's settings or history.
+    migrate::from_original();
     let bad = |e: String| -> ! {
         eprintln!("{e}\n\n{}", cli::HELP);
         std::process::exit(2)
@@ -1064,6 +1079,25 @@ fn main() {
         ]);
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {
+            // glibc keeps what a closed editor or capture freed: four smoke runs left 286 MB
+            // free in its arenas, of 537 MB. The trim runs off the main thread, once the
+            // window's entities are gone, and holds the arena locks for 1 to 10 ms.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            {
+                // Again once gpui has let go of the GPU device, 10 min after the last window:
+                // the driver frees 8 MB more into the arenas then.
+                let soon = cx.background_executor().timer(Duration::from_secs(2));
+                let later = cx.background_executor().timer(Duration::from_secs(602));
+                let trim = cx.background_executor().spawn(async move {
+                    soon.await;
+                    // SAFETY: malloc_trim takes the allocator's own locks; no pointer is passed.
+                    unsafe { libc::malloc_trim(0) };
+                    later.await;
+                    // SAFETY: as above.
+                    unsafe { libc::malloc_trim(0) };
+                });
+                cx.global_mut::<Main>().trim = Some(trim);
+            }
             let main = cx.global_mut::<Main>();
             // may_close or Ctrl+W already chose to hide it rather than quit.
             if main.window.is_some_and(|w| w.window_id() == closed) {
@@ -1095,7 +1129,7 @@ fn main() {
         page_history::follow(history.clone(), cx);
         page_record::session::set_history(history.clone(), cx);
         page_record::init(cx);
-        cx.set_global(Main { history, window: None, opening: false, parked: false });
+        cx.set_global(Main { history, window: None, opening: false, parked: false, trim: None });
         // The watched folder; an uploaded file's History tile gets its link at once.
         page_servers::sources::init(
             |file, url, delete_url, cx| {

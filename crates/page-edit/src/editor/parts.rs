@@ -309,13 +309,13 @@ impl Editor {
     fn sel_actions(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let floating = self.layout.floating();
         let (s, r) = if floating { (44., 14.) } else { (34., 8.) };
-        let arrange = icon_button("editorArrangeShapes", "object-order-front", 16., false).size(px(s)).rounded(px(r)).aria_label(tr("Arrange"));
+        let arrange = icon_button_tip("editorArrangeShapes", "object-order-front", 16., false, tr("Arrange"), (s, s)).rounded(px(r));
         let label = delete_label(self.drawing.selection().len());
         // The kit's chip has no icon colour, and this one is the danger red.
         let delete = div()
             .id("editorDeleteShape")
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .size(px(s))
             .flex()
             .flex_none()
@@ -323,8 +323,10 @@ impl Editor {
             .justify_center()
             .rounded(px(r))
             .cursor_pointer()
-            .hover_fade(|d| d.bg(ACCENT_18))
-            .child(icon("line-trash", 18.).text_color(rgb(DANGER)));
+            .child(icon("line-trash", 18.).text_color(rgb(DANGER)))
+            .fade("editorDeleteShape", 0., ANIM_FAST, move |d, _, t| {
+                d.bg(anim::mix(anim::clear(ACCENT_18.rgba()), ACCENT_18.rgba(), t)).when(t > 0., |d| d.child(hover_tip_over(label.into(), t, s)))
+            });
         div()
             .id("editorSelActions")
             .flex()
@@ -613,7 +615,7 @@ impl Editor {
             .items_center()
             .gap(px(10.))
             .whitespace_nowrap()
-            .child(img("unisic.svg").size(px(20.)).flex_none())
+            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
             .child(txt(FONT_S + 1.).font_weight(SEMI).child(tr("Editor")))
             .child(txt(FONT_S + 1.).text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(txt(FONT_S).font_family(FONT_MONO).child(name))
@@ -870,6 +872,7 @@ impl Render for Editor {
                 _ => self.options_flow(280., window, cx),
             }
         };
+        self.options_size = options.as_ref().map(|o| o.1);
         let f = self.frame.clone();
         let popup = props::color_popup(&self.drawing, &self.draw_act(cx));
         let stage = self.stage_view(window, cx);

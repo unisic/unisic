@@ -81,6 +81,15 @@ impl Child {
         Self::guard(command, program, Stdio::null(), log)
     }
 
+    /// A helper from PATH writing to a pipe: pw-dump's watch on the graph, pw-record's sound.
+    pub fn helper_out(program: &'static str, args: &[String], log: &Path) -> Result<(Self, process::ChildStdout), String> {
+        let mut command = Command::new(program);
+        command.args(args).stdout(Stdio::piped());
+        let mut child = Self::guard(command, program, Stdio::null(), log)?;
+        let out = child.child.stdout.take().ok_or_else(|| format!("{program} has no output pipe"))?;
+        Ok((child, out))
+    }
+
     /// A helper from PATH reading from a pipe: the trim preview's sound output.
     pub fn feeder(program: &'static str, args: &[String], log: &Path) -> Result<Self, String> {
         let mut command = Command::new(program);
@@ -246,6 +255,19 @@ pub fn hw_available(id: &str) -> bool {
     !codec.is_empty() && encoders().contains(codec) && (id != "vaapi" || Path::new(VAAPI_DEVICE).exists())
 }
 
+/// NVENC refuses a frame under its minimum ("Frame Dimension less than the minimum
+/// supported value") and the whole recording is lost. Measured on an RTX 4060 Ti: H.264
+/// 145x49, AV1 129x65. `size` is the frame before the even crop the encoders get.
+// ponytail: fixed minimums; read NV_ENC_CAPS_WIDTH_MIN if another GPU reports larger ones.
+pub fn hw_fits(id: &str, (w, h): (u32, u32)) -> bool {
+    let (min_w, min_h) = match id {
+        "nvenc" => (145, 49),
+        "av1-nvenc" => (129, 65),
+        _ => return true,
+    };
+    w & !1 >= min_w && h & !1 >= min_h
+}
+
 /// FfmpegUtil::hardwareEncoderWorks: a listed encoder really encodes three frames here.
 /// A listing proves nothing (no such GPU, a driver mismatch, the session limit). Asked
 /// once per run; up to 8 s the first time, so never from the UI thread.
@@ -293,15 +315,16 @@ fn probe_hw(id: &str) -> bool {
 
 /// GifRecorder::convertVideo's choice for the saved file: `choice` is Settings::videoEncoder
 /// ("auto", "software", "nvenc", "vaapi"). "auto" takes hardware that really works; an
-/// explicit choice is taken as it is. A WebM has only AV1 NVENC beside VP9.
-pub fn resolve_encoder(choice: &str, webm: bool) -> &'static str {
+/// explicit choice is taken as it is, unless the frame of `size` is too small for it. A
+/// WebM has only AV1 NVENC beside VP9.
+pub fn resolve_encoder(choice: &str, webm: bool, size: (u32, u32)) -> &'static str {
     if webm {
-        return if choice != "software" && choice != "vaapi" && hw_works("av1-nvenc") { "av1-nvenc" } else { "software" };
+        return if choice != "software" && choice != "vaapi" && hw_fits("av1-nvenc", size) && hw_works("av1-nvenc") { "av1-nvenc" } else { "software" };
     }
     match choice {
-        "nvenc" => "nvenc",
+        "nvenc" if hw_fits("nvenc", size) => "nvenc",
         "vaapi" => "vaapi",
-        "auto" if hw_works("nvenc") => "nvenc",
+        "auto" if hw_fits("nvenc", size) && hw_works("nvenc") => "nvenc",
         "auto" if hw_works("vaapi") => "vaapi",
         _ => "software",
     }
@@ -350,7 +373,11 @@ mod tests {
     #[test]
     fn encoder_choice_and_fallback() {
         // An explicit choice is taken as it is, and one this ffmpeg lacks still encodes in software.
-        assert_eq!((resolve_encoder("software", false), resolve_encoder("nvenc", false), resolve_encoder("vaapi", true)), ("software", "nvenc", "software"));
+        let hd = (1920, 1080);
+        assert_eq!((resolve_encoder("software", false, hd), resolve_encoder("nvenc", false, hd), resolve_encoder("vaapi", true, hd)), ("software", "nvenc", "software"));
+        // Under NVENC's minimum frame: software, whatever was asked. 145 crops to 144.
+        assert_eq!((resolve_encoder("nvenc", false, (64, 48)), resolve_encoder("auto", true, (128, 720))), ("software", "software"));
+        assert!(hw_fits("nvenc", (146, 50)) && !hw_fits("nvenc", (146, 49)) && !hw_fits("nvenc", (145, 1080)) && !hw_fits("av1-nvenc", (1920, 64)) && hw_fits("vaapi", (2, 2)));
         assert!(!hw_available("nope") && !hw_works("nope"));
         let software = video_args(false, 50, "software");
         assert_eq!(video_args(false, 50, "nope"), software);
@@ -360,7 +387,7 @@ mod tests {
             assert!(args.contains("-vaapi_device") && args.contains("format=nv12,hwupload") && args.contains("h264_vaapi"), "{args}");
         }
         // What "auto" resolves to here must really encode.
-        let auto = resolve_encoder("auto", false);
+        let auto = resolve_encoder("auto", false, hd);
         assert!(auto == "software" || hw_works(auto));
     }
 

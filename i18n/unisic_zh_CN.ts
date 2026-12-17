@@ -3732,6 +3732,10 @@
         <translation>垂直翻转</translation>
     </message>
     <message>
+        <source>Original orientation</source>
+        <translation>原始方向</translation>
+    </message>
+    <message>
         <location line="+2"/>
         <source>Resize…</source>
         <translation>调整大小…</translation>
@@ -6113,9 +6117,81 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <source>%1 px</source>
         <translation>%1 px</translation>
     </message>
+    <message>
+        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
+        <translation>按键使用 Xbox 的名称：Home 是 Xbox 键、PS 键或 Home 键，Select 和 Start 是中间的两个小按键，LB 和 RB 是肩键，LT 和 RT 是扳机（手柄将其作为按键报告时）。Unisic 只是监听，游戏仍会收到每次按键。Steam 运行时可能会把 Home 用于自己的菜单；此时请换一个组合，例如 Select+RB。</translation>
+    </message>
+    <message>
+        <source>Connected: %1</source>
+        <translation>已连接：%1</translation>
+    </message>
+    <message>
+        <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
+        <translation>无法读取 %1：此账户无权访问输入设备。运行 “%2”，然后注销并重新登录。</translation>
+    </message>
+    <message>
+        <source>No controller connected.</source>
+        <translation>未连接手柄。</translation>
+    </message>
+    <message>
+        <source>Buttons held together: start instant replay, or stop it.</source>
+        <translation>同时按住的按键：开启或停止即时回放。</translation>
+    </message>
+    <message>
+        <source>Controller: instant replay on/off</source>
+        <translation>手柄：即时回放开/关</translation>
+    </message>
+    <message>
+        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
+        <translation>同时按住的按键：将最近的片刻保存为剪辑。即时回放关闭时会先开启它。</translation>
+    </message>
+    <message>
+        <source>Controller: save clip</source>
+        <translation>手柄：保存剪辑</translation>
+    </message>
+    <message>
+        <source>Game controllers are read on Linux only.</source>
+        <translation>仅在 Linux 上读取游戏手柄。</translation>
+    </message>
+    <message>
+        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
+        <translation>在游戏中也能用手柄保存剪辑：按住 Home（Xbox 键或 PS 键）再按一个肩键。</translation>
+    </message>
+    <message>
+        <source>Use a game controller</source>
+        <translation>使用游戏手柄</translation>
+    </message>
+    <message>
+        <source>Game controller</source>
+        <translation>游戏手柄</translation>
+    </message>
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Show clipping in Discord</source>
+        <translation>在 Discord 中显示正在录制片段</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>即时回放运行时，你的 Discord 个人资料会显示这一点，以及你正在录制片段的游戏和已录制多久。所有能看到你个人资料的人都能看到。需要在这台电脑上运行 Discord 应用。</translation>
+    </message>
+    <message>
+        <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>
+        <translation>水印会在最终截图中只烙印一次，在相互独立的保存、剪贴板、上传、历史记录和编辑器操作之前。它不会修改已有文件。</translation>
+    </message>
+    <message>
+        <source>Recordings, GIFs and clips get the same stamp as screenshots, drawn once in its corner. A change shows up in a recording that is already running.</source>
+        <translation>录制、GIF 和片段使用与截图相同的水印，在其角落绘制一次。更改也会出现在正在进行的录制中。</translation>
+    </message>
+    <message>
+        <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
+        <translation>开启后，在编辑器或截图覆盖层中更改的颜色、线条粗细、字体、文字描边和背景开关以及形状填充不会覆盖已保存的默认值：下一次会话仍从“设置 &gt; 编辑器”中配置的值开始。</translation>
+    </message>
+    <message>
+        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
+        <translation>截图完成、录制开始以及录制文件就绪时播放一个简短提示音，通过系统音频播放（pw-play、paplay 或 aplay）。开启后，每个静音的提示音都会恢复为默认声音；提示音本身保存在设置文件中。</translation>
+    </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="+291"/>
         <source>Grayed out: </source>
@@ -7783,6 +7859,10 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>便于后期编辑：麦克风与系统音频分开保存，之后可以让其中一路压低另一路。需要至少两个音源，只有一个时没有可分离的内容，录制会保持单音轨。第一条音轨是已经混好的完整混音，所以文件在任何地方播放都有完整声音；分开的音源音轨排在它后面。</translation>
     </message>
     <message>
+        <source>For editing: the microphone stays separate from system audio, and every application that plays sound gets its own track named after it (up to 8; any more are only in the mix), so you can duck one against another later. The first track is a ready-made mix of everything, so the file still plays with full sound everywhere; the separate tracks follow it. An application that stays silent gets no track.</source>
+        <translation>用于剪辑：麦克风与系统声音保持分离，每个播放声音的应用都有一条以其名称命名的独立音轨（最多 8 条，其余只在混音中），便于之后单独压低某一路。第一条音轨是全部声音的现成混音，因此文件在任何地方都能完整播放；各独立音轨排在其后。始终无声的应用不会生成音轨。</translation>
+    </message>
+    <message>
         <location line="+1533"/>
         <source>Casual: the full card with a large thumbnail, title and a row of action buttons.
 Compact: a tighter card with a medium thumbnail, filename and the same actions.
@@ -8050,6 +8130,10 @@ Applies to the next capture.</source>
         <location line="+3"/>
         <source>Taken from the default output monitor via PipeWire/Pulse. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
         <translation>从默认输出监视器经 PipeWire/Pulse 采集。两者都启用时会与麦克风混合。GIF 没有声音。</translation>
+    </message>
+    <message>
+        <source>Taken from the monitor of every sound card output through PipeWire/Pulse, so a game on the speakers and a call on the headphones are both recorded. Virtual outputs such as EasyEffects are left out, so nothing is heard twice. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>通过 PipeWire/Pulse 从每个声卡输出的监视器获取，因此扬声器上的游戏声和耳机里的通话都会被录下。EasyEffects 等虚拟输出会被跳过，避免声音重复。同时启用时与麦克风混合。GIF 没有音频。</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -8354,8 +8438,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>How loud the game&apos;s sound is in a clip. Applies when instant replay next starts.</source>
-        <translation>片段中游戏声音的音量。下次启动即时回放时生效。</translation>
+        <source>How loud the game&apos;s sound is in a clip.</source>
+        <translation>片段中游戏声音的音量。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -8369,8 +8453,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>How loud your voice is in a clip. Applies when instant replay next starts.</source>
-        <translation>片段中你的声音的音量。下次启动即时回放时生效。</translation>
+        <source>How loud your voice is in a clip.</source>
+        <translation>片段中你的声音的音量。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -11062,6 +11146,66 @@ Applies to the next capture.</source>
         <translation>双向箭头</translation>
     </message>
     <message>
+        <source>Double open head</source>
+        <translation>双向开放箭头</translation>
+    </message>
+    <message>
+        <source>Darken outside</source>
+        <translation>调暗外部</translation>
+    </message>
+    <message>
+        <source>Darken and blur outside</source>
+        <translation>调暗并模糊外部</translation>
+    </message>
+    <message>
+        <source>Darkness</source>
+        <translation>暗度</translation>
+    </message>
+    <message>
+        <source>Shape</source>
+        <translation>形状</translation>
+    </message>
+    <message>
+        <source>Spotlight shape</source>
+        <translation>聚光灯形状</translation>
+    </message>
+    <message>
+        <source>Outside</source>
+        <translation>外部</translation>
+    </message>
+    <message>
+        <source>Outside the spotlight</source>
+        <translation>聚光灯外部</translation>
+    </message>
+    <message>
+        <source>Darken</source>
+        <translation>变暗</translation>
+    </message>
+    <message>
+        <source>Darken and blur</source>
+        <translation>变暗并模糊</translation>
+    </message>
+    <message>
+        <source>How dark the outside is</source>
+        <translation>外部的暗度</translation>
+    </message>
+    <message>
+        <source>How soft the outside&apos;s blur is</source>
+        <translation>外部的模糊程度</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>Both open</source>
+        <translation>双向开放</translation>
+    </message>
+    <message>
+        <source>Right-click or Delete removes this preset</source>
+        <translation>右键单击或按 Delete 删除此预设</translation>
+    </message>
+    <message>
         <location line="-410"/>
         <location line="+432"/>
         <source>Size</source>
@@ -11293,6 +11437,58 @@ Applies to the next capture.</source>
 </context>
 <context>
     <name>TrimWindow</name>
+    <message>
+        <source>Raise or lower the selected part of a track</source>
+        <translation>调高或调低音轨的选中片段</translation>
+    </message>
+    <message>
+        <source>Level of this part of %1</source>
+        <translation>%1 此片段的音量</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 至 %2</translation>
+    </message>
+    <message>
+        <source>Part of %1, %2 to %3</source>
+        <translation>%1 的片段，%2 至 %3</translation>
+    </message>
+    <message>
+        <source>Drag across a track under the timeline to pick a part of it, then cut it out or make it louder or quieter with the buttons over it.</source>
+        <translation>在时间轴下方的音轨上拖动以选中其中一段，然后用上方的按钮剪掉它，或让它更响或更轻。</translation>
+    </message>
+    <message>
+        <source>Drag to pick a part of %1</source>
+        <translation>拖动以选中 %1 的一段</translation>
+    </message>
+    <message>
+        <source>Cut out this part</source>
+        <translation>剪掉此片段</translation>
+    </message>
+    <message>
+        <source>Quieter (↓)</source>
+        <translation>更轻 (↓)</translation>
+    </message>
+    <message>
+        <source>Louder (↑)</source>
+        <translation>更响 (↑)</translation>
+    </message>
+    <message>
+        <source>The microphone sends only silence. Check that it is plugged in, switched on and not muted in the system&apos;s sound settings</source>
+        <translation>麦克风只传来静音。请检查它是否已插好、已打开，并且没有在系统声音设置中被静音</translation>
+    </message>
+    <message>
+        <source>Everything was recorded into one sound track. To edit the game, your voice and each app on a lane of its own, turn on Separate audio tracks before recording.</source>
+        <translation>所有声音都录进了同一条音轨。要在各自的轨道上编辑游戏、你的声音和每个应用，请在录制前打开“分离音轨”。</translation>
+    </message>
+    <message>
+        <source>Reading the sound…</source>
+        <translation>正在读取声音…</translation>
+    </message>
+    <message>
+        <source>Sound of %1 over time</source>
+        <translation>%1 的声音随时间变化</translation>
+    </message>
     <message>
         <location filename="../qml/TrimWindow.qml" line="+12"/>
         <location line="+738"/>

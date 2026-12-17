@@ -33,3 +33,14 @@ scrolling capture needs KWin, an X11 session or a compositor with a layer shell,
 Trimming a recording is not part of this build yet
 Printing is not part of this build yet
 "Install now" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.
+A short cue when a screenshot is taken, when recording begins and when it is finished.
+Adds a text or logo stamp to screenshots before they are saved, copied, uploaded, shown in history or opened in the editor, and to recordings, GIFs and clips while they are recorded.
+Always start with the defaults
+Click a tool to hide it from the editor and the capture overlay.
+Colors, stroke width, text style and fill toggles picked while annotating last for that session only.
+Play sounds
+Puts the same stamp on every recording, GIF and instant replay clip.
+Run one program after each capture. Use $input for the capture file and $output for an optional result file. Commands are launched directly, without a shell, and stopped after two minutes.
+Shown tools
+The label stamped onto the capture. In recordings %game% and %date% become the game and the day.
+Advanced

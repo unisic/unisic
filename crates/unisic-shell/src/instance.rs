@@ -165,10 +165,9 @@ fn name() -> String {
     let uid = unsafe { libc::getuid() }.to_string();
     #[cfg(not(unix))]
     let uid = std::env::var("USERNAME").unwrap_or_default();
-    let app = if cfg!(debug_assertions) { format!("{APP_ID}Dev") } else { APP_ID.to_string() };
     match std::env::var("UNISIC_GPUI_INSTANCE") {
-        Ok(suffix) if !suffix.is_empty() => format!("{app}.{uid}.{suffix}"),
-        _ => format!("{app}.{uid}"),
+        Ok(suffix) if !suffix.is_empty() => format!("{APP_ID}.{uid}.{suffix}"),
+        _ => format!("{APP_ID}.{uid}"),
     }
 }
 

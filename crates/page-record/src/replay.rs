@@ -34,6 +34,12 @@ pub struct Replay {
     screen: Option<[i32; 4]>,
     /// Where a recording's region frame shows: GifRecorder::setOwnFrame, kept across ring restarts.
     frame: Option<Place>,
+    /// The RING_KEYS values the running ring was started with.
+    started_with: Vec<String>,
+    /// The ring was stopped to start again with changed settings.
+    restart: bool,
+    /// Counts the settings changes, so only the last of a burst (a slider drag) restarts.
+    changes: u64,
 }
 
 impl Replay {
@@ -104,7 +110,19 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
     if let Some(handle) = cx.try_global::<Handle>() {
         return handle.0.clone();
     }
-    let replay = cx.new(|_| Replay { recorder: None, starting: false, saving: false, ring_seconds: 0, auto: false, stops: 0, screen: None, frame: None });
+    let replay = cx.new(|_| Replay {
+        recorder: None,
+        starting: false,
+        saving: false,
+        ring_seconds: 0,
+        auto: false,
+        stops: 0,
+        screen: None,
+        frame: None,
+        started_with: Vec::new(),
+        restart: false,
+        changes: 0,
+    });
     cx.set_global(Handle(replay.clone()));
     replay
 }
@@ -124,6 +142,40 @@ fn window_exists(pids: &[u32]) -> Result<(), String> {
     return unisic_capture::window_area(pids).map(drop);
     #[cfg(not(any(target_os = "linux", windows)))]
     Err(format!("no window lookup for {} processes", pids.len()))
+}
+
+/// What the ring takes from the settings when it starts and cannot change while it runs.
+const RING_KEYS: [&str; 9] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource"];
+
+fn ring_settings(cx: &App) -> Vec<String> {
+    RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect()
+}
+
+/// A setting the running ring was started with changed: the ring starts again with it once
+/// the changes settle, so a switch or a volume applies at once instead of at the next start.
+/// What the old ring held is not kept: its sound tracks differ from the new ring's.
+pub fn settings_changed(cx: &mut App) {
+    let replay = replay(cx);
+    let r = replay.read(cx);
+    if r.recorder.is_none() || r.restart || ring_settings(cx) == r.started_with {
+        return;
+    }
+    let change = replay.update(cx, |r, _| {
+        r.changes += 1;
+        r.changes
+    });
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_millis(600)).await;
+        cx.update(|cx| {
+            let r = replay.read(cx);
+            if r.changes != change || r.recorder.is_none() || r.restart || ring_settings(cx) == r.started_with {
+                return;
+            }
+            replay.update(cx, |r, _| r.restart = true);
+            stop(cx);
+        });
+    })
+    .detach();
 }
 
 /// The user's start.
@@ -165,6 +217,7 @@ fn begin(auto: bool, cx: &mut App) {
     if window && root.is_none() && cx.active_window().is_some() {
         return show_error(tr("No window to record: instant replay did not start"), cx);
     }
+    let started_with = ring_settings(cx);
     let stops = replay.update(cx, |r, cx| {
         (r.starting, r.auto) = (true, auto);
         cx.notify();
@@ -183,6 +236,7 @@ fn begin(auto: bool, cx: &mut App) {
         mic_volume: volume("clipMicrophoneVolume"),
         ..options.audio
     };
+    crate::warn_silent_mic(&options.audio, cx);
     options.keystrokes = settings::flag(cx, "clipKeystrokes");
     // GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
     let keep_session = settings::flag(cx, "clipKeepSession");
@@ -247,6 +301,7 @@ fn begin(auto: bool, cx: &mut App) {
         };
         replay.update(cx, |r, cx| {
             (r.starting, r.recorder, r.ring_seconds, r.screen) = (false, Some(recorder.clone()), seconds.clamp(10, 3600), screen);
+            r.started_with = started_with;
             r.paint_frame();
             // Stop was pressed while the source opened.
             if r.stops != stops {
@@ -280,11 +335,16 @@ fn begin(auto: bool, cx: &mut App) {
             cx.background_executor().timer(Duration::from_millis(200)).await;
             recorder.take_problems().into_iter().for_each(|text| cx.update(|cx| show_error(text, cx)));
         }
-        replay.update(cx, |r, cx| {
+        let restart = replay.update(cx, |r, cx| {
             (r.recorder, r.ring_seconds) = (None, 0);
             cx.notify();
+            std::mem::take(&mut r.restart)
         });
-        cx.update(|cx| osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx));
+        // A restart says "on" again when the new ring runs; a ring the source ended stays off.
+        cx.update(|cx| match restart {
+            true => begin(auto, cx),
+            false => osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx),
+        });
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
             .background_spawn(async move {
@@ -389,8 +449,9 @@ pub fn save(cx: &mut App) {
     .detach();
 }
 
-/// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>]]": the ring records that
-/// rectangle of the first screen, not all of it, and the steps run by themselves.
+/// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>][,<setting>=<value>@<s>]]": the
+/// ring records that rectangle of the first screen, not all of it, and the steps run by
+/// themselves; a setting step changes it as its control would.
 fn dev_spec() -> Option<(Option<[i32; 4]>, String)> {
     let spec = std::env::var("UNISIC_GPUI_REPLAY").ok()?;
     let (area, steps) = spec.split_once(':').unwrap_or((&spec, ""));
@@ -414,7 +475,10 @@ pub fn dev(cx: &mut App) {
                 "start" => start(cx),
                 "save" => save(cx),
                 "stop" => stop(cx),
-                other => eprintln!("UNISIC_GPUI_REPLAY: no step {other:?}"),
+                other => match other.split_once('=') {
+                    Some((setting, value)) => _ = settings::update(cx, |s| s.set(setting, value.into())),
+                    None => eprintln!("UNISIC_GPUI_REPLAY: no step {other:?}"),
+                },
             });
         }
     })
@@ -431,5 +495,13 @@ mod tests {
         let own = own_frame(&place, [1920, 0, 1280, 720]).unwrap();
         assert_eq!((own.rect, own.screen_width), ([100., 50., 300., 200.], 1280.));
         assert_eq!(own_frame(&place, [0, 0, 1920, 1080]), None);
+    }
+
+    #[test]
+    fn every_setting_the_ring_restarts_on_exists() {
+        // A misspelt key reads as None before and after a change and never restarts the ring.
+        for name in RING_KEYS {
+            assert!(unisic_settings::DEFS.iter().any(|d| d.name == name), "{name}");
+        }
     }
 }

@@ -22,9 +22,16 @@ use unisic_i18n::tr;
 pub(crate) struct Typing(pub(crate) FocusHandle);
 impl gpui::Global for Typing {}
 
+/// A text field has the keyboard. Its typed letters still bubble as key downs (the
+/// platform inserts them only if nobody stops them), so a parent with letter shortcuts
+/// asks this first.
+pub fn typing(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Typing>().is_some_and(|t| t.0.is_focused(window))
+}
+
 /// Takes the keyboard from the text field that has it, if one does.
 pub fn leave_text_field(window: &mut Window, cx: &mut App) {
-    if cx.try_global::<Typing>().is_some_and(|t| t.0.is_focused(window)) {
+    if typing(window, cx) {
         window.blur(cx);
     }
 }
@@ -1213,5 +1220,44 @@ mod tests {
         view.update_in(cx, |v, window, cx| v.field.update(cx, |f, cx| f.focus_all(window, cx)));
         cx.simulate_keystrokes("ctrl-v");
         assert_eq!(state(cx), (1, "pasted".into()));
+    }
+
+    // The editor's tool letters, as a parent of its font search.
+    struct Letters {
+        focus: FocusHandle,
+        field: Entity<TextInput>,
+        picked: String,
+    }
+
+    impl Render for Letters {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                    if !typing(window, cx) {
+                        this.picked.push_str(&e.keystroke.key);
+                    }
+                }))
+                .child(text_field("field", "", "", "").over(&self.field))
+        }
+    }
+
+    #[gpui::test]
+    fn letters_typed_in_a_field_are_not_a_parents_shortcuts(cx: &mut gpui::TestAppContext) {
+        cx.update(bind_text_keys);
+        let (view, cx) = cx.add_window_view(|_, cx| Letters {
+            focus: cx.focus_handle(),
+            field: cx.new(|cx| TextInput::new(&"field".into(), "", cx)),
+            picked: String::new(),
+        });
+        let state = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, cx| (v.picked.clone(), v.field.read(cx).text().to_owned()));
+        view.update_in(cx, |v, window, cx| window.focus(&v.focus, cx));
+        cx.simulate_keystrokes("p");
+        assert_eq!(state(cx), ("p".into(), "".into()));
+        view.update_in(cx, |v, window, cx| v.field.update(cx, |f, cx| f.focus_all(window, cx)));
+        cx.run_until_parked();
+        cx.simulate_input("arial");
+        assert_eq!(state(cx), ("p".into(), "arial".into()));
     }
 }

@@ -64,9 +64,14 @@ pub fn read_text(image: impl Into<std::sync::Arc<Image>>, cx: &mut gpui::App) {
 }
 
 impl Capture {
-    /// What an upload of this capture is found by: its file, else a stand-in no file has.
+    /// What an upload of this capture is found by: its file, else a stand-in no file has,
+    /// named by its history entry. The image's address alone is reused once it is freed,
+    /// and a later capture there would take this one's scratch PNG and upload state.
     pub fn key(&self) -> PathBuf {
-        self.file.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("unisic-capture-{}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image))))
+        self.file.clone().unwrap_or_else(|| {
+            let id = self.entry.as_ref().map_or(0, Entry::id);
+            std::env::temp_dir().join(format!("unisic-capture-{}-{id}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)))
+        })
     }
 
     /// The upload of this capture to the active server: its pixels, under its file's
@@ -207,16 +212,10 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
             })
             .ok()
     };
-    let mut file = saved.map(|saved| {
+    let file = saved.map(|saved| {
         said.extend(saved.note.map(|note| (note, false)));
         saved.path
     });
-    if let (Some(path), Some((over_mb, format))) = (&file, &options.convert_large)
-        && let Some(done) = save::convert_if_large(path, image, format, *over_mb, options.quality)
-    {
-        said.push((done.said(*over_mb, format), false));
-        file = Some(done.path);
-    }
     (file, said)
 }
 

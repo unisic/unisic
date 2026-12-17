@@ -13,6 +13,7 @@ use std::{
 use unisic_kit::settings;
 use unisic_record::art::{self, GameArt};
 use unisic_record::game::{Detector, Game};
+use unisic_shell::discord::{self, Clipping};
 
 #[derive(Default)]
 pub struct Games {
@@ -30,6 +31,8 @@ pub struct Games {
     /// wait for a key being typed to rest.
     asked_with: Option<(String, bool)>,
     rest: Option<Task<()>>,
+    /// What Discord was last asked to show.
+    shown: Option<Clipping>,
 }
 
 struct Handle(Entity<Games>);
@@ -84,6 +87,7 @@ pub fn update(cx: &mut App) {
         games.update(cx, |g, _| g.looking = None);
         set(None, cx);
     }
+    presence(cx);
     let decided = (mode, games.read(cx).game.is_some());
     if games.read(cx).decided == decided {
         return;
@@ -115,6 +119,21 @@ fn set(found: Option<Game>, cx: &mut App) {
     if toggled {
         update(cx);
     }
+    presence(cx);
+}
+
+/// Settings::discordPresence: on the user's Discord profile while the ring runs, "Clipping
+/// <game>" with a game detected. The clock starts again with another game.
+fn presence(cx: &mut App) {
+    let on = discord::available() && settings::flag(cx, "discordPresence") && replay::replay(cx).read(cx).running();
+    let game = on.then(|| current(cx).filter(|g| !g.name.is_empty()).unwrap_or_default());
+    let games = games(cx);
+    if games.read(cx).shown.as_ref().map(|c| (&c.game, c.steam_app)) == game.as_ref().map(|g| (&g.name, g.steam_app)) {
+        return;
+    }
+    let clipping = game.map(|g| Clipping { game: g.name, steam_app: g.steam_app, since: jiff::Timestamp::now().as_millisecond() });
+    games.update(cx, |g, _| g.shown = clipping.clone());
+    discord::show(clipping, cx);
 }
 
 /// An entry of Settings::recentGames is "<epoch seconds>\t<name>[\t<cover path>]".
@@ -303,7 +322,7 @@ mod tests {
     #[test]
     fn a_game_goes_on_top_once_and_keeps_its_picture() {
         let dir = Path::new("/art");
-        let game = |name: &str, cover: &str| Game { name: name.into(), pid: 1, cover: cover.into() };
+        let game = |name: &str, cover: &str| Game { name: name.into(), pid: 1, cover: cover.into(), steam_app: 0 };
         let list = remember(vec!["5\tB".into(), "4\tA\t/a.jpg".into()], 9, &game("A", ""), dir);
         assert_eq!(list, ["9\tA\t/a.jpg", "5\tB"]);
         let list = remember(list, 10, &game("B", "/b.jpg"), dir);

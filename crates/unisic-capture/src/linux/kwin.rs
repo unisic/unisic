@@ -1,7 +1,7 @@
 // KWin's org.kde.KWin.ScreenShot2, after unisic/src/capture/KWinScreenShot2.cpp:
 // the reply carries the metadata, the pixels arrive raw on a pipe we pass in.
 
-use crate::{Image, Target};
+use crate::{DESKTOP_ID, Image, Target};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     collections::HashMap,
@@ -15,8 +15,6 @@ use zbus::{
     blocking::Connection,
     zvariant::{Fd, OwnedValue, Value},
 };
-
-pub const APP_ID: &str = "app.unisic.UnisicGpui";
 
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
@@ -206,14 +204,24 @@ fn raw_to_image(raw: Vec<u8>, width: u32, height: u32, stride: usize, format: u3
 /// KWin serves ScreenShot2 only to a process whose /proc/<pid>/exe is the Exec of an
 /// installed .desktop file that lists the interface in X-KDE-DBUS-Restricted-Interfaces,
 /// looked up in KDE's service cache. So this writes our own entry (app.unisic.UnisicGpui,
-/// never the C++ app's) and rebuilds the cache. Returns the path when it wrote the file.
+/// never the C++ app's, UnisicGpuiDev for a debug build) and rebuilds the cache. The
+/// entry's icon is installed beside it, else the taskbar shows a generic one for windows
+/// of our app id. Returns the path when it wrote the entry.
 pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     if !std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE")) {
         return Ok(None);
     }
-    let dir = dirs::data_dir().ok_or_else(|| io::Error::other("no XDG data directory"))?.join("applications");
-    let path = dir.join(format!("{APP_ID}.desktop"));
-    let text = desktop_file_text(&std::env::current_exe()?.to_string_lossy());
+    let data = dirs::data_dir().ok_or_else(|| io::Error::other("no XDG data directory"))?;
+    let icons = data.join("icons/hicolor/scalable/apps");
+    let icon = icons.join(format!("{DESKTOP_ID}.svg"));
+    let logo = icon_svg(cfg!(debug_assertions));
+    if !fs::read_to_string(&icon).is_ok_and(|old| old == logo) {
+        fs::create_dir_all(&icons)?;
+        fs::write(&icon, logo)?;
+    }
+    let dir = data.join("applications");
+    let path = dir.join(format!("{DESKTOP_ID}.desktop"));
+    let text = desktop_file_text(&std::env::current_exe()?.to_string_lossy(), &icon.to_string_lossy());
     if fs::read_to_string(&path).is_ok_and(|old| old == text) {
         return Ok(None);
     }
@@ -227,13 +235,44 @@ pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-fn desktop_file_text(exe: &str) -> String {
+/// The logo, every color turned to its gray (qGray's weights) when `gray`. Done on the
+/// text, as Qt's SVG renderer has no filters.
+fn icon_svg(gray: bool) -> String {
+    let logo = include_str!("../../../../assets/unisic.svg");
+    if !gray {
+        return logo.to_string();
+    }
+    let mut out = String::with_capacity(logo.len());
+    let mut rest = logo;
+    while let Some(at) = rest.find('#') {
+        let (head, tail) = rest.split_at(at);
+        out += head;
+        let hex = tail.get(1..7).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()) && !tail[7..].starts_with(|c: char| c.is_ascii_alphanumeric()));
+        match hex.map(|h| u32::from_str_radix(h, 16).unwrap_or(0)) {
+            Some(c) => {
+                let g = ((c >> 16 & 0xFF) * 11 + (c >> 8 & 0xFF) * 16 + (c & 0xFF) * 5) / 32;
+                out += &format!("#{g:02X}{g:02X}{g:02X}");
+                rest = &tail[7..];
+            }
+            None => {
+                out.push('#');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out + rest
+}
+
+/// `icon` is a path, not a theme name: Plasma's task manager kept a freshly written
+/// themed icon blank behind its stale icon caches, while KWin's switcher found it.
+fn desktop_file_text(exe: &str, icon: &str) -> String {
     // Quoted per the Desktop Entry spec: a bare path with a space breaks the entry and KWin's check.
     let exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
+    let name = if cfg!(debug_assertions) { "Unisic GPUI (dev)" } else { "Unisic GPUI" };
     format!(
-        "[Desktop Entry]\nType=Application\nName=Unisic GPUI\n\
+        "[Desktop Entry]\nType=Application\nName={name}\n\
          Comment=Screenshots, annotations, uploads and GIF recording\nExec=\"{exe}\"\n\
-         Terminal=false\nCategories=Utility;Graphics;\n\
+         Icon={icon}\nTerminal=false\nCategories=Utility;Graphics;\n\
          X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"
     )
 }
@@ -267,10 +306,20 @@ mod tests {
 
     #[test]
     fn desktop_file_quotes_exec() {
-        let text = desktop_file_text("/home/a b/un\"isic");
+        let text = desktop_file_text("/home/a b/un\"isic", "/i/u.svg");
         assert!(text.contains("\nExec=\"/home/a b/un\\\"isic\"\n"));
         assert!(text.contains("\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"));
         assert!(text.starts_with("[Desktop Entry]\n"));
+        assert!(text.contains("\nIcon=/i/u.svg\n"));
+    }
+
+    #[test]
+    fn the_dev_icon_is_the_logo_in_gray() {
+        let (logo, gray) = (icon_svg(false), icon_svg(true));
+        assert!(logo.contains("#433D8B") && logo.contains("url(#bg)"));
+        // 0x43 * 11 + 0x3D * 16 + 0x8B * 5 = 2410, / 32 = 75.
+        assert!(gray.contains("stop-color=\"#4B4B4B\"") && gray.contains("url(#bg)") && !gray.contains("#433D8B"));
+        assert_eq!(gray.len(), logo.len());
     }
 }
 

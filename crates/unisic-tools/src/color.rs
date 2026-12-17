@@ -112,6 +112,7 @@ mod tests {
 
     #[test]
     fn recent_colours_are_six_newest_first_without_repeats() {
+        let _lists = crate::shared_lists();
         for c in [1u8, 2, 3, 4, 5, 6, 7, 3] {
             remember([0, 0, c, 255]);
         }

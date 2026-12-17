@@ -8,7 +8,8 @@ use gpui::{
     AnyElement, Bounds, Context, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
     Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
-use unisic_kit::{kit::*, settings, theme::*};
+use std::time::Instant;
+use unisic_kit::{anim::Tween, kit::*, settings, theme::*};
 
 /// allActions: the id and the icon. The order here is the one for ids the setting leaves out.
 const ACTIONS: [(&str, &str); 9] = [
@@ -38,6 +39,14 @@ pub struct Drag {
     columns: usize,
     active: bool,
     order: Vec<&'static str>,
+}
+
+/// A button's place in the strip, a row or a grid of `columns`, from its first slot.
+fn spot(slot: usize, stride: (f32, f32), columns: usize) -> (f32, f32) {
+    match columns {
+        0 => (slot as f32 * stride.0, 0.),
+        c => ((slot % c) as f32 * stride.0, (slot / c) as f32 * stride.1),
+    }
 }
 
 /// NotifCard::sizeForStyle.
@@ -118,21 +127,47 @@ fn file_line(width: f32, window: &Window) -> Div {
 pub struct NotifPreview {
     drag: Option<Drag>,
     width: f32,
+    // The buttons a reorder moved, each drawn this far from its slot and easing to it:
+    // at most one per action.
+    slides: Vec<(&'static str, Tween, Tween)>,
 }
 
 impl NotifPreview {
     pub fn new(width: f32) -> Self {
-        Self { drag: None, width }
+        Self { drag: None, width, slides: vec![] }
     }
 }
 
 impl Render for NotifPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        self.slides.retain(|(_, x, y)| x.running(now, ANIM_MED) || y.running(now, ANIM_MED));
+        if !self.slides.is_empty() {
+            window.request_animation_frame();
+        }
         self.preview(window, cx)
     }
 }
 
 impl NotifPreview {
+    /// How far the button `id` is drawn from its slot now.
+    fn slid(&self, id: &str, now: Instant) -> (f32, f32) {
+        self.slides.iter().find(|s| s.0 == id).map_or((0., 0.), |(_, x, y)| (x.value(now, ANIM_MED, OUT_CUBIC), y.value(now, ANIM_MED, OUT_CUBIC)))
+    }
+
+    /// The buttons that changed slot glide there from where they were drawn.
+    fn slide(&mut self, before: &[&'static str], after: &[&'static str], stride: (f32, f32), columns: usize, now: Instant) {
+        for (to, id) in after.iter().enumerate() {
+            let Some(from) = before.iter().position(|b| b == id).filter(|from| *from != to) else { continue };
+            let (old, new, at) = (spot(from, stride, columns), spot(to, stride, columns), self.slid(id, now));
+            let (mut x, mut y) = (Tween::new(old.0 + at.0 - new.0, now), Tween::new(old.1 + at.1 - new.1, now));
+            x.set(0., now, ANIM_MED, OUT_CUBIC);
+            y.set(0., now, ANIM_MED, OUT_CUBIC);
+            self.slides.retain(|s| s.0 != *id);
+            self.slides.push((id, x, y));
+        }
+    }
+
     // The buttons in their order: `size` and `icon_size` each, `spacing` apart, wrapped
     // into `columns` when that is not 0.
     fn notif_buttons(&self, size: f32, icon_size: f32, spacing: f32, columns: usize, cx: &mut Context<Self>) -> Div {
@@ -145,7 +180,9 @@ impl NotifPreview {
         let dragged = self.drag.as_ref().filter(|d| d.active).map(|d| d.slot);
         let page = cx.entity().downgrade();
         let stride = (size + spacing, size + spacing);
+        let now = Instant::now();
         let buttons = order.into_iter().enumerate().map(|(slot, id)| {
+            let (dx, dy) = self.slid(id, now);
             let off = hidden.split(',').any(|h| h == id);
             let held = dragged == Some(slot);
             let icon_name = ACTIONS.iter().find(|a| a.0 == id).map_or("", |a| a.1);
@@ -171,7 +208,7 @@ impl NotifPreview {
             .absolute()
             .inset_0();
             crate::mark(
-                div().child(
+                div().relative().left(px(dx)).top(px(dy)).child(
                     div()
                         .id(("notif-action", slot))
                         .relative()
@@ -226,9 +263,16 @@ impl NotifPreview {
                             drag.active |= by.0.abs().max(by.1.abs()) >= DRAG_FROM;
                             let to = target(drag.from, by, drag.stride, drag.columns, drag.order.len());
                             if drag.active && to != drag.slot {
+                                let before = drag.order.clone();
                                 let id = drag.order.remove(drag.slot);
                                 drag.order.insert(to, id);
                                 drag.slot = to;
+                                let (after, stride, columns) = (drag.order.clone(), drag.stride, drag.columns);
+                                if !cx.reduce_motion() {
+                                    this.slide(&before, &after, stride, columns, Instant::now());
+                                    // The held one stays under the pointer.
+                                    this.slides.retain(|s| s.0 != id);
+                                }
                             }
                             cx.notify();
                         })
@@ -368,5 +412,19 @@ mod tests {
         assert_eq!(target(2, (-500., 0.), (27., 27.), 0, 9), 0);
         assert_eq!(target(1, (29., 30.), (29., 29.), 5, 9), 7, "one right and one row down");
         assert_eq!(target(7, (0., 90.), (29., 29.), 5, 9), 8);
+    }
+
+    #[test]
+    fn moved_buttons_start_where_they_were_drawn_and_reach_their_slot() {
+        let mut p = NotifPreview::new(400.);
+        let now = Instant::now();
+        // "copy" goes from the end of the first row to the start of the second.
+        p.slide(&["a", "b", "copy"], &["a", "copy", "b"], (30., 30.), 0, now);
+        assert_eq!(p.slid("copy", now), (30., 0.));
+        assert_eq!(p.slid("b", now), (-30., 0.));
+        assert_eq!(p.slid("a", now), (0., 0.));
+        assert_eq!(p.slid("copy", now + ANIM_MED), (0., 0.));
+        p.slide(&["x", "y", "z"], &["z", "x", "y"], (30., 30.), 2, now);
+        assert_eq!(p.slid("z", now), (0., 30.), "one row down in a grid of two");
     }
 }

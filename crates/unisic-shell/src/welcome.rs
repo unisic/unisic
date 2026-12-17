@@ -141,7 +141,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
     let mut add = |e: Div| v.push(e.into_any_element());
     match shell.step {
         0 => {
-            add(div().flex().justify_center().child(img("unisic.svg").size(px(112.))));
+            add(div().flex().justify_center().child(img("unisic.svg").size(px(112.)).grayscale(cfg!(debug_assertions))));
             add(title(trc("UWelcome", TITLES[0]), 30.).text_center());
             add(sub(tr("Screenshots and screen recording, built for Wayland.")).text_size(px(FONT_L)).text_center());
             add(gap());

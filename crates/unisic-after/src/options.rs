@@ -59,8 +59,6 @@ pub struct Options {
     pub ask_where: bool,
     /// openAfterSave
     pub open_after_save: bool,
-    /// autoConvertLarge with autoConvertOverMb and autoConvertFormat.
-    pub convert_large: Option<(u32, String)>,
 }
 
 impl Options {
@@ -169,7 +167,6 @@ impl Default for Options {
             server: None,
             ask_where: false,
             open_after_save: false,
-            convert_large: None,
         }
     }
 }

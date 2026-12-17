@@ -10,7 +10,7 @@ use std::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unisic_annotate::{
-    Annotations, Arrange, Color, DEFAULT_COLOR, DEFAULT_WIDTH, FILL_COLOR, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Layout, Mods, Picture, Point, SIZE, Shape, TextStyle,
+    Annotations, Arrange, Color, DEFAULT_COLOR, Outside, DEFAULT_WIDTH, FILL_COLOR, GRIP_DISTANCE, HANDLE_REACH, HIGHLIGHT_COLOR, Head, Item, Layout, Mods, Picture, Point, SIZE, Shape, TextStyle,
     ocr::{Glyph, text_highlight},
 };
 
@@ -21,6 +21,36 @@ enum Hold {
     Move,
     Handle(usize),
     Rotate,
+}
+
+/// What the pointer is over on the selection: the rotation grip, or a handle with the
+/// direction it drags along, in degrees (0 points right, 90 down).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Over {
+    Grip,
+    Handle(f32),
+    /// A mark the Edit tool would pick up and move.
+    Body,
+}
+
+impl Over {
+    /// The pointer for it; `held` while the drag is on.
+    pub fn cursor(self, held: bool) -> gpui::CursorStyle {
+        use gpui::CursorStyle as C;
+        match self {
+            Over::Grip if !held => C::PointingHand,
+            // gpui has no four-way move cursor (Qt's SizeAll); the open hand says "grab".
+            Over::Body if !held => C::OpenHand,
+            Over::Grip | Over::Body => C::ClosedHand,
+            // The axis the handle drags along, in steps of 45 degrees; y grows downwards.
+            Over::Handle(deg) => match (deg.rem_euclid(180.) / 45.).round() as u32 % 4 {
+                0 => C::ResizeLeftRight,
+                1 => C::ResizeUpLeftDownRight,
+                2 => C::ResizeUpDown,
+                _ => C::ResizeUpRightDownLeft,
+            },
+        }
+    }
 }
 
 /// The selection while it is dragged: the press, the marks as they were, and whether
@@ -43,6 +73,11 @@ pub struct Chrome {
     pub grip: Option<Point>,
     pub marquee: Option<[f32; 4]>,
     pub uncovered: Vec<[Point; 4]>,
+    /// The text being typed: its box and the caret (x, top, bottom), so typing shows
+    /// whatever the text's color against the picture.
+    pub typing: Option<([Point; 4], [f32; 3])>,
+    /// Whether the caret is in the shown half of its blink.
+    pub caret: bool,
 }
 
 /// highlightMode, in its order.
@@ -181,8 +216,8 @@ pub struct Drawing {
     pub width: f32,
     /// Whether a spotlight is an ellipse (spotlightShape).
     pub spot_round: bool,
-    /// Whether the shared outside of the spotlights is blurred too (spotlightBlur).
-    pub spot_blur: bool,
+    /// How the outside every spotlight shares looks (spotlightBlur, and how dark and soft).
+    pub spot: Outside,
     /// Whether Measure draws a size box instead of a distance (measureMode).
     pub measure_box: bool,
     pub head: Head,
@@ -241,6 +276,8 @@ pub struct Drawing {
     /// The options as they were before a mark was selected and they took its values.
     backup: Option<Style>,
     grab: Option<Grab>,
+    /// Presses so far: a drag's layer of the marks it leaves alone is made once per press.
+    presses: u64,
     /// The Edit tool's rubber band: its press and the pointer.
     marquee: Option<(Point, Point)>,
     /// The custom colour popup, while it is open.
@@ -259,7 +296,7 @@ impl Default for Drawing {
             color: None,
             width: DEFAULT_WIDTH,
             spot_round: false,
-            spot_blur: false,
+            spot: Outside::default(),
             measure_box: false,
             head: Head::Filled,
             fill: false,
@@ -288,6 +325,7 @@ impl Default for Drawing {
             drawn: false,
             backup: None,
             grab: None,
+            presses: 0,
             marquee: None,
             picker: None,
             picking: None,
@@ -335,6 +373,33 @@ fn type_width(typed: Option<u32>, digit: u32) -> Option<u32> {
     Some(if v > 64 { digit } else { v }).filter(|&v| v > 0)
 }
 
+/// The marks a drag changes, drawn alone; see `Drawing::live`.
+pub struct Live {
+    /// The press that started the drag: the rest of the marks stay as they were until it ends.
+    pub press: u64,
+    /// Where they are in the marks, to leave out of the layer under them.
+    pub skip: Vec<usize>,
+    pub items: Vec<Item>,
+    bounds: [f32; 4],
+}
+
+impl Live {
+    /// Whole pixels of `clip` (left, top, right, bottom) the marks can reach, if any.
+    pub fn area(&self, clip: [f32; 4]) -> Option<[f32; 4]> {
+        let [l, t, r, b] = self.bounds;
+        let (l, t, r, b) = (l.max(clip[0]).floor(), t.max(clip[1]).floor(), r.min(clip[2]).ceil(), b.min(clip[3]).ceil());
+        (r > l && b > t).then_some([l, t, r, b])
+    }
+
+    /// The marks on a clear picture covering `area`.
+    pub fn image(&self, [l, t, r, b]: [f32; 4]) -> image::RgbaImage {
+        let (w, h) = ((r - l) as u32, (b - t) as u32);
+        let mut image = image::RgbaImage::new(w, h);
+        unisic_annotate::composite(&mut image, w, h, [l, t], &self.items);
+        image
+    }
+}
+
 /// A drag remakes the layer at most this often (30 a second); pointer moves in between
 /// show the last one.
 const DRAG_FRAME: Duration = Duration::from_millis(33);
@@ -349,6 +414,11 @@ impl<K> Default for Layer<K> {
 }
 
 impl<K: PartialEq> Layer<K> {
+    /// The last layer made, if any.
+    pub fn last(&self) -> Option<Arc<RenderImage>> {
+        self.0.as_ref().map(|(_, _, image)| image.clone())
+    }
+
     pub fn clear(&mut self, window: &mut Window) {
         if let Some((_, _, old)) = self.0.take() {
             let _ = window.drop_image(old);
@@ -357,8 +427,9 @@ impl<K: PartialEq> Layer<K> {
 
     /// The layer for `key`, from `make` (RGBA) unless the last one still stands. While
     /// `dragging`, a layer `same` says is for the same place is kept for a frame.
-    // shortcut: remakes the whole layer, at most 30 times a second during a drag; redraw
-    // only the dragged item's bounds if a full 4K picture still lags.
+    // ponytail: a drag of marks that read the picture under them (blur, highlighter,
+    // spotlight) still remakes the whole layer, at most 30 times a second; the rest go
+    // on a layer of their own, see `Drawing::live`.
     pub fn get(&mut self, key: K, dragging: bool, same: impl Fn(&K, &K) -> bool, window: &mut Window, make: impl FnOnce() -> image::RgbaImage) -> Arc<RenderImage> {
         if let Some((k, made, image)) = &self.0 {
             if *k == key {
@@ -396,22 +467,31 @@ impl Drawing {
         self.current.is_some() || self.grab.is_some() || self.marquee.is_some()
     }
 
-    /// What goes over the marks: the one being dragged out, and the text being typed with
-    /// its caret (a typed bar: drawn like the text, never committed).
+    /// The marks a drag changes, to draw on their own over a layer of the rest that stays
+    /// put, so the drag costs their area and not the picture's; None when nothing is
+    /// dragged or one of them needs the picture under it.
+    pub fn live<B: Clone>(&self, marks: &Annotations<B>) -> Option<Live> {
+        let (skip, items): (Vec<usize>, Vec<Item>) = match (&self.grab, &self.current) {
+            (Some(grab), _) => grab.originals.iter().filter_map(|(i, _)| Some((*i, marks.items().get(*i)?.clone()))).unzip(),
+            (None, Some((_, item))) => (Vec::new(), vec![item.clone()]),
+            (None, None) => return None,
+        };
+        let bounds = items.iter().try_fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], i| {
+            let [il, it, ir, ib] = i.ink_bounds()?;
+            Some([l.min(il), t.min(it), r.max(ir), b.max(ib)])
+        })?;
+        Some(Live { press: self.presses, skip, items, bounds })
+    }
+
+    /// What goes over the marks: the one being dragged out, and the text being typed (its
+    /// caret is the chrome's, so it can blink).
     pub fn pending(&self) -> impl Iterator<Item = Item> {
         self.current.as_ref().map(|(_, item)| item.clone()).into_iter().chain(self.shown())
     }
 
-    /// The text being typed as it is drawn, with its caret bar.
+    /// The text being typed.
     fn shown(&self) -> Option<Item> {
-        let (mut item, caret) = self.editing.clone()?;
-        item.shape.text_mut().map(|t| t.insert(caret, '|'));
-        Some(item)
-    }
-
-    /// A byte of the typed words in the drawn ones, which have the caret bar.
-    fn to_shown(&self, at: usize) -> usize {
-        at + self.editing.as_ref().is_some_and(|e| at > e.1) as usize
+        self.editing.as_ref().map(|e| e.0.clone())
     }
 
     /// Whether a text box is open.
@@ -510,7 +590,10 @@ impl Drawing {
             }
             Action::Width(w) => self.set(marks, Set::Width(w)),
             Action::SpotRound(round) => self.spot_round = round,
-            Action::SpotBlur(blur) => self.set_spot_blur(marks, blur),
+            Action::SpotBlur(blur) => self.set_spot(marks, Outside { blur, ..self.spot }),
+            Action::SpotDim(dim) => self.set_spot(marks, Outside { dim: dim.clamp(Outside::DIM.0 as f32, Outside::DIM.1 as f32) as u8, ..self.spot }),
+            // A softness asked for is a blur asked for.
+            Action::SpotSoft(soft) => self.set_spot(marks, Outside { blur: true, soft: soft.clamp(Outside::SOFT.0 as f32, Outside::SOFT.1 as f32) as u8, ..self.spot }),
             Action::MeasureBox(boxed) => self.measure_box = boxed,
             Action::Head(head) => self.set(marks, Set::Head(head)),
             Action::Fill(fill) => self.set(marks, Set::Fill(fill)),
@@ -973,7 +1056,7 @@ impl Drawing {
     /// caret's place, a line high.
     pub fn edit_boxes(&self, range: Range<usize>) -> Vec<[f32; 4]> {
         let Some(layout) = self.shown().and_then(|i| Layout::of(&i)) else { return Vec::new() };
-        let (a, b) = (self.to_shown(range.start), self.to_shown(range.end));
+        let (a, b) = (range.start, range.end);
         if a >= b {
             let [x, t, btm] = layout.caret(a);
             return vec![[x, t, x, btm]];
@@ -987,10 +1070,9 @@ impl Drawing {
 
     /// The byte of the typed words a click at `p` puts the caret before.
     pub fn edit_index_at(&self, p: Point) -> Option<usize> {
-        let (item, caret) = (self.shown()?, self.editing.as_ref()?.1);
+        let item = self.shown()?;
         let layout = Layout::of(&item)?;
-        let at = nearest(&layout, words(&item), layout.lines().get(layout.line_at(p[1]))?.clone(), p[0]);
-        Some(if at > caret { at - 1 } else { at })
+        Some(nearest(&layout, words(&item), layout.lines().get(layout.line_at(p[1]))?.clone(), p[0]))
     }
 
     /// A press on the words being typed puts the caret there: with Shift the selection goes
@@ -1094,12 +1176,22 @@ impl Drawing {
         let single = (items.len() == 1).then(|| items[0]);
         let uncovered: Vec<[Point; 4]> = marks.items().iter().filter(|i| i.redact.as_ref().is_some_and(|r| r.off)).map(Item::outline).collect();
         let marquee = self.marquee.map(|(a, b)| [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]);
-        (!items.is_empty() || marquee.is_some() || !uncovered.is_empty()).then(|| Chrome {
+        let typing = self.shown().zip(self.editing.as_ref()).and_then(|(shown, (_, caret))| {
+            let [x, t, b] = Layout::of(&shown)?.caret(*caret);
+            let pad = self.px(4.);
+            let [l, top, r, bottom] = shown.bounds();
+            let mut padded = shown.clone();
+            padded.shape = Shape::Rect([l - pad, top - pad], [r + pad, bottom + pad]);
+            Some((padded.outline(), [x, t, b]))
+        });
+        (!items.is_empty() || marquee.is_some() || !uncovered.is_empty() || typing.is_some()).then(|| Chrome {
             outlines: items.iter().map(|i| i.outline()).collect(),
             handles: single.map(Item::handles).unwrap_or_default(),
             grip: single.and_then(|i| i.grip(self.px(GRIP_DISTANCE))),
             marquee,
             uncovered,
+            typing,
+            caret: true,
         })
     }
 
@@ -1110,50 +1202,95 @@ impl Drawing {
             self.rev += 1;
             // syncSpotlightBlur: the drawn spotlights decide the shared outside; with none
             // left the option stays for the next one.
-            if let Some(blur) = marks.items().iter().find_map(|i| match i.shape {
-                Shape::Spotlight { blur, .. } => Some(blur),
+            if let Some(outside) = marks.items().iter().find_map(|i| match i.shape {
+                Shape::Spotlight { outside, .. } => Some(outside),
                 _ => None,
             }) {
-                self.spot_blur = blur;
+                self.spot = outside;
             }
         }
     }
 
     /// setSpotlightBlur: the outside is one area every spotlight shares, so its look is one
     /// option that restyles the drawn ones too, as one undo step.
-    fn set_spot_blur<B: Clone>(&mut self, marks: &mut Annotations<B>, on: bool) {
-        if self.spot_blur == on {
+    fn set_spot<B: Clone>(&mut self, marks: &mut Annotations<B>, look: Outside) {
+        if self.spot == look {
             return;
         }
-        self.spot_blur = on;
+        self.spot = look;
         if !marks.items().iter().any(|i| matches!(i.shape, Shape::Spotlight { .. })) {
             return;
         }
         for item in marks.edit_all(true) {
-            if let Shape::Spotlight { blur, .. } = &mut item.shape {
-                *blur = on;
+            if let Shape::Spotlight { outside, .. } = &mut item.shape {
+                *outside = look;
             }
         }
         self.rev += 1;
     }
 
+    /// The handle or grip of a single selected mark at `p`; the nearest of them wins.
+    fn hold_at<B: Clone>(&self, marks: &Annotations<B>, p: Point) -> Option<Hold> {
+        let reach = self.px(HANDLE_REACH);
+        let single = match self.selected[..] {
+            [i] => marks.items().get(i)?,
+            _ => return None,
+        };
+        let grip = single.grip(self.px(GRIP_DISTANCE)).map(|g| dist(g, p)).filter(|d| *d <= reach);
+        // A small box's handles would cover all of it: inside, they reach a quarter of its
+        // shorter side, so its middle still moves it.
+        let [l, t, r, b] = single.bounds();
+        let q = single.turned(p, true);
+        let inside = single.handles().len() > 2 && q[0] > l && q[0] < r && q[1] > t && q[1] < b;
+        let reach_in = if inside { reach.min((r - l).min(b - t) / 4.) } else { reach };
+        let handle = single.handle_at(p, reach_in).map(|h| (h, dist(single.handles()[h], p)));
+        match (grip, handle) {
+            (Some(g), Some((_, d))) if g <= d => Some(Hold::Rotate),
+            (_, Some((h, _))) => Some(Hold::Handle(h)),
+            (Some(_), None) => Some(Hold::Rotate),
+            (None, None) => None,
+        }
+    }
+
+    /// What the pointer at `p` is over (or, mid-drag, holds), for its shape.
+    pub fn over<B: Clone>(&self, marks: &Annotations<B>, p: Point) -> Option<Over> {
+        if matches!(self.tools.active, Tool::Select | Tool::Crop) {
+            return None;
+        }
+        let hold = match (&self.grab, self.hold_at(marks, p)) {
+            (Some(grab), _) => grab.hold,
+            (None, Some(hold)) => hold,
+            (None, None) => return (self.tools.active == Tool::Edit && self.marquee.is_none() && marks.hit_within(p, self.px(6.)).is_some()).then_some(Over::Body),
+        };
+        let item = marks.items().get(*self.selected.first()?)?;
+        match hold {
+            Hold::Move => Some(Over::Body),
+            Hold::Rotate => Some(Over::Grip),
+            Hold::Handle(h) => {
+                let handles = item.handles();
+                if let [a, b] = handles[..] {
+                    return Some(Over::Handle((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees()));
+                }
+                // A corner drags along its diagonal whatever the box's shape, an edge across it.
+                let axis = match h {
+                    0 | 7 => 45.,
+                    2 | 5 => 135.,
+                    1 | 6 => 90.,
+                    _ => 0.,
+                };
+                Some(Over::Handle(axis + item.angle))
+            }
+        }
+    }
+
     /// Takes hold of the selection at `p`: a handle or the grip of a single mark, else
     /// (with `body`) the selection itself to move.
     fn grab_at<B: Clone>(&mut self, marks: &Annotations<B>, p: Point, body: bool, deselect: Option<usize>) -> bool {
-        let (items, reach) = (marks.items(), self.px(HANDLE_REACH));
-        let single = match self.selected[..] {
-            [i] => items.get(i),
-            _ => None,
-        };
-        // The nearest of the handles and the grip wins.
-        let grip = single.and_then(|i| i.grip(self.px(GRIP_DISTANCE))).map(|g| dist(g, p)).filter(|d| *d <= reach);
-        let handle = single.and_then(|i| i.handle_at(p, reach)).map(|h| (h, dist(single.map_or(p, |i| i.handles()[h]), p)));
-        let hold = match (grip, handle) {
-            (Some(g), Some((_, d))) if g <= d => Hold::Rotate,
-            (_, Some((h, _))) => Hold::Handle(h),
-            (Some(_), None) => Hold::Rotate,
-            (None, None) if body => Hold::Move,
-            (None, None) => return false,
+        let items = marks.items();
+        let hold = match self.hold_at(marks, p) {
+            Some(hold) => hold,
+            None if body => Hold::Move,
+            None => return false,
         };
         let originals: Vec<(usize, Item)> = self.selected.iter().filter_map(|&i| Some((i, items.get(i)?.clone()))).collect();
         self.grab = (!originals.is_empty()).then_some(Grab { hold, start: p, originals, changed: false, deselect });
@@ -1164,6 +1301,7 @@ impl Drawing {
     /// AnnotationCanvas; only the part inside is kept). `pixel` is the picture's colour at a
     /// point, for the eyedropper. Whether the press was taken.
     pub fn press<B: Clone>(&mut self, marks: &mut Annotations<B>, bounds: [f32; 4], p: Point, mods: Mods, pixel: impl Fn(Point) -> Option<Color>) -> bool {
+        self.presses += 1;
         self.typed = None;
         // The popup's eyedropper: this press only reads the pixel and brings the popup back.
         if let Some(target) = self.picking.take() {
@@ -1262,7 +1400,7 @@ impl Drawing {
             Tool::Ellipse => Shape::Ellipse(p, to),
             Tool::Blur => Shape::Blur(p, to),
             Tool::Pixelate => Shape::Pixelate(p, to),
-            Tool::Spotlight => Shape::Spotlight { a: p, b: to, round: self.spot_round, blur: self.spot_blur },
+            Tool::Spotlight => Shape::Spotlight { a: p, b: to, round: self.spot_round, outside: self.spot },
             Tool::Magnify => Shape::Magnify { a: p, b: to, src: None },
             Tool::Measure => Shape::Measure { a: p, b: to, boxed: self.measure_box },
             Tool::SmartErase => Shape::Erase(p, to),
@@ -1599,19 +1737,30 @@ pub fn paint_chrome(chrome: &Chrome, to: impl Fn(Point) -> gpui::Point<gpui::Pix
         let at = Bounds::new(gpui::point(c.x - d / 2., c.y - d / 2.), size(d, d));
         window.paint_quad(quad(at, d / 2., rgb(ACCENT), px(1.), rgb(PRIMARY), BorderStyle::Solid));
     };
-    // The Edit tool's rubber band: a dashed accent edge over a faint accent fill.
-    if let Some([l, t, r, b]) = chrome.marquee {
-        let (a, z) = (to([l, t]), to([r, b]));
-        window.paint_quad(gpui::fill(Bounds::from_corners(a, z), unisic_kit::theme::alpha(ACCENT, 40. / 255.)));
+    let dashed = |corners: [gpui::Point<gpui::Pixels>; 4], window: &mut gpui::Window| {
         let mut path = PathBuilder::stroke(px(1.)).dash_array(&[px(4.), px(2.)]);
-        path.move_to(a);
-        path.line_to(gpui::point(z.x, a.y));
-        path.line_to(z);
-        path.line_to(gpui::point(a.x, z.y));
+        path.move_to(corners[0]);
+        corners[1..].iter().for_each(|&c| path.line_to(c));
         path.close();
         if let Ok(path) = path.build() {
             window.paint_path(path, rgb(ACCENT));
         }
+    };
+    // The Edit tool's rubber band: a dashed accent edge over a faint accent fill.
+    if let Some([l, t, r, b]) = chrome.marquee {
+        let (a, z) = (to([l, t]), to([r, b]));
+        window.paint_quad(gpui::fill(Bounds::from_corners(a, z), unisic_kit::theme::alpha(ACCENT, 40. / 255.)));
+        dashed([a, gpui::point(z.x, a.y), z, gpui::point(a.x, z.y)], window);
+    }
+    // The text being typed: a dashed box round it and an accent caret on a dark edge.
+    if let Some((corners, _)) = chrome.typing {
+        dashed(corners.map(&to), window);
+    }
+    if let Some((_, [x, t, b])) = chrome.typing.filter(|_| chrome.caret) {
+        let (top, bottom) = (to([x, t]), to([x, b]));
+        let bar = |w: f32| Bounds::from_corners(gpui::point(top.x - px(w / 2.), top.y), gpui::point(top.x + px(w / 2.), bottom.y));
+        window.paint_quad(gpui::fill(bar(4.), rgb(PRIMARY)));
+        window.paint_quad(gpui::fill(bar(2.), rgb(ACCENT)));
     }
     if let (Some(grip), [o, ..]) = (chrome.grip, &chrome.outlines[..]) {
         line([(o[0][0] + o[1][0]) / 2., (o[0][1] + o[1][1]) / 2.], grip, window);
@@ -1636,11 +1785,22 @@ mod tests {
     }
 
     #[test]
+    fn a_small_mark_moves_from_its_middle_and_resizes_from_its_corners() {
+        let (mut d, mut marks) = (Drawing::default(), <Annotations>::default());
+        marks.add(Item::new(Shape::Rect([100., 100.], [116., 116.]), DEFAULT_COLOR, 4.));
+        d.selected = vec![0];
+        let unit = d.px(1.);
+        assert!(d.hold_at(&marks, [108., 108.]).is_none(), "the middle of a 16 px box moves it");
+        assert!(matches!(d.hold_at(&marks, [101., 101.]), Some(Hold::Handle(0))), "inside, by the corner, it still resizes");
+        assert!(matches!(d.hold_at(&marks, [116. + 8. * unit, 116. + 8. * unit]), Some(Hold::Handle(7))), "outside, a handle reaches as far as ever");
+    }
+
+    #[test]
     fn the_spotlight_outside_is_one_option_for_every_spotlight() {
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
-        let blurs = |marks: &Annotations| marks.items().iter().map(|i| matches!(i.shape, Shape::Spotlight { blur: true, .. })).collect::<Vec<_>>();
+        let blurs = |marks: &Annotations| marks.items().iter().map(|i| matches!(i.shape, Shape::Spotlight { outside, .. } if outside.blur)).collect::<Vec<_>>();
         d.act(Action::SpotBlur(true), &mut marks, b);
-        assert!(d.spot_blur && !marks.can_undo(), "with none drawn it is only the option");
+        assert!(d.spot.blur && !marks.can_undo(), "with none drawn it is only the option");
         d.act(Action::Pick(Tool::Spotlight), &mut marks, b);
         for (from, to) in [([10., 10.], [50., 50.]), ([80., 80.], [120., 120.])] {
             d.press(&mut marks, b, from, Mods::default(), |_| None);
@@ -1651,7 +1811,14 @@ mod tests {
         d.act(Action::SpotBlur(false), &mut marks, b);
         assert_eq!(blurs(&marks), [false, false], "the drawn ones follow");
         d.act(Action::Undo, &mut marks, b);
-        assert_eq!((blurs(&marks), d.spot_blur), (vec![true, true], true), "one undo step, and the option follows it");
+        assert_eq!((blurs(&marks), d.spot.blur), (vec![true, true], true), "one undo step, and the option follows it");
+        d.act(Action::SpotDim(200.), &mut marks, b);
+        d.act(Action::SpotSoft(30.), &mut marks, b);
+        let looks: Vec<_> = marks.items().iter().filter_map(|i| match i.shape {
+            Shape::Spotlight { outside, .. } => Some(outside),
+            _ => None,
+        }).collect();
+        assert_eq!(looks, [Outside { blur: true, dim: 90, soft: 30 }; 2], "darkness clamped, both restyled");
     }
 
     #[test]
@@ -1694,6 +1861,8 @@ mod tests {
         "A note long enough that the bubble has to grow around it".split_inclusive(' ').for_each(|word| d.edit_type(word));
         let grown = d.typing().unwrap().0.bounds();
         assert!(grown[1] < placed[1] && grown[3] == placed[3], "up from {placed:?} to {grown:?}, the tail left on its target");
+        let (corners, [x, top, bottom]) = d.chrome(&marks).unwrap().typing.unwrap();
+        assert!(corners[0][1] < grown[1] && x > grown[0] && x < grown[2] && top < bottom, "a box round the words and a caret in them");
         d.edit_key(&key("escape"), &mut marks, b);
         assert_eq!(marks.items()[0].bounds(), placed);
     }
@@ -1858,12 +2027,47 @@ mod tests {
         d.glyphs = Some(vec![g(100., "a"), g(110., "b"), g(120., "c")]);
         d.pick(&mut marks, Tool::Highlight);
         drag(&mut d, &mut marks, [102., 355.], [126., 356.]);
-        assert_eq!(marks.items()[3].shape, Shape::Band([100., 350.], [128., 360.]));
+        let [l, t, r, b] = unisic_annotate::ocr::overhang([100., 350., 128., 360.], 1., 1.);
+        assert_eq!(marks.items()[3].shape, Shape::Band([l, t], [r, b]), "with room for a letter's overhang");
         drag(&mut d, &mut marks, [10., 380.], [60., 381.]);
         assert!(matches!(marks.items()[4].shape, Shape::Highlight(_)), "off the text it stays a stroke");
         d.highlight_mode = HighlightMode::Rect;
         drag(&mut d, &mut marks, [10., 100.], [60., 120.]);
         assert_eq!(marks.items()[5].shape, Shape::Band([10., 100.], [60., 120.]));
+    }
+
+    #[test]
+    fn a_drag_draws_what_it_changes_on_its_own() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        let (none, m) = (|_| None, Mods::default());
+        marks.add(Item::new(Shape::Rect([10., 10.], [30., 30.]), DEFAULT_COLOR, 2.));
+        marks.add(Item::new(Shape::Rect([100., 60.], [180., 140.]), DEFAULT_COLOR, 2.));
+        assert!(d.live(&marks).is_none(), "nothing dragged");
+        d.act(Action::Pick(Tool::Edit), &mut marks, b);
+        // On the left edge, between its handles.
+        d.press(&mut marks, b, [100., 80.], m, none);
+        d.move_to(&mut marks, b, [120., 80.], true, m);
+        let live = d.live(&marks).unwrap();
+        assert_eq!((live.skip.as_slice(), live.items[0].shape.clone()), (&[1][..], Shape::Rect([120., 60.], [200., 140.])));
+        // Only round the moved mark, cut to the picture; its ink lands where it is.
+        let area = live.area(b).unwrap();
+        assert!(area[0] > 50. && area[2] == 200. && area[1] > 0., "{area:?}");
+        let image = live.image(area);
+        let at = |x: f32, y: f32| image.get_pixel((x - area[0]) as u32, (y - area[1]) as u32).0;
+        assert_eq!((at(120., 100.), at(150., 100.)[3]), (DEFAULT_COLOR, 0));
+        d.release(&mut marks, b, [120., 80.], m);
+        assert!(d.live(&marks).is_none());
+        // A highlighter multiplies with what is under it: no layer of its own.
+        d.act(Action::Pick(Tool::Highlight), &mut marks, b);
+        d.press(&mut marks, b, [10., 150.], m, none);
+        d.move_to(&mut marks, b, [80., 150.], true, m);
+        assert!(d.dragging() && d.live(&marks).is_none());
+        d.release(&mut marks, b, [80., 150.], m);
+        // A cut out's band spans the picture, but only its own strip.
+        d.act(Action::Pick(Tool::CutOut), &mut marks, b);
+        d.press(&mut marks, b, [5., 40.], m, none);
+        d.move_to(&mut marks, b, [8., 70.], true, m);
+        assert_eq!(d.live(&marks).and_then(|l| l.area(b)), Some([0., 38., 200., 72.]));
     }
 
     #[test]
@@ -1875,10 +2079,21 @@ mod tests {
         d.press(&mut marks, b, [50., 100.], m, none);
         d.release(&mut marks, b, [50., 100.], m);
         let grip = d.chrome(&marks).unwrap().grip.unwrap();
+        // The pointer tells the grip, a corner, an edge's middle and the body apart.
+        let cursor = |d: &Drawing, p| d.over(&marks, p).map(|o| o.cursor(false));
+        use gpui::CursorStyle as C;
+        assert_eq!(
+            [cursor(&d, grip), cursor(&d, [150., 110.]), cursor(&d, [100., 90.]), cursor(&d, [125., 110.]), cursor(&d, [5., 5.])],
+            [Some(C::PointingHand), Some(C::ResizeUpLeftDownRight), Some(C::ResizeUpDown), Some(C::OpenHand), None]
+        );
         d.press(&mut marks, b, grip, m, none);
+        assert_eq!(d.over(&marks, [0., 0.]).map(|o| o.cursor(true)), Some(C::ClosedHand), "held, wherever the pointer is");
         d.move_to(&mut marks, b, [180., 100.], true, m);
         d.release(&mut marks, b, [180., 100.], m);
         assert_eq!(marks.items()[0].angle, 90.);
+        // Turned a quarter, the top edge's handle now drags sideways.
+        let top = marks.items()[0].handles()[1];
+        assert_eq!(d.over(&marks, top).map(|o| o.cursor(false)), Some(C::ResizeLeftRight));
         assert!(marks.undo() && marks.items()[0].angle == 0., "one undo step");
     }
 

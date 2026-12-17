@@ -97,6 +97,8 @@ pub fn capture_row(e: &Entry) -> (String, &'static str, &'static str) {
 
 pub fn run(run: Run, window: &mut Window, cx: &mut App) {
     match run {
+        // A record row only starts, as the Capture page's tiles: the hotkey's stop is not its.
+        Run::Do(action @ (Action::RecordGif | Action::RecordVideo)) => unisic_shell::start(action, cx),
         Run::Do(action) => unisic_shell::dispatch(action, cx),
         Run::OpenImage => page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx),
         Run::Paste => page_edit::open::paste(cx),

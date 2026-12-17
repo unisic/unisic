@@ -75,7 +75,7 @@ fn small_icon() -> i32 {
 /// trayIcon or trayIconBadged at the notification area's size; null when it cannot be drawn.
 fn icon(state: &State) -> HICON {
     let side = small_icon();
-    let Some((_, _, argb)) = draw::icons(&state.path, state.dark, state.now.badged(), &[side as u32]).pop() else { return null_mut() };
+    let Some((_, _, argb)) = draw::icons(&state.path, state.dark, state.now.badged(), cfg!(debug_assertions), &[side as u32]).pop() else { return null_mut() };
     let colour = draw::bgra(&argb);
     // The alpha channel is the shape: the 1 bit mask, its rows padded to 16 bits, stays clear.
     let mask = vec![0u8; (side as usize).div_ceil(16) * 2 * side as usize];

@@ -235,7 +235,9 @@ pub(crate) fn build(dest: &Destination, file: &Path, name: &str, mime: &str, tes
             .into();
     args.extend(["--proto".into(), if curl_kind { "=ftp,ftps,sftp,http,https" } else { "=http,https" }.into()]);
     if !curl_kind {
-        args.extend(["--location".into(), "--proto-redir".into(), "=http,https".into()]);
+        // An https server is not followed down to http: its headers would go out in clear.
+        let redir = if target.starts_with("https://") { "=https" } else { "=http,https" };
+        args.extend(["--location".into(), "--proto-redir".into(), redir.into()]);
     }
     // Only on the destination's own opt-in: skipping host-key verification lets
     // anyone in between take the file.

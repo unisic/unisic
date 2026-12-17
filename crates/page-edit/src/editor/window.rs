@@ -14,11 +14,11 @@ use super::{
 };
 use gpui::{
     App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, Pixels, Point, RenderImage,
-    SharedString, Window,
+    SharedString, Task, Window,
 };
 use image::RgbaImage;
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Arc,
     time::Instant,
 };
@@ -80,6 +80,8 @@ pub enum Command {
     Paste,
     Insert,
     Turn(Turn),
+    /// Back to the orientation the picture was opened in.
+    Unturn,
     Resize,
     ApplyCrop,
     Undo,
@@ -113,15 +115,43 @@ pub enum Command {
     Close,
 }
 
+/// The picture as it was before a cut out, drawn in two halves while the second slides
+/// over the band that went.
+pub(super) struct Closing {
+    pub image: std::sync::Arc<gpui::RenderImage>,
+    pub columns: bool,
+    pub from: f32,
+    pub gone: f32,
+    pub size: (f32, f32),
+    pub start: Instant,
+}
+
 pub struct Editor {
     pub(super) marks: Marks,
     pub(super) drawing: Drawing,
     /// Writes the drawing's options and the shared lists back to the settings.
     memory: Memory,
-    pub(super) layer: Layer<(u64, u64, Option<[u8; 3]>)>,
+    /// The picture with its marks; during a drag, without the ones it changes.
+    pub(super) layer: Layer<(Option<u64>, u64, u64, Option<[u8; 3]>)>,
+    /// The marks a drag changes, alone over their own area; see `Drawing::live`.
+    pub(super) live_layer: Layer<(u64, u64)>,
+    /// A cut out's gap closing: the picture before it, the cut and when it went.
+    pub(super) closing: Option<Closing>,
+    /// The caret's blink: what it was at (the drawing's revision and the caret) and since
+    /// when, so typing or moving it shows it again; and the wake for its next half.
+    pub(super) blink: ((u64, usize), Instant),
+    pub(super) blink_wake: Option<Task<()>>,
+    /// How each picture of the undo history lies against the one opened, by its pixels;
+    /// `orient_now` for one none was noted for.
+    orientations: Vec<(std::sync::Weak<RgbaImage>, ops::Orientation)>,
+    orient_now: ops::Orientation,
     pub(super) view: View,
     /// The window as last laid out: the pointer and the keys measure against it.
     pub(super) frame: Frame,
+    /// The options' width and height as last laid out. The checks read it: elements built
+    /// outside a draw go to gpui's fallback arena, which is never cleared, with every
+    /// handle they hold.
+    pub(super) options_size: Option<(f32, f32)>,
     pub(super) dpr: f32,
     pub(super) layout: Layout,
     /// editorLayout as last read: a change of it lays the window out again (layoutName),
@@ -152,6 +182,10 @@ pub struct Editor {
     pub(super) library: Option<Library>,
     /// The line of recognised text under the pointer.
     pub(super) ocr_hover: Option<usize>,
+    /// The handle, grip or mark under the pointer, for its shape.
+    pub(super) over: Option<unisic_tools::Over>,
+    /// The Eyedropper's readout: where the pointer is on the stage and the pixel under it.
+    pub(super) sample: Option<((f32, f32), [u8; 4])>,
     /// The picture `drawing.glyphs` were asked for.
     glyphs_of: Option<Arc<RgbaImage>>,
     pub(super) toast: String,
@@ -211,8 +245,15 @@ impl Editor {
             drawing,
             memory,
             layer: Layer::default(),
+            live_layer: Layer::default(),
+            closing: None,
+            blink: ((0, 0), Instant::now()),
+            blink_wake: None,
+            orientations: Vec::new(),
+            orient_now: ops::Orientation::default(),
             view: View::default(),
             frame: Frame::default(),
+            options_size: None,
             dpr: window.scale_factor(),
             layout: defaults.layout,
             layout_seen: defaults.layout,
@@ -228,6 +269,8 @@ impl Editor {
             redact_at: Vec::new(),
             library: None,
             ocr_hover: None,
+            over: None,
+            sample: None,
             glyphs_of: None,
             toast: String::new(),
             crop: None,
@@ -348,6 +391,9 @@ impl Editor {
         let bounds = self.bounds();
         let (library, file, sticker) = (action == Action::AllStickers, action == Action::PictureFile, matches!(action, Action::Sticker(_)));
         self.drawing.act(action, &mut self.marks, bounds);
+        if matches!(action, Action::Undo | Action::Redo) {
+            self.orient_now = self.orientation();
+        }
         if library {
             self.library = Some(Library::open_for(&self.drawing.sticker_name, unisic_kit::settings::int(cx, "stickerTone") as usize));
         } else if file {
@@ -451,8 +497,19 @@ impl Editor {
             Command::Insert => self.insert_dialog(cx),
             Command::Turn(turn) => {
                 self.commit_text();
+                let o = self.orientation().then(turn);
                 ops::turn(&mut self.marks, turn);
+                self.note_orientation(o);
                 self.changed_picture();
+            }
+            Command::Unturn => {
+                let o = self.orientation();
+                if o != ops::Orientation::default() {
+                    self.commit_text();
+                    ops::unturn(&mut self.marks, o);
+                    self.note_orientation(ops::Orientation::default());
+                    self.changed_picture();
+                }
             }
             Command::Resize => {
                 self.commit_text();
@@ -705,7 +762,24 @@ impl Editor {
     }
 
     /// A crop, a turn, a resize or a cut out: nothing selected is where it was, and the view fits again.
+    /// How the picture lies against the one opened.
+    pub(super) fn orientation(&self) -> ops::Orientation {
+        let base = Arc::as_ptr(self.marks.base());
+        self.orientations.iter().find(|(w, _)| w.as_ptr() == base).map_or(self.orient_now, |e| e.1)
+    }
+
+    /// The picture now lies as `o`. Only live pictures are kept, so the list is as long as
+    /// the undo history at most, and a dead one's address is never met again.
+    fn note_orientation(&mut self, o: ops::Orientation) {
+        let base = Arc::as_ptr(self.marks.base());
+        self.orientations.retain(|(w, _)| w.strong_count() > 0 && w.as_ptr() != base);
+        self.orientations.push((Arc::downgrade(self.marks.base()), o));
+        self.orient_now = o;
+    }
+
     pub(super) fn changed_picture(&mut self) {
+        // A crop or a resize keeps the way the picture lies.
+        self.note_orientation(self.orientation());
         self.crop = None;
         self.drawing.select(&mut self.marks, None);
         if self.view.zoom > self.stage().max_zoom() {
@@ -724,10 +798,19 @@ impl Editor {
 
     /// A finished cut out drag leaves the picture without that band.
     pub(super) fn take_cut(&mut self) {
-        if let Some((columns, from, to)) = self.drawing.cut.take()
-            && ops::cut_out(&mut self.marks, columns, from, to)
-        {
+        let Some((columns, from, to)) = self.drawing.cut.take() else { return };
+        let (before, size) = (self.layer.last(), ops::size(&self.marks));
+        if ops::cut_out(&mut self.marks, columns, from, to) {
             self.changed_picture();
+            let (w, h) = ops::size(&self.marks);
+            self.closing = before.map(|image| Closing {
+                image,
+                columns,
+                from: from.min(to) as f32,
+                gone: if columns { size.0 - w } else { size.1 - h } as f32,
+                size: (size.0 as f32, size.1 as f32),
+                start: Instant::now(),
+            });
         }
     }
 
@@ -746,18 +829,12 @@ impl Editor {
         let image = self.composited();
         let options = save_options(cx);
         let result = match self.path.clone() {
-            None => self.new_capture(&image, &options, true, cx),
-            Some(path) => match convert_incoming(&path, cx) {
-                Some(want) => {
-                    let (dir, stem) = (path.parent().unwrap_or(Path::new(".")), path.file_stem().unwrap_or_default().to_string_lossy());
-                    save::save_named(&image, dir, &stem, want, options.quality).map(|saved| self.saved_file(saved, &image, &options, true, cx))
-                }
-                // A file this build cannot write (it only reads it) leaves as a PNG beside it.
-                None => {
-                    let to = if ops::format_for(&path).is_some() { path } else { path.with_extension("png") };
-                    ops::save(&image, &to).map(|()| to)
-                }
-            },
+            None => self.new_capture(&image, &options, cx),
+            // A file this build cannot write (it only reads it) leaves as a PNG beside it.
+            Some(path) => {
+                let to = if ops::format_for(&path).is_some() { path } else { path.with_extension("png") };
+                ops::save(&image, &to).map(|()| to)
+            }
         };
         match result {
             Ok(to) => {
@@ -791,35 +868,27 @@ impl Editor {
         }
     }
 
-    /// saveAs(format): a new capture in `ext`; the format is the point, so no over-size
-    /// conversion.
+    /// saveAs(format): a new capture in `ext`.
     fn save_format(&mut self, ext: &'static str, cx: &mut Context<Self>) {
         let image = self.composited();
         let options = unisic_after::Options { format: ext.into(), ..save_options(cx) };
-        match self.new_capture(&image, &options, false, cx) {
+        match self.new_capture(&image, &options, cx) {
             Ok(to) => self.saved_to(to, image, cx),
             Err(_) => self.say(tr("Save failed")),
         }
     }
 
     /// saveImageAuto: `image` where captures go, under the file name template's name.
-    fn new_capture(&mut self, image: &RgbaImage, options: &unisic_after::Options, convert: bool, cx: &mut Context<Self>) -> std::io::Result<PathBuf> {
+    fn new_capture(&mut self, image: &RgbaImage, options: &unisic_after::Options, cx: &mut Context<Self>) -> std::io::Result<PathBuf> {
         let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &jiff::Zoned::now())?;
-        Ok(self.saved_file(saved, image, options, convert, cx))
+        Ok(self.saved_file(saved, options, cx))
     }
 
-    /// The end of saveImageTo: the encoder's fallback as a toast, a file over the size
-    /// limit converted when `convert`, and the file opened when openAfterSave is on.
-    fn saved_file(&mut self, saved: save::Saved, image: &RgbaImage, options: &unisic_after::Options, convert: bool, cx: &mut Context<Self>) -> PathBuf {
-        let mut path = saved.path;
-        let mut said: Vec<String> = saved.note.into_iter().collect();
-        if let (true, Some((over_mb, format))) = (convert, &options.convert_large)
-            && let Some(done) = save::convert_if_large(&path, image, format, *over_mb, options.quality)
-        {
-            said.push(done.said(*over_mb, format));
-            path = done.path;
-        }
-        for text in said {
+    /// The end of saveImageTo: the encoder's fallback as a toast, and the file opened
+    /// when openAfterSave is on.
+    fn saved_file(&mut self, saved: save::Saved, options: &unisic_after::Options, cx: &mut Context<Self>) -> PathBuf {
+        let path = saved.path;
+        if let Some(text) = saved.note {
             self.apply(session::After { toast: Some(text), ..Default::default() }, cx);
         }
         if options.open_after_save {
@@ -971,6 +1040,10 @@ impl Editor {
             cx.stop_propagation();
             return;
         }
+        // A search field (font, stickers) has the letters, not the tools.
+        if unisic_kit::input::typing(window, cx) {
+            return;
+        }
         if let Some(command) = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty()) {
             return self.command(command, window, cx);
         }
@@ -994,17 +1067,8 @@ fn save_options(cx: &App) -> unisic_after::Options {
         format: text(cx, "imageFormat"),
         quality: int(cx, "imageQuality").clamp(1, 100) as u8,
         open_after_save: flag(cx, "openAfterSave"),
-        convert_large: flag(cx, "autoConvertLarge").then(|| (int(cx, "autoConvertOverMb").max(0) as u32, text(cx, "autoConvertFormat"))),
         ..Default::default()
     }
-}
-
-/// convertIncoming: the format an opened file in another one leaves in, as a new file
-/// beside it, never in its place; None saves over it.
-fn convert_incoming(path: &Path, cx: &App) -> Option<&'static str> {
-    let want = template::extension_for(&unisic_kit::settings::text(cx, "imageFormat"));
-    let have = path.extension().unwrap_or_default().to_string_lossy();
-    (unisic_kit::settings::flag(cx, "convertIncoming") && !template::same_format(&have, want)).then_some(want)
 }
 
 /// A new file of ours goes into the capture history, which the main window's list
@@ -1071,11 +1135,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_save_follows_the_format_the_name_template_and_convert_incoming(cx: &mut gpui::TestAppContext) {
+    fn a_save_follows_the_format_and_the_name_template(cx: &mut gpui::TestAppContext) {
         use unisic_kit::settings;
+        let _data = crate::TEST_DATA.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("unisic-edit-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        // The saves go into the capture history: this folder's, never the user's.
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", dir.join("data")) };
         let picture = RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]));
         let opened = dir.join("opened.png");
         picture.save(&opened).unwrap();
@@ -1089,18 +1156,17 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), Some(opened.clone()), window, cx));
         view.update(cx, |e, cx| {
             let options = save_options(cx);
-            assert_eq!(e.new_capture(&picture, &options, true, cx).unwrap(), dir.join("shots/shot_7.jpg"));
+            assert_eq!(e.new_capture(&picture, &options, cx).unwrap(), dir.join("shots/shot_7.jpg"));
             // A clash gets -1; the counter is the capture's to raise, not a save's.
-            assert_eq!(e.new_capture(&picture, &options, true, cx).unwrap(), dir.join("shots/shot_7-1.jpg"));
+            assert_eq!(e.new_capture(&picture, &options, cx).unwrap(), dir.join("shots/shot_7-1.jpg"));
             assert_eq!(settings::int(cx, "filenameCounter"), 7);
-            // Without convertIncoming Save goes over the opened file, every time.
-            assert_eq!(convert_incoming(&opened, cx), None);
+            // Save goes over the opened file, every time.
             e.save(cx);
             e.save(cx);
             assert!(e.session.status == "Saved (overwrote opened.png)" && e.overwrites());
         });
-        cx.update(|_, cx| settings::set(cx, "convertIncoming", true));
-        view.update(cx, |_, cx| assert_eq!((convert_incoming(&opened, cx), convert_incoming(&dir.join("b.JPEG"), cx)), (Some("jpg"), None)));
+        // The history writes are background tasks: done before the folder goes.
+        cx.run_until_parked();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

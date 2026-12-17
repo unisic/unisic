@@ -61,7 +61,7 @@ pub(crate) fn blurs(group: &str, dock: bool) -> Option<String> {
     // goes by its app id.
     let mut names: Vec<String> = std::env::current_exe().ok().and_then(|p| Some(p.file_name()?.to_str()?.to_owned())).into_iter().collect();
     if !dock {
-        names.push(crate::APP_ID.into());
+        names.push(crate::DESKTOP_ID.into());
     }
     let shared = std::env::var("XDG_CONFIG_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/etc/xdg".into());
     let dirs = dirs::config_dir().into_iter().chain(shared.split(':').filter(|d| !d.is_empty()).map(Into::into));

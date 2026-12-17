@@ -203,7 +203,7 @@ fn layouts(p: &mut Probe) -> String {
             e.command(Command::Fit, window, cx);
             e.act(Action::Pick(Tool::Text), cx);
         });
-        let fails = p.on(|e, window, cx| {
+        let fails = p.on(|e, _, _| {
             let (id, size, bars, image) = (e.layout.id(), e.frame.size, bars(e), picture(e));
             let mut fails = Vec::new();
             for (name, bar) in &bars {
@@ -220,9 +220,9 @@ fn layouts(p: &mut Probe) -> String {
                 Layout::Top => size.0 - 24.,
                 _ => 280.,
             };
-            match e.options_flow(room, window, cx) {
+            match e.options_size {
                 None => fails.push(format!("{id}: no text options")),
-                Some((_, (w, _))) if w > room + 0.5 => fails.push(format!("{id}: the text options take {w:.0} of {room:.0} px")),
+                Some((w, _)) if w > room + 0.5 => fails.push(format!("{id}: the text options take {w:.0} of {room:.0} px")),
                 Some(_) => {}
             }
             if layout == Layout::Floating {
@@ -247,34 +247,33 @@ fn layouts(p: &mut Probe) -> String {
     }
     // Each tool's options, then a selected text's, in the inspector's 280 px.
     let before = p.two_texts("Ag");
-    let fails = p.on(|e, window, cx| {
-        let mut fails = Vec::new();
-        let tools: Vec<Tool> = e
-            .sequence()
+    let tools: Vec<Tool> = p.on(|e, _, _| {
+        e.layout = Layout::Panels;
+        e.sequence()
             .into_iter()
             .flat_map(|entry| match entry {
                 Entry::Tool(tool) => vec![tool],
                 Entry::Group(_, members) => members,
                 Entry::Sep => Vec::new(),
             })
-            .collect();
-        let mut wide = |e: &mut Editor, what: String, window: &mut Window, cx: &mut Context<Editor>| {
-            if let Some((_, (w, _))) = e.options_flow(280., window, cx)
-                && w > 280.5
-            {
-                fails.push(format!("{what}: options {w:.0} px wide in the inspector's 280"));
-            }
-        };
-        for tool in tools {
-            e.act(Action::Pick(tool), cx);
-            wide(e, tool.spec().id.to_owned(), window, cx);
+            .collect()
+    });
+    let wide = |p: &mut Probe, what: String| {
+        if let Some((w, _)) = p.on(|e, _, _| e.options_size)
+            && w > 280.5
+        {
+            p.fails.push(format!("{what}: options {w:.0} px wide in the inspector's 280"));
         }
+    };
+    for tool in tools {
+        p.on(|e, _, cx| e.act(Action::Pick(tool), cx));
+        wide(p, tool.spec().id.to_owned());
+    }
+    p.on(|e, window, cx| {
         e.act(Action::Pick(Tool::Edit), cx);
         e.command(Command::Row(0, false), window, cx);
-        wide(e, "a selected text".into(), window, cx);
-        fails
     });
-    p.fails.extend(fails);
+    wide(p, "a selected text".into());
     p.undo_to(before);
     "panels, top, bottom, floating: bars inside the window, image clear, text options fit; every tool's options inside the inspector padding".into()
 }
@@ -592,12 +591,18 @@ mod tests {
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
         for name in super::CHECKS {
             // No screen asked of the desktop; the test window draws at scale 2.
+            let before = cx.update(|cx| cx.leak_detector_snapshot());
             let task = cx.update(|cx| super::on_screen(name, None, 2., cx));
             cx.executor().advance_clock(std::time::Duration::from_millis(400));
             cx.run_until_parked();
             let result = task.await;
             assert!(result.starts_with("PASS"), "{name}: {result}");
             assert!(cx.windows().is_empty(), "{name} left a window open");
+            // Checked only when built with GPUI_LEAK_DETECTION set: a closed editor kept
+            // alive by a cycle holds its image and stage, 29 MB each time.
+            cx.executor().advance_clock(std::time::Duration::from_secs(60));
+            cx.run_until_parked();
+            cx.update(|cx| cx.assert_no_new_leaks(&before));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

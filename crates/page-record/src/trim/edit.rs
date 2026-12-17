@@ -1,6 +1,11 @@
 //! What the trim window edits: the selection, the cuts inside it, the frame and the track
 //! volumes. Plain data, so undo is a list of copies and the rules are tested without a window.
 
+use unisic_record::trim::Region;
+
+/// A region narrower than this, in seconds, is dropped: nothing a hand can aim at.
+pub const MIN_REGION: f64 = 0.05;
+
 /// The aspect's id as `trim::crop_rect` takes it, in the order of the combo box.
 pub const ASPECTS: [(&str, &str); 4] = [("original", "As recorded"), ("16:9", "Landscape 16:9"), ("9:16", "Vertical 9:16"), ("1:1", "Square 1:1")];
 /// The output's shorter side in px (0 = as recorded), in the order of the combo box.
@@ -21,6 +26,9 @@ pub struct Edit {
     /// One volume factor per audio track (1 = untouched) and whether it is left out.
     pub gains: Vec<f64>,
     pub muted: Vec<bool>,
+    /// Per track, the stretches played louder or quieter, apart and ascending. Tied to the
+    /// recording's time, not to the selection: moving the clip does not move them.
+    pub regions: Vec<Vec<Region>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,7 +41,7 @@ pub struct Part {
 
 impl Edit {
     pub fn new(duration: f64) -> Self {
-        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, short_side: 0, gains: Vec::new(), muted: Vec::new() }
+        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, short_side: 0, gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
     }
 
     pub fn parts(&self) -> Vec<Part> {
@@ -110,9 +118,46 @@ impl Edit {
     }
 }
 
+/// Lays a region at `level` over `from..to` of `regions`: those it covers go, those it
+/// overlaps are cut back or split around it. Returns where the new one sits.
+pub fn paint(regions: &mut Vec<Region>, from: f64, to: f64, level: f64) -> usize {
+    let mut out = Vec::with_capacity(regions.len() + 2);
+    for r in regions.drain(..) {
+        if r.to <= from || r.from >= to {
+            out.push(r);
+            continue;
+        }
+        if r.from < from {
+            out.push(Region { to: from, ..r });
+        }
+        if r.to > to {
+            out.push(Region { from: to, ..r });
+        }
+    }
+    out.retain(|r| r.to - r.from >= MIN_REGION);
+    let at = out.partition_point(|r| r.from < from);
+    out.insert(at, Region { from, to, level });
+    *regions = out;
+    at
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_painted_region_cuts_back_splits_and_covers_the_ones_it_meets() {
+        let r = |from, to, level| Region { from, to, level };
+        let mut regions = vec![r(1., 3., 0.), r(4., 5., 2.), r(6., 9., 0.5)];
+        assert_eq!(paint(&mut regions, 2., 4.5, 1.5), 1);
+        assert_eq!(regions, [r(1., 2., 0.), r(2., 4.5, 1.5), r(4.5, 5., 2.), r(6., 9., 0.5)]);
+        // Inside one: it splits in two around the new one.
+        assert_eq!(paint(&mut regions, 7., 8., 0.), 4);
+        assert_eq!(regions[3..], [r(6., 7., 0.5), r(7., 8., 0.), r(8., 9., 0.5)]);
+        // Over everything, leaving slivers too thin to keep.
+        assert_eq!(paint(&mut regions, 1.02, 8.99, 1.), 0);
+        assert_eq!(regions, [r(1.02, 8.99, 1.)]);
+    }
 
     fn spans(edit: &Edit) -> Vec<(f64, f64, bool)> {
         edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect()

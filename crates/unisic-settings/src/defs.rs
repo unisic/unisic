@@ -145,6 +145,8 @@ settings! {
     bool clip_keystrokes set_clip_keystrokes "clipKeystrokes" "clips/keystrokes" = false;
     bool clip_status_dot set_clip_status_dot "clipStatusDot" "clips/statusDot" = false;
     str clip_status_corner set_clip_status_corner "clipStatusCorner" "clips/statusCorner" = "top-right";
+    // Off by default: it tells everyone who sees the profile which game is played and recorded.
+    bool discord_presence set_discord_presence "discordPresence" "clips/discordPresence" = false;
     str clip_source set_clip_source "clipSource" "clips/source" = "screen";
     list recent_games set_recent_games "recentGames" "clips/recentGames";
     str steam_grid_db_key set_steam_grid_db_key "steamGridDbKey" "clips/steamGridDbKey" = "";
@@ -198,4 +200,9 @@ settings! {
     str theme_name set_theme_name "themeName" "ui/theme" = "system";
     // ThemeController's too: the bundled theme files the themes folder was given.
     list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
+    // The port's own: the original reads no game controller. Pad chords ("Home+RB"), as
+    // the hotkeys keep keys: a list joined by ", ", "" is unbound.
+    bool gamepad_enabled set_gamepad_enabled "gamepadEnabled" "gamepad/enabled" = false;
+    str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = "Home+RB";
+    str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = "Home+LB";
 }

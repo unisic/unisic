@@ -19,7 +19,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use unisic_kit::kit::{Variant, button, surface_card};
+use unisic_kit::kit::{Variant, button, icon, surface_card};
 use unisic_kit::theme::*;
 
 const MARKER: &str = " --hotkey ";
@@ -941,14 +941,22 @@ pub fn head(cx: &App) -> Div {
     });
     // The emergency stop has no row of its own to mark.
     let stop = cx.try_global::<Shell>().and_then(|s| s.hotkeys.conflicts.get(&crate::Action::StopRecording)).cloned();
+    // One card like the action rows under it: what binds the keys and what an edit does
+    // on the left, the button beside them rather than floating between the two.
+    let tile = div().size(px(32.)).flex_none().flex().items_center().justify_center().rounded(px(RADIUS_S)).bg(ACCENT_14).child(icon("line-keyboard", 18.));
+    let text = div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(small(how, TEXT_SECONDARY)).child(small(after, TEXT_TERTIARY));
     div()
+        .w_full()
+        .p(px(SPACING_M))
         .flex()
         .flex_col()
         .gap(px(SPACING_S))
-        .child(small(how, TEXT_TERTIARY))
+        .rounded(px(RADIUS_M))
+        .border_1()
+        .border_color(ACCENT_10)
+        .bg(rgb(SURFACE))
+        .child(div().flex().items_center().gap(px(SPACING_M)).child(tile).child(text).child(div().flex_none().child(apply)))
         .when_some(stop, |d, text| d.child(small(text, rgb(DANGER))))
-        .child(div().flex().justify_end().child(apply))
-        .child(small(after, TEXT_TERTIARY))
 }
 
 /// Markdown as far as manual_text uses it: fenced blocks and inline code.

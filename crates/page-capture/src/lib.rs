@@ -65,7 +65,6 @@ pub fn options(cx: &App) -> unisic_after::Options {
         server: None,
         ask_where: flag("askWhereToSave"),
         open_after_save: flag("openAfterSave"),
-        convert_large: flag("autoConvertLarge").then(|| (int("autoConvertOverMb"), text("autoConvertFormat"))),
     };
     // "<screen>|x,y,w,h"; one that does not parse is no region.
     let _ = o.set("last_region", &text("lastCaptureRegion"));
@@ -394,11 +393,11 @@ impl CapturePage {
             wait(delay, cx).await;
             // AppContext::hideOwnWindowForCapture: the main window sees the flag and goes
             // off the screen (src/main.rs); where the platform cannot take it away it draws
-            // nothing instead. Not for Window: unisic-capture picks the one under ours.
+            // nothing instead.
             let hide = cx
                 .update(|window, cx| {
                     let front = fronted(window.is_visible(), window.is_window_active(), cx.active_window().is_some(), tray);
-                    let hide = hides(options.hide_window, Some(&shot), front);
+                    let hide = hides(options.hide_window, Some(&shot), front, window.is_window_active());
                     if hide {
                         cx.set_global(HiddenForCapture(true));
                         window.refresh();
@@ -552,10 +551,15 @@ pub fn in_front(owner: AnyWindowHandle, tray: bool, cx: &mut App) -> bool {
     owner.update(cx, |_, window, _| fronted(window.is_visible(), window.is_window_active(), ours_active, tray)).unwrap_or(false)
 }
 
-/// AppContext::hideOwnWindowForCapture's condition: the setting, a shot that is not of the
-/// active window, and the main window in front (`fronted`).
-fn hides(hide_window: bool, shot: Option<&Shot>, in_front: bool) -> bool {
-    hide_window && shot != Some(&Shot::Now(Target::ActiveWindow)) && in_front
+/// AppContext::hideOwnWindowForCapture's condition: the setting and the main window in
+/// front (`fronted`). Window takes whatever is `active`, which is ours after a click on its
+/// tile: down, it hands the focus back to the window before it, which only KWin's script
+/// could find otherwise; the setting has no say, the shot would be of the wrong window.
+fn hides(hide_window: bool, shot: Option<&Shot>, in_front: bool, active: bool) -> bool {
+    match shot {
+        Some(Shot::Now(Target::ActiveWindow)) => active,
+        _ => hide_window && in_front,
+    }
 }
 
 /// The smoke test's hide while capturing step on `owner`, the open main window: left
@@ -565,11 +569,11 @@ pub fn hide_check(owner: AnyWindowHandle, cx: &mut App) -> gpui::Task<String> {
     if !hide_window {
         return gpui::Task::ready("SKIP (hide while capturing is off)".into());
     }
-    if hides(hide_window, None, false) {
+    if hides(hide_window, None, false, false) {
         return gpui::Task::ready("FAIL (window hidden while another Unisic window had focus)".into());
     }
     let down = |cx: &App| cx.try_global::<HiddenForCapture>().is_some_and(|hidden| hidden.0);
-    hide_owner(Some(owner), hides(hide_window, None, true), cx);
+    hide_owner(Some(owner), hides(hide_window, None, true, false), cx);
     let went_down = down(cx);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -626,8 +630,10 @@ fn alone(
     let tray = unisic_shell::from_tray(cx);
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
-        let in_front = cx.update(|cx| owner.is_some_and(|w| in_front(w, tray, cx)));
-        let hide = hides(options.hide_window, shot.as_ref(), in_front);
+        let (in_front, active) = cx.update(|cx| {
+            owner.map_or((false, false), |w| (in_front(w, tray, cx), w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)))
+        });
+        let hide = hides(options.hide_window, shot.as_ref(), in_front, active);
         let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
         if hide {
             hidden(true, cx);
@@ -1387,7 +1393,14 @@ impl Pen {
 
     /// Box z TileArt.qml.
     fn rect(&self, window: &mut Window, r: [f32; 4], radius: f32, color: Rgba) {
-        window.paint_quad(fill(self.bounds(r), color).corner_radii(px(radius * self.k)));
+        // gpui rounds both edges to device pixels, so a side under one pixel (the frame's
+        // dashes are 0.96 px in a small tile) vanishes or stays by where it falls: a whole
+        // edge of the Region frame went missing. One device pixel always survives the rounding.
+        let mut bounds = self.bounds(r);
+        let least = px(1. / window.scale_factor());
+        bounds.size.width = bounds.size.width.max(least);
+        bounds.size.height = bounds.size.height.max(least);
+        window.paint_quad(fill(bounds, color).corner_radii(px(radius * self.k)));
     }
 
     /// Framed z TileArt.qml: obrys wysrodkowany na krawedzi prostokata.
@@ -1496,10 +1509,12 @@ mod tests {
         // Minimized: show() afterwards would pull it out of the task bar.
         assert!(!fronted(false, true, true, false));
         assert!(!fronted(false, false, false, true));
-        assert!(hides(true, Some(&Shot::Now(Target::Screen(String::new()))), true));
-        assert!(!hides(false, None, true));
-        assert!(!hides(true, Some(&Shot::Now(Target::ActiveWindow)), true));
-        assert!(!hides(true, None, false));
+        assert!(hides(true, Some(&Shot::Now(Target::Screen(String::new()))), true, true));
+        assert!(!hides(false, None, true, true));
+        assert!(!hides(true, None, false, false));
+        // Window: down only when ours is the active one, whatever the setting says.
+        assert!(hides(false, Some(&Shot::Now(Target::ActiveWindow)), false, true));
+        assert!(!hides(true, Some(&Shot::Now(Target::ActiveWindow)), true, false));
     }
 
     #[test]

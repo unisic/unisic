@@ -19,11 +19,13 @@ pub fn segment_count(seconds: u32) -> usize {
 /// replayHardwareEncoder: the ring's hardware H.264 encoder, or "" for software. The ring
 /// encodes for as long as it runs, so "auto" takes the first that really encodes here, and
 /// an explicit choice is used only when it encodes too: a broken one would stop the ring.
-pub fn hardware_encoder(choice: &str) -> &'static str {
+/// Neither takes one whose minimum frame is larger than `size`.
+pub fn hardware_encoder(choice: &str, size: (u32, u32)) -> &'static str {
+    let ok = |id: &str| ffmpeg::hw_fits(id, size) && ffmpeg::hw_works(id);
     match choice {
-        "nvenc" if ffmpeg::hw_works("nvenc") => "nvenc",
-        "vaapi" if ffmpeg::hw_works("vaapi") => "vaapi",
-        "auto" => ["nvenc", "vaapi", "amf", "qsv"].into_iter().find(|id| ffmpeg::hw_works(id)).unwrap_or(""),
+        "nvenc" if ok("nvenc") => "nvenc",
+        "vaapi" if ok("vaapi") => "vaapi",
+        "auto" => ["nvenc", "vaapi", "amf", "qsv"].into_iter().find(|id| ok(id)).unwrap_or(""),
         _ => "",
     }
 }
@@ -126,7 +128,7 @@ pub(crate) struct Ring {
     pub dir: PathBuf,
     pub segments: usize,
     pub seconds: u32,
-    pub titles: Vec<String>,
+    pub tracks: audio::Tracks,
     /// Where clips go.
     pub out_dir: PathBuf,
     /// Settings::clipKeepSession: where the whole session goes when the ring stops.
@@ -224,7 +226,7 @@ impl Ring {
             .expect("an unbounded range");
         let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy(), "-c:v", "copy", "-map", "0:v:0"]);
         // The ring keeps its sound as FLAC, which MP4 does not carry portably.
-        args.extend(audio::final_args(false, &self.titles));
+        args.extend(audio::final_args(false, &self.tracks.finals()));
         args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {

@@ -240,9 +240,9 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, tr("Edit an image"), tr("Annotate, crop, blur"), "hotkeyEditImage", "Edit an image").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
+                            .child(open("editImage", edit_image_art, tr("Edit an image"), tr("Annotate, crop, blur"), "hotkeyEditImage", trc("SettingsPage", "Edit an image")).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, tr("Trim a video"), tr("Cut a start and an end"), "hotkeyTrimVideo", "Open in the clip editor").on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
+                            .child(open("trimVideo", trim_video_art, tr("Trim a video"), tr("Cut a start and an end"), "hotkeyTrimVideo", trc("SettingsPage", "Open in the clip editor")).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
                     ),
             )
             .child(
@@ -405,6 +405,11 @@ fn trim_video_art(k: f32) -> Div {
                 .child(art_label(k, 9., FontWeight::SEMIBOLD, "00:07")),
         )
 }
+
+/// UNISIC_GPUI_DATA is one variable for the whole test process: a test that points the
+/// capture history at a folder of its own holds this while it does.
+#[cfg(test)]
+pub(crate) static TEST_DATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {

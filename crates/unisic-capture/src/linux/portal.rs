@@ -32,7 +32,7 @@ pub fn capture(bus: &Connection, target: &Target, dialog: bool) -> Result<Image,
     // Without an id a terminal-launched app lands in the portal's "" bucket, whose
     // permission every other unidentified host app shares. Older portals lack it.
     let no_options = HashMap::<&str, Value>::new();
-    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(super::kwin::APP_ID, no_options));
+    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::DESKTOP_ID, no_options));
     match request(bus, interactive) {
         Err(silent) if dialog && !interactive && silent != "cancelled" => {
             request(bus, true).map_err(|e| format!("{silent}; with a dialog: {e}"))
@@ -48,7 +48,7 @@ fn app_ids(flatpak: Option<String>, cgroup: &str) -> Vec<String> {
     if let Some(id) = flatpak.filter(|id| !id.is_empty()) {
         return vec![id];
     }
-    let mut ids = vec![super::kwin::APP_ID.to_string(), String::new()];
+    let mut ids = vec![crate::DESKTOP_ID.to_string(), String::new()];
     if let Some(scoped) = scope_app_id(cgroup).filter(|id| !ids.contains(id)) {
         ids.push(scoped);
     }
@@ -140,8 +140,8 @@ mod tests {
         assert_eq!(scope("app-org.kde.konsole@x.service"), None);
         assert_eq!(scope("session-2.scope"), None);
         let ids = app_ids(None, "0::/user.slice/app-gnome-org.gnome.Terminal-9.scope");
-        assert_eq!(ids, ["app.unisic.UnisicGpui", "", "org.gnome.Terminal"]);
-        assert_eq!(app_ids(None, "0::/user.slice/app-gnome-app.unisic.UnisicGpui-9.scope").len(), 2);
+        assert_eq!(ids, [crate::DESKTOP_ID, "", "org.gnome.Terminal"]);
+        assert_eq!(app_ids(None, &format!("0::/user.slice/app-gnome-{}-9.scope", crate::DESKTOP_ID)).len(), 2);
         assert_eq!(app_ids(Some("app.unisic.Unisic".into()), "anything"), ["app.unisic.Unisic"]);
     }
 }

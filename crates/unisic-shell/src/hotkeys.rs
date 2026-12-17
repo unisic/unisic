@@ -569,9 +569,10 @@ mod linux {
         zvariant::{OwnedObjectPath, OwnedValue, Value},
     };
 
-    // Our own component: the original is "unisic" and must never be written to.
-    pub const COMPONENT: &str = "unisic-gpui";
-    const COMPONENT_FRIENDLY: &str = "Unisic (gpui)";
+    // Our own component: the original is "unisic" and must never be written to. A debug
+    // build has its own, so it never takes the release one's keys.
+    pub const COMPONENT: &str = if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" };
+    const COMPONENT_FRIENDLY: &str = if cfg!(debug_assertions) { "Unisic (gpui dev)" } else { "Unisic (gpui)" };
     const KGA: Option<&str> = Some("org.kde.kglobalaccel");
     const KGA_PATH: &str = "/kglobalaccel";
     const KGA_IFACE: Option<&str> = Some("org.kde.KGlobalAccel");
@@ -1359,7 +1360,7 @@ mod tests {
         let bindings = HashMap::from([
             (Action::CaptureRegion, "Ctrl+Alt+P".to_owned()),
             (Action::CaptureWindow, "Ctrl+Alt+F10".to_owned()),
-            (Action::CaptureFullscreen, "Ctrl+Alt+F10, Meta+Shift+S".to_owned()),
+            (Action::CaptureFullscreen, "Ctrl+Alt+F10, Meta+Shift+U".to_owned()),
             (Action::StopRecording, "Ctrl+Esc".to_owned()),
         ]);
         assert_eq!(grabs.bind(&bindings).unwrap(), [Action::CaptureWindow]);
@@ -1389,7 +1390,8 @@ mod tests {
         let (shift, lock, mod2) = (0x1, 0x2, 0x10);
         tap(&[ctrl, alt, p]);
         assert_eq!(pressed(&grabs), Some((Some(Action::CaptureRegion), 0x4 | 0x8)));
-        tap(&[0xffeb, 0xffe1, 0x73]);
+        // Not Meta+Shift+S: Spectacle claims it by default since 6.8, so KWin eats it.
+        tap(&[0xffeb, 0xffe1, 0x75]);
         assert_eq!(pressed(&grabs), Some((Some(Action::CaptureFullscreen), 0x40 | shift)));
         // CapsLock on, then NumLock on as well.
         tap(&[0xffe5]);

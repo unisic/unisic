@@ -315,6 +315,9 @@ pub fn copy_file(cx: &mut App) -> Task<String> {
                 break;
             }
         }
+        if built && !landed && cx.update(|cx| cx.active_window().is_none()) {
+            return super::UNFOCUSED.into();
+        }
         if built && landed { "PASS (file, path text and GTK list)".into() } else { format!("FAIL (offer={} clipboard={})", built as u8, landed as u8) }
     })
 }

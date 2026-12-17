@@ -61,7 +61,25 @@ fn options() -> usvg::Options<'static> {
             Arc::new(db)
         })
         .clone();
-    usvg::Options { fontdb, ..Default::default() }
+    let mut options = usvg::Options { fontdb, ..Default::default() };
+    let first_found = usvg::FontResolver::default_fallback_selector();
+    // The stock fallback takes the first face with the character, often the black and white
+    // Noto Emoji: a color emoji face goes first.
+    options.font_resolver.select_fallback = Box::new(move |c, used, fontdb| {
+        let color = |face: &usvg::fontdb::FaceInfo| face.families.iter().any(|(name, _)| name.contains("Color Emoji") || name == "Segoe UI Emoji");
+        let db: &usvg::fontdb::Database = fontdb;
+        let found = db.faces().find(|face| color(face) && !used.contains(&face.id) && has_char(db, face.id, c)).map(|face| face.id);
+        found.or_else(|| first_found(c, used, fontdb))
+    });
+    options
+}
+
+fn has_char(fontdb: &usvg::fontdb::Database, id: usvg::fontdb::ID, c: char) -> bool {
+    let found = fontdb.with_face_data(id, |data, index| {
+        let font = skrifa::FontRef::from_index(data, index).ok()?;
+        skrifa::MetadataProvider::charmap(&font).map(c)
+    });
+    found.flatten().is_some()
 }
 
 fn svg(size: f32, anchor: &str, face: &str, body: &str) -> Option<usvg::Tree> {
@@ -379,4 +397,22 @@ pub fn fit_callout(item: &mut Item, bounds: [f32; 4]) {
     let left = if l + w > bounds[2] { bounds[2] - w } else { l };
     let top = (btm - h).max(bounds[1]);
     (*a, *b) = ([left, top], [left + w, top + h]);
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    #[test]
+    fn an_emoji_takes_the_color_face_where_one_is_installed() {
+        let fonts = options().fontdb;
+        if !fonts.faces().any(|f| f.families.iter().any(|(name, _)| name.contains("Color Emoji"))) {
+            return;
+        }
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(80, 60).unwrap();
+        draw_text(&mut pixmap.as_mut(), Transform::identity(), [4., 4.], "\u{1F600}", 32., [0, 0, 0, 255], &TextStyle::default());
+        // Black text with a black shadow: only the emoji's own colors are not gray.
+        let colored = pixmap.pixels().iter().filter(|p| p.alpha() > 200 && p.red().abs_diff(p.blue()) > 60).count();
+        assert!(colored > 100, "{colored} colored pixels");
+    }
 }

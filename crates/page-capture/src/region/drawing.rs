@@ -13,7 +13,7 @@ use unisic_annotate::{Mods, Point};
 pub(super) use unisic_tools::draw::mods;
 
 /// The overlay's last layer: made for a drawing's rev and a selection.
-pub(super) type Layer = unisic_tools::Layer<(u64, crate::selection::Rect)>;
+pub(super) type Layer = unisic_tools::Layer<(Option<u64>, u64, crate::selection::Rect)>;
 
 impl Session {
     /// The screen holding the selection, the only one that takes marks.
@@ -101,6 +101,11 @@ impl Session {
         self.drawing.move_to(&mut screen.marks, bounds(screen.selection.rect), at(p), held, mods)
     }
 
+    /// The handle, grip or mark the pointer is over on the screen being drawn on.
+    pub(super) fn draw_over(&self, p: (f64, f64)) -> Option<unisic_tools::Over> {
+        self.drawing.over(&self.screens[self.drawn()?].marks, at(p))
+    }
+
     pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
         let Some(i) = self.drawn() else { return false };
         let screen = &mut self.screens[i];
@@ -138,7 +143,7 @@ impl Overlay {
             confirm: s.purpose.confirm(),
             can_scroll: s.scroll_ok,
             read_text: s.purpose == super::Purpose::Shot,
-            icon: unisic_tools::props::icon_size(settings::int(cx, "overlayIconSize")),
+            icon: unisic_tools::props::OVERLAY_ICON,
             icons: unisic_tools::tools::Icons::read(cx),
             hidden: &hidden,
             position: &position,
@@ -151,20 +156,39 @@ impl Overlay {
 
     /// The selection with the marks burned in, laid over the frozen image, so the overlay
     /// shows exactly what confirm saves. Remade when the marks or the selection change.
-    pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<Arc<RenderImage>> {
+    /// During a drag, the layer leaves out the marks it changes: they come on their own
+    /// over their own area (in screen pixels), see `Drawing::live`.
+    pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<(Arc<RenderImage>, Option<([f32; 4], Arc<RenderImage>)>)> {
         let s = self.session.read(cx);
         let screen = &s.screens[self.index];
         let r = screen.selection.rect;
         if !screen.selection.exists() || (screen.marks.is_empty() && !s.drawing.has_pending()) {
             self.layer.clear(window);
+            self.live_layer.clear(window);
             return None;
         }
-        Some(self.layer.get((s.drawing.rev(), r), s.drawing.dragging(), |a, b| a.1 == b.1, window, || {
+        let clip = [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32];
+        let live = s.drawing.live(&screen.marks).and_then(|live| Some((live.area(clip)?, live)));
+        let key = (live.as_ref().map(|(_, l)| l.press), if live.is_some() { 0 } else { s.drawing.rev() }, r);
+        // Into and out of a drag's own layer at once: the layer before it still has the marks.
+        let layer = self.layer.get(key, s.drawing.dragging(), |a, b| a.0 == b.0 && a.2 == b.2, window, || {
             let mut image = crop(&screen.image, screen.size.0, r);
             let (w, h) = image.dimensions();
-            let pending: Vec<_> = s.drawing.pending().collect();
-            unisic_annotate::composite(&mut image, w, h, [r.left as f32, r.top as f32], screen.marks.items().iter().chain(&pending));
+            let (skip, pending): (&[usize], Vec<_>) = match &live {
+                Some((_, live)) => (&live.skip, Vec::new()),
+                None => (&[], s.drawing.pending().collect()),
+            };
+            let kept = screen.marks.items().iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, item)| item);
+            unisic_annotate::composite(&mut image, w, h, [clip[0], clip[1]], kept.chain(&pending));
             image
-        }))
+        });
+        let live = match live {
+            Some((area, live)) => Some((area, self.live_layer.get(s.drawing.rev(), false, |_, _| false, window, || live.image(area)))),
+            None => {
+                self.live_layer.clear(window);
+                None
+            }
+        };
+        Some((layer, live))
     }
 }

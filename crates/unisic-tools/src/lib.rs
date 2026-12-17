@@ -10,7 +10,7 @@ pub mod props;
 pub mod script;
 pub mod tools;
 
-pub use draw::{Chrome, Drawing, Layer};
+pub use draw::{Chrome, Drawing, Layer, Live, Over};
 
 /// Held by the tests that touch the shared lists (recent colours, presets, stickers).
 #[cfg(test)]

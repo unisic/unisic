@@ -262,7 +262,7 @@ pub struct Uploads {
 pub fn data_dir() -> io::Result<PathBuf> {
     std::env::var_os("UNISIC_GPUI_DATA")
         .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))
+        .or_else(|| dirs::data_dir().map(|d| d.join(if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" })))
         .ok_or_else(|| io::Error::other("no data folder"))
 }
 

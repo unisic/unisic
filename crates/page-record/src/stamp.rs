@@ -40,16 +40,17 @@ fn store(change: impl FnOnce(&mut Config)) {
     }
 }
 
-/// Takes the watermark settings; a running recording draws its mark again when they changed.
+/// Takes the shared watermark settings (replayWatermarkEnabled turns it on for recordings);
+/// a running recording draws its mark again when they changed.
 pub fn refresh(cx: &App) {
     let game = CONFIG.lock().unwrap().as_ref().map(|c| c.game.clone()).unwrap_or_default();
     let next = Config {
         enabled: settings::flag(cx, "replayWatermarkEnabled"),
-        text: settings::text(cx, "replayWatermarkText"),
-        logo: (settings::text(cx, "replayWatermarkType") == "image").then(|| settings::text(cx, "replayWatermarkImagePath")),
-        opacity: settings::int(cx, "replayWatermarkOpacity").clamp(10, 100),
-        position: settings::text(cx, "replayWatermarkPosition"),
-        scale: settings::int(cx, "replayWatermarkScale").clamp(10, 400),
+        text: settings::text(cx, "watermarkText"),
+        logo: (settings::text(cx, "watermarkType") == "image").then(|| settings::text(cx, "watermarkImagePath")),
+        opacity: settings::int(cx, "watermarkOpacity").clamp(10, 100),
+        position: settings::text(cx, "watermarkPosition"),
+        scale: settings::int(cx, "watermarkScale").clamp(10, 400),
         game,
     };
     store(|config| *config = next);

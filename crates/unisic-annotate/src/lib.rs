@@ -52,9 +52,9 @@ pub enum Shape {
     Blur(Point, Point),
     /// Its cell is max(8, 3 * width).
     Pixelate(Point, Point),
-    /// A hole in the dim that every spotlight shares, a box or the ellipse in it. `blur`:
-    /// the shared outside is blurred too (spotBlur); one that asks is enough.
-    Spotlight { a: Point, b: Point, round: bool, blur: bool },
+    /// A hole in the dim that every spotlight shares, a box or the ellipse in it, and the
+    /// look of that shared outside (the drawing keeps it the same on all of them).
+    Spotlight { a: Point, b: Point, round: bool, outside: Outside },
     /// While dragged the box is the source and `src` is None; placed, the box is the loupe
     /// showing `src` (left, top, right, bottom).
     Magnify { a: Point, b: Point, src: Option<[f32; 4]> },
@@ -161,6 +161,43 @@ pub enum Head {
     Open,
     /// A filled head at each end.
     Both,
+    /// An open head at each end; the port's own, after the original's three.
+    BothOpen,
+}
+
+impl Head {
+    /// A head at the tail too.
+    pub fn both(self) -> bool {
+        matches!(self, Head::Both | Head::BothOpen)
+    }
+
+    /// Two strokes instead of the triangle.
+    pub fn open(self) -> bool {
+        matches!(self, Head::Open | Head::BothOpen)
+    }
+}
+
+/// How the area outside the spotlights looks.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Outside {
+    /// Blurred as well as darkened (spotBlur).
+    pub blur: bool,
+    /// How dark, in percent.
+    pub dim: u8,
+    /// How soft the blur: the picture is taken down to 1/soft of its size and back up.
+    pub soft: u8,
+}
+
+impl Outside {
+    pub const DIM: (u8, u8) = (0, 90);
+    pub const SOFT: (u8, u8) = (2, 40);
+}
+
+impl Default for Outside {
+    /// The original's look: alpha 150 of 255, a twelfth.
+    fn default() -> Self {
+        Outside { blur: false, dim: 59, soft: 12 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -344,6 +381,39 @@ impl Item {
             Shape::Text { at, text } => text_bounds(*at, text, self.size, &self.style),
             shape => shape.clone().corners_mut().map(|(a, b)| span(&[*a, *b])).unwrap_or_default(),
         }
+    }
+
+    /// A box sure to hold all of the mark's ink, to draw it alone on a clear layer over the
+    /// rest; None for a mark whose look depends on the picture under it (it blends with it,
+    /// samples it or cuts it) and for a measure, whose label sits off the line.
+    pub fn ink_bounds(&self) -> Option<[f32; 4]> {
+        if let (Shape::CutOut(a, b), None) = (&self.shape, &self.redact) {
+            // The band and its dashed edges reach across the whole canvas; whoever draws it clips.
+            let (columns, far, pad) = ((b[0] - a[0]).abs() >= (b[1] - a[1]).abs(), 1e6, 2.);
+            let i = if columns { 0 } else { 1 };
+            let (lo, hi) = (a[i].min(b[i]) - pad, a[i].max(b[i]) + pad);
+            return Some(if columns { [lo, -far, hi, far] } else { [-far, lo, far, hi] });
+        }
+        if self.redact.is_some()
+            || matches!(
+                self.shape,
+                Shape::Highlight(_) | Shape::Band(..) | Shape::Blur(..) | Shape::Pixelate(..) | Shape::Spotlight { .. } | Shape::Magnify { .. } | Shape::Erase(..) | Shape::CutOut(..) | Shape::Measure { .. }
+            )
+        {
+            return None;
+        }
+        let [l, t, r, b] = self.bounds();
+        let mut points = vec![[l, t], [r, t], [l, b], [r, b]];
+        match &self.shape {
+            Shape::Step { source: Some(s), .. } => points.push(*s),
+            Shape::Callout { .. } => points.extend(callout_tail([l, t, r, b]).into_iter().flatten()),
+            _ => {}
+        }
+        // Wide enough for caps, heads, outlines, step numbers and text shadows.
+        let pad = self.width * 3. + self.size + 16.;
+        let points = points.into_iter().map(|p| if self.can_rotate() { self.turned(p, false) } else { p });
+        let [l, t, r, b] = points.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])]);
+        Some([l - pad, t - pad, r + pad, b + pad])
     }
 
     fn is_line(&self) -> bool {
@@ -1236,9 +1306,9 @@ mod tests {
         assert!(bubble.hit([tip[0] + 1., tip[1] - 2.]) && !bubble.hit([50., 30.]) && bubble.hit_inside([50., 30.]));
         bubble.fill = true;
         assert!(bubble.hit([50., 30.]) && bubble.hit([8., 66.]) && !bubble.hit_inside([50., 30.]));
-        let mut hole = Item::new(Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: true, blur: false }, DEFAULT_COLOR, 4.);
+        let mut hole = Item::new(Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: true, outside: Outside::default() }, DEFAULT_COLOR, 4.);
         assert!(hole.hit([50., 50.]) && !hole.hit([3., 3.]));
-        hole.shape = Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: false, blur: false };
+        hole.shape = Shape::Spotlight { a: [0., 0.], b: [100., 100.], round: false, outside: Outside::default() };
         assert!(hole.hit([3., 3.]));
         // A marquee tests the box with the stroke, the head and the tail.
         assert_eq!(line([0., 0.], [10., 0.]).reach_bounds(), [-24., -24., 34., 24.]);

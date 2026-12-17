@@ -14,7 +14,7 @@ use std::{
     rc::Rc,
     sync::{Arc, OnceLock},
 };
-use unisic_annotate::{Color, Head};
+use unisic_annotate::{Color, Head, Outside};
 use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{anim::*, combo::{ComboBox, combo_box}, kit::*, theme::*};
 
@@ -45,6 +45,10 @@ pub enum Action {
     Width(f32),
     SpotRound(bool),
     SpotBlur(bool),
+    /// How dark the spotlights' outside is, in percent.
+    SpotDim(f32),
+    /// How soft its blur; asking for one turns the blur on.
+    SpotSoft(f32),
     MeasureBox(bool),
     HighlightMode(HighlightMode),
     Head(Head),
@@ -73,11 +77,8 @@ pub type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
 
 pub const CHIP: f32 = 40.;
 pub const GAP: f32 = 5.;
-/// overlayIconSize as ToolCatalog.overlayIconSize reads it: 16 to 26 in even steps, anything
-/// else the default 24.
-pub fn icon_size(setting: i32) -> f32 {
-    if (16..=26).contains(&setting) { (setting as f32 / 2.).round() * 2. } else { 24. }
-}
+/// The overlay toolbar's glyph size.
+pub const OVERLAY_ICON: f32 = 24.;
 /// ToolChip's own icon size, which the bar's chips keep.
 const CHIP_ICON: f32 = 18.;
 const DOT: f32 = 26.;
@@ -88,16 +89,22 @@ const WIDTHS: [f32; 14] = [1., 2., 3., 4., 6., 8., 10., 12., 16., 20., 24., 32.,
 const WIDTH_LABELS: [&str; 14] =
     ["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 /// UValueCombo's step marker sizes.
+const DIMS: [f32; 6] = [0., 25., 40., 59., 75., 90.];
+const DIM_LABELS: [&str; 6] = ["0%", "25%", "40%", "59%", "75%", "90%"];
+/// Light first: at 2 and 3 small text still reads, from 4 it does not. 12 is the original's.
+const SOFTS: [f32; 6] = [2., 3., 4., 6., 8., 12.];
+const SOFT_LABELS: [&str; 6] = ["2", "3", "4", "6", "8", "12"];
 const STEP_SIZES: [f32; 12] = [16., 18., 20., 22., 26., 32., 40., 48., 56., 64., 80., 96.];
 const STEP_LABELS: [&str; 12] = ["16 px", "18 px", "20 px", "22 px", "26 px", "32 px", "40 px", "48 px", "56 px", "64 px", "80 px", "96 px"];
 const FONT_SIZES: [f32; 17] = [8., 10., 12., 14., 16., 18., 20., 24., 28., 32., 40., 48., 56., 64., 72., 96., 144.];
 const FONT_LABELS: [&str; 17] =
     ["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
 /// arrowHeadStyle's order, the bar combo's.
-const HEADS: [Head; 3] = [Head::Filled, Head::Open, Head::Both];
-const HEAD_LABELS: [&str; 3] = ["Filled head", "Open head", "Double head"];
+const HEADS: [Head; 4] = [Head::Filled, Head::Open, Head::Both, Head::BothOpen];
+const HEAD_LABELS: [&str; 4] = ["Filled head", "Open head", "Double head", "Double open head"];
 /// The segmented controls' order: Open, Filled, Both.
-const HEAD_SEGMENTS: [(Head, &str, &str); 3] = [(Head::Open, "Open", "line-arrow"), (Head::Filled, "Filled", "line-head-filled"), (Head::Both, "Both", "line-head-both")];
+const HEAD_SEGMENTS: [(Head, &str, &str); 4] =
+    [(Head::Open, "Open", "line-arrow"), (Head::Filled, "Filled", "line-head-filled"), (Head::Both, "Both", "line-head-both-filled"), (Head::BothOpen, "Both open", "line-head-both")];
 /// The pill's Thin, Medium, Thick: the width and the height of the bar drawn for it.
 const WIDTH_SEGMENTS: [(f32, &str, f32); 3] = [(2., "Thin", 2.), (4., "Medium", 4.), (8., "Thick", 7.)];
 /// Every limit's floor.
@@ -187,6 +194,7 @@ pub fn presets_visible(props: &[Prop]) -> bool {
 pub enum Cell {
     MeasureMode,
     SpotlightShape,
+    SpotlightOutside,
     Stickers,
     StickerMore,
     HighlightMode,
@@ -211,6 +219,7 @@ pub fn cell_list(props: &[Prop], variant: Variant, mode: HighlightMode) -> Vec<C
     [
         (Cell::MeasureMode, has(Prop::MeasureMode)),
         (Cell::SpotlightShape, has(Prop::SpotlightShape)),
+        (Cell::SpotlightOutside, has(Prop::SpotlightShape)),
         (Cell::Stickers, has(Prop::Sticker)),
         (Cell::StickerMore, has(Prop::Sticker)),
         (Cell::HighlightMode, has(Prop::HighlightMode)),
@@ -237,12 +246,14 @@ pub fn dividers(cell: Cell, props: &[Prop], variant: Variant, mode: HighlightMod
     let has = |p| props.contains(&p);
     let inspector = variant == Variant::Inspector;
     match cell {
-        Cell::MeasureMode | Cell::SpotlightShape | Cell::Stickers | Cell::StickerMore | Cell::HighlightMode | Cell::FontStyle => (false, true),
+        // The inspector's titled sections stand apart without one.
+        Cell::SpotlightShape => (false, !inspector),
+        Cell::MeasureMode | Cell::Stickers | Cell::StickerMore | Cell::HighlightMode | Cell::FontStyle => (false, true),
         Cell::Color => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
         Cell::PillStroke | Cell::BarStroke => (false, has(Prop::Width) && has(Prop::Fill)),
         Cell::StepSize | Cell::Font => (has(Prop::Stroke), false),
         Cell::Presets => (!inspector, false),
-        Cell::WidthSlider | Cell::ArrowSegments | Cell::Fill | Cell::TextDress => (false, false),
+        Cell::SpotlightOutside | Cell::WidthSlider | Cell::ArrowSegments | Cell::Fill | Cell::TextDress => (false, false),
     }
 }
 
@@ -293,14 +304,14 @@ fn rgb_of([r, g, b, _]: Color) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
-/// UValueCombo in px: the field shows `value`, the list `labels` for `presets`, and its
-/// "Custom…" field takes a whole number, clamped to `range`.
-fn value_combo(id: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, (lo, hi): (i32, i32), action: fn(f32) -> Action, act: &Act) -> ComboBox {
+/// UValueCombo: the field shows `value` in `format` ("%1 px"), the list `labels` for
+/// `presets`, and its "Custom…" field takes a whole number, clamped to `range`.
+fn value_combo(id: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, format: &'static str, (lo, hi): (i32, i32), action: fn(f32) -> Action, act: &Act) -> ComboBox {
     let at = presets.iter().rposition(|&s| s <= value).unwrap_or(0);
     let (pick, typed) = (act.clone(), act.clone());
     combo_box(id, labels, at)
         .on_select(move |&i, w, cx| pick(action(presets[i]), w, cx))
-        .value(arg(tr("%1 px"), &[&value]), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
+        .value(arg(format, &[&value]), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
 }
 
 /// One control with its width and height.
@@ -308,8 +319,8 @@ type Item = (AnyElement, f32, f32);
 
 struct Built {
     items: Vec<Item>,
-    /// The inspector's section title and the value at its right.
-    title: Option<(&'static str, Option<String>)>,
+    /// The inspector's section title, the value at its right and a color swatch before it.
+    title: Option<(&'static str, Option<String>, Option<u32>)>,
 }
 
 /// One item of a group: a control the keyboard reaches, or the rule between two runs.
@@ -426,7 +437,9 @@ fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static s
         None => (38., 32., 38.),
     };
     let w = fill.unwrap_or(6. + n * 38. + 2. * (n - 1.));
-    let labelled = fill.is_some();
+    // Too narrow for icon and label side by side (four heads in the inspector): the icon,
+    // and the label as the tip.
+    let labelled = fill.is_some() && button_w >= 76.;
     let buttons = options.into_iter().enumerate().map(move |(ix, (face, label, action))| {
         let on = current == Some(ix);
         let act = act.clone();
@@ -447,13 +460,13 @@ fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static s
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .rounded(px(if labelled { 6. } else { 9. }))
+            .rounded(px(if fill.is_some() { 6. } else { 9. }))
             .cursor_pointer()
             .child(face)
             .when(labelled, |d| d.child(txt(FONT_S).text_color(ink).when(on, |t| t.font_weight(FontWeight::SEMIBOLD)).child(label)))
             .on_click(move |_, w, cx| act(action, w, cx))
             .fade(ix, f32::from(u8::from(on)), ANIM_FAST, move |d, t, h| {
-                d.bg(state_bg(t, h, rgb(if labelled { SECONDARY } else { TERTIARY }), ACCENT_10.rgba())).when(h > 0. && !labelled, |d| d.child(hover_tip(label.into(), h)))
+                d.bg(state_bg(t, h, rgb(if fill.is_some() { SECONDARY } else { TERTIARY }), ACCENT_10.rgba())).when(h > 0. && !labelled, |d| d.child(hover_tip(label.into(), h)))
             })
     });
     let tray = div()
@@ -467,7 +480,7 @@ fn segments(id: &'static str, name: &'static str, options: Vec<(Face, &'static s
         .flex_none()
         .items_center()
         .gap(px(2.))
-        .map(|d| if labelled { d.rounded(px(9.)).bg(rgb(PRIMARY)).border_1().border_color(ACCENT_10).p(px(2.)) } else { d.rounded(px(RADIUS_M)).bg(alpha(BACKGROUND_DEEP, 0.55)) })
+        .map(|d| if fill.is_some() { d.rounded(px(9.)).bg(rgb(PRIMARY)).border_1().border_color(ACCENT_10).p(px(2.)) } else { d.rounded(px(RADIUS_M)).bg(alpha(BACKGROUND_DEEP, 0.55)) })
         .children(buttons);
     (tray.into_any_element(), w, tray_h)
 }
@@ -496,8 +509,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         (dot.into_any_element(), DOT, DOT)
     };
     // A value combo under its caption (UValueCombo, 86x28).
-    let captioned = |id: &'static str, name: &'static str, caption: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, range: (i32, i32), action: fn(f32) -> Action| -> Item {
-        let combo = value_combo(id, labels, presets, value, range, action, act).w(px(86.)).h(px(28.)).aria_label(name);
+    let captioned = |id: &'static str, name: &'static str, caption: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, format: &'static str, range: (i32, i32), action: fn(f32) -> Action| -> Item {
+        let combo = value_combo(id, labels, presets, value, format, range, action, act).w(px(86.)).h(px(28.)).aria_label(name);
         let caption = txt(10.).text_color(TEXT_TERTIARY).child(caption);
         let cell = div().flex().flex_col().flex_none().items_center().gap(px(2.)).child(caption).child(combo);
         (cell.into_any_element(), 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)
@@ -508,17 +521,43 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             chip(Tool::Measure.spec().icon, tr("Distance"), !state.measure_box, Action::MeasureBox(false)),
             chip(Tool::Rect.spec().icon, trc("ToolPropsBar", "Size"), state.measure_box, Action::MeasureBox(true)),
         ])]),
-        Cell::SpotlightShape => untitled(vec![
-            modes(vec![
-                chip(Tool::Rect.spec().icon, tr("Rectangle"), !state.spot_round, Action::SpotRound(false)),
-                chip(Tool::Ellipse.spec().icon, tr("Ellipse"), state.spot_round, Action::SpotRound(true)),
-            ]),
-            // The outside every spotlight shares.
-            modes(vec![
-                chip(Tool::Spotlight.spec().icon, tr("Darken outside"), !state.spot_blur, Action::SpotBlur(false)),
-                chip(Tool::Blur.spec().icon, tr("Darken and blur outside"), state.spot_blur, Action::SpotBlur(true)),
-            ]),
-        ]),
+        Cell::SpotlightShape if inspector => {
+            let options = vec![(Face::Icon(Tool::Rect.spec().icon), tr("Rectangle"), Action::SpotRound(false)), (Face::Icon(Tool::Ellipse.spec().icon), tr("Ellipse"), Action::SpotRound(true))];
+            let shape = segments("spot-shape", tr("Spotlight shape"), options, Some(usize::from(state.spot_round)), Some(bar.max_width.max(FLOOR)), act);
+            Built { items: vec![shape], title: Some((tr("Shape"), None, None)) }
+        }
+        Cell::SpotlightShape => untitled(vec![modes(vec![
+            chip(Tool::Rect.spec().icon, tr("Rectangle"), !state.spot_round, Action::SpotRound(false)),
+            chip(Tool::Ellipse.spec().icon, tr("Ellipse"), state.spot_round, Action::SpotRound(true)),
+        ])]),
+        // The inspector has the room for words: labelled segments, then the two values side
+        // by side under captions as large as the other sections' text.
+        Cell::SpotlightOutside if inspector => {
+            let (spot, (dim_lo, dim_hi), (soft_lo, soft_hi)) = (state.spot, Outside::DIM, Outside::SOFT);
+            let w = bar.max_width.max(FLOOR);
+            let options = vec![(Face::Icon(Tool::Spotlight.spec().icon), tr("Darken"), Action::SpotBlur(false)), (Face::Icon(Tool::Blur.spec().icon), tr("Darken and blur"), Action::SpotBlur(true))];
+            let mode = segments("spot-outside", tr("Outside the spotlight"), options, Some(usize::from(spot.blur)), Some(w), act);
+            let half = (w - 8.) / 2.;
+            let field = |caption: &'static str, combo: ComboBox| div().flex().flex_col().gap(px(4.)).w(px(half)).child(txt(FONT_S).text_color(TEXT_SECONDARY).child(caption)).child(combo.w(px(half)).h(px(28.)));
+            let dim = value_combo("spot-dim", &DIM_LABELS, &DIMS, spot.dim as f32, tr("%1%"), (dim_lo as i32, dim_hi as i32), Action::SpotDim, act).aria_label(tr("How dark the outside is"));
+            let soft = value_combo("spot-soft", &SOFT_LABELS, &SOFTS, spot.soft as f32, "%1", (soft_lo as i32, soft_hi as i32), Action::SpotSoft, act).aria_label(tr("How soft the outside's blur is"));
+            let row = div().flex().gap(px(8.)).w(px(w)).child(field(tr("Darkness"), dim)).child(field(tr("Blur"), soft));
+            let h = mode.2 + 10. + (FONT_S * LINE_HEIGHT).ceil() + 4. + 28.;
+            let column = div().flex().flex_col().gap(px(10.)).w(px(w)).child(mode.0).child(row);
+            Built { items: vec![(column.into_any_element(), w, h)], title: Some((tr("Outside"), None, None)) }
+        }
+        // The outside every spotlight shares: its own cell, after a divider.
+        Cell::SpotlightOutside => {
+            let (spot, (dim_lo, dim_hi), (soft_lo, soft_hi)) = (state.spot, Outside::DIM, Outside::SOFT);
+            untitled(vec![
+                modes(vec![
+                    chip(Tool::Spotlight.spec().icon, tr("Darken outside"), !spot.blur, Action::SpotBlur(false)),
+                    chip(Tool::Blur.spec().icon, tr("Darken and blur outside"), spot.blur, Action::SpotBlur(true)),
+                ]),
+                captioned("spot-dim", tr("How dark the outside is"), tr("Darkness"), &DIM_LABELS, &DIMS, spot.dim as f32, tr("%1%"), (dim_lo as i32, dim_hi as i32), Action::SpotDim),
+                captioned("spot-soft", tr("How soft the outside's blur is"), tr("Blur"), &SOFT_LABELS, &SOFTS, spot.soft as f32, "%1", (soft_lo as i32, soft_hi as i32), Action::SpotSoft),
+            ])
+        }
         Cell::Stickers => {
             let chips: Vec<Dot> = sticker_choices(bar.quick_stickers)
                 .enumerate()
@@ -597,7 +636,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             // The ring enters on the swatch of the colour in use, the first when the picker gave it.
             let entry = palette.iter().chain(&recent).position(|&c| c == color).unwrap_or(0);
             let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: tr("Stroke color"), hint: tr("Left and right arrows move between the swatches, Space picks one") };
-            Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some((tr("Color"), None)) }
+            Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some((tr("Color"), Some(format!("#{color:06X}")), Some(color))) }
         }
         Cell::WidthSlider => {
             // The range grows to hold a width set elsewhere (a preset, the digit keys).
@@ -605,7 +644,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let w = bar.max_width.max(FLOOR);
             let act = act.clone();
             let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).on_change(move |ratio, window, cx| act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx));
-            Built { items: vec![(slider.into_any_element(), w, 30.)], title: Some((tr("Width"), Some(arg(tr("%1 px"), &[&state.width])))) }
+            Built { items: vec![(slider.into_any_element(), w, 30.)], title: Some((tr("Width"), Some(arg(tr("%1 px"), &[&state.width])), None)) }
         }
         Cell::ArrowSegments | Cell::PillStroke => {
             let heads = || {
@@ -614,7 +653,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                 segments("arrow-head", tr("Arrow head"), options, HEAD_SEGMENTS.iter().position(|s| s.0 == state.head), fill, act)
             };
             if cell == Cell::ArrowSegments {
-                return Built { items: vec![heads()], title: Some((tr("Arrowhead"), None)) };
+                return Built { items: vec![heads()], title: Some((tr("Arrowhead"), None, None)) };
             }
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
@@ -629,7 +668,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::BarStroke => {
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
-                items.push(captioned("stroke-width", tr("Stroke width"), tr("Stroke"), &WIDTH_LABELS, &WIDTHS, state.width, (1, 64), Action::Width));
+                items.push(captioned("stroke-width", tr("Stroke width"), tr("Stroke"), &WIDTH_LABELS, &WIDTHS, state.width, tr("%1 px"), (1, 64), Action::Width));
             }
             if props.contains(&Prop::Arrowhead) {
                 let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);
@@ -641,7 +680,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             untitled(items)
         }
         Cell::StepSize => {
-            untitled(vec![captioned("step-size", tr("Step marker size"), trc("ToolPropsBar", "Size"), &STEP_LABELS, &STEP_SIZES, state.step_size, (16, 128), Action::StepSize)])
+            untitled(vec![captioned("step-size", tr("Step marker size"), trc("ToolPropsBar", "Size"), &STEP_LABELS, &STEP_SIZES, state.step_size, tr("%1 px"), (16, 128), Action::StepSize)])
         }
         Cell::Fill => untitled(vec![
             chip("fill-color", tr("Fill shapes"), state.fill, Action::Fill(!state.fill)),
@@ -652,7 +691,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let at = bar.fonts.iter().skip(1).position(|f| *f == text.family).map_or(0, |i| i + 1);
             let pick = act.clone();
             let family = combo_box("font-family", bar.fonts, at).label(|i, family| if i == 0 { tr(family) } else { family }).searchable().font_preview().w(px(150.)).aria_label(tr("Font")).on_select(move |&i, w, cx| pick(Action::Font(i), w, cx));
-            let size = value_combo("font-size", &FONT_LABELS, &FONT_SIZES, state.font_size, (8, 144), Action::FontSize, act).w(px(88.)).aria_label(tr("Font size"));
+            let size = value_combo("font-size", &FONT_LABELS, &FONT_SIZES, state.font_size, tr("%1 px"), (8, 144), Action::FontSize, act).w(px(88.)).aria_label(tr("Font size"));
             untitled(vec![(family.into_any_element(), 150., 40.), (size.into_any_element(), 88., 40.)])
         }
         Cell::FontStyle => untitled(vec![
@@ -677,11 +716,23 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
                         let color = preset.get("stroke").and_then(|v| v.as_str()).and_then(crate::color::parse_hex).map_or(swatches()[0], rgb_of);
                         let width = preset.get("width").and_then(|v| v.as_f64()).unwrap_or(0.);
                         let (apply, remove) = (act.clone(), act.clone());
-                        // shortcut: no "N px - middle-click to delete" tip; the kit's tip is made
-                        // for a chip. The spoken name carries it.
-                        let dot = color_dot(("preset", i), color, state.matches_preset(preset))
-                            .aria_label(format!("{}. {}", arg(tr("Style preset %1, %2 px"), &[&(i + 1), &width]), tr("Middle-click to delete this preset")))
+                        let name = arg(tr("Style preset %1, %2 px"), &[&(i + 1), &width]);
+                        let dot = preset_dot(i, color, width as f32, state.matches_preset(preset), name.clone(), act)
+                            .aria_label(format!("{name}. {}", tr("Right-click or Delete removes this preset")))
                             .on_click(move |_, w, cx| apply(Action::PresetApply(i), w, cx))
+                            .on_key_down({
+                                let remove = remove.clone();
+                                move |e: &KeyDownEvent, w, cx| {
+                                    if !e.keystroke.modifiers.modified() && matches!(e.keystroke.key.as_str(), "delete" | "backspace") {
+                                        remove(Action::PresetRemove(i), w, cx);
+                                        cx.stop_propagation();
+                                    }
+                                }
+                            })
+                            .on_mouse_down(MouseButton::Right, {
+                                let remove = remove.clone();
+                                move |_, w, cx| remove(Action::PresetRemove(i), w, cx)
+                            })
                             .on_mouse_down(MouseButton::Middle, move |_, w, cx| remove(Action::PresetRemove(i), w, cx));
                         Dot::Stop(dot)
                     })
@@ -694,9 +745,61 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             if list.len() < presets::MAX_PRESETS {
                 items.push(chip("line-plus", tr("Save current style as a preset"), false, Action::PresetSave));
             }
-            Built { items, title: inspector.then_some((tr("Style presets"), None)) }
+            Built { items, title: inspector.then_some((tr("Style presets"), None, None)) }
         }
     }
+}
+
+/// A style preset: a rounded square, unlike the round color swatches, holding a dot of
+/// its color as thick as its width (clamped to fit), so a preset reads as color plus
+/// width. Hover shows its name and a close mark that removes it.
+fn preset_dot(i: usize, color: u32, width: f32, active: bool, name: String, act: &Act) -> Animated<Stateful<Div>> {
+    let inner = (4. + width * 0.9).clamp(6., DOT - 10.);
+    let remove = act.clone();
+    let tip: SharedString = name.into();
+    div()
+        .id(("preset", i))
+        .relative()
+        .flex_none()
+        .size(px(DOT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS_S))
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_toggled(if active { gpui::Toggled::True } else { gpui::Toggled::False })
+        .child(div().size(px(inner)).rounded_full().bg(rgb(color)))
+        .fade(("preset", i), f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
+            let close = div()
+                .id(("preset-remove", i))
+                .absolute()
+                .top(px(-6.))
+                .right(px(-6.))
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(rgb(DANGER))
+                .opacity(h)
+                .cursor_pointer()
+                .child(icon("line-close", 10.).text_color(rgb(DANGER_TEXT)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click({
+                    let remove = remove.clone();
+                    move |_, w, cx| {
+                        cx.stop_propagation();
+                        remove(Action::PresetRemove(i), w, cx)
+                    }
+                });
+            d.border(px(if active { 2. } else { 1. }))
+                .border_color(mix(mix(TEXT_25, TEXT_65, h), rgb(ACCENT), t))
+                .bg(mix(clear(ACCENT_10.rgba()), ACCENT_10.rgba(), h.max(t)))
+                .when(h > 0., |d| d.child(close).child(hover_tip(tip.clone(), h)))
+        })
+        .pressed(0.1)
+        .tab_stop(0., RADIUS_S)
 }
 
 /// A cell's width with its dividers, its height, and whether it is a titled section,
@@ -720,13 +823,18 @@ pub fn props(state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Option<(A
     let built: Vec<(Built, (bool, bool))> = cells.iter().map(|&c| (build(c, state, props, bar, act), dividers(c, props, bar.variant, state.highlight_mode))).collect();
     let sizes: Vec<(f32, f32)> =
         built.iter().map(|(b, d)| cell_size(&b.items.iter().map(|i| (i.1, i.2)).collect::<Vec<_>>(), *d, b.title.is_some(), bar.max_width)).collect();
-    // cellHeight: the untitled cells are all as high as the highest, 40 at least.
-    let cell_h = built.iter().zip(&sizes).filter(|(b, _)| b.0.title.is_none()).map(|(_, s)| s.1).fold(CHIP, f32::max);
     let widths: Vec<f32> = sizes.iter().map(|s| s.0).collect();
     let limit = if bar.max_width > 0. { bar.max_width.max(FLOOR) } else { f32::INFINITY };
     // The floating pill takes the narrowest width that keeps the line count (flowBalanced).
     let flow = if bar.variant == Variant::Pill && limit.is_finite() { balanced(&widths, PROPS_GAP, limit) } else { flow(&widths, PROPS_GAP, limit) };
 
+    // cellHeight: the untitled cells of a line are all as high as its highest, 40 at least.
+    let mut cell_h = vec![CHIP; flow.lines];
+    for ((b, _), (&(line, _), s)) in built.iter().zip(flow.at.iter().zip(&sizes)) {
+        if b.title.is_none() {
+            cell_h[line] = cell_h[line].max(s.1);
+        }
+    }
     let mut lines: Vec<(Vec<Div>, f32)> = (0..flow.lines).map(|_| (Vec::new(), 0.)).collect();
     let count = built.len();
     for (i, ((cell, (lead, trail)), (w, h))) in built.into_iter().zip(sizes).enumerate() {
@@ -744,17 +852,25 @@ pub fn props(state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> Option<(A
             .children(cell.items.into_iter().map(|i| i.0))
             .when(trail, |d| d.child(rule(!last)));
         let (el, h) = match cell.title {
-            Some((title, value)) => {
+            Some((title, value, swatch)) => {
                 let head = div()
                     .h(px(TITLE_H))
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(txt(FONT_M).font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT_PRIMARY)).child(title))
-                    .children(value.map(|v| txt(FONT_S).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(v)));
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            // A hex code alone says little: the color itself goes beside it.
+                            .children(swatch.map(|c| div().size(px(12.)).rounded(px(3.)).bg(rgb(c)).border_1().border_color(alpha(TEXT_PRIMARY, 0.15))))
+                            .children(value.map(|v| txt(FONT_S).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(v))),
+                    );
                 (div().w(px(w)).h(px(h)).flex_none().flex().flex_col().gap(px(TITLE_GAP)).child(head).child(row), h)
             }
-            None => (row.w(px(w)).h(px(cell_h)).flex_none(), cell_h),
+            None => (row.w(px(w)).h(px(cell_h[line])).flex_none(), cell_h[line]),
         };
         lines[line].0.push(el);
         lines[line].1 = lines[line].1.max(h);
@@ -1021,7 +1137,7 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             let log = self.1.clone();
             let act: Act = Rc::new(move |a, _, _| log.borrow_mut().push(a));
-            div().size_full().child(value_combo("w", &WIDTH_LABELS, &WIDTHS, self.0, (1, 64), Action::Width, &act).w(px(86.)))
+            div().size_full().child(value_combo("w", &WIDTH_LABELS, &WIDTHS, self.0, "%1 px", (1, 64), Action::Width, &act).w(px(86.)))
         }
     }
 
@@ -1059,7 +1175,7 @@ mod tests {
             assert_eq!((cells(tool, Bar), cells(tool, Pill), cells(tool, Inspector)), (bar.to_vec(), pill.to_vec(), inspector.to_vec()), "{tool:?}");
         }
         for v in [Bar, Pill, Inspector] {
-            assert_eq!(cells(Tool::Spotlight, v), [SpotlightShape], "no presets for a spotlight");
+            assert_eq!(cells(Tool::Spotlight, v), [SpotlightShape, SpotlightOutside], "no presets for a spotlight");
             assert_eq!(cells(Tool::Sticker, v), [Stickers, StickerMore], "nor for a sticker");
             for tool in [Tool::Select, Tool::Edit, Tool::Blur, Tool::SmartErase, Tool::Crop, Tool::CutOut] {
                 assert_eq!(cells(tool, v), [], "{tool:?}");
@@ -1112,12 +1228,6 @@ mod tests {
         assert_eq!((line(&even, 0), line(&even, 1), line(&even, 2), even.width), (5, 5, 3, 5. * CHIP + 4. * PROPS_GAP));
         // One line stays as it is.
         assert_eq!(balanced(&[CHIP; 3], PROPS_GAP, 500.), flow(&[CHIP; 3], PROPS_GAP, 500.));
-    }
-
-    #[test]
-    fn icon_size_snaps_to_even_steps_within_16_to_26() {
-        assert_eq!([16, 17, 24, 25, 26].map(icon_size), [16., 18., 24., 26., 26.]);
-        assert_eq!([0, 15, 27].map(icon_size), [24.; 3]);
     }
 
     #[test]

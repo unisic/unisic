@@ -82,6 +82,8 @@ fn parse_stroke(entry: &str) -> Result<Stroke, String> {
             stroke.head = Some(Head::Open);
         } else if w == "both" {
             stroke.head = Some(Head::Both);
+        } else if w == "both-open" {
+            stroke.head = Some(Head::BothOpen);
         } else if let Some(v) = w.strip_prefix("size=") {
             stroke.size = Some(v.parse().map_err(|_| format!("bad size {w:?}"))?);
         } else if let Some(v) = w.strip_prefix("type=") {

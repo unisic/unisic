@@ -25,4 +25,5 @@ resvg = { version = "0.49", default-features = false, features = ["text", "syste
 jiff = "0.2"
 
 [dev-dependencies]
+unisic-settings = { path = "../unisic-settings" }
 gpui = { workspace = true, features = ["test-support"] }

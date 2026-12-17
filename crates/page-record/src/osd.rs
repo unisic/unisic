@@ -205,7 +205,7 @@ fn options(corner: &str, edge: f32, (w, h): (f32, f32), cx: &App) -> WindowOptio
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     }

@@ -210,8 +210,10 @@ mod draw {
     /// The tray picture at `path` (the trayIconPath setting) at each of `sides`, as
     /// StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
     /// is a file that does not load. One of the app's own monochrome icons is tinted to
-    /// stand out on the panel; a file of the user's is shown as it is.
-    pub(super) fn icons(path: &str, dark: bool, badged: bool, sides: &[u32]) -> Vec<Pixmap> {
+    /// stand out on the panel; a file of the user's is shown as it is. `gray` (a dev
+    /// build) drops the color, so it is told apart from the release beside it; the
+    /// recording dot stays red.
+    pub(super) fn icons(path: &str, dark: bool, badged: bool, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let bundled = match path.strip_prefix(":/resources/icons/tray/") {
             Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
@@ -265,6 +267,13 @@ mod draw {
                     argb
                 };
                 let mut argb = argb;
+                if gray {
+                    for p in argb.chunks_exact_mut(4) {
+                        // qGray's weights, as the original's dev tray icon.
+                        let g = ((p[1] as u32 * 11 + p[2] as u32 * 16 + p[3] as u32 * 5) / 32) as u8;
+                        p[1..].fill(g);
+                    }
+                }
                 if badged {
                     badge(side, &mut argb);
                 }
@@ -373,9 +382,13 @@ mod linux {
     const WATCHER_PATH: &str = "/StatusNotifierWatcher";
     const MENU_PATH: &str = "/MenuBar";
 
-    /// The sizes panels ask for.
+    /// The sizes panels ask for. Plasma scales the nearest pixmap to its panel's icon
+    /// size, which blurs the logo's thin rings, so every common size is drawn exactly.
+    /// About 70 KB in all, redrawn only when the picture or the badge changes.
+    const SIDES: [u32; 11] = [16, 20, 22, 24, 28, 32, 36, 40, 48, 64, 96];
+
     fn icons(path: &str, dark: bool, badged: bool) -> Vec<Pixmap> {
-        draw::icons(path, dark, badged, &[22, 32, 48, 64])
+        draw::icons(path, dark, badged, cfg!(debug_assertions), &SIDES)
     }
 
     struct State {
@@ -418,7 +431,7 @@ mod linux {
         }
         #[zbus(property)]
         fn title(&self) -> &str {
-            "Unisic (gpui)"
+            if cfg!(debug_assertions) { "Unisic (gpui dev)" } else { "Unisic (gpui)" }
         }
         #[zbus(property)]
         fn status(&self) -> &str {
@@ -621,13 +634,17 @@ mod linux {
 
     #[test]
     fn the_recording_dot_sits_in_the_bottom_right_corner() {
-        let plain = icons("", true, false);
-        let dotted = icons("", true, true);
-        let px = |icons: &[Pixmap], x: usize, y: usize| icons[3].2[(y * 64 + x) * 4..][..4].to_vec();
+        let plain = draw::icons("", true, false, false, &[64]);
+        let dotted = draw::icons("", true, true, false, &[64]);
+        let grayed = draw::icons("", true, true, true, &[64]);
+        let px = |icons: &[Pixmap], x: usize, y: usize| icons[0].2[(y * 64 + x) * 4..][..4].to_vec();
         // The dot's centre at 64 px: 64 - 3 - 14.
         assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
         assert_eq!(px(&dotted, 47, 32), [255, 0x17, 0x15, 0x3B]);
-        assert_eq!(px(&dotted, 4, 4), px(&plain, 4, 4));
+        // A dev build's gray takes the logo's color and leaves the dot red.
+        let (gray, tile) = (px(&grayed, 32, 8), px(&plain, 32, 8));
+        assert!(gray[1] == gray[2] && gray[2] == gray[3] && gray[0] == tile[0] && tile[1] != tile[3], "{gray:?}");
+        assert_eq!(px(&grayed, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
     }
 
     #[test]
@@ -643,11 +660,12 @@ mod linux {
     #[test]
     fn the_tray_picture_follows_the_path_and_the_scheme() {
         let logo = icons("", true, false);
-        assert_eq!(logo.iter().map(|p| (p.0, p.2.len())).collect::<Vec<_>>(), [(22, 22 * 22 * 4), (32, 32 * 32 * 4), (48, 48 * 48 * 4), (64, 64 * 64 * 4)]);
+        assert_eq!(logo.iter().map(|p| (p.0 as u32, p.2.len())).collect::<Vec<_>>(), SIDES.map(|s| (s, (s * s * 4) as usize)));
+        let icons = |path: &str, dark: bool, badged: bool| draw::icons(path, dark, badged, false, &[64]);
         // A file that is not there, or not a picture, leaves the logo.
-        assert_eq!(icons("/nowhere/at/all.png", true, false), logo);
+        assert_eq!(icons("/nowhere/at/all.png", true, false), icons("", true, false));
         let own = ":/resources/icons/tray/logo-lens.svg";
-        let inked = |icons: &[Pixmap]| icons[3].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
+        let inked = |icons: &[Pixmap]| icons[0].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
         let (dark, light) = (inked(&icons(own, true, false)), inked(&icons(own, false, false)));
         assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
 
@@ -656,7 +674,7 @@ mod linux {
         let wide = icons(&file.to_string_lossy(), true, false);
         let _ = std::fs::remove_file(&file);
         // Its own colour, fitted and centred: the top rows of the square stay clear.
-        let px = |x: usize, y: usize| wide[3].2[(y * 64 + x) * 4..][..4].to_vec();
+        let px = |x: usize, y: usize| wide[0].2[(y * 64 + x) * 4..][..4].to_vec();
         assert_eq!((px(32, 32), px(32, 4)), (vec![255, 255, 0, 0], vec![0, 0, 0, 0]));
     }
 

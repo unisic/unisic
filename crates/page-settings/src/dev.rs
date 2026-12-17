@@ -885,7 +885,7 @@ fn welcome_screen(_: &App, s: &Settings) -> String {
     pass(ok, format!("one-shot latch round-trips; currently {now}"), "showWelcome does not persist")
 }
 
-static LOG: Mutex<String> = Mutex::new(String::new());
+pub(crate) static LOG: Mutex<String> = Mutex::new(String::new());
 static RUNNING: AtomicBool = AtomicBool::new(false);
 // The windows a run opened, for its cleanup step to close: one per step at most.
 static WINDOWS: Mutex<Vec<AnyWindowHandle>> = Mutex::new(Vec::new());

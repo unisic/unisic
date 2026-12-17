@@ -108,7 +108,7 @@ fn num(v: f32) -> Value {
     if v.fract() == 0. { json!(v as i64) } else { json!(v) }
 }
 
-const HEADS: [Head; 3] = [Head::Filled, Head::Open, Head::Both];
+const HEADS: [Head; 4] = [Head::Filled, Head::Open, Head::Both, Head::BothOpen];
 const MODES: [HighlightMode; 4] = HighlightMode::ALL;
 
 impl Drawing {
@@ -143,16 +143,16 @@ impl Drawing {
         for (key, v) in preset {
             let color = || v.as_str().and_then(parse_hex);
             let n = || v.as_f64().map(|n| n as f32);
-            let index = || v.as_u64().map(|i| (i as usize).min(2));
+            let index = || v.as_u64().map(|i| i as usize);
             let set = match key.as_str() {
                 "stroke" => color().map(Set::Color),
                 "width" => n().map(Set::Width),
                 "fill" => color().map(Set::FillColor),
                 "fillOn" => v.as_bool().map(Set::Fill),
-                "arrowHead" => index().map(|i| Set::Head(HEADS[i])),
+                "arrowHead" => index().map(|i| Set::Head(HEADS[i.min(HEADS.len() - 1)])),
                 "hlMode" => {
-                    if let Some(i) = v.as_u64() {
-                        self.highlight_mode = MODES[(i as usize).min(MODES.len() - 1)];
+                    if let Some(i) = index() {
+                        self.highlight_mode = MODES[i.min(MODES.len() - 1)];
                     }
                     None
                 }

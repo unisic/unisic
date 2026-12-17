@@ -19,6 +19,10 @@ use std::{
 };
 
 pub use image;
+
+/// The name the desktop shows our windows under: window app id, .desktop file and icon.
+/// A debug build has its own, gray icon, so it is told apart from a release beside it.
+pub const DESKTOP_ID: &str = if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" };
 pub use platform::ensure_desktop_file;
 
 /// Straight-alpha RGBA, rows tightly packed.

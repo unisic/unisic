@@ -208,7 +208,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
                 kind: WindowKind::Normal,
                 window_decorations: Some(WindowDecorations::Client),
                 window_background: WindowBackgroundAppearance::Transparent,
-                app_id: Some("app.unisic.UnisicGpui".into()),
+                app_id: Some(unisic_shell::DESKTOP_ID.into()),
                 titlebar: None,
                 ..Default::default()
             };
@@ -256,7 +256,7 @@ fn layer_options(l: &Layered, pinned: bool, cx: &App) -> Option<WindowOptions> {
         }),
         display_id: display.map(|d| d.id()),
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     })
@@ -563,6 +563,8 @@ impl Render for Preview {
             .font_family(FONT_FAMILY)
             .text_color(rgb(TEXT_PRIMARY))
             .child(bar)
+            // Not the app-wide asset cache, which would keep every previewed file at full size.
+            .image_cache(drawn_only("preview"))
             .child(img(file).flex_1().min_h_0().w_full().object_fit(ObjectFit::Contain))
             .child(grip);
         let card = match &self.s.layer {

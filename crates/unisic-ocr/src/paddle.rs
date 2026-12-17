@@ -379,6 +379,16 @@ pub fn append_glyphs(out: &mut Vec<OcrWord>, line: &Line, rect: Rect, steps: f64
     }
 }
 
+/// Stretches the first glyph's box left to `x0` and the last one's right to `x1`, never inward.
+fn reach_line_ends(glyphs: &mut [OcrWord], x0: i32, x1: i32) {
+    if let Some(g) = glyphs.first_mut().filter(|g| g.rect[0] > x0) {
+        (g.rect[0], g.rect[2]) = (x0, g.rect[2] + g.rect[0] - x0);
+    }
+    if let Some(g) = glyphs.last_mut().filter(|g| g.rect[0] + g.rect[2] < x1) {
+        g.rect[2] = x1 - g.rect[0];
+    }
+}
+
 /// Visual rows of line boxes, top to bottom, each left to right: a box joins the last row when its
 /// vertical centre is within half the taller height of that row's first box.
 pub fn group_rows(boxes: &[Rect]) -> Vec<Vec<usize>> {
@@ -556,7 +566,11 @@ pub(crate) fn recognize(
                     glyphs.push(g);
                 }
             } else {
+                let first = glyphs.len();
                 append_glyphs(&mut glyphs, &r.line, [left, top + inset, width, height - 2 * inset], r.steps, ri as i32, k > 0);
+                // A timestep marks a letter's middle, not its ink: a wide letter at the line's ends
+                // (an italic V) reaches past half the pitch. The detected box holds all the ink.
+                reach_line_ends(&mut glyphs[first..], left + inset, left + width - inset);
             }
         }
     }
@@ -689,6 +703,18 @@ mod tests {
         assert!((l.score - 0.8).abs() < 1e-6);
 
         assert_eq!(ctc_decode(&[0.9, 0.05, 0.05, 0.0], 1, 4, &dict).score, 0.0);
+    }
+
+    #[test]
+    fn a_line_s_end_glyphs_reach_its_box_and_no_further_in() {
+        let l = Line { chars: ["a", "a", " ", "b"].map(str::to_owned).to_vec(), cols: vec![0, 3, 4, 5], score: 0.9 };
+        let mut g = Vec::new();
+        append_glyphs(&mut g, &l, [0, 0, 100, 10], 10.0, 0, false);
+        reach_line_ends(&mut g, -6, 90);
+        assert_eq!((g[0].rect, g[1].rect, g[2].rect), ([-6, 0, 26, 10], [20, 0, 30, 10], [45, 0, 45, 10]));
+        // A box already past the edge keeps its size.
+        reach_line_ends(&mut g, 4, 80);
+        assert_eq!((g[0].rect, g[2].rect), ([-6, 0, 26, 10], [45, 0, 45, 10]));
     }
 
     // The original's PaddleOcrTest::glyphBoxes.

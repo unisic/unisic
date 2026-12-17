@@ -259,52 +259,6 @@ pub fn save_chosen(image: &RgbaImage, path: &Path, format: &str, quality: u8) ->
     Ok(Saved { path: target, note })
 }
 
-/// What autoConvertIfLarge did: the capture is now `path`, `size` bytes where it had `was`.
-pub struct Converted {
-    pub path: PathBuf,
-    pub size: u64,
-    pub was: u64,
-}
-
-impl Converted {
-    /// The toast that says so, for the rule "over `over_mb` MB, to `format`".
-    pub fn said(&self, over_mb: u32, format: &str) -> String {
-        let size = |bytes: u64| format!("{:.1} {}", bytes as f64 / 1024f64.powi(if bytes < 1 << 20 { 1 } else { 2 }), if bytes < 1 << 20 { "KiB" } else { "MiB" });
-        arg(tr("Over %1 MB, so it was converted to %2 (%3 instead of %4)"), &[&over_mb, &format.to_uppercase(), &size(self.size), &size(self.was)])
-    }
-}
-
-/// autoConvertIfLarge: a saved file over `over_mb` MB (of 1024 KB) is written again in
-/// `format` beside it, and the first removed, when that comes out smaller. None keeps
-/// the file: small enough, already that format, or nothing smaller came out.
-pub fn convert_if_large(path: &Path, image: &RgbaImage, format: &str, over_mb: u32, quality: u8) -> Option<Converted> {
-    let target = template::extension_for(format);
-    if template::same_format(path.extension().and_then(|s| s.to_str()).unwrap_or(""), target) {
-        return None;
-    }
-    let was = fs::metadata(path).ok()?.len();
-    if was <= u64::from(over_mb.max(1)) * 1024 * 1024 {
-        return None;
-    }
-    let encoded = encode(image, target, quality).ok()?;
-    if encoded.ext != target || encoded.bytes.len() as u64 >= was {
-        return None;
-    }
-    let stem = path.file_stem()?.to_string_lossy().into_owned();
-    let (mut out, mut n) = (path.with_extension(target), 0);
-    loop {
-        match fs::OpenOptions::new().write(true).create_new(true).open(&out) {
-            Ok(file) => break write_or_remove(file, &out, &encoded.bytes).ok()?,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
-            Err(_) => return None,
-        }
-        out.set_file_name(format!("{stem}-{n}.{target}"));
-    }
-    // Only now: removing it first could leave neither file.
-    let _ = fs::remove_file(path);
-    Some(Converted { path: out, size: encoded.bytes.len() as u64, was })
-}
-
 // A short write on a full disk must not leave a cut-off file that looks saved.
 fn write_or_remove(mut file: fs::File, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = file.write_all(bytes);
@@ -499,34 +453,5 @@ mod tests {
         assert_eq!((c.path, c.note.is_some()), (dir.join("c.png"), true));
         assert_eq!(d.path, dir.join("d.webp"));
         assert!(left.is_empty(), "{left:?}");
-    }
-
-    #[test]
-    fn a_large_file_is_converted_only_when_that_makes_it_smaller() {
-        let dir = temp("convert");
-        fs::create_dir_all(&dir).unwrap();
-        // Noise: some 3 MB as PNG, far less as JPEG.
-        let mut seed = 7u32;
-        let noise = RgbaImage::from_fn(1024, 768, |_, _| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
-            Rgba([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8, 255])
-        });
-        let big = save_named(&noise, &dir, "big", "png", 90).unwrap().path;
-        fs::write(dir.join("big.jpg"), b"taken").unwrap();
-        let was = fs::metadata(&big).unwrap().len();
-        assert!(convert_if_large(&big, &noise, "jpg", 50, 90).is_none(), "under the limit");
-        assert!(convert_if_large(&big, &noise, "png", 1, 90).is_none(), "already that format");
-        let done = convert_if_large(&big, &noise, "jpg", 1, 90).unwrap();
-        // 1.5 MB on disk, and the PNG of the picture would be twice that.
-        let small = dir.join("small.jpg");
-        fs::write(&small, vec![0; 1536 * 1024]).unwrap();
-        let bigger = convert_if_large(&small, &noise, "png", 1, 90).is_none() && small.exists() && !dir.join("small.png").exists();
-        let gone = big.exists();
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((done.path, done.was, gone), (dir.join("big-1.jpg"), was, false));
-        assert!(done.size < was && was > 1024 * 1024);
-        assert!(bigger);
-        let said = Converted { path: PathBuf::new(), size: 512 * 1024, was: 3 << 20 }.said(2, "jpg");
-        assert_eq!(said, "Over 2 MB, so it was converted to JPG (512.0 KiB instead of 3.0 MiB)");
     }
 }

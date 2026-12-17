@@ -4273,6 +4273,10 @@
         <translation>Odbij w pionie</translation>
     </message>
     <message>
+        <source>Original orientation</source>
+        <translation>Pierwotna orientacja</translation>
+    </message>
+    <message>
         <location filename="../qml/EditorWindow.qml" line="1642"/>
         <source>Resize…</source>
         <translation>Zmień rozmiar…</translation>
@@ -6387,9 +6391,81 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <source>%1 px</source>
         <translation>%1 px</translation>
     </message>
+    <message>
+        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
+        <translation>Przyciski mają nazwy z kontrolera Xbox: Home to przycisk Xbox, PS lub Home, Select i Start to dwa małe przyciski pośrodku, LB i RB to przyciski ramienne, LT i RT to spusty, jeśli kontroler zgłasza je jako przyciski. Unisic tylko nasłuchuje, więc gra nadal dostaje każde naciśnięcie. Steam może zajmować Home na własne menu, gdy działa; wybierz wtedy inny zestaw, na przykład Select+RB.</translation>
+    </message>
+    <message>
+        <source>Connected: %1</source>
+        <translation>Podłączono: %1</translation>
+    </message>
+    <message>
+        <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
+        <translation>Nie można odczytać %1: to konto nie ma dostępu do urządzeń wejściowych. Wykonaj „%2”, a potem wyloguj się i zaloguj ponownie.</translation>
+    </message>
+    <message>
+        <source>No controller connected.</source>
+        <translation>Nie podłączono kontrolera.</translation>
+    </message>
+    <message>
+        <source>Buttons held together: start instant replay, or stop it.</source>
+        <translation>Przyciski przytrzymane razem: uruchom albo zatrzymaj powtórkę błyskawiczną.</translation>
+    </message>
+    <message>
+        <source>Controller: instant replay on/off</source>
+        <translation>Kontroler: powtórka błyskawiczna wł./wył.</translation>
+    </message>
+    <message>
+        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
+        <translation>Przyciski przytrzymane razem: zapisz ostatnie chwile jako klip. Uruchamia powtórkę błyskawiczną, gdy jest wyłączona.</translation>
+    </message>
+    <message>
+        <source>Controller: save clip</source>
+        <translation>Kontroler: zapisz klip</translation>
+    </message>
+    <message>
+        <source>Game controllers are read on Linux only.</source>
+        <translation>Kontrolery do gier są odczytywane tylko w Linuksie.</translation>
+    </message>
+    <message>
+        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
+        <translation>Zapisuj klipy z kontrolera, także w grze: przytrzymaj Home (przycisk Xbox lub PS) i naciśnij przycisk ramienny.</translation>
+    </message>
+    <message>
+        <source>Use a game controller</source>
+        <translation>Używaj kontrolera do gier</translation>
+    </message>
+    <message>
+        <source>Game controller</source>
+        <translation>Kontroler do gier</translation>
+    </message>
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Show clipping in Discord</source>
+        <translation>Pokazuj nagrywanie klipów na Discordzie</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Gdy powtórka błyskawiczna działa, Twój profil na Discordzie to pokazuje, razem z grą, z której nagrywasz klipy, i od jak dawna. Widzi to każdy, kto może zobaczyć Twój profil. Wymaga aplikacji Discord na tym komputerze.</translation>
+    </message>
+    <message>
+        <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>
+        <translation>Znak jest wtapiany w gotowe przechwycenie raz, przed niezależnymi akcjami zapisu, schowka, wysyłania, historii i edytora. Nie zmienia istniejących plików.</translation>
+    </message>
+    <message>
+        <source>Recordings, GIFs and clips get the same stamp as screenshots, drawn once in its corner. A change shows up in a recording that is already running.</source>
+        <translation>Nagrania, GIF-y i klipy dostają ten sam znak co zrzuty ekranu, rysowany raz w jego rogu. Zmiana pojawia się także w nagraniu, które już trwa.</translation>
+    </message>
+    <message>
+        <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
+        <translation>Gdy to jest włączone, kolory, grubość linii, czcionka, przełączniki obrysu i tła tekstu oraz wypełnienie kształtów zmienione w edytorze lub na nakładce przechwytywania nie nadpisują zapisanych domyślnych: następna sesja zaczyna od tych ustawionych w Ustawieniach, Edytor.</translation>
+    </message>
+    <message>
+        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
+        <translation>Krótki dźwięk, gdy zrzut ekranu zostaje wykonany, gdy nagrywanie się zaczyna i gdy jego plik jest gotowy, odtwarzany przez dźwięk systemowy (pw-play, paplay lub aplay). Włączenie daje każdemu wyciszonemu dźwiękowi jego domyślny; same dźwięki są zapisane w pliku ustawień.</translation>
+    </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2215"/>
         <source>30 fps suits most screen content; 60 fps doubles smoothness and file size.</source>
@@ -7308,6 +7384,10 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <location filename="../qml/pages/SettingsPage.qml" line="2365"/>
         <source>For editing: the microphone stays separate from system audio, so you can duck one against the other later. Needs at least two sources - with one there is nothing to separate and the recording keeps its single track. The first track is a ready-made mix of everything, so the file still plays with full sound everywhere; the separate source tracks follow it.</source>
         <translation>Do edycji: mikrofon pozostaje oddzielony od dźwięku systemowego, więc można później ściszyć jeden względem drugiego. Wymaga co najmniej dwóch źródeł - przy jednym nie ma czego rozdzielać i nagranie zachowuje pojedynczą ścieżkę. Pierwsza ścieżka to gotowy miks całości, więc plik wszędzie odtwarza się z pełnym dźwiękiem; osobne ścieżki źródeł następują po niej.</translation>
+    </message>
+    <message>
+        <source>For editing: the microphone stays separate from system audio, and every application that plays sound gets its own track named after it (up to 8; any more are only in the mix), so you can duck one against another later. The first track is a ready-made mix of everything, so the file still plays with full sound everywhere; the separate tracks follow it. An application that stays silent gets no track.</source>
+        <translation>Do edycji: mikrofon pozostaje oddzielony od dźwięku systemowego, a każda aplikacja, która gra dźwięk, dostaje własną ścieżkę nazwaną jej nazwą (do 8; kolejne są tylko w miksie), więc można później ściszyć jedną względem drugiej. Pierwsza ścieżka to gotowy miks całości, więc plik wszędzie odtwarza się z pełnym dźwiękiem; osobne ścieżki następują po niej. Aplikacja, która milczy, nie dostaje ścieżki.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2233"/>
@@ -8850,8 +8930,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2729"/>
-        <source>How loud the game&apos;s sound is in a clip. Applies when instant replay next starts.</source>
-        <translation>Jak głośno w klipie słychać dźwięk gry. Działa od następnego uruchomienia natychmiastowej powtórki.</translation>
+        <source>How loud the game&apos;s sound is in a clip.</source>
+        <translation>Jak głośno w klipie słychać dźwięk gry.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2731"/>
@@ -8865,8 +8945,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2745"/>
-        <source>How loud your voice is in a clip. Applies when instant replay next starts.</source>
-        <translation>Jak głośno w klipie słychać twój głos. Działa od następnego uruchomienia natychmiastowej powtórki.</translation>
+        <source>How loud your voice is in a clip.</source>
+        <translation>Jak głośno w klipie słychać twój głos.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2747"/>
@@ -10635,6 +10715,10 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Pobierane z domyślnego monitora wyjścia przez PipeWire/Pulse. Miksowane z mikrofonem, gdy oba są włączone. GIF-y nie mają dźwięku.</translation>
     </message>
     <message>
+        <source>Taken from the monitor of every sound card output through PipeWire/Pulse, so a game on the speakers and a call on the headphones are both recorded. Virtual outputs such as EasyEffects are left out, so nothing is heard twice. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Pobierane z monitora każdego wyjścia karty dźwiękowej przez PipeWire/Pulse, więc nagrywa się i gra na głośnikach, i rozmowa na słuchawkach. Wyjścia wirtualne, takie jak EasyEffects, są pomijane, więc nic nie słychać podwójnie. Miksowane z mikrofonem, gdy oba są włączone. GIF-y nie mają dźwięku.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2129"/>
         <source>Tesseract language spec used when recognizing text.</source>
         <translation>Specyfikacja języka Tesseract używana przy rozpoznawaniu tekstu.</translation>
@@ -11518,6 +11602,66 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Podwójny grot</translation>
     </message>
     <message>
+        <source>Double open head</source>
+        <translation>Podwójny otwarty grot</translation>
+    </message>
+    <message>
+        <source>Darken outside</source>
+        <translation>Przyciemnij na zewnątrz</translation>
+    </message>
+    <message>
+        <source>Darken and blur outside</source>
+        <translation>Przyciemnij i rozmyj na zewnątrz</translation>
+    </message>
+    <message>
+        <source>Darkness</source>
+        <translation>Przyciemnienie</translation>
+    </message>
+    <message>
+        <source>Shape</source>
+        <translation>Kształt</translation>
+    </message>
+    <message>
+        <source>Spotlight shape</source>
+        <translation>Kształt reflektora</translation>
+    </message>
+    <message>
+        <source>Outside</source>
+        <translation>Na zewnątrz</translation>
+    </message>
+    <message>
+        <source>Outside the spotlight</source>
+        <translation>Na zewnątrz reflektora</translation>
+    </message>
+    <message>
+        <source>Darken</source>
+        <translation>Przyciemnij</translation>
+    </message>
+    <message>
+        <source>Darken and blur</source>
+        <translation>Przyciemnij i rozmyj</translation>
+    </message>
+    <message>
+        <source>How dark the outside is</source>
+        <translation>Jak mocno przyciemnić zewnątrz</translation>
+    </message>
+    <message>
+        <source>How soft the outside&apos;s blur is</source>
+        <translation>Jak mocno rozmyć zewnątrz</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>Both open</source>
+        <translation>Oba otwarte</translation>
+    </message>
+    <message>
+        <source>Right-click or Delete removes this preset</source>
+        <translation>Prawy przycisk lub Delete usuwa ten preset</translation>
+    </message>
+    <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="607"/>
         <location filename="../qml/components/ToolPropsBar.qml" line="1039"/>
         <source>Size</source>
@@ -11707,6 +11851,58 @@ Dotyczy następnego przechwycenia.</translation>
 </context>
 <context>
     <name>TrimWindow</name>
+    <message>
+        <source>Raise or lower the selected part of a track</source>
+        <translation>Podgłośnij lub ścisz zaznaczony fragment ścieżki</translation>
+    </message>
+    <message>
+        <source>Level of this part of %1</source>
+        <translation>Poziom tego fragmentu %1</translation>
+    </message>
+    <message>
+        <source>%1 to %2</source>
+        <translation>%1 do %2</translation>
+    </message>
+    <message>
+        <source>Part of %1, %2 to %3</source>
+        <translation>Fragment %1, %2 do %3</translation>
+    </message>
+    <message>
+        <source>Drag across a track under the timeline to pick a part of it, then cut it out or make it louder or quieter with the buttons over it.</source>
+        <translation>Przeciągnij po ścieżce pod osią czasu, aby zaznaczyć jej fragment, a potem wytnij go albo zrób głośniejszym lub cichszym przyciskami nad nim.</translation>
+    </message>
+    <message>
+        <source>Drag to pick a part of %1</source>
+        <translation>Przeciągnij, aby zaznaczyć fragment ścieżki %1</translation>
+    </message>
+    <message>
+        <source>Cut out this part</source>
+        <translation>Wytnij ten fragment</translation>
+    </message>
+    <message>
+        <source>Quieter (↓)</source>
+        <translation>Ciszej (↓)</translation>
+    </message>
+    <message>
+        <source>Louder (↑)</source>
+        <translation>Głośniej (↑)</translation>
+    </message>
+    <message>
+        <source>The microphone sends only silence. Check that it is plugged in, switched on and not muted in the system&apos;s sound settings</source>
+        <translation>Mikrofon przesyła tylko ciszę. Sprawdź, czy jest podłączony, włączony i nie wyciszony w ustawieniach dźwięku systemu</translation>
+    </message>
+    <message>
+        <source>Everything was recorded into one sound track. To edit the game, your voice and each app on a lane of its own, turn on Separate audio tracks before recording.</source>
+        <translation>Całość nagrała się na jedną ścieżkę dźwięku. Aby edytować grę, swój głos i każdą aplikację na osobnym pasie, przed nagrywaniem włącz Osobne ścieżki dźwięku.</translation>
+    </message>
+    <message>
+        <source>Reading the sound…</source>
+        <translation>Odczytywanie dźwięku…</translation>
+    </message>
+    <message>
+        <source>Sound of %1 over time</source>
+        <translation>Dźwięk %1 w czasie</translation>
+    </message>
     <message>
         <location filename="../qml/TrimWindow.qml" line="12"/>
         <location filename="../qml/TrimWindow.qml" line="750"/>

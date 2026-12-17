@@ -235,7 +235,7 @@ pub async fn open(place: Place, only: bool, reference: Option<[f32; 2]>, session
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     };

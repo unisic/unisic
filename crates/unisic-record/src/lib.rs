@@ -3,6 +3,8 @@
 // as a lossless intermediate; stopping converts that into the GIF (two palette passes),
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
+#[cfg(target_os = "linux")]
+mod app_tracks;
 pub mod art;
 pub mod audio;
 pub mod ffmpeg;
@@ -811,18 +813,18 @@ fn run(
     let sound = if output == Output::Gif || !options.audio.any() {
         audio::Plan::default()
     } else {
-        // Resolved now, not when the application was ticked: a serial is only good for the stream it named.
-        let streams = if options.audio.apps.is_empty() || !audio::app_list_available() { Vec::new() } else { audio::app_streams(&audio::nodes()) };
-        audio::plan(&options.audio, &streams, &scratch.0, ffmpeg::shortest_buf())
+        // The output devices as they are now; one plugged in later is not recorded.
+        let monitors = if options.audio.system { audio::output_monitors(&audio::nodes()) } else { Vec::new() };
+        audio::plan(&options.audio, &monitors, audio::app_list_available(), &scratch.0, ffmpeg::shortest_buf())
     };
-    for (fifo, _) in &sound.fifos {
+    for fifo in &sound.slots {
         make_fifo(fifo)?;
     }
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
     let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
     args.extend(sound.inputs.iter().cloned());
     args.extend(if replay {
-        let hw = replay::hardware_encoder(&options.video_encoder);
+        let hw = replay::hardware_encoder(&options.video_encoder, (width, height));
         // Which one runs is the first question when a ring misbehaves.
         eprintln!("unisic-record: instant replay encodes with {}", if hw.is_empty() { "software" } else { hw });
         replay::video_args(options.video_quality_percent, hw)
@@ -839,19 +841,15 @@ fn run(
         // A session ring lists the longest clip there is: the clip length can grow while it runs.
         let (segments, seconds) = if session.is_some() { (replay::SESSION_SECS as usize / 2 + 2, 3600) } else { (replay::segment_count(options.replay_secs), options.replay_secs) };
         args.extend(replay::muxer_args(&scratch.0, segments, seconds));
-        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, titles: sound.titles.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
+        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, tracks: sound.tracks.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
         *shared.ring.lock().unwrap() = Some(ring);
     } else {
         args.push(path_str(&intermediate));
     }
     let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
-    // After ffmpeg, which opens the FIFOs for reading; each pw-record blocks until it has.
-    let mut app_audio = Vec::new();
-    for (i, (fifo, serial)) in sound.fifos.iter().enumerate() {
-        let log = scratch.0.join(format!("pw-record-{i}.log"));
-        let child = ffmpeg::Child::helper("pw-record", &audio::pw_record_args(serial, fifo), &log);
-        app_audio.push(child.map_err(logged(tr("pw-record could not capture the selected application audio")))?);
-    }
+    // Fills the FIFOs ffmpeg opens for reading, silence until an application plays.
+    #[cfg(target_os = "linux")]
+    let app_audio = (!sound.slots.is_empty()).then(|| app_tracks::AppTracks::start(&sound.slots, &options.audio.apps, sound.tracks.labels.clone(), &scratch.0));
     let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
     let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| {
         // Its pipe breaks a moment before it can be reaped with its exit code.
@@ -1013,6 +1011,7 @@ fn run(
     shared.encoder.store(0, Relaxed);
     drop(source);
     drop(input);
+    #[cfg(target_os = "linux")]
     drop(app_audio);
     drop(stdin); // EOF: the encoder flushes and exits
     if replay {
@@ -1055,10 +1054,10 @@ fn run(
         ]
     } else {
         let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent, ffmpeg::resolve_encoder(&options.video_encoder, output == Output::WebM)));
+        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent, ffmpeg::resolve_encoder(&options.video_encoder, output == Output::WebM, (width, height))));
         if sound.has_audio() {
             args.extend(strings(&["-map", "0:v:0"]));
-            args.extend(audio::final_args(output == Output::WebM, &sound.titles));
+            args.extend(audio::final_args(output == Output::WebM, &sound.tracks.finals()));
         }
         args.push(path_str(path));
         vec![args]
@@ -1380,5 +1379,23 @@ mod tests {
         sweep(&cache_root().unwrap());
         assert!(!stale.exists() || !cfg!(target_os = "linux"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Against the live PipeWire graph: run by hand while something plays.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn live_app_tracks() {
+        let dir = std::env::temp_dir().join(format!("unisic-live-audio-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // SAFETY: set before any thread of this test reads it.
+        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        let out = dir.join("live.mp4");
+        let audio = audio::Audio { system: true, separate_tracks: true, ..Default::default() };
+        let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, out.clone(), Options { video_fps: 30, audio, ..Default::default() });
+        thread::sleep(Duration::from_secs(4));
+        rec.stop();
+        let done = rec.finish().unwrap().unwrap();
+        eprintln!("{done:?}\n{}", out.display());
     }
 }

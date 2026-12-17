@@ -135,9 +135,8 @@ const PURPOSES: [page_capture::region::Purpose; 5] = {
     [Shot, Measure, Ocr, Gif, Video]
 };
 
-/// overlayModeCheck: each capture names itself on the badge (modeLabel), no two alike,
-/// and overlayModeBadge flips and comes back.
-fn overlay_mode_badge(cx: &mut App) -> Task<String> {
+/// overlayModeCheck: each capture names itself on the badge (modeLabel), no two alike.
+fn overlay_mode_badge(_: &mut App) -> Task<String> {
     let expected = ["Screenshot", "Measure", "Read text", "Record GIF", "Record video"].map(|name| unisic_i18n::tr(name));
     let mut seen = Vec::new();
     for (purpose, name) in PURPOSES.into_iter().zip(expected) {
@@ -150,14 +149,7 @@ fn overlay_mode_badge(cx: &mut App) -> Task<String> {
         }
         seen.push(got);
     }
-    let was = unisic_kit::settings::flag(cx, "overlayModeBadge");
-    unisic_kit::settings::set(cx, "overlayModeBadge", !was);
-    let flipped = unisic_kit::settings::flag(cx, "overlayModeBadge") != was;
-    unisic_kit::settings::set(cx, "overlayModeBadge", was);
-    if !flipped || unisic_kit::settings::flag(cx, "overlayModeBadge") != was {
-        return Task::ready("FAIL (the preference does not round-trip)".into());
-    }
-    Task::ready(format!("PASS ({}; preference round-trips, left {})", seen.join("/"), if was { "on" } else { "off" }))
+    Task::ready(format!("PASS ({})", seen.join("/")))
 }
 
 /// overlayPreviewCheck: the settings preview has an entry for every capture, as the
@@ -530,14 +522,9 @@ fn still_gif() -> String {
 fn image_conversion(cx: &mut App) -> Task<String> {
     let s = unisic_kit::settings::get(cx);
     let upload = unisic_after::template::upload_format(&s.upload_format()).unwrap_or("as saved");
-    let incoming = if s.convert_incoming() { "converted" } else { "kept" };
-    let size = match s.auto_convert_large() {
-        true => format!("over {} MB to {}", s.auto_convert_over_mb(), unisic_after::template::extension_for(&s.auto_convert_format())),
-        false => "off".into(),
-    };
     cx.background_spawn(async move {
         let fails = conversion_fails();
-        if fails.is_empty() { format!("PASS (upload {upload}, incoming {incoming}, size rule {size})") } else { format!("FAIL ({})", fails.join("; ")) }
+        if fails.is_empty() { format!("PASS (upload {upload})") } else { format!("FAIL ({})", fails.join("; ")) }
     })
 }
 
@@ -684,7 +671,7 @@ fn hardware_encoder(cx: &mut App) -> Task<String> {
     cx.background_spawn(async move {
         let (vaapi, nvenc) = (hw_available("vaapi"), hw_available("nvenc"));
         let any = if vaapi || nvenc { "PASS" } else { "SKIP" };
-        let auto = resolve_encoder(&choice, false);
+        let auto = resolve_encoder(&choice, false, (1920, 1080));
         format!(
             "{any} (VAAPI={} NVENC={})\nencoder auto→{auto} (nvenc works={}, vaapi works={})",
             yn(vaapi),
@@ -876,9 +863,16 @@ fn copy_last_capture(cx: &mut App) -> Task<String> {
         if let Some(png) = before {
             cx.update(|cx| page_capture::after::set_last_capture(png, cx));
         }
+        if !ok && cx.update(|cx| cx.active_window().is_none()) {
+            return UNFOCUSED.into();
+        }
         if ok { "PASS".into() } else { "FAIL (clipboard empty)".into() }
     })
 }
+
+/// A Wayland compositor sends the selection only to the window with the keyboard, so an
+/// app in the background reads the clipboard it last saw, not the copy it just made.
+const UNFOCUSED: &str = "SKIP (window inactive: the clipboard cannot be read back)";
 
 fn preview_window(cx: &mut App) -> Task<String> {
     // One file for every run: the preview reads it after this returns.
@@ -1051,7 +1045,6 @@ fn print_layout() -> String {
 }
 
 fn external_action_timeout(cx: &mut App) -> Task<String> {
-    let ceiling = unisic_kit::settings::get(cx).external_action_timeout_sec();
     cx.background_spawn(async move {
         if !on_path("sleep") {
             return "SKIP (no sleep helper)".into();
@@ -1071,7 +1064,7 @@ fn external_action_timeout(cx: &mut App) -> Task<String> {
         let ms = started.elapsed().as_millis();
         match outcome {
             Ok(_) => "FAIL (hung action reported success)".into(),
-            Err(_) if (900..3000).contains(&ms) => format!("PASS (stopped after {ms} ms, capture ceiling {ceiling} s)"),
+            Err(_) if (900..3000).contains(&ms) => format!("PASS (stopped after {ms} ms, capture ceiling 120 s)"),
             Err(_) => format!("FAIL (stopped after {ms} ms, expected ~1000)"),
         }
     })

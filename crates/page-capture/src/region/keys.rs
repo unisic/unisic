@@ -5,7 +5,7 @@ use super::{Session, drawing::bounds};
 use crate::selection::{Rect, Selection};
 use gpui::{Context, Keystroke};
 use unisic_i18n::{arg, tr};
-use unisic_kit::{feedback::show_toast, settings};
+use unisic_kit::feedback::show_toast;
 use unisic_tools::Tool;
 
 /// OverlayController::takeCopyRequested: the overlay was confirmed with Ctrl+C, so the
@@ -99,8 +99,7 @@ impl Session {
 
     /// The ruler's Ctrl+C: the sizes as text, and the overlay stays up.
     fn copy_measures(&mut self, cx: &mut Context<Self>) {
-        let format = settings::text(cx, "measureCopyFormat");
-        let text = self.drawn().map(|i| self.screens[i].marks.measures_text(&format)).unwrap_or_default();
+        let text = self.drawn().map(|i| self.screens[i].marks.measures_text("readable")).unwrap_or_default();
         if text.is_empty() {
             show_toast(cx, tr("Nothing measured yet - Ctrl+drag to measure"), false);
         } else {
@@ -149,6 +148,7 @@ mod tests {
     use gpui::{AppContext, DisplayId, Entity, RenderImage, TestAppContext};
     use std::{cell::RefCell, rc::Rc, sync::Arc};
     use unisic_capture::image::Frame;
+    use unisic_kit::settings;
 
     /// Two 200 x 100 screens side by side, the right one at scale 2.
     fn session(purpose: Purpose, cx: &mut TestAppContext) -> (Entity<Session>, Rc<RefCell<Option<Picked>>>) {

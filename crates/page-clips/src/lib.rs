@@ -98,6 +98,7 @@ impl ClipsPage {
                     .child(labeled(tr("Start automatically"), combo("auto", tr("Start automatically"), AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
                     .child(switch("systemAudio", tr("Record system audio"), "clipSystemAudio"))
                     .child(switch("mic", tr("Record microphone"), "clipMicrophone"))
+                    .child(switch("tracks", tr("Separate audio tracks"), "separateAudioTracks"))
                     .child(switch("osd", tr("On-screen indicator"), "clipIndicator"))
                     .child(
                         combo_row(
@@ -218,7 +219,6 @@ impl Render for ClipsPage {
             // AppContext::openFileForEditing("video"): the file dialog, then openPath's router.
             .on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Video, cx)),
         ];
-        // A tile opens in the trim window through the app's opener (openToEdit).
         let now = unisic_history::label::Zoned::now();
         let games = settings::get(cx).games();
         let playing = page_record::game::name(cx);
@@ -232,6 +232,19 @@ impl Render for ClipsPage {
             let thumbs: Vec<Option<PathBuf>> = games.iter().map(|(name, ..)| game_thumbnail(history, &game_tag(name)).map(Path::to_path_buf)).collect();
             (strip("session"), strip("replay"), thumbs)
         };
+        // A tile to the trim window through openPath's router (openToEdit); the link to History.
+        let open = |items: &[Recent]| {
+            let files: Vec<_> = items.iter().map(|r| r.file.clone()).collect();
+            move |item: Option<usize>, window: &mut Window, cx: &mut gpui::App| match item {
+                Some(i) => {
+                    if let Some(file) = &files[i] {
+                        page_edit::open::open_path(file.to_path_buf(), cx);
+                    }
+                }
+                None => page_record::open_history(window, cx),
+            }
+        };
+        let (open_session, open_clip) = (open(&sessions), open(&clips));
 
         let played_note = if !playing.is_empty() {
             Some(arg(tr("Playing now: %1. Clips and sessions are named after it."), &[&playing]))
@@ -317,7 +330,7 @@ impl Render for ClipsPage {
                 // pol tego, co zostaje; klipy ponizej biora reszte
                 (page_h - 2. * col_y - top1 - spacing) / 2.,
                 lh,
-                |_, window, cx| page_record::open_history(window, cx),
+                open_session,
             ))
             .child(recent_strip_on(
                 "clipsRecentGrid",
@@ -328,7 +341,7 @@ impl Render for ClipsPage {
                 w,
                 page_h - 2. * col_y - top2,
                 lh,
-                |_, window, cx| page_record::open_history(window, cx),
+                open_clip,
             ));
 
         div()

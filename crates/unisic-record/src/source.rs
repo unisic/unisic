@@ -170,7 +170,10 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
             }
             // The portal shares the whole monitor the user picked; the region is cut out of it.
             let px = |v: i32| (v as f64 * scale).round() as u32;
-            let crop = [px(rect[0] - screen[0]), px(rect[1] - screen[1]), px(rect[2]), px(rect[3])];
+            // Edges scaled, not the size: at 1.5x an x and a width rounded up apart overran
+            // a region that ends at the screen's edge by a pixel, and the recording failed.
+            let (x, y) = (rect[0] - screen[0], rect[1] - screen[1]);
+            let crop = [px(x), px(y), px(x + rect[2]) - px(x), px(y + rect[3]) - px(y)];
             Ok(if rect == screen { boxed(stream) } else { Box::new(Cropped { inner: stream, crop, whole: Frame::default() }) })
         }
         // A window the app named (a game's) is not the user's pick: it keeps no token.

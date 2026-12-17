@@ -20,6 +20,8 @@ pub struct Game {
     pub pid: u32,
     /// Steam's library art on disk, "" when there is none.
     pub cover: String,
+    /// The Steam AppId, 0 for a game Steam did not start.
+    pub steam_app: u32,
 }
 
 /// A process that runs games without being one. libgamemodeauto registers every process
@@ -376,12 +378,12 @@ impl Detector {
                 if app_id > 0 {
                     // Steam knows best: stop here.
                     let (name, cover) = self.steam_app(app_id);
-                    return Some(Game { name, pid, cover });
+                    return Some(Game { name, pid, cover, steam_app: app_id });
                 }
             } else if comm.starts_with("python") && proton.is_none() {
                 let name = proton_game(&cmdline());
                 if !name.is_empty() {
-                    proton = Some(Game { name, pid, cover: String::new() });
+                    proton = Some(Game { name, pid, ..Game::default() });
                 }
             } else if cloud.is_none() {
                 let mut name = cloud_client(&comm).to_string();
@@ -393,7 +395,7 @@ impl Detector {
                     name = cloud_page(&cmdline()).to_string();
                 }
                 if !name.is_empty() {
-                    cloud = Some(Game { name, pid, cover: String::new() });
+                    cloud = Some(Game { name, pid, ..Game::default() });
                 }
             }
         }
@@ -430,7 +432,7 @@ impl Detector {
             let name = game_name(&String::from_utf8_lossy(args(&cmdline).next().unwrap_or_default()));
             // A helper alone still roots the process tree the window is found in.
             if !not_a_game(&name) {
-                return Some(Game { name, pid: pid as u32, cover: String::new() });
+                return Some(Game { name, pid: pid as u32, ..Game::default() });
             } else if game.pid == 0 {
                 game.pid = pid as u32;
             }

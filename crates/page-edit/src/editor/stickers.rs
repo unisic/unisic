@@ -202,7 +202,7 @@ pub fn picture(sticker: &str) -> Option<Arc<Picture>> {
         return picture.clone();
     }
     let (w, h, rgba) = match art(sticker).and_then(|svg| drawn(svg, RASTER)) {
-        _ if sticker == POINTER => pointer(),
+        _ if sticker == POINTER => themed_pointer().unwrap_or_else(pointer),
         Some(rgba) => (RASTER, RASTER, rgba),
         None => glyph(sticker),
     };
@@ -215,6 +215,29 @@ pub fn picture(sticker: &str) -> Option<Arc<Picture>> {
 pub fn choose(drawing: &mut Drawing, sticker: &str) -> bool {
     drawing.sticker = picture(sticker).map(|p| (p, sticker == POINTER));
     drawing.sticker.is_some()
+}
+
+/// The desktop's own arrow: the largest "default" of its Xcursor theme (XCURSOR_THEME, else
+/// Plasma's cursorTheme), scaled up to the sticker side. None without one.
+fn themed_pointer() -> Option<(u32, u32, Vec<u8>)> {
+    let name = std::env::var("XCURSOR_THEME").ok().filter(|t| !t.is_empty()).or_else(|| {
+        let rc = std::fs::read_to_string(dirs::config_dir()?.join("kcminputrc")).ok()?;
+        rc.lines().find_map(|l| l.trim().strip_prefix("cursorTheme=")).map(str::to_owned).filter(|t| !t.is_empty())
+    });
+    let theme = xcursor::CursorTheme::load(name.as_deref().unwrap_or("default"));
+    let path = theme.load_icon("default").or_else(|| theme.load_icon("left_ptr"))?;
+    // A cursor file is a few hundred KB; a larger one is not a cursor.
+    let bytes = std::fs::read(&path).ok().filter(|b| b.len() < 16 << 20)?;
+    let largest = xcursor::parser::parse_xcursor(&bytes)?.into_iter().max_by_key(|i| i.width * i.height)?;
+    let image = image::RgbaImage::from_raw(largest.width, largest.height, largest.pixels_rgba)?;
+    // To its ink first, so the arrow, not the file's margin, fills the side.
+    let [l, t, r, b] = ink(largest.width, largest.height, image.as_raw())?;
+    let (iw, ih) = (r - l + 1, b - t + 1);
+    let image = image::imageops::crop_imm(&image, l, t, iw, ih).to_image();
+    let fit = RASTER as f32 / iw.max(ih) as f32;
+    let (w, h) = (((iw as f32 * fit).round() as u32).max(1), ((ih as f32 * fit).round() as u32).max(1));
+    let image = image::imageops::resize(&image, w, h, image::imageops::FilterType::CatmullRom);
+    Some((w, h, image.into_raw()))
 }
 
 /// CursorOverlayPainter::drawVectorPointer, its tip near the top-left corner: white, a
@@ -263,13 +286,19 @@ fn glyph(sticker: &str) -> (u32, u32, Vec<u8>) {
 
 /// opaqueBounds and the copy of them: the sticker's box (its handles, its hit area) is the sticker.
 fn cropped(w: u32, h: u32, rgba: &[u8]) -> Option<Picture> {
+    let [left, top, right, bottom] = ink(w, h, rgba)?;
+    let rows = (top..=bottom).flat_map(|y| &rgba[((y * w + left) * 4) as usize..((y * w + right + 1) * 4) as usize]);
+    Picture::new(right - left + 1, bottom - top + 1, rows.copied().collect())
+}
+
+/// The box of the pixels that are not clear, inclusive; None when all are.
+fn ink(w: u32, h: u32, rgba: &[u8]) -> Option<[u32; 4]> {
     let inked = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize] != 0;
     let top = (0..h).find(|&y| (0..w).any(|x| inked(x, y)))?;
     let bottom = (top..h).rev().find(|&y| (0..w).any(|x| inked(x, y)))?;
     let left = (0..w).find(|&x| (top..=bottom).any(|y| inked(x, y)))?;
     let right = (left..w).rev().find(|&x| (top..=bottom).any(|y| inked(x, y)))?;
-    let rows = (top..=bottom).flat_map(|y| &rgba[((y * w + left) * 4) as usize..((y * w + right + 1) * 4) as usize]);
-    Picture::new(right - left + 1, bottom - top + 1, rows.copied().collect())
+    Some([left, top, right, bottom])
 }
 
 /// The open library.
@@ -629,9 +658,10 @@ mod tests {
     #[test]
     fn stickers_are_cropped_to_their_ink_and_kept() {
         // The pointer: 12.3 x 18.6 units and its pen and shadow at 12.8 px a unit.
-        let p = picture(POINTER).unwrap();
-        let (w, h) = p.size();
+        let (w, h, rgba) = pointer();
+        let (w, h) = cropped(w, h, &rgba).unwrap().size();
         assert!((168..=180).contains(&w) && (248..=256).contains(&h), "{w}x{h}");
+        let p = picture(POINTER).unwrap();
         assert!(Arc::ptr_eq(&p, &picture(POINTER).unwrap()), "the same sticker shares its pixels");
         let mut d = Drawing::default();
         assert!(choose(&mut d, POINTER) && d.sticker.as_ref().is_some_and(|s| s.1), "the pointer stamps tip first");
@@ -645,6 +675,16 @@ mod tests {
         assert!(cropped(2, 2, &[0; 16]).is_none(), "nothing drawn, no sticker");
         let dot = cropped(3, 2, &[0, 0, 0, 0, 9, 9, 9, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
         assert_eq!(dot.size(), (1, 1));
+    }
+
+    #[test]
+    fn the_desktop_s_pointer_fills_the_sticker_side() {
+        // Without a cursor theme the drawn arrow stands in; nothing to check then.
+        if let Some((w, h, rgba)) = themed_pointer() {
+            assert_eq!((w.max(h), rgba.len()), (RASTER, (w * h * 4) as usize));
+            assert!(h > w, "an arrow is taller than wide: {w}x{h}");
+            assert!(cropped(w, h, &rgba).is_some(), "the theme's arrow has no ink");
+        }
     }
 
     #[test]

@@ -286,7 +286,7 @@ mod linux {
     pub(super) fn capture_args(capture: &Capture) -> Args {
         // "default" is a click on the body; servers keep it out of the button row.
         let actions = vec!["default", trc("DesktopNotifier", "Open"), "open", trc("DesktopNotifier", "Open"), "copy", tr("Copy"), "upload", tr("Upload"), "delete", tr("Delete")];
-        let mut hints = HashMap::from([("desktop-entry", Value::from(crate::APP_ID)), ("category", Value::from("transfer.complete"))]);
+        let mut hints = HashMap::from([("desktop-entry", Value::from(crate::DESKTOP_ID)), ("category", Value::from("transfer.complete"))]);
         if let Some(thumb) = &capture.thumb {
             hints.insert("image-path", Value::from(thumb.clone()));
         }
@@ -295,7 +295,7 @@ mod linux {
             hints.insert("x-kde-urls", Value::from(vec![file.clone()]));
         }
         let timeout = capture.secs.saturating_mul(1000).min(i32::MAX as u32) as i32;
-        ("Unisic", 0, crate::APP_ID, trc("DesktopNotifier", "Capture ready").into(), capture.name.clone(), actions, hints, timeout)
+        ("Unisic", 0, crate::DESKTOP_ID, trc("DesktopNotifier", "Capture ready").into(), capture.name.clone(), actions, hints, timeout)
     }
 
     /// QSystemTrayIcon::showMessage with its 10 s, as Qt's D-Bus tray icon sends it.
@@ -392,7 +392,7 @@ mod linux {
     fn a_capture_goes_out_with_its_buttons_thumbnail_file_and_expiry() {
         let capture = Capture { thumb: Some("file:///c/notif-1.png".into()), file: Some("file:///p/a%20b.png".into()), name: "a b.png".into(), secs: 8 };
         let (app, replaces, icon, summary, body, actions, hints, timeout) = capture_args(&capture);
-        assert_eq!((app, replaces, icon, summary.as_str(), body.as_str(), timeout), ("Unisic", 0, crate::APP_ID, "Capture ready", "a b.png", 8000));
+        assert_eq!((app, replaces, icon, summary.as_str(), body.as_str(), timeout), ("Unisic", 0, crate::DESKTOP_ID, "Capture ready", "a b.png", 8000));
         assert_eq!(actions.chunks(2).map(|a| a[0]).collect::<Vec<_>>(), ["default", "open", "copy", "upload", "delete"]);
         assert_eq!(hints["image-path"], Value::from("file:///c/notif-1.png"));
         assert_eq!(hints["x-kde-urls"], Value::from(vec!["file:///p/a%20b.png".to_string()]));

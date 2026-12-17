@@ -52,9 +52,9 @@ pub struct State<'a> {
     pub can_scroll: bool,
     /// A screenshot's Read text button (not for Measure, Read text or a scrolling pick).
     pub read_text: bool,
-    /// overlayIconSize, as `props::icon_size` reads it.
+    /// The glyph size, `props::OVERLAY_ICON`.
     pub icon: f32,
-    /// editorIconStyle and editorToolIcons.
+    /// editorIconStyle.
     pub icons: unisic_tools::tools::Icons,
     /// hiddenTools.
     pub hidden: &'a str,
@@ -171,13 +171,16 @@ pub fn toolbar(
     if (tools.shapes_active() || (tools.active == unisic_tools::Tool::Edit && selected)) && !state.scroll {
         sub.push((divider().into_any_element(), 1.));
     }
+    // The tool's options wrap inside the main row's width, so the bar keeps its width from
+    // tool to tool; only an option wider than the row on its own widens it.
+    let room = row.0;
     let mut line_h = CHIP;
     if !state.scroll
         // The overlay's bar: no recent colours (the original passes none).
         && let Some((strip, (w, h))) = props::props(
             state.drawing,
             state.props,
-            &props::Bar { variant: props::Variant::Bar, max_width: max_bar, group_limit: max_bar, recent: false, quick_stickers: &[], sticker_art: &[], fonts: state.fonts, rings: None },
+            &props::Bar { variant: props::Variant::Bar, max_width: room, group_limit: room, recent: false, quick_stickers: &[], sticker_art: &[], fonts: state.fonts, rings: None },
             &draw,
         )
     {
@@ -185,7 +188,7 @@ pub fn toolbar(
         line_h = line_h.max(h);
     }
     let sub_items: Vec<f32> = sub.iter().map(|s| s.1).collect();
-    let sub_w = natural(&sub_items).min(max_bar);
+    let sub_w = natural(&sub_items).min(room).max(sub_items.iter().copied().fold(0., f32::max));
     let sub_lines = lines(&sub_items, sub_w);
     let sub_h = if sub.is_empty() { 0. } else { sub_lines as f32 * (line_h + GAP) - GAP + ROW_GAP };
 

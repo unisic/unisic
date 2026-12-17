@@ -218,8 +218,11 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let (style, hidden, order) = (options.popup_style.clone(), options.popup_hidden_actions.clone(), options.popup_action_order.clone());
     let (w, h) = card_size(&style);
     let window_size = size(px(w + 2. * PAD), px(h + 2. * PAD));
-    // Twice the thumbnail box, so it stays sharp on a 2x screen.
-    let thumb = rendered(imageops::thumbnail(&*capture.image, 244.min(capture.image.width()), 264.min(capture.image.height())));
+    // Twice the thumbnail box, so it stays sharp on a 2x screen, in the capture's own
+    // proportions: the box crops it (Cover), a squeeze to 244 by 264 would distort it.
+    let (iw, ih) = (capture.image.width().max(1), capture.image.height().max(1));
+    let scale = (244. / iw as f32).max(264. / ih as f32).min(1.);
+    let thumb = rendered(imageops::thumbnail(&*capture.image, ((iw as f32 * scale).round() as u32).max(1), ((ih as f32 * scale).round() as u32).max(1)));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
     // "Upload to the server" has sent the capture already: the card follows that one.
@@ -251,7 +254,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     };
@@ -607,7 +610,7 @@ pub fn drag_payload_check() -> String {
 /// Leftovers of a run that did not end well go when the first one is made.
 fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = dirs::cache_dir()?.join("unisic-gpui");
+    let dir = dirs::cache_dir()?.join(if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" });
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if n == 0 {
         let stale = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("notif-"));
@@ -685,6 +688,10 @@ impl Card {
         {
             return self.close(window, cx);
         }
+        if self.hovered && !has_pointer(window) {
+            self.hovered = false;
+            self.exited = Some(Instant::now());
+        }
         let waits = waits(self.hovered, self.exited, self.dragging, self.menu.is_some(), Instant::now());
         if let Some((_, left)) = &mut self.hide
             && !waits
@@ -746,7 +753,7 @@ impl Card {
                 grab: true,
             }),
             window_background: WindowBackgroundAppearance::Transparent,
-            app_id: Some("app.unisic.UnisicGpui".into()),
+            app_id: Some(unisic_shell::DESKTOP_ID.into()),
             titlebar: None,
             ..Default::default()
         };
@@ -1134,7 +1141,9 @@ impl Render for Card {
                 .rounded(px(RADIUS_L - 1.))
                 .bg(rgb(BACKGROUND))
                 .overflow_hidden()
-                .child(picture(RADIUS_L - 1.))
+                // Placed by its insets: sized by the image's own ratio, it ran past the bottom
+                // edge and the clip squared off the lower corners.
+                .child(picture(RADIUS_L - 1.).absolute().inset_0())
                 .child(drag_thumb(cx))
                 .child(
                     div()
@@ -1254,8 +1263,10 @@ impl Render for Card {
             .shadow(drop_shadow(SHADOW, 4., 14.))
             .line_height(gpui::relative(1.36))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.close_menu(cx)))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                this.hovered = *hovered;
+            // gpui keeps the last pointer spot after MouseExited, so the next frame's hit test
+            // calls the card hovered again: only a window that has the pointer counts.
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.hovered = *hovered && has_pointer(window);
                 this.exited = (!*hovered).then(Instant::now);
                 cx.notify();
             }))
@@ -1364,6 +1375,11 @@ impl Render for Servers {
 
 /// NotificationPopup.autoHidePaused: the pointer on the card or gone for less than
 /// GRACE, the thumbnail held or dragged out, or the server menu up.
+/// On macOS gpui answers whether the window is active, which the card never is.
+fn has_pointer(window: &Window) -> bool {
+    cfg!(target_os = "macos") || window.is_window_hovered()
+}
+
 fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, menu: bool, now: Instant) -> bool {
     hovered || dragging || menu || exited.is_some_and(|t| now.duration_since(t) < GRACE)
 }

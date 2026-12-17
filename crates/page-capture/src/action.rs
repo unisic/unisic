@@ -28,8 +28,7 @@ pub fn run(saved: Option<&Path>, image: Option<Arc<Image>>, cx: &mut App) {
     if !settings::flag(cx, "externalActionEnabled") || command.trim().is_empty() {
         return;
     }
-    // The settings keep it within 10 to 3600 s.
-    let timeout = Duration::from_secs(settings::int(cx, "externalActionTimeoutSec").max(1) as u64);
+    let timeout = Duration::from_secs(120);
     match (saved, image) {
         (Some(path), _) => launch(command, path.into(), false, timeout, cx),
         (None, Some(image)) => cx

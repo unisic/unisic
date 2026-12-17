@@ -229,14 +229,10 @@ impl Spec {
         }
     }
 
-    /// toolIconName: with the system style a non-empty override wins, then the system name;
-    /// the custom style always shows the bundled glyph.
-    pub fn icon_for<'a>(&'a self, system: bool, overridden: Option<&'a str>) -> &'a str {
-        match (system, overridden) {
-            (true, Some(name)) if !name.is_empty() => name,
-            (true, _) => self.system_icon,
-            (false, _) => self.icon,
-        }
+    /// toolIconName: the system style names the desktop theme's icon, the custom style the
+    /// bundled glyph.
+    pub fn icon_for(&self, system: bool) -> &'static str {
+        if system { self.system_icon } else { self.icon }
     }
 
     /// The label in the interface's language.
@@ -250,23 +246,21 @@ impl Spec {
     }
 }
 
-/// The chips' icon set: editorIconStyle, and editorToolIcons (tool id to icon name) for the
-/// system style. Read once a frame by whoever draws chips.
+/// The chips' icon set: editorIconStyle. Read once a frame by whoever draws chips.
 #[derive(Default)]
 pub struct Icons {
     system: bool,
-    overrides: serde_json::Map<String, serde_json::Value>,
     assets: Option<std::sync::Arc<dyn gpui::AssetSource>>,
 }
 
 impl Icons {
-    pub fn new(style: &str, overrides: &str) -> Icons {
-        Icons { system: style == "system", overrides: serde_json::from_str(overrides).unwrap_or_default(), assets: None }
+    pub fn new(style: &str) -> Icons {
+        Icons { system: style == "system", assets: None }
     }
 
     pub fn read(cx: &gpui::App) -> Icons {
         let s = unisic_kit::settings::get(cx);
-        Icons { assets: Some(cx.asset_source().clone()), ..Icons::new(&s.editor_icon_style(), &s.editor_tool_icons()) }
+        Icons { assets: Some(cx.asset_source().clone()), ..Icons::new(&s.editor_icon_style()) }
     }
 
     /// `t`'s ToolChip with an `icon` px glyph: the system style asks the desktop's icon
@@ -282,8 +276,7 @@ impl Icons {
 
     /// toolIconName for `t`.
     pub fn of(&self, t: Tool) -> gpui::SharedString {
-        let s = t.spec();
-        s.icon_for(self.system, self.overrides.get(s.id).and_then(|v| v.as_str())).to_owned().into()
+        t.spec().icon_for(self.system).into()
     }
 }
 
@@ -454,10 +447,8 @@ mod tests {
         assert_eq!(context_props(Tool::Pen, Some(Tool::Text)), [Prop::Stroke, Prop::Font]);
         assert_eq!(context_props(Tool::Edit, Some(Tool::Step)), [Prop::Stroke, Prop::StepSize]);
         let pen = Tool::Pen.spec();
-        assert_eq!((pen.icon_for(false, Some("x")), pen.icon_for(true, Some("x")), pen.icon_for(true, Some("")), pen.icon_for(true, None)), ("line-pen", "x", "draw-freehand", "draw-freehand"));
-        let icons = Icons::new("system", r#"{"pen":"x","arrow":""}"#);
-        assert_eq!([Tool::Pen, Tool::Arrow, Tool::Pen].map(|t| icons.of(t)), ["x", Tool::Arrow.spec().system_icon, "x"]);
-        assert_eq!((Icons::new("custom", r#"{"pen":"x"}"#).of(Tool::Pen), Icons::new("system", "not json").of(Tool::Pen)), ("line-pen".into(), "draw-freehand".into()));
+        assert_eq!((pen.icon_for(false), pen.icon_for(true)), ("line-pen", "draw-freehand"));
+        assert_eq!((Icons::new("custom").of(Tool::Pen), Icons::new("system").of(Tool::Arrow)), ("line-pen".into(), Tool::Arrow.spec().system_icon.into()));
         assert_eq!((pen.label_with_shortcut().as_str(), Tool::Select.spec().label_with_shortcut().as_str()), ("Pen (P)", "Select"));
         assert_eq!((editor_group_of(Tool::Line).map(|g| g.id), editor_group_of(Tool::Pen)), (Some("shapes"), None));
     }

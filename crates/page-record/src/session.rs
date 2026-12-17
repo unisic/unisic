@@ -224,6 +224,9 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     if status(cx).is_some() {
         return done(Err(tr("a recording is already running").into()), cx);
     }
+    if request.output != Output::Gif {
+        crate::warn_silent_mic(&request.options.audio, cx);
+    }
     session.update(cx, |s, cx| {
         (s.preparing, s.output) = (true, Some(request.output));
         cx.notify();

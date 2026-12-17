@@ -157,7 +157,7 @@ pub fn audio_tracks() -> String {
     let mut convert = args(&QUIET);
     convert.extend(["-i".into(), text(if excised.exists() { &excised } else { &src })]);
     convert.extend(args(&["-c:v", "copy", "-map", "0:v:0"]));
-    convert.extend(audio::final_args(false, &TITLES.map(String::from)));
+    convert.extend(audio::final_args(false, &TITLES.map(|t| Some(t.to_string()))));
     convert.push(text(&mp4));
     run_quiet(&ffmpeg, &convert);
     let handlers = audio_lines(&mp4, "stream_tags=handler_name", "default=nw=1:nk=1");
@@ -183,7 +183,9 @@ pub fn trim_audio() -> String {
         run_quiet(&ffmpeg, &cut);
         if out.exists() { audio_lines(out, "stream=index", "csv=p=0").len() as i32 } else { -1 }
     };
-    let (edited, remixed) = (streams(&edit, trim::audio_edit_args(false, &[-1., 0.5])), streams(&remix, trim::audio_remix_args(false, &[1., 0.5], 0, "Mix")));
+    // The second track quieted for a stretch: the shaped filter has to run in both layouts.
+    let quiet = [vec![], vec![trim::Region { from: 0.2, to: 0.6, level: 0.25 }]];
+    let (edited, remixed) = (streams(&edit, trim::audio_edit_args(false, &[-1., 0.5], &quiet, 0.)), streams(&remix, trim::audio_remix_args(false, &[1., 0.5], &quiet, 0., 0, &[], "Mix")));
     remove(&[&src, &edit, &remix]);
     format!("edit {} ({edited} streams), remix {} ({remixed} streams)", word(edited == 1), word(remixed == 2))
 }

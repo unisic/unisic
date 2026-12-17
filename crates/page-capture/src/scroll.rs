@@ -746,7 +746,7 @@ async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     };
@@ -1020,7 +1020,7 @@ pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))),
         window_decorations: Some(gpui::WindowDecorations::Client),
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |_, cx| {

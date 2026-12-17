@@ -20,17 +20,35 @@ use unisic_upload::{
 /// The history file itself is written here.
 type Linked = fn(&Path, &str, &str, &mut App);
 
-struct Hook(Linked);
+struct Hook {
+    linked: Linked,
+    /// The watched folder's loop is running.
+    watching: bool,
+}
 
 impl Global for Hook {}
 
 /// Starts the watched folder. `linked` runs after each upload of a file.
 pub fn init(linked: Linked, cx: &mut App) {
-    cx.set_global(Hook(linked));
+    cx.set_global(Hook { linked, watching: false });
+    // The watch runs only while a folder is set: with none, nothing wakes every second.
+    let follow = |cx: &mut App| {
+        if !cx.global::<Hook>().watching && !Options::of(settings::get(cx)).watch_folder.is_empty() {
+            cx.global_mut::<Hook>().watching = true;
+            watch_folder(cx);
+        }
+    };
+    follow(cx);
+    settings::observe(cx, follow).detach();
+}
+
+/// Scans the folder of the setting every `SETTLE` until nothing is watched: the
+/// setting emptied or naming no folder. `Hook::watching` goes false as it ends.
+// ponytail: a path that is no folder is tried again on any settings change, one read_dir each.
+fn watch_folder(cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut watch = FolderWatch::default();
-        // The setting as last applied: a path that is no folder is tried once, not
-        // every second.
+        // The setting as last applied.
         let mut asked = String::new();
         // Uploads of the watched folder that may still be running.
         let mut jobs: Vec<Arc<Job>> = Vec::new();
@@ -38,6 +56,17 @@ pub fn init(linked: Linked, cx: &mut App) {
             cx.background_executor().timer(watch::SETTLE).await;
             let folder = cx.update(|cx| Options::of(settings::get(cx)).watch_folder);
             if folder == asked && watch.path().as_os_str().is_empty() {
+                // Read and cleared in one update: a change after it finds the flag down.
+                let stop = cx.update(|cx| {
+                    let stop = Options::of(settings::get(cx)).watch_folder == asked;
+                    if stop {
+                        cx.global_mut::<Hook>().watching = false;
+                    }
+                    stop
+                });
+                if stop {
+                    return;
+                }
                 continue;
             }
             let apply = (folder != asked).then(|| folder.clone());
@@ -184,7 +213,7 @@ fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &
         }
     };
     if let (Some(file), Some(hook)) = (file, cx.try_global::<Hook>()) {
-        (hook.0)(file, &links.url, &links.delete_url, cx);
+        (hook.linked)(file, &links.url, &links.delete_url, cx);
     }
     let link = links.link().to_string();
     // No link (a file server with no public address): copying "" would wipe the clipboard.
@@ -370,6 +399,38 @@ pub fn qr_image(text: &str) -> Result<RgbaImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn the_folder_watch_runs_only_while_a_folder_is_set(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-watch-loop-{}", std::process::id()));
+        let folder = dir.join("watched");
+        std::fs::create_dir_all(&folder).unwrap();
+        let watching = |cx: &mut TestAppContext| cx.read(|cx| cx.global::<Hook>().watching);
+        let tick = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(watch::SETTLE * 3);
+            cx.run_until_parked();
+        };
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            init(|_, _, _, _| {}, cx);
+        });
+        tick(cx);
+        assert!(!watching(cx), "no folder, no loop");
+        cx.update(|cx| settings::set(cx, "watchFolder", folder.to_string_lossy().to_string()));
+        tick(cx);
+        assert!(watching(cx), "a folder keeps it running");
+        cx.update(|cx| settings::set(cx, "watchFolder", "/no/such/folder"));
+        tick(cx);
+        assert!(!watching(cx), "a path that is no folder ends it");
+        cx.update(|cx| settings::set(cx, "watchFolder", folder.to_string_lossy().to_string()));
+        tick(cx);
+        assert!(watching(cx), "set again, it starts again");
+        cx.update(|cx| settings::set(cx, "watchFolder", ""));
+        tick(cx);
+        assert!(!watching(cx), "emptied, it ends");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_share_check_passes_and_names_a_wrong_text_name() {

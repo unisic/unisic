@@ -6,8 +6,8 @@ pub mod actions;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, ExternalDragPayload, FileDragPaths,
-    FocusHandle, FontWeight, KeyDownEvent, ObjectFit, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative, retain_all,
+    FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, img,
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative,
 };
 use page_capture::{after, files, preview};
 use unisic_i18n::{arg, tr, trc};
@@ -164,9 +164,11 @@ pub struct HistoryPage {
     focus: FocusHandle,
     // The entry whose More menu is open, and the row the keyboard is on in it.
     menu: Option<(Id, Option<usize>)>,
+    // Where a right click opened the menu, in window coordinates; None under the More button.
+    menu_at: Option<Point<Pixels>>,
     confirm: Option<Confirm>,
     grid_scroll: ScrollHandle,
-    // WheelBoost and MiddleScroll on the grid.
+    // MiddleScroll on the grid.
     flick: Flick,
     // Columns and cell height as last drawn, for the arrow keys.
     layout: (usize, f32),
@@ -198,6 +200,7 @@ impl HistoryPage {
             cursor: 0,
             focus: cx.focus_handle().tab_stop(true),
             menu: None,
+            menu_at: None,
             confirm: None,
             flick: Flick::new(&grid_scroll),
             grid_scroll,
@@ -583,11 +586,17 @@ impl HistoryPage {
                 )
         });
         let room = f32::from(window.viewport_size().height) - 16.;
-        deferred(
+        let place = match self.menu_at {
+            // At the pointer, down and right, as a context menu.
+            Some(p) => anchored().position(p).anchor(gpui::Anchor::TopLeft),
             // Up when there is room, as UFlyout: the strip sits at the tile's bottom edge.
-            anchored().anchor(gpui::Anchor::BottomLeft).offset(point(px(0.), px(-4.))).snap_to_window_with_margin(px(8.)).child(
+            None => anchored().anchor(gpui::Anchor::BottomLeft).offset(point(px(0.), px(-4.))),
+        };
+        deferred(
+            place.snap_to_window_with_margin(px(8.)).child(
                 div()
                     .id("more-menu")
+                    .debug_selector(|| "more-menu".into())
                     .occlude()
                     .w(px(width))
                     .max_h(px(room))
@@ -621,7 +630,6 @@ impl HistoryPage {
         cell: (f32, f32),
         thumb_h: f32,
         current: bool,
-        load_thumb: bool,
         now: &label::Zoned,
         window: &Window,
         cx: &mut Context<Self>,
@@ -723,6 +731,7 @@ impl HistoryPage {
                         b.tooltip(tip(tr("More"))).on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.menu = if this.menu.is_some_and(|(open, _)| open == entry_id) { None } else { Some((entry_id, None)) };
+                            this.menu_at = None;
                             // The menu's keys come through the grid.
                             window.focus(&this.focus, cx);
                             cx.notify();
@@ -754,6 +763,19 @@ impl HistoryPage {
                 this.click_tile(row, &entry, ev, window, cx);
                 cx.notify();
             }))
+            // A right click opens the More menu where the pointer is.
+            .when(live, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.menu = Some((entry_id, None));
+                        this.menu_at = Some(ev.position);
+                        window.focus(&this.focus, cx);
+                        cx.notify();
+                    }),
+                )
+            })
             // The glyph shows until the thumbnail is in, and for good without one,
             // centred on the part the action strip leaves free.
             .child(
@@ -766,7 +788,7 @@ impl HistoryPage {
                     .justify_center()
                     .child(icon(if kind == "image" { "image" } else { "camera-video" }, 24.).text_color(TEXT_TERTIARY)),
             )
-            .children(e.thumb.as_deref().filter(|_| load_thumb).map(|t| thumbnail(Arc::<Path>::from(t))))
+            .children(e.thumb.as_deref().map(|t| thumbnail(Arc::<Path>::from(t))))
             .when(selected, |d| {
                 d.child(
                     div()
@@ -1263,16 +1285,18 @@ impl Render for HistoryPage {
         // The date heading follows whichever row is topmost, as GridView.indexAt does.
         let top_row = ((-f32::from(self.grid_scroll.offset().y) + 4.) / cell_h).floor().max(0.) as usize;
         let heading = shown.get(top_row * cols).map_or(String::new(), |e| label::date_group(e.time, &now));
-        // Thumbnails load for the rows in view and one either side, as GridView builds them.
-        let in_view = top_row.saturating_sub(1)..top_row + (page_h / cell_h).ceil() as usize + 2;
+        // Only the rows in view and two either side are built, as GridView does: all 500
+        // tiles took 80 ms a frame in a debug build, so a wheel glide drew three frames.
+        // The rest of the list is the box's height.
+        let rows = shown.len().div_ceil(cols);
+        let in_view = top_row.saturating_sub(2)..(top_row + (page_h / cell_h).ceil() as usize + 3).min(rows);
         let focused = self.focus.is_focused(window);
         let tiles = shown
             .iter()
             .enumerate()
-            .map(|(row, e)| {
-                let load = in_view.contains(&(row / cols));
-                self.tile(row, e, (cell_w, cell_h), thumb_h, focused && row == self.cursor, load, &now, window, cx)
-            })
+            .skip(in_view.start * cols)
+            .take(in_view.len() * cols)
+            .map(|(row, e)| self.tile(row, e, (cell_w, cell_h), thumb_h, focused && row == self.cursor, &now, window, cx))
             .collect::<Vec<_>>();
 
         let empty = (total == 0 || shown.is_empty()).then(|| {
@@ -1313,9 +1337,7 @@ impl Render for HistoryPage {
             .child(section_label(&heading))
             .child(
                 div()
-                    // shortcut: keeps every thumbnail scrolled past, about 0.6 MB each, until
-                    // the page closes; an evicting ImageCache if long histories need it.
-                    .image_cache(retain_all("thumbs"))
+                    .image_cache(unisic_kit::kit::drawn_only("thumbs"))
                     .id("history-grid")
                     .role(gpui::Role::List)
                     .aria_label(tr("Capture history"))
@@ -1341,18 +1363,9 @@ impl Render for HistoryPage {
                         this.clear_selection();
                         cx.notify();
                     }))
-                    .child(div().flex().flex_wrap().children(tiles)),
+                    .child(div().h(px(rows as f32 * cell_h)).pt(px(in_view.start as f32 * cell_h)).flex().flex_wrap().content_start().children(tiles)),
             )
-            .child(self.flick.layer({
-                let page = cx.weak_entity();
-                move |_, cx| {
-                    let _ = page.update(cx, |this, cx| {
-                        if this.menu.take().is_some() {
-                            cx.notify();
-                        }
-                    });
-                }
-            }))
+            .child(self.flick.layer())
             .children(empty);
 
         let dialog = self.confirm.map(|c| self.confirm_dialog(c, window, cx));
@@ -1470,29 +1483,50 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_wheel_notch_glides_the_grid_one_step_and_a_held_middle_button_scrolls_it(cx: &mut TestAppContext) {
+    fn only_the_rows_near_the_view_are_built_and_the_list_keeps_its_full_height(cx: &mut TestAppContext) {
+        let (view, cx) = page_of(500, cx);
+        let (cols, cell_h) = view.read_with(cx, |v, _| v.layout);
+        assert!(cx.debug_bounds("thumb-0").is_some());
+        assert!(cx.debug_bounds(Box::leak(format!("thumb-{}", 10 * cols).into_boxed_str())).is_none());
+        // The far end of the list is reachable: the box is as tall as every row.
+        let max = view.read_with(cx, |v, _| f32::from(v.grid_scroll.max_offset().y));
+        assert!(max >= (500usize.div_ceil(cols) - 4) as f32 * cell_h, "{max}");
+        view.read_with(cx, |v, _| v.grid_scroll.set_offset(point(px(0.), px(-50. * cell_h))));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let row50 = Box::leak(format!("thumb-{}", 50 * cols).into_boxed_str());
+        let shown = cx.debug_bounds(row50).expect("row 50 is built once scrolled to");
+        assert!(cx.debug_bounds("thumb-0").is_none(), "row 0 is still built");
+        // Drawn where row 50 is: the built rows start at their own place, not the top.
+        assert!(f32::from(shown.top()) < 300., "{shown:?}");
+    }
+
+    #[gpui::test]
+    fn a_wheel_notch_glides_the_grid_120_px_and_a_held_middle_button_scrolls_it(cx: &mut TestAppContext) {
         let (view, cx) = page_of(40, cx);
         let none = Modifiers::default();
         let top = |cx: &mut VisualTestContext| -f32::from(view.update(cx, |v, _| v.grid_scroll.offset().y));
         // Frames 16 ms apart, as many as `n`.
+        // The wheel's glide runs on the test clock, the middle button on the real one.
         let frames = |n: usize, cx: &mut VisualTestContext| {
             for _ in 0..n {
                 std::thread::sleep(std::time::Duration::from_millis(16));
+                cx.executor().advance_clock(std::time::Duration::from_millis(16));
                 cx.update(|window, cx| window.simulate_next_frame(cx));
                 cx.run_until_parked();
             }
         };
         let at = cx.debug_bounds("thumb-0").expect("a tile").center();
         cx.simulate_event(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Lines(point(0., -3.)), ..Default::default() });
-        // Not gpui's own jump of three lines: the step glides in.
-        assert!(top(cx) < 220., "{}", top(cx));
-        frames(40, cx);
-        assert_eq!(top(cx), 220.);
+        // Not a jump: the notch's 120 px glide in.
+        assert!(top(cx) < 120., "{}", top(cx));
+        frames(20, cx);
+        assert_eq!(top(cx), 120.);
         cx.simulate_mouse_down(at, MouseButton::Middle, none);
         cx.simulate_mouse_move(at + point(px(0.), px(40.)), MouseButton::Middle, none);
         frames(5, cx);
         let held = top(cx);
-        assert!(held > 240., "{held}");
+        assert!(held > 140., "{held}");
         cx.simulate_mouse_up(at, MouseButton::Middle, none);
         frames(5, cx);
         assert_eq!(top(cx), held);
@@ -1564,6 +1598,20 @@ mod tests {
         assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
         assert_eq!(picked(&view, cx).len(), 6);
         cx.simulate_keystrokes("escape");
+        assert_eq!(picked(&view, cx), [] as [usize; 0]);
+    }
+
+    #[gpui::test]
+    fn a_right_click_on_a_tile_opens_its_more_menu_at_the_pointer(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let at = cx.debug_bounds("thumb-2").expect("a tile").center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        let id = view.update(cx, |v, cx| v.shown(cx)[2].id());
+        assert_eq!(view.update(cx, |v, _| v.menu), Some((id, None)));
+        let menu = cx.debug_bounds("more-menu").expect("the menu is drawn");
+        assert!((menu.origin.x - at.x).abs() < px(9.) && (menu.origin.y - at.y).abs() < px(9.), "{menu:?} at {at:?}");
+        // Nothing got selected or opened on the way.
         assert_eq!(picked(&view, cx), [] as [usize; 0]);
     }
 

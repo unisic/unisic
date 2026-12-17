@@ -136,7 +136,7 @@ pub fn open(spec: &str, cx: &mut App) -> Result<(), String> {
         display_id: display.map(|d| d.id()),
         focus: false,
         window_background: WindowBackgroundAppearance::Opaque,
-        app_id: Some("app.unisic.UnisicGpui".into()),
+        app_id: Some(unisic_shell::DESKTOP_ID.into()),
         titlebar: None,
         ..Default::default()
     };

@@ -220,6 +220,8 @@ pub struct CapturePage {
     dev_shot: Option<Shot>,
     // This desktop can take a scrolling capture; the tile is disabled until that is known.
     scroll_ok: bool,
+    // It cannot because the overlay needs an X server that is not there (#148).
+    scroll_no_x: bool,
     // The upload servers by name, the active one first, and which of them are curl commands.
     servers: &'static [&'static str],
     curl: Vec<bool>,
@@ -262,8 +264,9 @@ impl CapturePage {
         let supported = scroll::supported(cx);
         cx.spawn(async move |this, cx| {
             let ok = supported.await;
+            let no_x = !ok && cx.background_spawn(async { scroll::without_x() }).await;
             let _ = this.update(cx, |this, cx| {
-                this.scroll_ok = ok;
+                (this.scroll_ok, this.scroll_no_x) = (ok, no_x);
                 cx.notify();
             });
         })
@@ -287,6 +290,7 @@ impl CapturePage {
             history,
             dev_shot,
             scroll_ok: false,
+            scroll_no_x: false,
             servers,
             curl,
             backend: None,
@@ -322,6 +326,9 @@ impl CapturePage {
     /// stays down and lets clicks through until the capture ends, as the original's
     /// scroll isolation keeps it.
     fn scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scroll_no_x {
+            return unisic_kit::feedback::show_toast(cx, tr("Needs XWayland (Flatpak: --socket=x11)"), true);
+        }
         let (delay, _) = delay_now(cx);
         if in_flight(cx) {
             return;
@@ -893,11 +900,15 @@ impl Render for CapturePage {
         } else {
             tr("Every monitor at once")
         };
+        let scroll_sub = match self.scroll_no_x {
+            true => tr("Needs XWayland (Flatpak: --socket=x11)"),
+            false => tr("A long page, stitched as it scrolls"),
+        };
         let shots: [(&str, Art, &str, &str, &str); 4] = [
             ("fullScreen", Art::FullScreen, trc("CapturePage", "Full screen"), full_sub, "hotkeyFullScreen"),
             ("region", Art::Region, tr("Region"), tr("Select, then annotate live"), "hotkeyRegion"),
             ("window", Art::Window, tr("Window"), tr("The active window, frame included"), "hotkeyWindow"),
-            ("scroll", Art::Scroll, tr("Scrolling"), tr("A long page, stitched as it scrolls"), "hotkeyScroll"),
+            ("scroll", Art::Scroll, tr("Scrolling"), scroll_sub, "hotkeyScroll"),
         ];
         let scroll_ok = self.scroll_ok;
         let shots = shots.map(|(id, art, title, sub, hotkey)| {

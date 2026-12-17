@@ -2652,6 +2652,10 @@
         <translation>Eine lange Seite, beim Scrollen zusammengesetzt</translation>
     </message>
     <message>
+        <source>Needs XWayland (Flatpak: --socket=x11)</source>
+        <translation>Benötigt XWayland (Flatpak: --socket=x11)</translation>
+    </message>
+    <message>
         <location filename="../qml/components/SourceTile.qml" line="136"/>
         <source>No hotkey yet,</source>
         <translation>Kein Kürzel,</translation>

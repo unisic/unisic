@@ -2652,6 +2652,10 @@
         <translation>Una pagina lunga, ricucita mentre scorre</translation>
     </message>
     <message>
+        <source>Needs XWayland (Flatpak: --socket=x11)</source>
+        <translation>Richiede XWayland (Flatpak: --socket=x11)</translation>
+    </message>
+    <message>
         <location filename="../qml/components/SourceTile.qml" line="136"/>
         <source>No hotkey yet,</source>
         <translation>Nessuna scorciatoia,</translation>

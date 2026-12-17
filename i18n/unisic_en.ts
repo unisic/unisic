@@ -2652,6 +2652,10 @@
         <translation>A long page, stitched as it scrolls</translation>
     </message>
     <message>
+        <source>Needs XWayland (Flatpak: --socket=x11)</source>
+        <translation>Needs XWayland (Flatpak: --socket=x11)</translation>
+    </message>
+    <message>
         <location filename="../qml/components/SourceTile.qml" line="136"/>
         <source>No hotkey yet,</source>
         <translation>No hotkey yet,</translation>

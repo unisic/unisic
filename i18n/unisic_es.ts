@@ -2652,6 +2652,10 @@
         <translation>Una página larga, unida mientras se desplaza</translation>
     </message>
     <message>
+        <source>Needs XWayland (Flatpak: --socket=x11)</source>
+        <translation>Requiere XWayland (Flatpak: --socket=x11)</translation>
+    </message>
+    <message>
         <location filename="../qml/components/SourceTile.qml" line="136"/>
         <source>No hotkey yet,</source>
         <translation>Aún sin atajo,</translation>

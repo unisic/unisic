@@ -80,6 +80,15 @@ pub fn supported(cx: &App) -> Task<bool> {
     })
 }
 
+/// A Wayland desktop with no layer shell (GNOME) and no X server for the helper to draw
+/// the overlay on, as a Flatpak without --socket=x11 is.
+pub fn without_x() -> bool {
+    #[cfg(target_os = "linux")]
+    return std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_none() && !unisic_shell::dialogs::capable("layer-shell");
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// The ScreenCast portal, with a layer shell for the overlay or, without one (GNOME), the
 /// helper process on XWayland.
 fn portal() -> bool {

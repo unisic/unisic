@@ -2474,6 +2474,10 @@
         <translation>滚动时自动拼接的长页面</translation>
     </message>
     <message>
+        <source>Needs XWayland (Flatpak: --socket=x11)</source>
+        <translation>需要 XWayland（Flatpak：--socket=x11）</translation>
+    </message>
+    <message>
         <location line="+27"/>
         <source>More ways to capture</source>
         <translation>更多截图方式</translation>

@@ -10,7 +10,11 @@ the toggled language. Keep the newest version at the top.
 ### English
 **New**
 - **Unisic in Rust and GPUI**: the first version of the rewrite. What works already and what does not yet is listed in the [README](https://github.com/unisic/unisic/tree/rust#readme).
+- **Window and program in file names**: `%window%` and `%process%` in the filename template put the title and the program of the window in front at the capture into the name, as `%process%_%date%` gives `firefox_2026-12-17` (#164).
+- **Scrolling capture explains itself**: on GNOME with no X server, as in the Flatpak without `--socket=x11`, the tile says it needs XWayland instead of capturing black (#148).
 
 ### Polski
 **Nowe**
 - **Unisic w Rust i GPUI**: pierwsza wersja przepisanej aplikacji. Co już działa, a co jeszcze nie, opisuje [README](https://github.com/unisic/unisic/tree/rust#readme).
+- **Okno i program w nazwach plików**: `%window%` i `%process%` w szablonie nazwy wstawiają tytuł i program okna, które było na wierzchu w chwili zrzutu, np. `%process%_%date%` daje `firefox_2026-12-17` (#164).
+- **Przewijany zrzut mówi, czego mu brakuje**: na GNOME bez serwera X, jak we Flatpaku bez `--socket=x11`, kafelek mówi, że potrzebuje XWayland, zamiast robić czarny zrzut (#148).

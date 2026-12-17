@@ -3286,7 +3286,7 @@ const RECORDING: &[Group] = &[
                 "line-layers",
                 "Separate audio tracks",
                 "Writes every source as its own named track instead of mixing them together.",
-                Ctl::Switch(false),
+                Ctl::Switch(true),
             )
             .more().set(Bind::Flag("separateAudioTracks")),
             note("Applies to video recordings (MP4/WebM); GIFs have no audio."),

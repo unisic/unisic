@@ -330,21 +330,35 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
 pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &std::sync::Mutex<Vec<String>>) -> Result<(Plan, Vec<crate::win::audio::Capture>), String> {
     use crate::win::{Sound, audio::Capture};
     let (mut plan, mut inputs, mut captures) = (Plan::default(), Vec::<Input>::new(), Vec::new());
-    let mut add = |capture: Capture, title: String, gain: Option<f64>| {
+    let mut add = |capture: Capture, title: String, gain: Option<f64>, mix: bool, stem: bool| {
         plan.inputs.extend_from_slice(capture.ffmpeg_input());
-        inputs.push(Input { index: inputs.len() + 1, title, fifo: false, gain, mix: true, stem: true });
+        inputs.push(Input { index: inputs.len() + 1, title, fifo: false, gain, mix, stem });
         captures.push(capture);
     };
+    // Separate tracks with nothing ticked: as on Linux, every application with an audio
+    // session gets a track of its own, playing ones first. The system sound already mixes
+    // them, so they are tracks only, and it is the mix only. One that starts after the
+    // recording does not get a track.
+    let by_app = audio.system && audio.separate_tracks && audio.apps.is_empty();
     if audio.system {
-        add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume));
+        add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume), true, !by_app);
     }
     if audio.microphone {
-        add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume));
+        add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume), true, true);
     }
+    let apps = if by_app {
+        let mut sessions = crate::win::audio::applications();
+        sessions.sort_by_key(|a| std::cmp::Reverse(a.streams));
+        sessions.into_iter().map(|a| a.id).collect()
+    } else {
+        audio.apps.clone()
+    };
     // These never end before the recording does, so they are plain inputs, not FIFOs.
-    for (device, label) in crate::win::audio::application_targets(&audio.apps) {
+    for (device, label) in crate::win::audio::application_targets(&apps) {
         match Capture::open(Sound::Application, &device) {
-            Ok(capture) => add(capture, label, None),
+            Ok(capture) => add(capture, label, if by_app { gain(audio.system_volume) } else { None }, !by_app, true),
+            // One nobody ticked keeps its sound in the mix: losing its own track is no news.
+            Err(e) if by_app => eprintln!("unisic-record: no track of its own for {label}: {e}"),
             Err(e) => problems.lock().unwrap().push(unisic_i18n::arg(tr("Recording without the sound of %1: %2"), &[&label, &e])),
         }
     }

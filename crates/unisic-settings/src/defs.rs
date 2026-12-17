@@ -118,7 +118,7 @@ settings! {
     bool record_microphone set_record_microphone "recordMicrophone" "audio/recordMicrophone" = false;
     list record_app_audio_apps set_record_app_audio_apps "recordAppAudioApps" "audio/recordAppAudioApps";
     str microphone_source set_microphone_source "microphoneSource" "audio/microphoneSource" = "";
-    bool separate_audio_tracks set_separate_audio_tracks "separateAudioTracks" "audio/separateTracks" = false;
+    bool separate_audio_tracks set_separate_audio_tracks "separateAudioTracks" "audio/separateTracks" = true;
     str video_encoder set_video_encoder "videoEncoder" "video/encoder" = "auto";
     int instant_replay_seconds set_instant_replay_seconds "instantReplaySeconds" "video/instantReplaySeconds" = 30, 10..=3600;
     str instant_replay_auto set_instant_replay_auto "instantReplayAuto" "video/instantReplayAuto" = "off";

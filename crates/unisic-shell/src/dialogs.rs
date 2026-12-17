@@ -449,6 +449,12 @@ fn key(dialog: Dialog, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
 }
 
+/// The tour covers the title bar too; the window draws only its drag strip and buttons
+/// over it (Main.qml keeps the header, the port gives the room to the steps).
+pub fn welcome_open(cx: &App) -> bool {
+    cx.try_global::<Shell>().is_some_and(|s| s.dialog == Some(Dialog::Welcome))
+}
+
 /// The open dialog, to lay over the whole window as the last child.
 pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let shell = cx.try_global::<Shell>()?;
@@ -496,8 +502,6 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .on_key_down(move |e, window, cx| key(dialog, e, window, cx))
             .absolute()
             .inset_0()
-            // The tour leaves the title bar free (Main.qml: topMargin chromeTop).
-            .when(dialog == Dialog::Welcome, |d| d.top(px(CHROME_TOP)))
             .occlude()
             .child(body)
             .into_any_element(),

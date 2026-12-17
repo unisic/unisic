@@ -245,7 +245,9 @@ impl Unisic {
             .child(self.rail_item(Page::Settings, window, cx))
     }
 
-    fn header(&mut self, frameless: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// `bare`: only the drag strip and the window buttons, laid over the Welcome tour,
+    /// which takes the rest of the title bar.
+    fn header(&mut self, frameless: bool, bare: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let left = div()
             .flex()
             .items_center()
@@ -289,9 +291,11 @@ impl Unisic {
             .flex()
             .items_center()
             .gap(px(2.))
-            .children(pills.recording.map(|(secs, paused, can_pause)| recording_pill(secs, paused, can_pause)))
-            .children(pills.activity.map(|(what, value)| activity_pill(what, value)))
-            .when(pills.replay, |d| d.child(replay_pill()))
+            .when(!bare, |d| {
+                d.children(pills.recording.map(|(secs, paused, can_pause)| recording_pill(secs, paused, can_pause)))
+                    .children(pills.activity.map(|(what, value)| activity_pill(what, value)))
+                    .when(pills.replay, |d| d.child(replay_pill()))
+            })
             .when(frameless, |d| {
                 d.child(div().w(px(SPACING_S)))
                     .child(
@@ -315,8 +319,8 @@ impl Unisic {
             .justify_between()
             .pl(px(SPACING_L - 4.))
             .pr(px(6.))
-            .border_b_1()
-            .border_color(alpha(ACCENT, 0.10))
+            .when(!bare, |d| d.border_b_1().border_color(alpha(ACCENT, 0.10)))
+            .when(bare, |d| d.absolute().top_0().left_0().right_0().justify_end().occlude())
             .when(frameless, |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
@@ -339,30 +343,35 @@ impl Unisic {
                     }
                 }))
             })
-            .on_children_prepainted({
-                let width = self.search_width.clone();
-                move |b, window, _| {
-                    if let [all, left, right] = b[..] {
-                        let side = f32::from(left.right() - all.left()).max(f32::from(all.right() - right.left())) + 12.;
-                        let w = search_width(f32::from(all.size.width), side);
-                        if width.replace(w) != w {
-                            window.refresh();
+            .map(|d| {
+                if bare {
+                    return d.child(right);
+                }
+                d.on_children_prepainted({
+                    let width = self.search_width.clone();
+                    move |b, window, _| {
+                        if let [all, left, right] = b[..] {
+                            let side = f32::from(left.right() - all.left()).max(f32::from(all.right() - right.left())) + 12.;
+                            let w = search_width(f32::from(all.size.width), side);
+                            if width.replace(w) != w {
+                                window.refresh();
+                            }
                         }
                     }
-                }
+                })
+                // First, so the pills draw over it where a narrow window makes them meet.
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(search),
+                )
+                .child(left)
+                .child(right)
             })
-            // First, so the pills draw over it where a narrow window makes them meet.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(search),
-            )
-            .child(left)
-            .child(right)
     }
 }
 
@@ -555,6 +564,7 @@ impl Render for Unisic {
         let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
+        let strip = (frameless && unisic_shell::dialogs::welcome_open(cx)).then(|| self.header(frameless, true, window, cx));
         let modal = dialog.is_some() || self.page_modal(cx);
         div()
             .id("unisic")
@@ -621,7 +631,7 @@ impl Render for Unisic {
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
             .text_color(rgb(TEXT_PRIMARY))
-            .child(self.header(frameless, window, cx))
+            .child(self.header(frameless, false, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -657,6 +667,7 @@ impl Render for Unisic {
                 )
             })
             .children(dialog)
+            .children(strip)
     }
 }
 

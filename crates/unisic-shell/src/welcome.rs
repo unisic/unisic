@@ -1,5 +1,5 @@
 // The first-run tour, after UWelcome.qml: eight steps over the whole window, the clips one
-// the port's own. A rail of the steps on the left takes the place of the original's dots.
+// the port's own.
 // shortcut: a new step fades in without the old one fading out.
 
 use unisic_i18n::{arg, tr, trc};
@@ -24,8 +24,9 @@ pub(crate) const TITLES: [&str; STEPS] = [
     "Save what just happened",
     "You're all set",
 ];
-/// The step column's width: wide enough that every step fits the default window.
-const CONTENT: f32 = 600.;
+/// The middle steps' heading tiles.
+const ICONS: [&str; STEPS] = ["", "line-palette", "line-camera", "line-sliders", "line-card", "line-keyboard", "line-film", ""];
+const DOT: Duration = Duration::from_millis(140);
 const FADE: Duration = Duration::from_millis(160);
 
 /// What the tour edits besides the shell's own options, a copy of the settings (store.rs).
@@ -105,7 +106,7 @@ fn title(text: &'static str, size: f32) -> Div {
     div().text_size(px(size)).font_weight(FontWeight::BOLD).child(text)
 }
 
-/// SettingRow's icon tile, 32 px.
+/// SettingRow's icon tile, 32 px, or larger for a step's heading.
 fn tile(name: &'static str, size: f32) -> Div {
     div()
         .size(px(size))
@@ -113,19 +114,20 @@ fn tile(name: &'static str, size: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_S))
+        .rounded(px(if size > 32. { RADIUS_M } else { RADIUS_S }))
         .bg(ACCENT_14)
         .child(icon(name, size * 0.56).text_color(rgb(ACCENT)))
 }
 
-/// A middle step's heading and the line under it; the rail beside already names the step.
+/// A middle step's heading, its icon tile beside the title, and the line under it.
 fn heading(text: &'static str, sub: impl Into<SharedString>) -> Div {
+    let icon = ICONS[TITLES.iter().position(|t| *t == text).unwrap_or(0)];
     div()
         .pb(px(SPACING_S))
         .flex()
         .flex_col()
-        .gap(px(SPACING_S))
-        .child(title(trc("UWelcome", text), FONT_XL))
+        .gap(px(SPACING_M))
+        .child(div().flex().items_center().gap(px(SPACING_M)).child(tile(icon, 40.)).child(title(trc("UWelcome", text), FONT_XL)))
         .child(div().text_color(TEXT_SECONDARY).child(sub.into()))
 }
 
@@ -445,63 +447,74 @@ pub struct CardPreview(pub AnyView);
 
 impl Global for CardPreview {}
 
-/// The steps down the left, the way an installer lists them: done ones carry a check,
-/// and any of them is one click away.
-fn rail(at: usize) -> Div {
-    let item = move |i: usize| {
-        let (now, done) = (i == at, i < at);
-        let mark = div()
-            .size(px(22.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .text_size(px(FONT_S))
-            .font_weight(FontWeight::MEDIUM)
-            .map(|d| match (now, done) {
-                (true, _) => d.bg(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)).child((i + 1).to_string()),
-                (_, true) => d.bg(ACCENT_14).child(icon("checkmark", 12.).text_color(rgb(ACCENT))),
-                _ => d.border_1().border_color(DIVIDER).text_color(TEXT_TERTIARY).child((i + 1).to_string()),
-            });
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
+    let at = shell.step;
+    let dots = (0..STEPS).map(move |i| {
         div()
-            .id(("welcome-rail", i))
-            .px(px(10.))
-            .py(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .rounded(px(RADIUS_S))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .map(|d| if now { d.bg(ACCENT_14).font_weight(FontWeight::MEDIUM) } else { d.text_color(if done { TEXT_SECONDARY } else { TEXT_TERTIARY }) })
-            .on_click(move |_, _, cx| {
-                let from = cx.global::<Shell>().step;
-                go(i as isize - from as isize, cx)
-            })
-            .child(mark)
-            .child(div().min_w_0().child(trc("UWelcome", TITLES[i])))
-    };
+            .h(px(8.))
+            .rounded(px(4.))
+            .bg(if i == at { rgb(ACCENT) } else { DIVIDER.rgba() })
+            .ease_to(("welcome-dot", i), f32::from(u8::from(i == at)), DOT, OUT_CUBIC, |d, t| d.w(px(8. + 12. * t)))
+    });
+    let last = at == STEPS - 1;
     div()
-        .w(px(236.))
-        .flex_none()
-        .h_full()
-        .px(px(SPACING_M))
-        .py(px(SPACING_L))
+        .size_full()
+        .relative()
         .flex()
         .flex_col()
-        .gap(px(2.))
-        .bg(rgb(SURFACE))
-        .border_r_1()
-        .border_color(DIVIDER)
-        .children((0..STEPS).map(item))
-        .child(div().flex_1())
-        .when(at < STEPS - 1, |d| {
+        .bg(rgb(BACKGROUND))
+        .child(
+            div()
+                .id("welcome-stage")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pt(px(CHROME_TOP))
+                .pb(px(SPACING_M))
+                .px(px(SPACING_XL))
+                .flex()
+                .flex_col()
+                .items_center()
+                // The greeting and the send-off sit in the middle; the steps between
+                // start at one height, so their headings do not jump from step to step.
+                .when(at == 0 || last, |d| d.justify_center())
+                // One tween walks from the old step's number to the new one's, so the
+                // distance left is the fade: a fresh id would start at its target.
+                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
+                    "welcome-step",
+                    at as f32,
+                    FADE,
+                    OUT_CUBIC,
+                    move |d, v| d.opacity(1. - (at as f32 - v).abs().min(1.)),
+                )),
+        )
+        .child(
+            div()
+                .pt(px(SPACING_M))
+                .pb(px(SPACING_XL))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(SPACING_M))
+                .child(div().flex().items_center().gap(px(8.)).children(dots))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(SPACING_S))
+                        .when(at > 0, |d| d.child(button("welcome-back", tr("Back"), "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
+                        .child(
+                            button("welcome-next", if last { tr("Start using Unisic") } else { tr("Next") }, "", Variant::Filled, true)
+                                .on_click(|_, _, cx| go(1, cx)),
+                        ),
+                ),
+        )
+        .when(!last, |d| {
             d.child(
                 div()
                     .id("welcome-skip")
-                    .px(px(10.))
-                    .py(px(8.))
+                    .absolute()
+                    .top(px(CHROME_TOP + 4.))
+                    .right(px(SPACING_XL))
                     .text_size(px(FONT_S))
                     .text_color(TEXT_TERTIARY)
                     .hover_fade(|d| d.text_color(TEXT_SECONDARY))
@@ -510,58 +523,6 @@ fn rail(at: usize) -> Div {
                     .child(tr("Skip setup")),
             )
         })
-}
-
-pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
-    let at = shell.step;
-    let last = at == STEPS - 1;
-    let column = || div().w_full().max_w(px(CONTENT));
-    div().size_full().flex().bg(rgb(BACKGROUND)).child(rail(at)).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(
-                // Every step fits the default window; the scroll is for one made smaller.
-                div()
-                    .id("welcome-stage")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pt(px(SPACING_XL))
-                    .pb(px(SPACING_M))
-                    .px(px(SPACING_XL))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    // The greeting and the send-off sit in the middle; the steps between
-                    // start at the top, so their headings do not jump from step to step.
-                    .when(at == 0 || last, |d| d.justify_center())
-                    // One tween walks from the old step's number to the new one's, so the
-                    // distance left is the fade: a fresh id would start at its target.
-                    .child(column().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
-                        "welcome-step",
-                        at as f32,
-                        FADE,
-                        OUT_CUBIC,
-                        move |d, v| d.opacity(1. - (at as f32 - v).abs().min(1.)),
-                    )),
-            )
-            .child(
-                div().px(px(SPACING_XL)).pt(px(SPACING_M)).pb(px(SPACING_L)).flex().justify_center().child(
-                    column()
-                        .flex()
-                        .justify_end()
-                        .gap(px(SPACING_S))
-                        .when(at > 0, |d| d.child(button("welcome-back", tr("Back"), "", Variant::Ghost, true).on_click(|_, _, cx| go(-1, cx))))
-                        .child(
-                            button("welcome-next", if last { tr("Start using Unisic") } else { tr("Next") }, "", Variant::Filled, true)
-                                .on_click(|_, _, cx| go(1, cx)),
-                        ),
-                ),
-            ),
-    )
 }
 
 #[cfg(test)]

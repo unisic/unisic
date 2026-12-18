@@ -51,9 +51,9 @@ else. At run time: `brew install ffmpeg` for recording, and `brew install tesser
 Tesseract OCR (Homebrew's folders are added to `PATH` and searched for the library). The
 first capture asks for Screen Recording and the first microphone recording for Microphone,
 in System Settings > Privacy & Security; the app has to be started again after the first.
-The `macOS app` workflow (`.github/workflows/macos.yml`) builds an unsigned `Unisic.app`
-for Apple silicon as an artifact on every push to `rust`: start it the first time with
-right click > Open, or `xattr -dr com.apple.quarantine Unisic.app`.
+No macOS build comes from CI: build it on the Mac with `cargo build --release` and start
+`target/release/unisic-gpui` (started from a terminal, the permissions are asked for the
+terminal app).
 
 The Discord presence belongs to Unisic's Discord application, 1583202185443934240, and
 shows the logo from `https://unisic.app/apple-icon.png`. `UNISIC_DISCORD_CLIENT_ID=<id>`

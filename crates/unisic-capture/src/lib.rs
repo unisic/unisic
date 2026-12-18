@@ -162,7 +162,14 @@ pub fn window_crop(window: [i32; 4], monitors: &[[i32; 4]]) -> Option<(usize, [i
 /// name and rect and the window's part of it, in physical pixels.
 #[cfg(windows)]
 pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
-    windows::window_area(of)
+    windows::window_area(of).map(|(_, name, monitor, part)| (name, monitor, part))
+}
+
+/// The window `window_area` picks, as its HWND (for Windows.Graphics.Capture) and its part
+/// of the monitor (for the desktop grab that stands in where that API is missing).
+#[cfg(windows)]
+pub fn window_target(of: &[u32]) -> Result<(usize, [i32; 4]), String> {
+    windows::window_area(of).map(|(window, _, _, part)| (window as usize, part))
 }
 
 #[cfg(windows)]

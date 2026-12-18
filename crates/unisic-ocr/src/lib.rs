@@ -52,21 +52,24 @@ fn model(file: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
 
-// ORT_DYLIB_PATH names the one library to use. Otherwise, on Linux, the copy the background
-// removal download unpacked and the one an AppImage or tarball carries in <bin>/../lib, both
-// named outright so an older system runtime cannot shadow them; then the soname upstream, Fedora,
-// Arch and the Flatpak install, the unversioned name, and Debian's libonnxruntime.so.1.<minor>.
+// ORT_DYLIB_PATH names the one library to use. Otherwise the copy the background removal
+// download unpacked, named outright so an older system runtime cannot shadow it; on Windows then
+// the plain name, which can find Windows ML's older copy in System32. On Linux then the one an
+// AppImage or tarball carries in <bin>/../lib, the soname upstream, Fedora, Arch and the Flatpak
+// install, the unversioned name, and Debian's libonnxruntime.so.1.<minor>.
 fn runtime_candidates() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|p| !p.is_empty()) {
         return vec![path.into()];
     }
-    if cfg!(windows) {
-        return vec!["onnxruntime.dll".into()];
-    }
     if cfg!(target_os = "macos") {
         return vec!["libonnxruntime.1.dylib".into(), "libonnxruntime.dylib".into()];
     }
+    background::finish_delete();
     let mut paths: Vec<PathBuf> = background::downloaded_runtime().into_iter().collect();
+    if cfg!(windows) {
+        paths.push("onnxruntime.dll".into());
+        return paths;
+    }
     if let Some(bin) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
         paths.push(bin.join("../lib").join(background::RUNTIME_FILE));
     }

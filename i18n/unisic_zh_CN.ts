@@ -5211,6 +5211,10 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <source>ffmpeg could not be started</source>
         <translation>无法启动 ffmpeg</translation>
     </message>
+    <message>
+        <source>No speakers or headphones are connected</source>
+        <translation>未连接扬声器或耳机</translation>
+    </message>
 </context>
 <context>
     <name>NotificationInhibitor</name>
@@ -13348,6 +13352,14 @@ Applies to the next capture.</source>
         <location filename="../external/unisic-kit/src/record/X11ShmGrabber_win.cpp" line="+13"/>
         <source>Could not capture the screen for recording</source>
         <translation>无法捕获屏幕进行录制</translation>
+    </message>
+    <message>
+        <source>The recorded window was closed</source>
+        <translation>正在录制的窗口已关闭</translation>
+    </message>
+    <message>
+        <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
+        <translation>不可用：此版本的 Windows 未提供所需的“专注助手”设置。</translation>
     </message>
 </context>
 </TS>

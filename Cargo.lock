@@ -6202,6 +6202,7 @@ dependencies = [
  "libloading 0.9.1",
  "ort",
  "rxing",
+ "sha2",
  "unicode-bidi",
  "unicode-segmentation",
  "unisic-i18n",
@@ -6226,6 +6227,7 @@ dependencies = [
  "wayland-protocols-plasma",
  "windows 0.62.2",
  "windows-core 0.62.2",
+ "windows-registry",
  "x11rb",
  "zbus 5.19.0",
 ]

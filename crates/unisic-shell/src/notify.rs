@@ -1,7 +1,8 @@
 // org.freedesktop.Notifications as the original's src/notify/DesktopNotifier.cpp and
 // NotificationInhibitor.cpp use it: a capture as a native notification with its
 // buttons, a problem as the tray's message, the server's Inhibited flag, and KDE's
-// Inhibit while a capture runs.
+// Inhibit while a capture runs. On Windows: the shell's notification state and Focus
+// Assist set to alarms only while a capture runs (win below).
 
 use crate::Shell;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,13 @@ enum Signal {
 pub(crate) fn start(cx: &mut App) {
     // A problem from before the tray goes out now.
     flush(cx);
+    #[cfg(windows)]
+    {
+        // The first value is no transition, as on Linux.
+        INHIBITED.lock().unwrap_or_else(PoisonError::into_inner).now = win::quiet();
+        // A run that ended while it held Focus Assist gives the user's own setting back.
+        std::thread::spawn(win::restore);
+    }
     let (tx, rx) = async_channel::unbounded();
     #[cfg(target_os = "linux")]
     std::thread::spawn(move || linux::listen(tx));
@@ -186,8 +194,14 @@ impl Inhibited {
 
 static INHIBITED: Mutex<Inhibited> = Mutex::new(Inhibited { now: false, rose: false });
 
-/// DesktopNotifier::inhibited.
+/// DesktopNotifier::inhibited. Windows has no change to listen to: the state is asked on
+/// each call, one shell32 call.
 pub fn inhibited() -> bool {
+    #[cfg(windows)]
+    {
+        let now = win::quiet();
+        INHIBITED.lock().unwrap_or_else(PoisonError::into_inner).set(now);
+    }
     INHIBITED.lock().unwrap_or_else(PoisonError::into_inner).honoured()
 }
 
@@ -200,20 +214,29 @@ struct Hold {
 
 static HOLD: Mutex<Hold> = Mutex::new(Hold { depth: 0, cookie: 0, pending: false });
 
-/// capDoNotDisturb: only KDE's server takes Inhibit.
+#[cfg(target_os = "linux")]
+use linux as held;
+#[cfg(windows)]
+use win as held;
+
+/// capDoNotDisturb: only KDE's server takes Inhibit; on Windows, the Focus Assist
+/// settings object must be there.
 pub fn can_hold() -> bool {
+    #[cfg(windows)]
+    return win::available();
+    #[cfg(not(windows))]
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_lowercase().contains("kde"))
 }
 
 /// devTestDoNotDisturb: takes the server's inhibition for 800 ms and says whether it
-/// was granted. Blocks; false off KDE.
+/// was granted. Blocks; false off KDE and where Windows has no Focus Assist to set.
 pub fn hold_briefly() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if can_hold()
-        && let Some(cookie) = linux::inhibit()
+        && let Some(cookie) = held::inhibit()
     {
         std::thread::sleep(std::time::Duration::from_millis(800));
-        linux::uninhibit(cookie);
+        held::uninhibit(cookie);
         return true;
     }
     false
@@ -229,9 +252,9 @@ pub fn capture_begins(cx: &App) -> bool {
         hold.depth += 1;
         if can_hold() && hold.cookie == 0 && !hold.pending {
             hold.pending = true;
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             std::thread::spawn(|| {
-                let cookie = linux::inhibit();
+                let cookie = held::inhibit();
                 let mut hold = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
                 hold.pending = false;
                 hold.cookie = cookie.unwrap_or(0);
@@ -255,12 +278,165 @@ pub fn capture_ends() {
 
 fn release(hold: &mut Hold) {
     let cookie = std::mem::take(&mut hold.cookie);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if cookie != 0 {
-        std::thread::spawn(move || linux::uninhibit(cookie));
+        std::thread::spawn(move || held::uninhibit(cookie));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _ = cookie;
+}
+
+/// Windows has no documented way to turn Focus Assist (Windows 11: Do not disturb) on.
+/// UNDOCUMENTED: this follows the QuietHoursSettings COM class as Rafael Rivera's IDL
+/// describes it (gist.github.com/riverar/085d98ffb1343e92225a10817109b2e3), and the
+/// profile ids WinDndToggle (github.com/HalZheng/WinDndToggle, tested on Windows 11
+/// 23H2) and the Windhawk "Mac Island & Dock" mod write. Windows may change or drop it:
+/// every call is checked, and a missing object only leaves the Settings row grayed.
+/// The profile the user had is kept in a file before ours is set, so a run that ends
+/// without giving it back (a crash, a power cut) gives it back at the next start.
+#[cfg(windows)]
+mod win {
+    use std::{
+        ffi::c_void,
+        path::PathBuf,
+        sync::{Mutex, OnceLock, PoisonError},
+    };
+    use windows_sys::{
+        Win32::{
+            System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+            UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState},
+        },
+        core::{GUID, HRESULT, IUnknown_Vtbl, PCWSTR, PWSTR},
+    };
+
+    const CLSID_QUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0xf53321fa_34f8_4b7f_b9a3_361877cb94cf);
+    const IID_IQUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0x6bff4732_81ec_4ffb_ae67_b6c1bc29631f);
+    /// Only alarms get through: priority apps would show in the capture too.
+    const ALARMS_ONLY: &str = "Microsoft.QuietHoursProfile.AlarmsOnly";
+    const PROFILE: &str = "Microsoft.QuietHoursProfile.";
+
+    /// IQuietHoursSettings up to the two slots used: get_ and put_UserSelectedProfile
+    /// come right after IUnknown's three.
+    #[repr(C)]
+    struct Vtbl {
+        base: IUnknown_Vtbl,
+        get_user_selected_profile: unsafe extern "system" fn(*mut c_void, *mut PWSTR) -> HRESULT,
+        put_user_selected_profile: unsafe extern "system" fn(*mut c_void, PCWSTR) -> HRESULT,
+    }
+
+    struct Settings(*mut c_void);
+
+    impl Settings {
+        fn vtbl(&self) -> &Vtbl {
+            // SAFETY: a COM object starts with its vtable pointer; the object lives while self does.
+            unsafe { &**self.0.cast::<*const Vtbl>() }
+        }
+
+        fn profile(&self) -> Option<String> {
+            let mut text: PWSTR = std::ptr::null_mut();
+            // SAFETY: the out pointer is valid; the string is CoTaskMemAlloc'd, freed below.
+            unsafe {
+                if (self.vtbl().get_user_selected_profile)(self.0, &mut text) < 0 || text.is_null() {
+                    return None;
+                }
+                let len = (0..).take_while(|i| *text.add(*i) != 0).count();
+                let profile = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+                CoTaskMemFree(text.cast());
+                Some(profile)
+            }
+        }
+
+        fn set(&self, profile: &str) -> bool {
+            let wide: Vec<u16> = profile.encode_utf16().chain([0]).collect();
+            // SAFETY: a NUL-terminated string that outlives the call.
+            unsafe { (self.vtbl().put_user_selected_profile)(self.0, wide.as_ptr()) >= 0 }
+        }
+    }
+
+    impl Drop for Settings {
+        fn drop(&mut self) {
+            // SAFETY: the reference CoCreateInstance gave us.
+            unsafe { (self.vtbl().base.Release)(self.0) };
+        }
+    }
+
+    /// Runs `f` with the settings object, None when it cannot be made. An out-of-process
+    /// call each: a few ms.
+    fn with<T>(f: impl FnOnce(&Settings) -> Option<T>) -> Option<T> {
+        // SAFETY: COM is left as found: uninitialized only when this call initialized it.
+        unsafe {
+            let init = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32);
+            let mut object = std::ptr::null_mut();
+            let made = CoCreateInstance(&CLSID_QUIET_HOURS_SETTINGS, std::ptr::null_mut(), CLSCTX_ALL, &IID_IQUIET_HOURS_SETTINGS, &mut object);
+            let out = if made >= 0 && !object.is_null() { f(&Settings(object)) } else { None };
+            if init >= 0 {
+                CoUninitialize();
+            }
+            out
+        }
+    }
+
+    /// Asked once, on a thread of its own so the caller's COM apartment does not matter.
+    pub(super) fn available() -> bool {
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        *AVAILABLE.get_or_init(|| std::thread::spawn(|| with(Settings::profile).is_some_and(|p| p.starts_with(PROFILE))).join().unwrap_or(false))
+    }
+
+    fn marker() -> PathBuf {
+        unisic_settings::config_dir().join("focus-assist-held")
+    }
+
+    /// Holding and giving back never interleave: a give back between our read and our
+    /// set would leave the hold without its marker.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    /// Some(1) when we set alarms only; None when it was so already (nothing to give
+    /// back) or could not be set.
+    pub(super) fn inhibit() -> Option<u32> {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        with(|settings| {
+            let before = settings.profile().filter(|p| p.starts_with(PROFILE) && p != ALARMS_ONLY)?;
+            let marker = marker();
+            let _ = std::fs::create_dir_all(marker.parent()?);
+            // The marker first: a crash right after the set still gives it back.
+            std::fs::write(&marker, &before).ok()?;
+            if settings.set(ALARMS_ONLY) {
+                Some(1)
+            } else {
+                let _ = std::fs::remove_file(&marker);
+                None
+            }
+        })
+    }
+
+    pub(super) fn uninhibit(_: u32) {
+        restore();
+    }
+
+    /// Gives back the profile the marker names, unless the user changed it since; the
+    /// marker stays while the settings object cannot be reached.
+    pub(super) fn restore() {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let marker = marker();
+        let Ok(before) = std::fs::read_to_string(&marker) else { return };
+        let before = before.trim();
+        let done = with(|settings| {
+            let now = settings.profile()?;
+            Some(!before.starts_with(PROFILE) || now != ALARMS_ONLY || settings.set(before))
+        });
+        if done == Some(true) {
+            let _ = std::fs::remove_file(&marker);
+        }
+    }
+
+    /// SHQueryUserNotificationState (documented): a fullscreen app or game, presentation
+    /// mode, or the quiet first hour of a new account.
+    pub(super) fn quiet() -> bool {
+        let mut state = 0;
+        // SAFETY: the out value is valid for the call.
+        let asked = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+        asked && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_QUIET_TIME)
+    }
 }
 
 #[cfg(target_os = "linux")]

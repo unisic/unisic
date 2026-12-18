@@ -201,15 +201,25 @@ fn auto<T>(cast: impl FnOnce() -> Result<T, String>, shot: impl FnOnce() -> Resu
     })
 }
 
-/// Windows records an area of the desktop: a region, a monitor, or the place a window is at
-/// (AppContext::startVideoWindowArea; no window stream, so what covers it shows).
+/// Windows records a region or a monitor as an area of the desktop, and a window as its own
+/// picture through Windows.Graphics.Capture, like a window stream on Linux. Where that API
+/// is missing (before 1903) or refuses the window, the window's place on the desktop is
+/// recorded as before (AppContext::startVideoWindowArea), with whatever covers it.
 #[cfg(windows)]
 pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
-    let rect = match target {
-        Target::Area { rect, screen, scale, .. } => crate::win::physical(*rect, *screen, *scale),
-        Target::Window { of, .. } => unisic_capture::window_area(of)?.2,
-        Target::Picked => unisic_capture::window_area(&[])?.2,
+    let (window, rect) = match target {
+        Target::Area { rect, screen, scale, .. } => (None, crate::win::physical(*rect, *screen, *scale)),
+        Target::Window { of, .. } => unisic_capture::window_target(of).map(|(w, r)| (Some(w), r))?,
+        Target::Picked => unisic_capture::window_target(&[]).map(|(w, r)| (Some(w), r))?,
     };
+    // The cursor highlight needs the pointer sampled apart from the picture, which only the
+    // desktop source does; with it the window's place is recorded.
+    if let Some(window) = window.filter(|_| cursor != Pointer::Metadata) {
+        match crate::win::wgc::Wgc::open(window, cursor != Pointer::Hidden, fps) {
+            Ok(source) => return Ok(Box::new(source)),
+            Err(e) => eprintln!("unisic-record: no window capture, recording the window's place instead: {e}"),
+        }
+    }
     Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps)?))
 }
 

@@ -10,9 +10,13 @@ pub mod grab;
 #[cfg(windows)]
 pub mod hooks;
 #[cfg(windows)]
+pub mod installs;
+#[cfg(windows)]
 pub mod steam;
 #[cfg(windows)]
 pub mod through;
+#[cfg(windows)]
+pub mod wgc;
 
 use unisic_i18n::{arg, tr};
 

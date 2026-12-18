@@ -307,7 +307,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "input" => *INPUT.get_or_init(dialogs::input_readable),
         "tesseract" => *TESSERACT.get_or_init(unisic_ocr::tesseract::installed),
         "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
-        "mic-monitor" => audio::on_path("ffmpeg"),
+        "mic-monitor" => cfg!(windows) || audio::on_path("ffmpeg"),
         "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::screencast_portal),
         "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
@@ -397,6 +397,7 @@ fn ocr_engine(s: &Settings) -> &'static str {
 
 // AudioCapture::monitorArgs: the microphone to the default output, with small buffers
 // on both sides to keep the echo short.
+#[cfg(not(windows))]
 fn monitor_args(device: &str, volume: i32) -> Vec<String> {
     let device = if device.trim().is_empty() { "default" } else { device.trim() };
     let gain = format!("volume={:.2}", f64::from(volume) / 100.);
@@ -589,9 +590,9 @@ pub struct SettingsPage {
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
     dests: (Vec<String>, &'static [&'static str]),
-    // MicMonitor: ffmpeg playing the microphone back, with the tab, the device and the
-    // volume it was started for.
-    monitor: Option<(std::process::Child, usize, String, i32)>,
+    // MicMonitor: the microphone playing back, with the tab, the device and the volume
+    // it was started for.
+    monitor: Option<(Playback, usize, String, i32)>,
     // Why the last playback ended, when it did on its own.
     monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
@@ -917,16 +918,10 @@ impl SettingsPage {
     fn monitor_start(&mut self, cx: &mut Context<Self>) {
         let s = settings::get(cx);
         let (device, volume) = (s.microphone_source(), s.clip_microphone_volume());
-        let child = std::process::Command::new("ffmpeg")
-            .args(monitor_args(&device, volume))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn();
         self.monitor_error.clear();
-        match child {
-            Ok(child) => self.monitor = Some((child, self.tab, device, volume)),
-            Err(_) => self.monitor_error = tr("ffmpeg could not be started").into(),
+        match playback_start(&device, volume) {
+            Ok(playback) => self.monitor = Some((playback, self.tab, device, volume)),
+            Err(e) => self.monitor_error = e,
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -936,17 +931,13 @@ impl SettingsPage {
                 let go_on = this.update(cx, |this, cx| {
                     let s = settings::get(cx);
                     let now = (s.microphone_source(), s.clip_microphone_volume());
-                    let Some((child, tab, device, volume)) = &mut this.monitor else { return false };
+                    let Some((playback, tab, device, volume)) = &mut this.monitor else { return false };
                     if *tab != this.tab || !this.query.is_empty() {
                         this.monitor_stop(cx);
                     } else if (&now.0, now.1) != (&*device, *volume) {
                         this.monitor_stop(cx);
                         this.monitor_start(cx);
-                    } else if child.try_wait().ok().flatten().is_some() {
-                        let mut said = String::new();
-                        if let Some(mut err) = child.stderr.take() {
-                            std::io::Read::read_to_string(&mut err, &mut said).ok();
-                        }
+                    } else if let Some(said) = playback_ended(playback) {
                         this.monitor_error = monitor_failure(&said);
                         this.monitor = None;
                         cx.notify();
@@ -964,9 +955,8 @@ impl SettingsPage {
     }
 
     fn monitor_stop(&mut self, cx: &mut Context<Self>) {
-        if let Some((mut child, ..)) = self.monitor.take() {
-            child.kill().ok();
-            child.wait().ok();
+        if let Some((playback, ..)) = self.monitor.take() {
+            playback_stop(playback);
             cx.notify();
         }
     }
@@ -1640,7 +1630,11 @@ impl SettingsPage {
             (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
             _ if warn => hint_text.clone().into(),
             _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
-                tr("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.").into()
+                if cfg!(windows) {
+                    tr("Unavailable: this Windows does not expose the Focus Assist setting it needs.").into()
+                } else {
+                    tr("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.").into()
+                }
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => tr("The plain Screenshot portal cannot include the cursor on this desktop.").into(),
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
@@ -2815,6 +2809,55 @@ struct Picker {
 
 const PICKER_W: f32 = 240.;
 
+// What plays the microphone back: ffmpeg from pulse to pulse, or on Windows, whose ffmpeg
+// has no audio output, a WASAPI thread.
+#[cfg(not(windows))]
+type Playback = std::process::Child;
+#[cfg(windows)]
+type Playback = unisic_record::win::audio::Monitor;
+
+#[cfg(not(windows))]
+fn playback_start(device: &str, volume: i32) -> Result<Playback, String> {
+    std::process::Command::new("ffmpeg")
+        .args(monitor_args(device, volume))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|_| tr("ffmpeg could not be started").into())
+}
+
+#[cfg(windows)]
+fn playback_start(device: &str, volume: i32) -> Result<Playback, String> {
+    Playback::start(device, volume)
+}
+
+// What the playback said when it ended on its own; None while it plays.
+#[cfg(not(windows))]
+fn playback_ended(child: &mut Playback) -> Option<String> {
+    child.try_wait().ok().flatten()?;
+    let mut said = String::new();
+    if let Some(mut err) = child.stderr.take() {
+        std::io::Read::read_to_string(&mut err, &mut said).ok();
+    }
+    Some(said)
+}
+
+#[cfg(windows)]
+fn playback_ended(playback: &mut Playback) -> Option<String> {
+    playback.ended()
+}
+
+#[cfg(not(windows))]
+fn playback_stop(mut child: Playback) {
+    child.kill().ok();
+    child.wait().ok();
+}
+
+// Dropping it stops the thread and joins it.
+#[cfg(windows)]
+fn playback_stop(_: Playback) {}
+
 // What ffmpeg said last: its first line without the "[pulse @ 0x..]" head, 200 characters at most.
 fn monitor_failure(stderr: &str) -> String {
     let first = stderr.trim().lines().next().unwrap_or("");
@@ -2827,9 +2870,8 @@ fn monitor_failure(stderr: &str) -> String {
 
 impl Drop for SettingsPage {
     fn drop(&mut self) {
-        if let Some((mut child, ..)) = self.monitor.take() {
-            child.kill().ok();
-            child.wait().ok();
+        if let Some((playback, ..)) = self.monitor.take() {
+            playback_stop(playback);
         }
     }
 }
@@ -4482,6 +4524,7 @@ mod tests {
 
     // The window hidden to the tray is closed, not hidden: the page, its application-audio
     // poll and its microphone test must end with it, or they run on for nobody.
+    #[cfg(not(windows))]
     #[gpui::test]
     fn closing_the_window_ends_the_page_and_its_microphone_test(cx: &mut TestAppContext) {
         let (view, cx, _) = page("closed", cx);
@@ -4859,9 +4902,12 @@ mod tests {
         assert!(holds("watchFolder,!?watch-folder", &s));
         s.set_watch_folder(&std::env::temp_dir().to_string_lossy());
         assert!(holds("?watch-folder", &s));
-        let args = monitor_args(" ", 150).join(" ");
-        assert!(args.contains("-i default -af volume=1.50 -f pulse -buffer_duration 40") && args.ends_with("Microphone monitor"), "{args}");
-        assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
+        #[cfg(not(windows))]
+        {
+            let args = monitor_args(" ", 150).join(" ");
+            assert!(args.contains("-i default -af volume=1.50 -f pulse -buffer_duration 40") && args.ends_with("Microphone monitor"), "{args}");
+            assert!(monitor_args("alsa_input.usb", 100).contains(&"alsa_input.usb".to_owned()));
+        }
         assert_eq!(monitor_failure("[pulse @ 0x55] No such device\nmore"), "No such device");
         assert_eq!(monitor_failure("  \n"), "The microphone stopped");
     }

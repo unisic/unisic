@@ -5441,6 +5441,10 @@ Les captures en favori (étoilées) de la sélection sont conservées - retirez 
         <source>ffmpeg could not be started</source>
         <translation>Impossible de lancer ffmpeg</translation>
     </message>
+    <message>
+        <source>No speakers or headphones are connected</source>
+        <translation>Aucun haut-parleur ni casque n’est connecté</translation>
+    </message>
 </context>
 <context>
     <name>NotificationInhibitor</name>
@@ -13764,6 +13768,14 @@ S’applique à la prochaine capture.</translation>
         <location filename="../external/unisic-kit/src/record/X11ShmGrabber_win.cpp" line="577"/>
         <source>Could not capture the screen for recording</source>
         <translation>Impossible de capturer l’écran pour l’enregistrement</translation>
+    </message>
+    <message>
+        <source>The recorded window was closed</source>
+        <translation>La fenêtre enregistrée a été fermée</translation>
+    </message>
+    <message>
+        <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
+        <translation>Indisponible : cette version de Windows n’expose pas le réglage de l’Assistant de concentration nécessaire.</translation>
     </message>
 </context>
 </TS>

@@ -5447,6 +5447,10 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <source>ffmpeg could not be started</source>
         <translation>Nie udało się uruchomić ffmpeg</translation>
     </message>
+    <message>
+        <source>No speakers or headphones are connected</source>
+        <translation>Nie podłączono głośników ani słuchawek</translation>
+    </message>
 </context>
 <context>
     <name>NotificationInhibitor</name>
@@ -13772,6 +13776,14 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../external/unisic-kit/src/record/X11ShmGrabber_win.cpp" line="577"/>
         <source>Could not capture the screen for recording</source>
         <translation>Nie udało się przechwycić ekranu do nagrania</translation>
+    </message>
+    <message>
+        <source>The recorded window was closed</source>
+        <translation>Nagrywane okno zostało zamknięte</translation>
+    </message>
+    <message>
+        <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
+        <translation>Niedostępne: ta wersja Windows nie udostępnia potrzebnego ustawienia Asystenta koncentracji.</translation>
     </message>
 </context>
 </TS>

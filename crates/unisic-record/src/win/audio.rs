@@ -29,7 +29,7 @@ use windows::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_UNSUPPORTED_FORMAT, AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, ActivateAudioInterfaceAsync,
             AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
-            IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+            IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
             MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eCapture, eConsole, eRender,
         },
         Security::{
@@ -672,6 +672,129 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         // The thread notices within one 10 ms poll; a write still pending is cancelled, so the join is bounded.
+        // SAFETY: the event is alive while `shared` is.
+        let _ = unsafe { SetEvent(handle(self.shared.stop)) };
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// What each side of "Listen to yourself" buffers: any more and the echo is heard.
+const MONITOR_BUFFER: i64 = TICKS / 20;
+
+/// The microphone played back on the default output, as MicMonitor's ffmpeg does on Linux.
+/// Both clients convert to and from 48 kHz stereo f32, so the gain is one multiply.
+///
+/// SAFETY: call on a thread that initialised COM.
+unsafe fn play_back(s: &Shared, gain: f32) -> Result<(), String> {
+    let mut wave = WAVEFORMATEXTENSIBLE::default();
+    wave.Format = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: 48000, nAvgBytesPerSec: 48000 * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
+    let format = Format { wave, ffmpeg: "f32le" };
+    let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    let mic = |e: windows::core::Error| super::open_error(Sound::Microphone, s.device.is_empty(), e.code().0 as u32);
+    let out = |e: windows::core::Error| match e.code().0 as u32 {
+        super::NOT_FOUND | super::DEVICE_INVALIDATED => unisic_i18n::tr("No speakers or headphones are connected").to_string(),
+        hr => super::open_error(Sound::System, false, hr),
+    };
+    unsafe {
+        let input: IAudioClient = open_device(s).and_then(|device| device.Activate(CLSCTX_ALL, None)).map_err(mic)?;
+        input.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, MONITOR_BUFFER, 0, format.wave(), None).map_err(mic)?;
+        let capture: IAudioCaptureClient = input.GetService().map_err(mic)?;
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(out)?;
+        let output: IAudioClient = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).and_then(|device| device.Activate(CLSCTX_ALL, None)).map_err(out)?;
+        output.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, MONITOR_BUFFER, 0, format.wave(), None).map_err(out)?;
+        let render: IAudioRenderClient = output.GetService().map_err(out)?;
+        let room = output.GetBufferSize().map_err(out)?;
+        // 20 ms of silence ahead, so a packet arriving late is not a click.
+        let lead = (format.rate() / 50).min(room);
+        render.GetBuffer(lead).and_then(|_| render.ReleaseBuffer(lead, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)).map_err(out)?;
+        output.Start().map_err(out)?;
+        input.Start().map_err(mic)?;
+        let frame_bytes = format.frame_bytes();
+        let ended = (|| {
+            while WaitForSingleObject(handle(s.stop), 5) == WAIT_TIMEOUT {
+                while capture.GetNextPacketSize().map_err(mic)? > 0 {
+                    let (mut data, mut frames, mut flags) = (null_mut::<u8>(), 0u32, 0u32);
+                    capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None).map_err(mic)?;
+                    // ponytail: the two device clocks drift apart; a full output drops the
+                    // newest frames, which keeps the delay at the buffer size. A resampler if heard.
+                    let n = frames.min(room.saturating_sub(output.GetCurrentPadding().map_err(out)?));
+                    if n > 0 {
+                        let to = render.GetBuffer(n).map_err(out)?;
+                        let bytes = n as usize * frame_bytes;
+                        if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                            render.ReleaseBuffer(n, AUDCLNT_BUFFERFLAGS_SILENT.0 as u32).map_err(out)?;
+                        } else {
+                            let from = std::slice::from_raw_parts(data, bytes);
+                            let to = std::slice::from_raw_parts_mut(to, bytes);
+                            // Byte-wise, as nothing promises either buffer is f32-aligned.
+                            for (to, from) in to.chunks_exact_mut(4).zip(from.chunks_exact(4)) {
+                                let sample = f32::from_le_bytes([from[0], from[1], from[2], from[3]]) * gain;
+                                to.copy_from_slice(&sample.clamp(-1., 1.).to_le_bytes());
+                            }
+                            render.ReleaseBuffer(n, 0).map_err(out)?;
+                        }
+                    }
+                    capture.ReleaseBuffer(frames).map_err(mic)?;
+                }
+            }
+            Ok(())
+        })();
+        let _ = input.Stop();
+        let _ = output.Stop();
+        ended
+    }
+}
+
+/// "Listen to yourself": the microphone on the default output until dropped, on a thread
+/// of its own that owns every COM object.
+pub struct Monitor {
+    shared: Arc<Shared>,
+    /// Returns why it ended; empty when stopped.
+    thread: Option<thread::JoinHandle<String>>,
+}
+
+impl Monitor {
+    /// `device` as for `Capture::open`; `volume` in percent. Returns at once: a device
+    /// that does not open ends the playback, and `ended` says why.
+    pub fn start(device: &str, volume: i32) -> Result<Self, String> {
+        let setup = || unisic_i18n::tr("Could not set up audio recording").to_string();
+        // SAFETY: the event is owned, and closed, by `shared`.
+        let stop = unsafe { CreateEventW(None, true, false, None) }.map_err(|_| setup())?;
+        let shared = Arc::new(Shared { source: Sound::Microphone, device: device.trim().to_string(), pid: 0, process: 0, pipe: -1, stop: stop.0 as isize });
+        let theirs = shared.clone();
+        let gain = volume.max(0) as f32 / 100.;
+        let thread = thread::Builder::new()
+            .name("unisic-mic-monitor".into())
+            .spawn(move || {
+                // SAFETY: every COM object play_back makes is dropped before it returns.
+                unsafe {
+                    let co = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    if co.is_err() {
+                        return super::open_error(Sound::Microphone, theirs.device.is_empty(), co.0 as u32);
+                    }
+                    let said = play_back(&theirs, gain).err().unwrap_or_default();
+                    CoUninitialize();
+                    said
+                }
+            })
+            .map_err(|_| setup())?;
+        Ok(Self { shared, thread: Some(thread) })
+    }
+
+    /// Why the playback ended on its own; None while it plays.
+    pub fn ended(&mut self) -> Option<String> {
+        if !self.thread.as_ref()?.is_finished() {
+            return None;
+        }
+        Some(self.thread.take()?.join().unwrap_or_default())
+    }
+}
+
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        // The thread notices within one 5 ms poll.
         // SAFETY: the event is alive while `shared` is.
         let _ = unsafe { SetEvent(handle(self.shared.stop)) };
         if let Some(thread) = self.thread.take() {

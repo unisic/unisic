@@ -1,7 +1,6 @@
 //! The game Steam runs, after GameDetectorSteam_win.cpp: Steam writes its AppId to the
 //! registry, 0 when none, and keeps each installed app's name under Apps\<id>.
-//! shortcut: Steam only on Windows, as the original; cloud clients and other launchers
-//! are not looked for there.
+//! Other launchers and cloud clients: installs.rs.
 
 use crate::game::{self, Game};
 use std::collections::HashMap;
@@ -39,8 +38,13 @@ fn text(key: &str, name: &str) -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
-/// One Toolhelp snapshot of every process: pid and parent. About 1 ms for a few hundred.
+/// One Toolhelp snapshot of every process: pid and parent.
 pub fn processes() -> Vec<(u32, u32)> {
+    snapshot().into_iter().map(|(pid, parent, _)| (pid, parent)).collect()
+}
+
+/// Every process as pid, parent and exe file name. About 1 ms for a few hundred.
+pub(super) fn snapshot() -> Vec<(u32, u32, String)> {
     let mut out = Vec::new();
     // SAFETY: the snapshot is closed below; the entry carries its own size.
     unsafe {
@@ -48,7 +52,8 @@ pub fn processes() -> Vec<(u32, u32)> {
         let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(snap, &mut entry).is_ok();
         while more {
-            out.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            out.push((entry.th32ProcessID, entry.th32ParentProcessID, String::from_utf16_lossy(&entry.szExeFile[..len])));
             more = Process32NextW(snap, &mut entry).is_ok();
         }
         let _ = CloseHandle(snap);

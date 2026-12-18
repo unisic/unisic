@@ -6,7 +6,8 @@
 //!   - Cloud gaming clients, and a browser app window on a known service's page.
 //!   - GameMode: games registered with the daemon, named after their executable.
 //!
-//! On Windows only Steam is asked, through its registry key: win/steam.rs.
+//! On Windows: Steam through its registry key (win/steam.rs), then a process running from
+//! another launcher's install folder or a cloud client by its exe name (win/installs.rs).
 
 #[cfg(target_os = "linux")]
 use std::io::Read;
@@ -159,11 +160,30 @@ pub fn manifest_install_dir(acf: &str) -> String {
     vdf_values(acf, "installdir").into_iter().next().unwrap_or_default()
 }
 
-/// Is the exe at `exe` inside `dir`? Windows paths: either separator, any case, and
-/// "C:\Games\Foo" does not contain "C:\Games\Foobar\x.exe".
+/// A Windows path compared as text: either separator, any case, ending in "/", so that
+/// "C:\Games\Foo" is no prefix of "C:\Games\Foobar\x.exe".
+pub fn path_key(path: &str) -> String {
+    path.split(['\\', '/']).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/").to_lowercase() + "/"
+}
+
+/// Is the exe at `exe` inside `dir`?
 pub fn inside_dir(exe: &str, dir: &str) -> bool {
-    let clean = |path: &str| path.split(['\\', '/']).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/").to_lowercase() + "/";
-    !exe.is_empty() && !dir.is_empty() && clean(exe).starts_with(&clean(dir))
+    !exe.is_empty() && !dir.is_empty() && path_key(exe).starts_with(&path_key(dir))
+}
+
+/// The name and install folder of an Epic Games Launcher manifest (one JSON object per
+/// Manifests\*.item), None for an install still running, a DLC or an app the launcher
+/// files under no "games" category (the Unreal Engine).
+pub fn epic_item(json: &str) -> Option<(String, String)> {
+    let item: serde_json::Value = serde_json::from_str(json).ok()?;
+    let text = |key: &str| item[key].as_str().unwrap_or("").trim().to_string();
+    let main = text("MainGameAppName");
+    let not_a_game = item["AppCategories"].as_array().is_some_and(|c| !c.iter().any(|c| c == "games"));
+    if item["bIsIncompleteInstall"] == true || (!main.is_empty() && main != text("AppName")) || not_a_game {
+        return None;
+    }
+    let (name, dir) = (text("DisplayName"), text("InstallLocation"));
+    (!name.is_empty() && !dir.is_empty()).then_some((name, dir))
 }
 
 /// The first of `inside` whose parent is not among them, 0 when there is none: the root
@@ -295,6 +315,8 @@ pub struct Detector {
     bus: Option<zbus::blocking::Connection>,
     #[cfg(windows)]
     registry: crate::win::steam::Steam,
+    #[cfg(windows)]
+    installs: crate::win::installs::Installs,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -302,7 +324,7 @@ impl Detector {
     pub fn look(&mut self) -> Option<Game> {
         let _ = (&self.steam, &self.gfn.path, &self.gfn.head, self.gfn.offset, &self.gfn.game);
         #[cfg(windows)]
-        return self.registry.look();
+        return self.registry.look().or_else(|| self.installs.look());
         #[cfg(not(windows))]
         None
     }
@@ -494,6 +516,22 @@ mod tests {
         assert_eq!(gfn_game(log, String::new()), "Assassin's Creed II");
         assert_eq!(gfn_game("NotifyGameEnd with PID = 12\n", "A".into()), "");
         assert_eq!(gfn_game("nothing\n", "A".into()), "A");
+    }
+
+    #[test]
+    fn epic_manifests_name_their_games() {
+        let item = r#"{"FormatVersion": 0, "bIsIncompleteInstall": false, "AppName": "Fortnite", "DisplayName": "Fortnite",
+            "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite", "LaunchExecutable": "FortniteGame/Binaries/Win64/FortniteLauncher.exe",
+            "MainGameAppName": "Fortnite", "AppCategories": ["public", "games", "applications"]}"#;
+        assert_eq!(epic_item(item), Some(("Fortnite".into(), "C:\\Program Files\\Epic Games\\Fortnite".into())));
+        assert_eq!(epic_item(&item.replace("\"bIsIncompleteInstall\": false", "\"bIsIncompleteInstall\": true")), None);
+        assert_eq!(epic_item(&item.replace("\"MainGameAppName\": \"Fortnite\"", "\"MainGameAppName\": \"Other\"")), None);
+        assert_eq!(epic_item(&item.replace("\"games\", ", "")), None);
+        // An older manifest with neither field is still a game.
+        assert_eq!(epic_item(r#"{"DisplayName": "Celeste", "InstallLocation": "D:\\Celeste"}"#), Some(("Celeste".into(), "D:\\Celeste".into())));
+        assert_eq!(epic_item(r#"{"DisplayName": "Celeste"}"#), None);
+        assert_eq!(epic_item(""), None);
+        assert_eq!(path_key("C:\\Games\\Foo\\"), "c:/games/foo/");
     }
 
     #[test]

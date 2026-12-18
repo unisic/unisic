@@ -379,8 +379,8 @@ fn grab(area: RECT, cursor: bool) -> Result<Image, String> {
 
 /// KWinWindowGeometry_win: the window a recording of "a window" takes the place of. With
 /// `of`, the largest normal window those processes own, in front or not (a game's);
-/// else the active-window rule above.
-pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
+/// else the active-window rule above. The window's handle comes first.
+pub fn window_area(of: &[u32]) -> Result<(HWND, String, [i32; 4], [i32; 4]), String> {
     struct Search<'a> {
         of: &'a [u32],
         best: HWND,
@@ -430,7 +430,7 @@ pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
     let monitors = monitors();
     let rects: Vec<_> = monitors.iter().map(|(_, m)| [m.left, m.top, m.right - m.left, m.bottom - m.top]).collect();
     let (at, part) = crate::window_crop([r.left, r.top, r.right - r.left, r.bottom - r.top], &rects).ok_or("active window is off screen")?;
-    Ok((monitors[at].0.clone(), rects[at], part))
+    Ok((window, monitors[at].0.clone(), rects[at], part))
 }
 
 /// A suspended UWP app or a window on another virtual desktop, which Win32 still reports as visible.

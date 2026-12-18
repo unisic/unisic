@@ -3,13 +3,15 @@
 //! enough, are downloaded on request into the data folder, each checked against its pinned size
 //! and SHA-256 before it is kept.
 //!
-//! Linux only, as in the original: Windows has no package to install and no download.
+//! Linux, and x86_64 Windows, where the runtime is Microsoft's release zip unpacked by the
+//! system's tar and fetched by its curl (both in Windows 10 1803 and later).
 
 use crate::runtime;
 use image::{GrayImage, Luma, Rgba, RgbaImage, imageops};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{RunOptions, Session};
 use ort::value::Tensor;
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -27,10 +29,18 @@ pub struct Pin {
 }
 
 /// Our mirror of the upstream tarball, the library byte-identical.
+#[cfg(not(windows))]
 pub static RUNTIME: Pin = Pin {
     url: "https://github.com/unisic/unisic-models/releases/download/onnxruntime-1.31.1/onnxruntime-linux-x64-1.31.1.tgz",
     bytes: 11153537,
     sha256: "8b5b171ec86280789101de7ad7c762b65054aa24790a057d7950b41c1d01a490",
+};
+/// Microsoft's own release; most of it is debug symbols, of which nothing is unpacked.
+#[cfg(windows)]
+pub static RUNTIME: Pin = Pin {
+    url: "https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-win-x64-1.31.1.zip",
+    bytes: 82929944,
+    sha256: "5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c",
 };
 
 /// The onnx-community export with its deformable convolutions rewritten (birefnet-deformconv.py).
@@ -43,8 +53,18 @@ pub static MODEL: Pin = Pin {
 /// The first release with a CPU kernel for DeformConv, which the model uses. Older ones load and
 /// then fail on every run, so background removal passes them over.
 pub(crate) const MIN_RUNTIME: (u32, u32) = (1, 25);
+#[cfg(not(windows))]
 const RUNTIME_MEMBER: &str = "onnxruntime-linux-x64-1.31.1/lib/libonnxruntime.so.1.31.1";
+#[cfg(not(windows))]
 pub(crate) const RUNTIME_FILE: &str = "libonnxruntime.so.1.31.1";
+#[cfg(not(windows))]
+const RUNTIME_ARCHIVE: &str = "runtime.tgz";
+#[cfg(windows)]
+const RUNTIME_MEMBER: &str = "onnxruntime-win-x64-1.31.1/lib/onnxruntime.dll";
+#[cfg(windows)]
+pub(crate) const RUNTIME_FILE: &str = "onnxruntime.dll";
+#[cfg(windows)]
+const RUNTIME_ARCHIVE: &str = "runtime.zip";
 
 // BiRefNet's contract: a 1024 x 1024 RGB tensor with ImageNet normalization in, one channel of
 // logits at the same size out.
@@ -81,27 +101,27 @@ pub fn model_path() -> Option<PathBuf> {
     data_dir().map(|d| d.join("models/birefnet-lite.onnx"))
 }
 
-/// The runtime the download unpacked, looked for first; none outside Linux.
+/// The runtime the download unpacked, looked for first; none where the feature is not offered.
 pub(crate) fn downloaded_runtime() -> Option<PathBuf> {
     runtime_dir().filter(|_| available()).map(|d| d.join(RUNTIME_FILE))
 }
 
 fn pin_path(pin: &Pin) -> Option<PathBuf> {
-    if std::ptr::eq(pin, &RUNTIME) { runtime_dir().map(|d| d.join("runtime.tgz")) } else { model_path() }
+    if std::ptr::eq(pin, &RUNTIME) { runtime_dir().map(|d| d.join(RUNTIME_ARCHIVE)) } else { model_path() }
 }
 
 fn size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
 
-/// Linux only: Windows has no package to install and no download, so the editor and Settings
-/// leave the feature out there.
+/// Linux, and Windows on x86_64, which the pinned zip is built for; elsewhere the editor and
+/// Settings leave the feature out.
 pub fn available() -> bool {
-    cfg!(target_os = "linux")
+    cfg!(any(target_os = "linux", all(windows, target_arch = "x86_64")))
 }
 
-/// x86_64 Linux outside the Flatpak: a missing runtime is fetched with the model. Inside the
-/// Flatpak the bundled runtime is the only one that can load.
+/// x86_64 outside the Flatpak: a missing runtime is fetched with the model. Inside the Flatpak
+/// the bundled runtime is the only one that can load.
 pub fn can_download_runtime() -> bool {
     available() && std::env::consts::ARCH == "x86_64" && !Path::new("/.flatpak-info").exists()
 }
@@ -214,20 +234,42 @@ pub fn cancel_download() {
 }
 
 /// Removes the downloaded model and runtime. A runtime already loaded stays mapped, and OCR keeps
-/// using it, until the app restarts; the files go now.
+/// using it, until the app restarts; the files go now, except on Windows, which keeps a loaded
+/// library on the disk: there a marker has the next start remove them before anything loads.
 pub fn delete_downloads() {
     cancel_download();
     drop_idle();
     if let Some(model) = model_path() {
         let _ = std::fs::remove_file(model);
     }
-    if let Some(dir) = runtime_dir() {
-        let _ = std::fs::remove_dir_all(dir);
+    if let (Some(dir), Some(marker)) = (runtime_dir(), delete_marker())
+        && std::fs::remove_dir_all(&dir).is_err()
+        && dir.exists()
+    {
+        let _ = std::fs::write(marker, b"");
     }
     lock(&DOWNLOAD).error.clear();
 }
 
+fn delete_marker() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("onnxruntime.delete"))
+}
+
+/// Finishes a deletion a loaded runtime held back; called before a runtime is looked for.
+pub(crate) fn finish_delete() {
+    if let (Some(dir), Some(marker)) = (runtime_dir(), delete_marker())
+        && marker.exists()
+        && (std::fs::remove_dir_all(&dir).is_ok() || !dir.exists())
+    {
+        let _ = std::fs::remove_file(marker);
+    }
+}
+
 fn download(progress: impl Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
+    // A new download is wanted: an old deletion must not take it at the next start.
+    if let Some(marker) = delete_marker() {
+        let _ = std::fs::remove_file(marker);
+    }
     let mut queue = Vec::new();
     if wants_runtime() {
         queue.push(&RUNTIME);
@@ -251,6 +293,26 @@ fn download(progress: impl Fn(f32), cancel: &AtomicBool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// curl and tar. On Windows the copies in System32, never one from PATH (an MSYS tar cannot read
+/// zip), started without the console window that would flash up from the GUI app.
+fn tool(name: &str) -> Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut dir = [0u16; 260];
+        // SAFETY: the buffer and its length come from one slice.
+        let n = unsafe { ::windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut dir)) } as usize;
+        let exe = format!("{name}.exe");
+        let path = if n != 0 && n < dir.len() { PathBuf::from(std::ffi::OsString::from_wide(&dir[..n])).join(exe) } else { exe.into() };
+        let mut cmd = Command::new(path);
+        // CREATE_NO_WINDOW, as unisic-upload's curl.
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+        cmd
+    }
+    #[cfg(not(windows))]
+    Command::new(name)
 }
 
 /// Waits for `child`, ticking every 100 ms; kills it on a cancel (None) or an error from `tick`.
@@ -281,28 +343,39 @@ fn stderr_of(child: &mut Child) -> String {
 const TOO_LARGE: &str = "The download is larger than expected, so it was not kept";
 
 /// One pinned file into `dest` through curl: streamed into a side file, checked, then renamed
-/// into place. Ok(false) for a cancel.
+/// into place. Ok(false) for a cancel. The side file is curl's stdout, opened here, so no path
+/// passes through the argument list Windows' curl may read in the ANSI code page.
 fn fetch(pin: &Pin, dest: &Path, progress: impl Fn(u64), cancel: &AtomicBool) -> Result<bool, String> {
     let cannot_write = |e: std::io::Error| arg(tr("Cannot write %1: %2"), &[&dest.display(), &e]);
     std::fs::create_dir_all(dest.parent().unwrap_or(Path::new("/"))).map_err(cannot_write)?;
     let part = PathBuf::from(format!("{}.part", dest.display()));
+    let file = std::fs::File::create(&part).map_err(cannot_write)?;
+    let watch = file.try_clone().map_err(cannot_write)?;
     let agent = concat!("Unisic/", env!("CARGO_PKG_VERSION"), " (screenshot tool)");
-    let mut curl = Command::new("curl")
+    let spawned = tool("curl")
         // HTTPS only, redirects included; without a byte for a minute it gives up, not for the whole file.
         .args(["--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https"])
-        .args(["--speed-limit", "1", "--speed-time", "60", "--max-filesize", &pin.bytes.to_string(), "--user-agent", agent, "--output"])
-        .arg(&part)
+        .args(["--speed-limit", "1", "--speed-time", "60", "--max-filesize", &pin.bytes.to_string(), "--user-agent", agent])
         .arg(pin.url)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(file)
         .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| arg(tr("Download failed: %1"), &[&if e.kind() == std::io::ErrorKind::NotFound { tr("the curl program was not found").into() } else { e.to_string() }]))?;
+        .spawn();
+    let mut curl = match spawned {
+        Ok(curl) => curl,
+        Err(e) => {
+            drop(watch);
+            let _ = std::fs::remove_file(&part);
+            return Err(arg(tr("Download failed: %1"), &[&if e.kind() == std::io::ErrorKind::NotFound { tr("the curl program was not found").into() } else { e.to_string() }]));
+        }
+    };
     let status = wait(&mut curl, cancel, || {
-        let got = size(&part);
+        let got = watch.metadata().map_or(0, |m| m.len());
         progress(got.min(pin.bytes));
         if got > pin.bytes { Err(tr(TOO_LARGE).into()) } else { Ok(()) }
     });
+    // Windows renames and removes no file a handle of ours still holds.
+    drop(watch);
     let checked = match status {
         Ok(None) => {
             let _ = std::fs::remove_file(&part);
@@ -329,32 +402,43 @@ fn curl_error(code: Option<i32>, stderr: &str) -> String {
     }
 }
 
-/// The file has the pin's size and SHA-256 (sha256sum, part of every Linux base system).
+/// The file has the pin's size and SHA-256.
 fn verify(file: &Path, pin: &Pin) -> Result<(), String> {
     let bad = || tr("The download does not match the expected file, so it was not kept").to_owned();
     if size(file) != pin.bytes {
         return Err(bad());
     }
-    let input = std::fs::File::open(file).map_err(|e| e.to_string())?;
-    let out = Command::new("sha256sum").stdin(input).output().map_err(|e| arg(tr("Cannot check the download: %1"), &[&e]))?;
-    let sum = String::from_utf8_lossy(&out.stdout);
-    if out.status.success() && sum.split_whitespace().next() == Some(pin.sha256) { Ok(()) } else { Err(bad()) }
+    let cannot = |e: std::io::Error| arg(tr("Cannot check the download: %1"), &[&e]);
+    let mut input = std::fs::File::open(file).map_err(cannot)?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = input.read(&mut buf).map_err(cannot)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+    }
+    let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if sum == pin.sha256 { Ok(()) } else { Err(bad()) }
 }
 
 /// Unpacks the one library from the verified archive by name into a staging folder and renames
 /// it into place only once tar succeeded and nobody cancelled, so a failed, killed or cancelled
-/// unpack never leaves a half-written library where the probe looks first.
+/// unpack never leaves a half-written library where the probe looks first. tar runs in the
+/// archive's folder with relative names: Windows' tar reads its arguments in the ANSI code page,
+/// which a user name outside it would not survive.
 fn install_runtime(archive: &Path, cancel: &AtomicBool) -> Result<bool, String> {
     let dir = archive.parent().unwrap_or(Path::new("/")).to_path_buf();
     let staging = dir.join(".unpack");
     let _ = std::fs::remove_dir_all(&staging);
     let unpacked = std::fs::create_dir_all(&staging).map_err(|e| e.to_string()).and_then(|()| {
-        let mut tar = Command::new("tar")
-            .arg("-xzf")
-            .arg(archive)
-            .arg("-C")
-            .arg(&staging)
-            .args(["--strip-components=2", RUNTIME_MEMBER])
+        // bsdtar, Windows' tar, finds the format itself; -z would ask it to compress.
+        let mut tar = tool("tar")
+            .current_dir(&dir)
+            .arg(if cfg!(windows) { "-xf" } else { "-xzf" })
+            .arg(archive.file_name().unwrap_or_default())
+            .args(["-C", ".unpack", "--strip-components=2", RUNTIME_MEMBER])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -401,10 +485,21 @@ fn drop_idle() {
 }
 
 /// MemAvailable from /proc/meminfo in MiB; None where there is no such file.
+#[cfg(not(windows))]
 fn available_mib() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = info.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
     line.split_whitespace().next()?.parse::<u64>().ok().map(|kib| kib / 1024)
+}
+
+/// The physical memory Windows can hand out without paging, standby included, in MiB.
+#[cfg(windows)]
+fn available_mib() -> Option<u64> {
+    use ::windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: a valid MEMORYSTATUSEX with dwLength set, as the call requires.
+    unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+    Some(status.ullAvailPhys / (1024 * 1024))
 }
 
 /// The picture with everything but the subject made transparent. Blocks for seconds; one run

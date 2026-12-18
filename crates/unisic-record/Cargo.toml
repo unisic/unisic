@@ -34,6 +34,8 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 # The implement macro names this crate; it is the one `windows` already builds on.
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
+    # Windows.Graphics.Capture: a window's own picture for a window recording.
+    "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
@@ -45,3 +47,5 @@ windows = { version = "0.62.2", features = [
     "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Performance", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Registry", "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# In the tree already (gpui): the GOG and Ubisoft install lists.
+windows-registry = "0.6.1"

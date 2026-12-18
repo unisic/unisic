@@ -955,7 +955,7 @@ fn restore(saved: Saved, cx: &mut App) -> Task<String> {
         let own = !cfg!(test) && match item.as_ref().and_then(|i| i.entries().first()) {
             None => unisic_after::clipboard::copy_text("").is_ok(),
             Some(ClipboardEntry::String(s)) if formats == 1 => unisic_after::clipboard::copy_text(s.text()).is_ok(),
-            Some(ClipboardEntry::Image(i)) if formats == 1 && i.format == gpui::ImageFormat::Png => unisic_after::clipboard::copy_image(i.bytes.clone()).is_ok(),
+            Some(ClipboardEntry::Image(i)) if formats == 1 && i.format == gpui::ImageFormat::PNG => unisic_after::clipboard::copy_image(i.bytes.clone()).is_ok(),
             Some(_) => false,
         };
         (own, klipper, item)

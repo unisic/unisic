@@ -262,7 +262,7 @@ pub fn copy_last(cx: &mut gpui::App) {
 pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     if let Some(png) = png {
         // No backend of ours here (Windows, macOS, X11): the platform clipboard.
-        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));
+        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::PNG, png)));
     }
 }
 

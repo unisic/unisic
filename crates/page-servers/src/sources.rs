@@ -313,7 +313,7 @@ pub fn share_check(text_name: &str) -> String {
     let mut png = Vec::new();
     let pixels = RgbaImage::from_pixel(4, 4, Rgba([255, 0, 0, 255]));
     let _ = pixels.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
-    let image = item(vec![ClipboardEntry::Image(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)), string("caption")]);
+    let image = item(vec![ClipboardEntry::Image(gpui::Image::from_bytes(gpui::ImageFormat::PNG, png)), string("caption")]);
     if !matches!(classify(file), Copied::Files(_)) {
         return "FAIL (a copied file is not sent as the file)".into();
     }

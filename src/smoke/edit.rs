@@ -210,7 +210,7 @@ pub fn clipboard_paste() -> String {
     if !ops::paste(&mut c.m, &mut c.d, &ClipboardItem::new_string("Unisic paste".into()), [30., 30.]) || c.count() != 1 {
         return "FAIL (text was not pasted)".into();
     }
-    let stamp = gpui::Image::from_bytes(ImageFormat::Png, png(&Image::from_pixel(24, 16, Rgba(BLACK))));
+    let stamp = gpui::Image::from_bytes(ImageFormat::PNG, png(&Image::from_pixel(24, 16, Rgba(BLACK))));
     if !ops::paste(&mut c.m, &mut c.d, &ClipboardItem::new_image(&stamp), [100., 60.]) || c.count() != 2 {
         return "FAIL (image was not pasted)".into();
     }

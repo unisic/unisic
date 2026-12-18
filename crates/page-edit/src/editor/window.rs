@@ -957,7 +957,7 @@ impl Editor {
         let image = self.composited();
         let mut png = std::io::Cursor::new(Vec::new());
         if image.write_to(&mut png, image::ImageFormat::Png).is_ok() {
-            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, png.into_inner())));
+            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, png.into_inner())));
             // A copy counts as taken out, like a save: closing does not ask.
             self.session.copied();
             self.settle();

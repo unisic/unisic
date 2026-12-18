@@ -24,14 +24,15 @@ cargo test --workspace
 
 Needs Rust 1.100.0, pinned in `rust-toolchain.toml` (rustup fetches it): the GPUI fork
 pins the same version and older ones fail on `str::trim_prefix`. GPUI comes from our fork,
-[unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: release 0.3.0 plus
-`Window::with_paint_scale`, which the pressed-button scale needs, X11 pop-ups placed
-where asked, titles, filters and a start folder for file dialogs, drops of links and of
-bare image bytes, dragging a file out on X11 and Windows, keep-above and hidden windows,
-anchored pop-ups on X11 and Windows, the physical key of a key press, images drawn
-small halved on the CPU first so they stay sharp, an eased mouse wheel taken by the
-innermost view that can scroll, and the GPU let go 10 minutes after the last window
-closes), pinned by
+[unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: GPUI's `main` of 2026-12-17,
+past release 0.3.0, which brings dragging a file out on Windows and X11 pop-ups placed
+where asked, plus `Window::with_paint_scale`, which the pressed-button scale needs,
+titles, filters and a start folder for file dialogs, drops of links and of bare image
+bytes, dragging a file out on X11, keep-above and hidden windows, anchored pop-ups on X11
+and Windows, the physical key of a key press, images drawn small halved on the CPU first
+so they stay sharp, an eased mouse wheel taken by the innermost view that can scroll
+(even at its end, so the page around a log stays put), and the GPU let go 10 minutes
+after the last window closes), pinned by
 commit in `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
 fontconfig; on X11 that includes `libxkbcommon-x11`, whose `-devel` package the link needs)
 the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,

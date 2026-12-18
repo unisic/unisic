@@ -249,7 +249,7 @@ pub fn paste_import(cx: &mut App) -> Task<String> {
     let files = |paths: Vec<PathBuf>| ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(gpui::ExternalPaths(paths.into()))] };
     cx.spawn(async move |cx| {
         let verdict = async {
-            let pixels = ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png(&dev_image())));
+            let pixels = ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::PNG, png(&dev_image())));
             if !opens(cx, 1, |cx| paste_item(Some(pixels), cx)).await {
                 return "FAIL (a clipboard image did not open the editor)";
             }

@@ -744,6 +744,7 @@ struct Main {
     /// window then leaves the app there.
     parked: bool,
     /// The heap handed back a moment after a window closes; a newer close replaces it.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     trim: Option<gpui::Task<()>>,
 }
 
@@ -1144,7 +1145,14 @@ fn main() {
         page_history::follow(history.clone(), cx);
         page_record::session::set_history(history.clone(), cx);
         page_record::init(cx);
-        cx.set_global(Main { history, window: None, opening: false, parked: false, trim: None });
+        cx.set_global(Main {
+            history,
+            window: None,
+            opening: false,
+            parked: false,
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            trim: None,
+        });
         // The watched folder; an uploaded file's History tile gets its link at once.
         page_servers::sources::init(
             |file, url, delete_url, cx| {

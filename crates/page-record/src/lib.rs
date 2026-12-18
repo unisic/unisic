@@ -853,7 +853,7 @@ type AppIcon = [Arc<Image>; 2];
 /// a filled icon as it is in both.
 fn app_icon(png: Option<Vec<u8>>, colours: [u32; 2]) -> Option<AppIcon> {
     let png = png?;
-    let picture = |bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
+    let picture = |bytes| Arc::new(Image::from_bytes(ImageFormat::PNG, bytes));
     Some(match colours.map(|c| art::tinted_png(&png, c)) {
         [Some(plain), Some(on)] => [picture(plain), picture(on)],
         _ => {

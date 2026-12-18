@@ -6182,8 +6182,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>手柄：保存剪辑</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>仅在 Linux 上读取游戏手柄。</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>仅在 Linux 和 Windows 上读取游戏手柄。</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

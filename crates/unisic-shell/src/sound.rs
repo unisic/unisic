@@ -1,6 +1,6 @@
 //! The sound cues: AppContext::playSoundId and the lists of the settings' sound combos.
 //! The bundled cues and the user's own files are handed to the first of pw-play, paplay
-//! and aplay found, as the original does; there is no player of our own.
+//! and aplay found, as the original does; on Windows to PlaySound (WAV only).
 
 use unisic_i18n::tr;
 use gpui::App;
@@ -8,7 +8,6 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::OnceLock,
     time::Duration,
 };
@@ -74,7 +73,7 @@ fn player() -> Option<&'static Path> {
 
 /// The smoke test's line for a cue: plays it and says whether it is bundled or the user's.
 pub fn check(id: &str, cx: &App) -> String {
-    if player().is_none() {
+    if !cfg!(windows) && player().is_none() {
         return "SKIP (no pw-play/paplay/aplay)".into();
     }
     play(id, cx);
@@ -82,9 +81,9 @@ pub fn check(id: &str, cx: &App) -> String {
     format!("PASS (played '{id}', {source})")
 }
 
-/// soundPlayerTakesOgg: aplay decodes WAV only.
+/// soundPlayerTakesOgg: aplay and PlaySound decode WAV only.
 pub fn takes_ogg() -> bool {
-    player().is_none_or(|p| p.file_name().is_some_and(|n| n != "aplay"))
+    !cfg!(windows) && player().is_none_or(|p| p.file_name().is_some_and(|n| n != "aplay"))
 }
 
 /// Settings > Notifications > Capture sound: when a screenshot lands.
@@ -126,7 +125,6 @@ pub fn play(id: &str, cx: &App) {
     if id.is_empty() || id == "off" {
         return;
     }
-    let Some(player) = player() else { return };
     let Some(file) = file(id) else {
         eprintln!("unisic-gpui: sound {id}: no such file in {}", dir().display());
         return;
@@ -135,8 +133,33 @@ pub fn play(id: &str, cx: &App) {
     if volume == 0 {
         return;
     }
+    #[cfg(windows)]
+    play_windows(&file, volume);
+    #[cfg(not(windows))]
+    play_with(&file, volume, id, cx);
+}
+
+#[cfg(windows)]
+fn play_windows(file: &Path, volume: i32) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT, waveOutSetVolume};
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    let level = (volume as u32 * 0xFFFF / 100) & 0xFFFF;
+    // SAFETY: a NUL-terminated path. A null device sets this app's own volume (its audio
+    // session), which only the cues play into; PlaySound copies the name before returning,
+    // and a cue started while one plays replaces it.
+    unsafe {
+        waveOutSetVolume(std::ptr::null_mut(), level | level << 16);
+        PlaySoundW(name.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_FILENAME | SND_NODEFAULT);
+    }
+}
+
+#[cfg(not(windows))]
+fn play_with(file: &Path, volume: i32, id: &str, cx: &App) {
+    use std::process::{Command, Stdio};
+    let Some(player) = player() else { return };
     let name = player.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let child = Command::new(player).args(args(name, &file, volume)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let child = Command::new(player).args(args(name, file, volume)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     match child {
         // Waited for off the UI thread, so no zombie is left behind.
         Ok(mut child) => cx.background_executor().spawn(async move { child.wait() }).detach(),

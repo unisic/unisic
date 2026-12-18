@@ -6456,8 +6456,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Геймпад: сохранить клип</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>Геймпады читаются только в Linux.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>Геймпады читаются только в Linux и Windows.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

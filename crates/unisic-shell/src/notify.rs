@@ -156,7 +156,11 @@ fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
         })
         .detach();
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
+        tray.message(&title, &text, icon == "dialog-warning");
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _ = (title, text, icon, cx);
 }
 

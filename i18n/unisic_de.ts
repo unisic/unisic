@@ -6449,8 +6449,8 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Controller: Clip speichern</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>Gamecontroller werden nur unter Linux gelesen.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>Gamecontroller werden nur unter Linux und Windows gelesen.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

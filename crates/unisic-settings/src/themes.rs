@@ -418,6 +418,11 @@ pub struct Watch {
     // the folder kdeglobals is in.
     #[cfg(target_os = "linux")]
     wds: [i32; 3],
+    #[cfg(windows)]
+    themes: PathBuf,
+    // The change handle on the themes folder, or on its parent while the folder is gone.
+    #[cfg(windows)]
+    handle: windows_sys::Win32::Foundation::HANDLE,
 }
 
 #[cfg(target_os = "linux")]
@@ -505,8 +510,61 @@ impl Watch {
     }
 }
 
-// shortcut: off Linux nothing watches; the Reload button reads the folder again.
-#[cfg(not(target_os = "linux"))]
+// A change handle wakes on any write in the folder, with no name: every wake is a
+// files change, and the handle is made again for the folder that is there now.
+#[cfg(windows)]
+impl Watch {
+    pub fn new(themes: &Path, _: Option<&Path>) -> std::io::Result<Self> {
+        let mut w = Watch { themes: themes.into(), handle: std::ptr::null_mut() };
+        w.arm()?;
+        Ok(w)
+    }
+
+    fn arm(&mut self) -> std::io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, Storage::FileSystem::*};
+        self.close();
+        let (dir, filter) = match self.themes.is_dir() {
+            true => (self.themes.as_path(), FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE),
+            false => (self.themes.parent().unwrap_or(&self.themes), FILE_NOTIFY_CHANGE_DIR_NAME),
+        };
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        let handle = unsafe { FindFirstChangeNotificationW(wide.as_ptr(), 0, filter) };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.handle = handle;
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        if !self.handle.is_null() {
+            unsafe { windows_sys::Win32::Storage::FileSystem::FindCloseChangeNotification(self.handle) };
+            self.handle = std::ptr::null_mut();
+        }
+    }
+
+    /// Blocks until something in the themes folder changed, or the folder came or went.
+    pub fn wait(&mut self) -> std::io::Result<Change> {
+        use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::{INFINITE, WaitForSingleObject}};
+        if unsafe { WaitForSingleObject(self.handle, INFINITE) } != WAIT_OBJECT_0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // Armed again before the caller reads the folder: a write during that read wakes the next wait.
+        self.arm()?;
+        Ok(Change { files: true, desktop: false })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+// shortcut: off Linux and Windows nothing watches; the Reload button reads the folder again.
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Watch {
     pub fn new(_: &Path, _: Option<&Path>) -> std::io::Result<Self> {
         Err(std::io::ErrorKind::Unsupported.into())

@@ -412,10 +412,6 @@ pub fn options(cx: &App) -> Options {
 /// A toast when the microphone a recording or the replay ring is about to use sends only
 /// silence: the recording goes on, but the voice track would stay empty without a word.
 pub(crate) fn warn_silent_mic(audio: &Audio, cx: &mut App) {
-    // Windows has no silence probe yet.
-    #[cfg(windows)]
-    let _ = (audio, cx);
-    #[cfg(not(windows))]
     if audio.microphone {
         let source = audio.mic_source.clone();
         cx.spawn(async move |cx| {

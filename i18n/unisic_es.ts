@@ -6449,8 +6449,8 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
         <translation>Mando: guardar clip</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>Los mandos de juego solo se leen en Linux.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>Los mandos de juego solo se leen en Linux y Windows.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

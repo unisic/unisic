@@ -6449,8 +6449,8 @@ Les captures en favori (étoilées) de la sélection sont conservées - retirez 
         <translation>Manette : enregistrer le clip</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>Les manettes de jeu ne sont lues que sous Linux.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>Les manettes de jeu ne sont lues que sous Linux et Windows.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

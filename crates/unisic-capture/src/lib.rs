@@ -169,11 +169,13 @@ pub fn window_area(of: &[u32]) -> Result<(String, [i32; 4], [i32; 4]), String> {
 pub use windows::pointer_display;
 
 /// Name and logical size of each connected screen, for a menu of them. Empty where
-/// the session cannot say (X11, Windows so far). Blocks for a Wayland round trip.
+/// the session cannot say (X11). Blocks for a Wayland round trip.
 pub fn screens() -> Vec<(String, u32, u32)> {
     #[cfg(target_os = "linux")]
     return linux::screens();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::screen_layout().into_iter().map(|(name, [.., w, h], _)| (name, w as u32, h as u32)).collect();
+    #[cfg(not(any(target_os = "linux", windows)))]
     Vec::new()
 }
 
@@ -182,18 +184,23 @@ pub fn screens() -> Vec<(String, u32, u32)> {
 pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
     #[cfg(target_os = "linux")]
     return linux::screen_layout();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::screen_layout();
+    #[cfg(not(any(target_os = "linux", windows)))]
     Vec::new()
 }
 
 /// The monitor under the pointer: its connector name, logical [x, y, width, height] and
 /// device pixels per logical pixel. KWin and an X11 server say which (on X11 in gpui's
 /// logical pixels); another Wayland compositor gives its first, as `Target::ActiveScreen`
-/// takes it. None where neither lists its monitors.
+/// takes it; Windows in gpui's logical pixels, each monitor over its own scale. None where
+/// neither lists its monitors.
 pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     #[cfg(target_os = "linux")]
     return linux::pointer_screen();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    return windows::pointer_screen();
+    #[cfg(not(any(target_os = "linux", windows)))]
     None
 }
 

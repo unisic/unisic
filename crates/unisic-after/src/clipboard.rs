@@ -22,6 +22,9 @@ pub fn image_offers(png: Vec<u8>) -> Offers {
 
 /// A file as a file manager copies one, for a recording.
 pub fn copy_file(path: &Path) -> Result<&'static str, String> {
+    #[cfg(windows)]
+    return windows::copy_file(path);
+    #[cfg(not(windows))]
     put(file_offers(path))
 }
 
@@ -250,5 +253,84 @@ mod tests {
         assert_eq!(file_uri(Path::new("/tmp/a b/zażółć#1.png")), "file:///tmp/a%20b/za%C5%BC%C3%B3%C5%82%C4%87%231.png");
         #[cfg(windows)]
         assert_eq!(file_uri(Path::new(r"C:\a b\c.png")), "file:///C:/a%20b/c.png");
+    }
+}
+
+/// What Explorer puts on the clipboard for a copied file: CF_HDROP, with the path as text
+/// for a text field.
+#[cfg(windows)]
+mod windows {
+    use std::{os::windows::ffi::OsStrExt, path::Path, ptr::null_mut, thread, time::Duration};
+    use windows_sys::Win32::{
+        Foundation::{GlobalFree, HGLOBAL},
+        System::{
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+            Ole::{CF_HDROP, CF_UNICODETEXT},
+        },
+        UI::Shell::DROPFILES,
+    };
+
+    pub fn copy_file(path: &Path) -> Result<&'static str, String> {
+        let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let header = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, pt: Default::default(), fNC: 0, fWide: 1 };
+        // SAFETY: DROPFILES is plain integers.
+        let mut drop = unsafe { std::slice::from_raw_parts((&raw const header).cast::<u8>(), size_of::<DROPFILES>()) }.to_vec();
+        // The list of paths ends with an empty one.
+        drop.extend(wide.iter().chain(&[0]).flat_map(|c| c.to_le_bytes()));
+        let text: Vec<u8> = wide.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let _open = Open::new()?;
+        // SAFETY: the clipboard is open; a handle the system takes is no longer ours.
+        unsafe {
+            EmptyClipboard();
+            for (format, bytes) in [(CF_HDROP, drop), (CF_UNICODETEXT, text)] {
+                let handle = global(&bytes)?;
+                if SetClipboardData(format.into(), handle).is_null() {
+                    GlobalFree(handle);
+                    return Err(format!("SetClipboardData {format}: {}", std::io::Error::last_os_error()));
+                }
+            }
+        }
+        Ok("CF_HDROP")
+    }
+
+    fn global(bytes: &[u8]) -> Result<HGLOBAL, String> {
+        // SAFETY: `bytes.len()` bytes allocated, locked, written and unlocked.
+        unsafe {
+            let handle = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+            let at = GlobalLock(handle);
+            if at.is_null() {
+                GlobalFree(handle);
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast(), bytes.len());
+            GlobalUnlock(handle);
+            Ok(handle)
+        }
+    }
+
+    /// The clipboard open with no owner window, as arboard opens it, closed on drop.
+    struct Open;
+
+    impl Open {
+        /// Another program may hold it for a moment.
+        fn new() -> Result<Self, String> {
+            for _ in 0..10 {
+                // SAFETY: no window to own it.
+                if unsafe { OpenClipboard(null_mut()) } != 0 {
+                    return Ok(Open);
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(format!("OpenClipboard: {}", std::io::Error::last_os_error()))
+        }
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            // SAFETY: opened by `new`.
+            unsafe { CloseClipboard() };
+        }
     }
 }

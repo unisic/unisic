@@ -5,9 +5,11 @@
 // recording's input capture: the game keeps every press. One thread blocks in poll on the
 // pads, an inotify watch on /dev/input (a pad plugged in, or its access granted) and an
 // eventfd that stops it. The kernel is asked to keep stick motion and scan codes from us,
-// so the thread wakes for buttons and the d-pad only. Elsewhere nothing is read and the
-// settings show the rows disabled.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+// so the thread wakes for buttons and the d-pad only. Windows has no event to wait on:
+// one thread asks XInput for the pads' buttons 30 times a second while a pad is there,
+// and every 2 seconds for one plugged in. Elsewhere nothing is read and the settings
+// show the rows disabled.
+#![cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 
 use crate::Action;
 use gpui::{App, FocusHandle};
@@ -113,6 +115,40 @@ fn take(peak: &mut u32, before: u32, held: u32) -> Option<u32> {
     }
     let chord = std::mem::take(peak);
     (chord.count_ones() >= 2).then_some(chord)
+}
+
+/// Two devices that report one pad (Steam's virtual pad over the real one) press
+/// the same chord at once: the second press is not a second clip.
+const ECHO: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// What the buttons of a pad going from `before` to `held` do: a chord heard by a
+/// listening row, or an action fired. Shared by the readers of both systems.
+#[derive(Default)]
+struct Chorder {
+    peak: u32,
+    last: Option<(Action, std::time::Instant)>,
+}
+
+impl Chorder {
+    fn changed(&mut self, before: u32, held: u32, wish: &std::sync::Mutex<Wish>) {
+        let mut wish = wish.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if wish.listening {
+            crate::send(crate::Event::Pad(Update::Held(chord_text(held))));
+            if let Some(chord) = take(&mut self.peak, before, held) {
+                wish.listening = false;
+                crate::send(crate::Event::Pad(Update::Recorded(chord_text(chord))));
+            }
+            return;
+        }
+        self.peak = 0;
+        let Some(action) = fire(&wish.chords, held, held & !before) else { return };
+        let now = std::time::Instant::now();
+        if self.last.is_some_and(|(a, at)| a == action && now.duration_since(at) < ECHO) {
+            return;
+        }
+        self.last = Some((action, now));
+        crate::send(crate::Event::Action(action));
+    }
 }
 
 /// Whether a device's key bitmap from sysfs (`capabilities/key`: hex words, the highest
@@ -262,7 +298,7 @@ pub(crate) fn observe_recording(cx: &mut App) {
     .detach();
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 mod reader {
     use super::Wish;
     use std::sync::MutexGuard;
@@ -280,6 +316,158 @@ mod reader {
     }
 }
 
+#[cfg(windows)]
+mod reader {
+    use super::*;
+    use std::{
+        sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+        thread,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::{
+        Foundation::{FreeLibrary, HMODULE},
+        System::LibraryLoader::{GetProcAddress, LoadLibraryW},
+    };
+
+    /// XINPUT_STATE.
+    #[repr(C)]
+    #[derive(Default)]
+    struct State {
+        packet: u32,
+        buttons: u16,
+        left_trigger: u8,
+        right_trigger: u8,
+        thumbs: [i16; 4],
+    }
+
+    type GetState = unsafe extern "system" fn(u32, *mut State) -> u32;
+
+    /// XInput's buttons by the evdev codes the chords are written in. The guide button,
+    /// 0x0400, only XInputGetStateEx reports; XInput has no Share button.
+    const XINPUT: [(u16, u16); 15] = [
+        (0x0400, 0x13c),
+        (0x0020, 0x13a),
+        (0x0010, 0x13b),
+        (0x0100, 0x136),
+        (0x0200, 0x137),
+        (0x1000, BTN_SOUTH),
+        (0x2000, 0x131),
+        (0x4000, 0x133),
+        (0x8000, 0x134),
+        (0x0040, 0x13d),
+        (0x0080, 0x13e),
+        (0x0001, BTN_DPAD_UP),
+        (0x0002, BTN_DPAD_DOWN),
+        (0x0004, BTN_DPAD_LEFT),
+        (0x0008, BTN_DPAD_RIGHT),
+    ];
+    /// XINPUT_GAMEPAD_TRIGGER_THRESHOLD: a trigger pulled further is held.
+    const TRIGGER: u8 = 30;
+    /// A chord is held for a tenth of a second at least: 30 reads a second see it.
+    const POLL: Duration = Duration::from_millis(33);
+    /// An empty slot is slow to ask, so a pad plugged in is looked for this often.
+    const LOOK: Duration = Duration::from_secs(2);
+    const SLOTS: usize = 4;
+
+    pub(super) fn buttons(buttons: u16, left_trigger: u8, right_trigger: u8) -> u32 {
+        let pressed = XINPUT.iter().filter(|(mask, _)| buttons & mask != 0).map(|&(_, code)| code);
+        let triggers = [(left_trigger, 0x138), (right_trigger, 0x139)].into_iter().filter(|(pull, _)| *pull > TRIGGER).map(|(_, code)| code);
+        pressed.chain(triggers).filter_map(bit).fold(0, |held, b| held | b)
+    }
+
+    pub struct Reader {
+        wish: Arc<Mutex<Wish>>,
+        stop: Option<mpsc::Sender<()>>,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+
+    impl Reader {
+        /// None without XInput 1.4 (Windows 8 and later have it).
+        pub fn start(wish: Wish) -> Option<Self> {
+            let name: Vec<u16> = "xinput1_4.dll\0".encode_utf16().collect();
+            // SAFETY: a NUL-terminated name.
+            let library = unsafe { LoadLibraryW(name.as_ptr()) };
+            if library.is_null() {
+                return None;
+            }
+            // SAFETY: ordinal 100 is XInputGetStateEx, XInputGetState with the guide
+            // button (what SDL and Steam read); XInputGetState is there by name.
+            let found = unsafe { GetProcAddress(library, 100 as *const u8).or_else(|| GetProcAddress(library, c"XInputGetState".as_ptr().cast())) };
+            let Some(found) = found else {
+                // SAFETY: loaded above and used by nothing.
+                unsafe { FreeLibrary(library) };
+                return None;
+            };
+            // SAFETY: both functions take a slot and an XINPUT_STATE and return a status.
+            let get = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, GetState>(found) };
+            let wish = Arc::new(Mutex::new(wish));
+            let shared = wish.clone();
+            let (stop, stopped) = mpsc::channel();
+            let library = library as usize;
+            let thread = thread::Builder::new()
+                .name("gamepad".into())
+                .spawn(move || {
+                    run(get, &stopped, &shared);
+                    // SAFETY: the thread was the only user of the library's function.
+                    unsafe { FreeLibrary(library as HMODULE) };
+                })
+                .ok()?;
+            Some(Self { wish, stop: Some(stop), thread: Some(thread) })
+        }
+
+        pub fn wish(&self) -> MutexGuard<'_, Wish> {
+            self.wish.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            // The channel closed wakes the thread at once.
+            self.stop.take();
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    fn run(get: GetState, stopped: &mpsc::Receiver<()>, wish: &Mutex<Wish>) {
+        let mut held: [Option<u32>; SLOTS] = [None; SLOTS];
+        let mut chorder = Chorder::default();
+        let mut told: Option<[bool; SLOTS]> = None;
+        let mut looked: Option<Instant> = None;
+        loop {
+            let look = looked.is_none_or(|at| at.elapsed() >= LOOK);
+            if look {
+                looked = Some(Instant::now());
+            }
+            for (slot, held) in held.iter_mut().enumerate() {
+                if held.is_none() && !look {
+                    continue;
+                }
+                let mut state = State::default();
+                // SAFETY: state is a valid XINPUT_STATE for the call to fill.
+                let now = (unsafe { get(slot as u32, &mut state) } == 0).then(|| buttons(state.buttons, state.left_trigger, state.right_trigger));
+                if let (Some(before), Some(now)) = (*held, now)
+                    && before != now
+                {
+                    chorder.changed(before, now, wish);
+                }
+                *held = now;
+            }
+            let connected = held.map(|h| h.is_some());
+            if told != Some(connected) {
+                let names = (0..SLOTS).filter(|&i| connected[i]).map(|i| format!("Controller {}", i + 1)).collect();
+                crate::send(crate::Event::Pad(Update::Status { connected: names, blocked: Vec::new() }));
+                told = Some(connected);
+            }
+            let wait = if connected.contains(&true) { POLL } else { LOOK };
+            if !matches!(stopped.recv_timeout(wait), Err(mpsc::RecvTimeoutError::Timeout)) {
+                return;
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod reader {
     use super::*;
@@ -293,12 +481,7 @@ mod reader {
         path::Path,
         sync::{Arc, Mutex, MutexGuard, PoisonError},
         thread,
-        time::{Duration, Instant},
     };
-
-    /// Two devices that report one pad (Steam's virtual pad over the real one) press
-    /// the same chord at once: the second press is not a second clip.
-    const ECHO: Duration = Duration::from_millis(300);
 
     pub struct Reader {
         wish: Arc<Mutex<Wish>>,
@@ -349,8 +532,7 @@ mod reader {
         pads: Vec<Pad>,
         blocked: Vec<String>,
         told: Option<(Vec<String>, Vec<String>)>,
-        peak: u32,
-        last: Option<(Action, Instant)>,
+        chorder: Chorder,
     }
 
     impl Watch {
@@ -409,26 +591,9 @@ mod reader {
             let before = pad.held;
             pad.held = before & !touched | down;
             let held = pad.held;
-            if held == before {
-                return;
+            if held != before {
+                self.chorder.changed(before, held, wish);
             }
-            let mut wish = wish.lock().unwrap_or_else(PoisonError::into_inner);
-            if wish.listening {
-                crate::send(crate::Event::Pad(Update::Held(chord_text(held))));
-                if let Some(chord) = take(&mut self.peak, before, held) {
-                    wish.listening = false;
-                    crate::send(crate::Event::Pad(Update::Recorded(chord_text(chord))));
-                }
-                return;
-            }
-            self.peak = 0;
-            let Some(action) = fire(&wish.chords, held, held & !before) else { return };
-            let now = Instant::now();
-            if self.last.is_some_and(|(a, at)| a == action && now.duration_since(at) < ECHO) {
-                return;
-            }
-            self.last = Some((action, now));
-            crate::send(crate::Event::Action(action));
         }
 
         /// Opens the pads in /dev/input not open yet; the ones it may not open are blocked.
@@ -585,6 +750,13 @@ mod tests {
         assert_eq!(peak, 0);
         assert_eq!(take(&mut peak, 0, home | rb), None);
         assert_eq!(take(&mut peak, home | rb, rb), Some(home | rb), "Home let go first");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn xinput_buttons_are_the_chord_buttons() {
+        assert_eq!(reader::buttons(0x0400 | 0x0200, 0, 0), chord("Home+RB"));
+        assert_eq!(reader::buttons(0x0001, 31, 30), chord("Up+LT"), "a trigger counts once pulled past the threshold");
     }
 
     #[test]

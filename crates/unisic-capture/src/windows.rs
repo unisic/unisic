@@ -24,7 +24,7 @@ use windows_sys::{
         },
         System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         UI::{
-            HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+            HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
                 CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumWindows, GW_OWNER, GetCursorInfo, GetCursorPos, GetIconInfo, ICONINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
                 GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
@@ -149,6 +149,34 @@ pub fn pointer_display() -> Option<u64> {
     let _dpi = DpiAware::enter();
     let mut at = POINT::default();
     unsafe { (GetCursorPos(&raw mut at) != 0).then(|| MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) as u64) }
+}
+
+/// Every monitor as gpui's Windows display gives it: the GDI device name, the rect over
+/// the monitor's own scale (gpui divides origin and size alike), and that scale.
+pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
+    let _dpi = DpiAware::enter();
+    monitors().into_iter().map(|(name, r)| logical(name, r)).collect()
+}
+
+/// The monitor under the pointer, as `screen_layout` gives it.
+pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
+    let _dpi = DpiAware::enter();
+    let mut at = POINT::default();
+    if unsafe { GetCursorPos(&raw mut at) } == 0 {
+        return None;
+    }
+    let inside = |r: &RECT| (r.left..r.right).contains(&at.x) && (r.top..r.bottom).contains(&at.y);
+    monitors().into_iter().find(|(_, r)| inside(r)).map(|(name, r)| logical(name, r))
+}
+
+fn logical(name: String, r: RECT) -> (String, [i32; 4], f32) {
+    let center = POINT { x: r.left + (r.right - r.left) / 2, y: r.top + (r.bottom - r.top) / 2 };
+    let (mut dpi_x, mut dpi_y) = (0, 0);
+    // SAFETY: out-pointers are locals; a monitor is found for any point with NEAREST.
+    let read = unsafe { GetDpiForMonitor(MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) };
+    let scale = if read == 0 && dpi_x > 0 { dpi_x as f32 / 96. } else { 1. };
+    let rect = [r.left, r.top, r.right - r.left, r.bottom - r.top].map(|v| (v as f32 / scale).round() as i32);
+    (name, rect, scale)
 }
 
 /// Every monitor's GDI device name and rect.

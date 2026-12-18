@@ -315,6 +315,9 @@ fn probe(what: &str, s: &Settings) -> bool {
         // App.capCursorMetadata, asked once as the original's CONSTANT property.
         #[cfg(target_os = "linux")]
         "cursor-metadata" => *CURSOR_DATA.get_or_init(unisic_record::portal::cursor_metadata),
+        // The Windows grabber takes the pointer apart from the picture, as the X11 one does.
+        #[cfg(windows)]
+        "cursor-metadata" => true,
         "dev" => dev::BUILD,
         // App.buildNumber !== "dev", and !App.updater.updatesManagedExternally.
         "release" => !install().dev,
@@ -327,7 +330,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "dnd" => unisic_shell::notify::can_hold(),
         // A build whose UNISIC_DISCORD_CLIENT_ID was not "".
         "discord" => unisic_shell::discord::available(),
-        "gamepad" => cfg!(target_os = "linux"),
+        "gamepad" => cfg!(any(target_os = "linux", windows)),
         _ => false,
     }
 }
@@ -3372,7 +3375,7 @@ const CLIPS: &[Group] = &[
                 "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
                 Ctl::Switch(true),
             )
-            .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers are read on Linux only."),
+            .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers are read on Linux and Windows only."),
             row(
                 "line-save",
                 "Controller: save clip",

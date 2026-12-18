@@ -6449,8 +6449,8 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
         <translation>Controller: salva clip</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>I controller di gioco vengono letti solo su Linux.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>I controller di gioco vengono letti solo su Linux e Windows.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

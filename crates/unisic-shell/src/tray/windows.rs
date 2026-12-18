@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_MENUTEXT, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetSysColor, HBITMAP},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        Shell::{NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
+        Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW},
         WindowsAndMessaging::{
             AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos,
             GetMenuItemCount, GetMessageW, GetSystemMetrics, HICON, HMENU, MENUITEMINFOW, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
@@ -30,6 +30,8 @@ enum Change {
     Now(Dynamic),
     Update(Option<String>),
     Icon(String, bool),
+    /// QSystemTrayIcon::showMessage: title, text, and the warning icon in place of the information one.
+    Message(String, String, bool),
 }
 
 struct State {
@@ -226,6 +228,8 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
         CALLBACK => match lparam as u32 {
             WM_LBUTTONUP => send(Event::Action(Action::Show)),
             WM_RBUTTONUP | WM_CONTEXTMENU => menu(window),
+            // QSystemTrayIcon::messageClicked brings the window up.
+            NIN_BALLOONUSERCLICK => send(Event::Action(Action::Show)),
             _ => {}
         },
         CHANGE => {
@@ -238,6 +242,18 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                     Change::Now(now) => state.now = now.clone(),
                     Change::Update(label) => state.update = label.clone(),
                     Change::Icon(path, dark) => (state.path, state.dark) = (path.clone(), *dark),
+                    Change::Message(title, text, warning) => {
+                        let mut data = data(window, state);
+                        data.uFlags |= NIF_INFO;
+                        data.dwInfoFlags = if *warning { NIIF_WARNING } else { NIIF_INFO };
+                        // Cut to the fields, which keep their closing NUL.
+                        for (field, from) in [(&mut data.szInfoTitle[..63], title), (&mut data.szInfo[..255], text)] {
+                            field.iter_mut().zip(from.encode_utf16()).for_each(|(to, from)| *to = from);
+                        }
+                        if state.added {
+                            unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+                        }
+                    }
                 }
                 if look != (state.path.clone(), state.dark, state.now.badged()) {
                     show(window, state);
@@ -323,6 +339,10 @@ impl Tray {
 
     pub(crate) fn set_update(&self, label: Option<String>) {
         self.change(Change::Update(label));
+    }
+
+    pub(crate) fn message(&self, title: &str, text: &str, warning: bool) {
+        self.change(Change::Message(title.into(), text.into(), warning));
     }
 
     // The menu is built each time it opens, in the language of that moment.

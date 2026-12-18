@@ -115,11 +115,19 @@ pub fn nodes() -> Vec<Value> {
 /// is an input that is unplugged, switched off on the device or muted in the mixer, and a
 /// recording would keep the voice track silent without a word. None when it cannot be read.
 /// Blocking for about 0.5 s (killed after 3 s): call it off the UI thread.
-#[cfg(not(windows))]
 pub fn mic_silent(source: &str) -> Option<bool> {
-    let source = Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default");
-    let args = ["-hide_banner", "-nostats", "-f", "pulse", "-i", source, "-t", "0.5", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"];
-    let mut child = Command::new(crate::ffmpeg::find().ok()?).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().ok()?;
+    // On Windows the WASAPI capture feeds ffmpeg through a pipe; it lives until ffmpeg is done.
+    #[cfg(windows)]
+    let capture = crate::win::audio::Capture::open(crate::win::Sound::Microphone, source).ok()?;
+    #[cfg(windows)]
+    let input = capture.ffmpeg_input().to_vec();
+    #[cfg(not(windows))]
+    let input = ["-f", "pulse", "-i", Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default")].map(String::from).to_vec();
+    let stats = ["-t", "0.5", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"];
+    let mut child = Command::new(crate::ffmpeg::find().ok()?)
+        .args(["-hide_banner", "-nostats"])
+        .args(input)
+        .args(stats).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().ok()?;
     let mut err = child.stderr.take()?;
     let reader = thread::spawn(move || {
         let mut text = String::new();
@@ -143,7 +151,6 @@ pub fn mic_silent(source: &str) -> Option<bool> {
 }
 
 /// astats' overall peak, out of ffmpeg's log: None when it is missing.
-#[cfg(not(windows))]
 fn silent_peak(log: &str) -> Option<bool> {
     log.lines().rev().find_map(|l| l.split_once("Peak level dB:")).map(|(_, db)| db.trim() == "-inf")
 }
@@ -535,7 +542,6 @@ mod tests {
         .unwrap()
     }
 
-    #[cfg(not(windows))]
     #[test]
     fn a_microphone_is_silent_only_when_its_peak_is_minus_infinity() {
         assert_eq!(silent_peak("[Parsed_astats_0 @ 0x1] Overall\n[Parsed_astats_0 @ 0x1] Peak level dB: -inf\n"), Some(true));

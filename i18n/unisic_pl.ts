@@ -6456,8 +6456,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Kontroler: zapisz klip</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux only.</source>
-        <translation>Kontrolery do gier są odczytywane tylko w Linuksie.</translation>
+        <source>Game controllers are read on Linux and Windows only.</source>
+        <translation>Kontrolery do gier są odczytywane tylko w Linuksie i Windowsie.</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>

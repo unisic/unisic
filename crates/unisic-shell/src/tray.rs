@@ -96,7 +96,7 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
             };
         let screens = now.screens.iter().enumerate().filter(|_| action == Action::CaptureMonitor);
         let children = screens
-            .map(|(n, (name, w, h))| Item { id: SCREEN_ID + n as i32, label: format!("{name} ({w}x{h})"), enabled, icon: "", children: Vec::new() })
+            .map(|(n, (name, w, h))| Item { id: SCREEN_ID + n as i32, label: format!("{} ({w}x{h})", name.trim_start_matches(r"\\.\")), enabled, icon: "", children: Vec::new() })
             .collect();
         items.push(Item { id: i as i32 + 1, label: label.into(), enabled, icon, children });
     }

@@ -13,15 +13,22 @@ Window {
     // toolbar control visible, and never above the work area - oversized
     // images get a fit-scaled (and zoomable/pannable) canvas instead.
     width: Math.min(Math.max(minimumWidth, canvas.imageSize.width / Screen.devicePixelRatio + chromeWidth),
-                    Screen.width * 0.9)
+                    screenWidth * 0.9)
     height: Math.min(Math.max(minimumHeight, canvas.imageSize.height / Screen.devicePixelRatio + chromeHeight),
-                     Screen.height * 0.9)
+                     screenHeight * 0.9)
+    // The screen the window opens on caps its size from then on (#165). Bound
+    // to Screen, the cap followed the window over a seam: on a narrower monitor
+    // it shrank, its center fell back on the first one, it grew back, and it
+    // flickered there forever, too fast to drag away.
+    property real screenWidth: Screen.width
+    property real screenHeight: Screen.height
+    onVisibleChanged: if (visible) { screenWidth = screenWidth; screenHeight = screenHeight }
     minimumWidth: 820
     // Panels: tall enough for one column of tools under the header, short of
     // the screen: on a low one the rail takes a second column instead.
     // Floating and bottom: the tools are a row, so any sensible height holds them.
     minimumHeight: Math.min(floatingLayout || bottomTools ? 480 : belowHeader + toolRail.oneColumn,
-                            Math.floor(Screen.height * 0.9))
+                            Math.floor(screenHeight * 0.9))
     // AppContext::openEditor centres and shows the window once it exists. Shown from here,
     // it would map before Component.onCompleted hands the canvas its image, at
     // the 820x480 minimum: the platform centres THAT size, then the window

@@ -785,23 +785,43 @@ impl ScrollStitcher {
         Image::from_raw(self.width(), self.height(), out)
     }
 
-    /// A small nearest-neighbour preview of the body, cheap at any height.
+    /// A preview of the body around the newest frame, in the aspect of a `max_w` x `max_h`
+    /// box and filtered down to fit it: the whole of a long capture would be a sliver.
     pub fn preview(&self, max_w: u32, max_h: u32) -> Option<Image> {
         if self.frame_count == 0 || self.bottom <= self.top || max_w == 0 || max_h == 0 {
             return None;
         }
-        let (w, h) = (self.width() as u64, (self.bottom - self.top) as u64);
-        // QSize::scaled with Qt::KeepAspectRatio.
-        let rw = max_h as u64 * w / h;
-        let (tw, th) = if rw <= max_w as u64 { (rw, max_h as u64) } else { (max_w as u64, max_w as u64 * h / w) };
-        let (tw, th) = (tw.max(1), th.max(1));
+        let w = self.width();
+        let body = self.bottom - self.top;
+        let rows = (w as u64 * max_h as u64 / max_w as u64).clamp(1, body as u64) as i32;
+        let middle = self.pos + self.prev.height() as i32 / 2;
+        let first = (middle - rows / 2).clamp(self.top, self.bottom - rows);
         let rb = self.row_bytes();
-        let base = (self.top - self.canvas_top) as usize * rb;
-        Some(Image::from_fn(tw as u32, th as u32, |x, y| {
-            let at = base + (y as u64 * h / th) as usize * rb + (x as u64 * w / tw) as usize * 4;
-            image::Rgba(self.canvas[at..at + 4].try_into().expect("four bytes"))
-        }))
+        let at = (first - self.canvas_top) as usize * rb;
+        let view = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(w, rows as u32, &self.canvas[at..at + rows as usize * rb])?;
+        let scale = (max_w as f64 / w as f64).min(max_h as f64 / rows as f64).min(1.);
+        let (tw, th) = (((w as f64 * scale).round() as u32).max(1), ((rows as f64 * scale).round() as u32).max(1));
+        Some(shrink(&view, tw, th))
     }
+}
+
+/// Down to `tw` x `th`, each pixel the mean of a 2x2 grid of samples spread over its
+/// source area: smooth like a filter, ~4 reads per pixel at any region size.
+fn shrink<C: std::ops::Deref<Target = [u8]>>(view: &image::ImageBuffer<image::Rgba<u8>, C>, tw: u32, th: u32) -> Image {
+    let (w, h) = (view.width() as u64, view.height() as u64);
+    let at = |i: u32, n: u32, len: u64| ((2 * i as u64 + 1) * len / (4 * n as u64)).min(len - 1) as u32;
+    Image::from_fn(tw, th, |x, y| {
+        let (xs, ys) = ([at(2 * x, tw, w), at(2 * x + 1, tw, w)], [at(2 * y, th, h), at(2 * y + 1, th, h)]);
+        let mut sum = [0u32; 4];
+        for &sy in &ys {
+            for &sx in &xs {
+                for (s, c) in sum.iter_mut().zip(view.get_pixel(sx, sy).0) {
+                    *s += c as u32;
+                }
+            }
+        }
+        image::Rgba(sum.map(|s| ((s + 2) / 4) as u8))
+    })
 }
 
 #[cfg(test)]
@@ -1396,6 +1416,32 @@ mod tests {
             assert_eq!(s.add_frame(f), R::Stitched);
         }
         eprintln!("1920x1200 frame: {} ms per add_frame", t.elapsed().as_millis() / 10);
+        let t = std::time::Instant::now();
+        assert!(s.preview(216, 536).is_some());
+        eprintln!("1920x1770 preview: {} us", t.elapsed().as_micros());
         assert!(s.image() == Some(copy(&doc, 0, 0, 1920, 570 + 1200)));
+    }
+
+    #[test]
+    fn preview_of_a_long_capture_is_the_newest_part_at_the_box_aspect() {
+        let doc = document(300, 3000);
+        let mut s = ScrollStitcher::new();
+        s.add_frame(copy(&doc, 0, 0, 300, 200));
+        for y in (40..=2400).step_by(40) {
+            assert_eq!(s.add_frame(copy(&doc, 0, y, 300, 200)), R::Stitched);
+        }
+        let t = std::time::Instant::now();
+        let thumb = s.preview(216, 536).unwrap();
+        eprintln!("300x2600 preview: {} us", t.elapsed().as_micros());
+        // A 1 px checkerboard averages to gray instead of aliasing to black or white.
+        let board = Image::from_fn(32, 32, |x, y| if (x + y) % 2 == 0 { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) });
+        assert!(shrink(&board, 16, 16).pixels().all(|p| p.0 == [128, 128, 128, 255]));
+        // The whole 2600 rows would be 25 px wide; the box's aspect keeps the full width.
+        assert_eq!(thumb.dimensions(), (216, 536));
+        // Centered on the frame at 2400 it would pass the end: the last 744 rows of the
+        // body, which stops at 2595 (the blank bottom margin is filed as a footer).
+        assert_eq!(s.bottom, 2595);
+        let around = shrink(&copy(&doc, 0, 2595 - 744, 300, 744), 216, 536);
+        assert!(thumb == around);
     }
 }

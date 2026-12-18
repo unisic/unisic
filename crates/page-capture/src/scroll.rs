@@ -43,6 +43,8 @@ const BORDER: f32 = 3.;
 /// The stream sources' rate, the original's for them.
 #[cfg(any(target_os = "linux", windows))]
 const FPS: u32 = 30;
+/// The preview card's picture box (108 x 268 logical px at its tallest), at twice that.
+const PREVIEW: [u32; 2] = [216, 536];
 #[cfg(not(windows))]
 fn unsupported() -> String {
     tr("scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet").into()
@@ -574,7 +576,7 @@ impl Worker {
 
     /// ScrollPreviewProvider's default size.
     fn preview(&self) -> Option<Arc<RenderImage>> {
-        self.ctl.stitcher.preview(140, 300).map(render_image)
+        self.ctl.stitcher.preview(PREVIEW[0], PREVIEW[1]).map(render_image)
     }
 }
 
@@ -1027,7 +1029,7 @@ pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
         "full" => status.full = true,
         _ => return Err(format!("want going, lost, full or covered, got {state:?}")),
     }
-    let preview = ctl.stitcher.preview(140, 300).map(render_image);
+    let preview = ctl.stitcher.preview(PREVIEW[0], PREVIEW[1]).map(render_image);
     let still = render_image(imageops::crop_imm(&page, 0, 720, w, h).to_image());
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))),

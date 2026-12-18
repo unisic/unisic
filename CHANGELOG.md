@@ -5,7 +5,7 @@ Current version). The section whose `##` heading matches the running version is 
 a dev build shows the first one; within it, the `### English` / `### Polski` block for
 the toggled language. Keep the newest version at the top.
 
-## 0.1.0
+## 0.9.0-beta
 
 ### English
 **New**

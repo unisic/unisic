@@ -493,22 +493,22 @@ mod tests {
     fn a_found_version_is_announced_once_then_downloaded_checked_and_staged(cx: &mut TestAppContext) {
         let dir = scratch("flow");
         let body = b"#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\nmkdir -p squashfs-root && echo '#!/bin/sh' > squashfs-root/AppRun && chmod 755 squashfs-root/AppRun\n";
-        let events = start(install(&dir, false), feed_with("unisic-gpui-0.2.0-x86_64.AppImage", body), cx);
+        let events = start(install(&dir, false), feed_with("unisic-gpui-10.0.0-x86_64.AppImage", body), cx);
 
         // The user's own check announces nothing, but the install is automatic.
         let result = check_now(true, cx);
-        assert_eq!(result, Checked { ok: true, update_available: true, latest_version: "0.2.0".into(), error: String::new() });
+        assert_eq!(result, Checked { ok: true, update_available: true, latest_version: "10.0.0".into(), error: String::new() });
         let (status, pending, progress, busy) = read(cx, |up| (up.status.clone(), up.restart_pending, up.progress, up.busy()));
-        assert_eq!((status.as_str(), pending, progress, busy), ("Update installed - restart to run version 0.2.0", true, 1., false));
-        assert_eq!(*events.borrow(), ["installed 0.2.0"]);
-        assert_eq!(stage::staged_target(&dir.join("updates"), VERSION), Some(dir.join("updates/0.2.0/squashfs-root/AppRun")));
+        assert_eq!((status.as_str(), pending, progress, busy), ("Update installed - restart to run version 10.0.0", true, 1., false));
+        assert_eq!(*events.borrow(), ["installed 10.0.0"]);
+        assert_eq!(stage::staged_target(&dir.join("updates"), VERSION), Some(dir.join("updates/10.0.0/squashfs-root/AppRun")));
 
         // An automatic check announces the version, once; nothing is downloaded twice.
         events.borrow_mut().clear();
         check_now(false, cx);
         check_now(false, cx);
-        assert_eq!(*events.borrow(), ["found 0.2.0"]);
-        assert_eq!(std::fs::read_to_string(dir.join("update-notified")).unwrap(), "0.2.0");
+        assert_eq!(*events.borrow(), ["found 10.0.0"]);
+        assert_eq!(std::fs::read_to_string(dir.join("update-notified")).unwrap(), "10.0.0");
         cx.update(|cx| download_and_install(cx));
         assert!(!read(cx, |up| up.downloading));
         let _ = std::fs::remove_dir_all(dir);
@@ -518,13 +518,13 @@ mod tests {
     #[gpui::test]
     fn a_download_that_does_not_match_installs_nothing_and_a_dev_build_downloads_nothing(cx: &mut TestAppContext) {
         let dir = scratch("mismatch");
-        let feed = feed_with("unisic-gpui-0.2.0-x86_64.AppImage", b"what the release published");
+        let feed = feed_with("unisic-gpui-10.0.0-x86_64.AppImage", b"what the release published");
         let feed = feed.replacen("\"digest\":\"sha256:", "\"digest\":\"sha256:0000", 1);
         let events = start(install(&dir, false), feed.clone(), cx);
         assert!(check_now(false, cx).update_available);
         let (status, pending, downloading) = read(cx, |up| (up.status.clone(), up.restart_pending, up.downloading));
         assert_eq!((status.as_str(), pending, downloading), ("Update failed: the release publishes no size or checksum to check the download against - nothing was installed", false, false));
-        assert_eq!(*events.borrow(), ["found 0.2.0"]);
+        assert_eq!(*events.borrow(), ["found 10.0.0"]);
         assert!(stage::read_pointer(&dir.join("updates")).is_none());
 
         let events = start(install(&dir, true), feed, cx);
@@ -541,9 +541,9 @@ mod tests {
     fn a_release_without_this_platforms_file_and_a_simulated_one_only_say_so(cx: &mut TestAppContext) {
         let dir = scratch("noasset");
         // A release of the port with packages but no AppImage.
-        let feed = feed_with("unisic-gpui-0.2.0-x86_64.rpm", b"rpm");
+        let feed = feed_with("unisic-gpui-10.0.0-x86_64.rpm", b"rpm");
         let events = start(install(&dir, false), feed, cx);
-        assert_eq!(check_now(true, cx).latest_version, "0.2.0");
+        assert_eq!(check_now(true, cx).latest_version, "10.0.0");
         assert_eq!(read(cx, |up| up.status.clone()), NO_INSTALL_ASSET);
         assert!(unisic_i18n::known("", "", NO_INSTALL_ASSET));
 

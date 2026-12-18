@@ -3631,7 +3631,7 @@ dependencies = [
 
 [[package]]
 name = "nested-kwin"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "libc",
 ]
@@ -4201,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "page-capture"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "gpui",
@@ -4228,7 +4228,7 @@ dependencies = [
 
 [[package]]
 name = "page-clips"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "page-capture",
@@ -4241,7 +4241,7 @@ dependencies = [
 
 [[package]]
 name = "page-edit"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "flate2",
@@ -4268,7 +4268,7 @@ dependencies = [
 
 [[package]]
 name = "page-history"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "async-channel",
  "gpui",
@@ -4282,7 +4282,7 @@ dependencies = [
 
 [[package]]
 name = "page-record"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "jiff 0.2.46",
@@ -4303,7 +4303,7 @@ dependencies = [
 
 [[package]]
 name = "page-servers"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "image",
@@ -4319,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "page-settings"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "async-channel",
  "gpui",
@@ -6144,7 +6144,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unisic-after"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "image",
  "jiff 0.2.46",
@@ -6158,7 +6158,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-annotate"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "resvg 0.49.0",
  "skrifa 0.44.0",
@@ -6166,7 +6166,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-capture"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "image",
@@ -6186,7 +6186,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-gpui"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "gpui",
@@ -6219,7 +6219,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-history"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "hmac",
@@ -6236,14 +6236,14 @@ dependencies = [
 
 [[package]]
 name = "unisic-i18n"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "roxmltree",
 ]
 
 [[package]]
 name = "unisic-kit"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "image",
@@ -6255,7 +6255,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-log"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "jiff 0.2.46",
@@ -6266,7 +6266,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-ocr"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "ab_glyph",
  "dirs",
@@ -6284,7 +6284,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-record"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "jiff 0.2.46",
@@ -6307,7 +6307,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-settings"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "jiff 0.2.46",
@@ -6319,7 +6319,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-shell"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "async-channel",
  "dirs",
@@ -6347,7 +6347,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-tools"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "image",
@@ -6361,7 +6361,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-update"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "dirs",
  "gpui",
@@ -6378,7 +6378,7 @@ dependencies = [
 
 [[package]]
 name = "unisic-upload"
-version = "0.1.0"
+version = "0.9.0-beta"
 dependencies = [
  "base64",
  "dirs",

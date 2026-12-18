@@ -79,6 +79,9 @@ pub fn playing() -> Vec<AppEntry> {
     return applications(&app_streams(&nodes()));
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::mac::microphones;
+
 /// The capture endpoints of Windows, as (id, label). Blocking: call it off the UI thread.
 #[cfg(windows)]
 pub fn microphones() -> Vec<(String, String)> {
@@ -122,7 +125,7 @@ pub fn mic_silent(source: &str) -> Option<bool> {
     #[cfg(windows)]
     let input = capture.ffmpeg_input().to_vec();
     #[cfg(not(windows))]
-    let input = ["-f", "pulse", "-i", Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default")].map(String::from).to_vec();
+    let input = mic_input(Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default"));
     let stats = ["-t", "0.5", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"];
     let mut child = Command::new(crate::ffmpeg::find().ok()?)
         .args(["-hide_banner", "-nostats"])
@@ -148,6 +151,13 @@ pub fn mic_silent(source: &str) -> Option<bool> {
     };
     let text = reader.join().ok()?;
     status.success().then(|| silent_peak(&text))?
+}
+
+/// ffmpeg's input options of microphone `source`: PulseAudio's name of it on Linux, an
+/// AVFoundation audio device on macOS (its name, index or "default").
+fn mic_input(source: &str) -> Vec<String> {
+    let (format, device) = if cfg!(target_os = "macos") { ("avfoundation", format!(":{source}")) } else { ("pulse", source.to_string()) };
+    ["-f", format, "-thread_queue_size", "1024", "-i", &device].map(String::from).to_vec()
 }
 
 /// astats' overall peak, out of ffmpeg's log: None when it is missing.
@@ -300,7 +310,9 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
         _ if audio.system && audio.separate_tracks => (MAX_APP_SLOTS, true),
         _ => (0, false),
     };
-    if audio.system {
+    // macOS has no monitor of its output to read: system sound needs a virtual device
+    // (BlackHole), which the user picks as the microphone.
+    if audio.system && !cfg!(target_os = "macos") {
         let default = [("@DEFAULT_MONITOR@".to_string(), String::new())];
         let monitors = if monitors.is_empty() { &default[..] } else { monitors };
         for (source, label) in monitors {
@@ -312,7 +324,7 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
     if audio.microphone {
         // A stale name (an unplugged microphone) makes ffmpeg fail with a visible error rather than record nothing.
         let mic = audio.mic_source.trim();
-        push(&mut plan.inputs, &["-f", "pulse", "-thread_queue_size", "1024", "-i", if mic.is_empty() { "default" } else { mic }]);
+        plan.inputs.extend(mic_input(if mic.is_empty() { "default" } else { mic }));
         inputs.push(Input { index: inputs.len() + 1, title: tr("Microphone").into(), fifo: false, gain: gain(audio.mic_volume), mix: true, stem: true });
     }
     for i in 0..slots {
@@ -511,7 +523,7 @@ pub fn final_args(webm: bool, titles: &[Option<String>]) -> Vec<String> {
 }
 
 /// The arguments of the pw-record that writes the stream `serial` into `fifo`.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub(crate) fn pw_record_args(serial: &str, fifo: &Path) -> Vec<String> {
     // node.dont-fallback: a target that went away between pw-dump and here must fail,
     // not link to the default source, which is the microphone.

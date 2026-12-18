@@ -45,6 +45,16 @@ History page's ZIP export, `wl-copy` as the clipboard fallback, and `pw-play`, `
 `aplay` (the first found) for the sound cues; `ffmpeg` also writes a still as GIF. The
 background removal download uses `curl`, `sha256sum` and `tar`.
 
+On macOS (11 or newer, Apple silicon or Intel) the build needs Xcode's command line tools
+and its Metal compiler (`xcodebuild -downloadComponent MetalToolchain` on Xcode 26), nothing
+else. At run time: `brew install ffmpeg` for recording, and `brew install tesseract` for
+Tesseract OCR (Homebrew's folders are added to `PATH` and searched for the library). The
+first capture asks for Screen Recording and the first microphone recording for Microphone,
+in System Settings > Privacy & Security; the app has to be started again after the first.
+The `macOS app` workflow (`.github/workflows/macos.yml`) builds an unsigned `Unisic.app`
+for Apple silicon as an artifact on every push to `rust`: start it the first time with
+right click > Open, or `xattr -dr com.apple.quarantine Unisic.app`.
+
 The Discord presence belongs to Unisic's Discord application, 1583202185443934240, and
 shows the logo from `https://unisic.app/apple-icon.png`. `UNISIC_DISCORD_CLIENT_ID=<id>`
 at build time names another application; set to "" it leaves the presence and its
@@ -136,6 +146,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Capture helpers | `grim` shelled out on wlroots/niri | wlr-screencopy spoken natively, no helper program |
 | Capture backends | KWin ScreenShot2, portal, GNOME Shell, grim | the same four, same order per desktop, rewritten; a silent portal shot that gets no answer is given up after 30 s, without a second try through the dialog |
 | Windows | supported | written and type-checked for x86_64-pc-windows-msvc, never run: GDI and DXGI capture, recording with WASAPI sound, hotkeys, tray with its balloon messages and Capture monitor submenu, autostart, the single instance, the card, OCR, Print, crash reports, the portable zip update, sound cues through PlaySound, the game controller through XInput, the cursor highlight, Copy file as a file drop, the microphone silence warning, theme files reloaded on save, ffmpeg ended with the app by a job object, a window recorded as its own picture through Windows.Graphics.Capture, Listen to yourself through WASAPI, Remove background with a downloaded ONNX Runtime, games from Epic, GOG and Ubisoft Connect and cloud clients, do not disturb through Focus Assist (an undocumented COM interface) |
+| macOS | supported | written and type-checked for aarch64-apple-darwin, never run: stills through `screencapture` (screen, region, window; displays and windows listed by Core Graphics), recording and instant replay through ffmpeg's AVFoundation input with the microphone (no system sound: macOS gives an app none without a loopback device such as BlackHole, which can be picked as the microphone; no per-application tracks), global hotkeys through Carbon's RegisterEventHotKey (no Accessibility permission needed; Print is F13, Pause F15), the Dock in place of the tray (its menu holds the capture and recording actions, a click on the icon opens the window), autostart as a LaunchAgent, notifications through `osascript` (shown as Script Editor's, no buttons), sound cues through `afplay` (WAV only), Copy file as a Finder file, the scrolling capture, OCR with Homebrew's Tesseract, Command in place of Ctrl in the window, the editor and the region overlay. No game controller, no keystroke badge or click ripples, no updates (no macOS build is published) |
 | X11 session | supported | the window runs on Wayland and X11 (checked on Xvfb only: the window opens and draws); capture routing knows an X11 session (portal, no wlr-screencopy) but was never run on one. Recording grabs the screen from the X server (MIT-SHM, the pointer from XFixes) as the original does, checked on Xvfb from the command line; a single window still needs the portal. Global hotkeys grab keys with XGrabKey and the screen under the pointer comes from XRandR and XQueryPointer, both tested on a throwaway `kwin_wayland --virtual --xwayland`. Scrolling capture reads the X server's screen and cuts its overlay with XShape, run end to end on a rootful Xwayland |
 | Region overlay | layer-shell, annotate before the shot | layer-shell, annotate before the shot: pen, highlighter, line, arrow, rectangle, ellipse, numbered steps, blur, pixelate, spotlight, magnifier, text, callout, ruler, color picker, smart eraser, select/move/resize, undo/redo, a Delete shape chip, pixel loupe (wheel zoom, C copies the color), W for the active window (KWin); the toolbar takes its place and hidden tools from the settings, with 24 px icons and the mode named in a badge at the top. Measure (`--measure`, the tile, tray and hotkey) opens it with the ruler on the whole screen; Read text (the tile, tray and hotkey) copies the text or barcode found in the region. The tool options start from the editor's and go back to them; the Edit tool takes several marks (a rubber band, Shift+click) and turns boxes with the grip; the color popup has its own hue, opacity and hex. As in the original, the overlay keeps no recent colors and has no window snapping |
 | Numbered steps | a click places a number | a click places a number; a drag pulls it away on a pointer to the spot (new here) |
@@ -156,7 +167,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Translations | eight languages | the same eight, from the original's `.ts` files compiled into the binary; the system's language or the one picked in Settings, changed at once in every window and the tray menu, sticker names included. The command line, the logs and the 45 texts only this port has (`i18n/port-only.txt`) are English |
 | Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the five bundled themes are put in the folder once as files you can edit or delete, an empty folder gets a commented example, a file that does not load is named under Custom themes, and on Linux a saved file or a new Plasma color scheme shows at once; a file can set every color key the original reads, the editor's `swatches` included; the system theme reads KDE's kdeglobals only |
 | Accessibility | roles, names, focus rings, full Tab chain | roles and names on kit controls, the dialogs and the toast; Tab and Shift+Tab walk every enabled button, switch, tile, link and field with the original's 2 px accent ring, Enter and Space press, a dialog keeps Tab inside; F11 turns the main window full screen and back (listed in the shortcuts sheet); not audited with a screen reader |
-| Packaging | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none |
+| Packaging | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | none; an unsigned test `Unisic.app` for Apple silicon from CI |
 | Self-update | yes | written: automatic checks, the stable or beta channel, Check now, the AppImage swap, a package install in a terminal, restart when idle. Run only against a local feed: the port has no release yet. "Install now" of a copy under /usr runs the `gpui` channel of `install.sh`, which puts the AppImage in `~/.local` beside it, no password asked; that channel is committed in the unisic-website repo but not yet served by unisic.app, so today the fetched script is refused. A build from source never updates itself |
 | Card, frame and pill without a layer shell (GNOME, X11) | an X11 helper process | the same: this binary with `--record-border-helper`, override-redirect windows through XWayland; run in a nested KWin, not on GNOME Shell. One helper takes 125 to 160 MB in a debug build |
 
@@ -211,7 +222,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 
 ## Where it is worse
 
-- **It is not finished.** Nearly every feature is written, but the Windows side and the
+- **It is not finished.** Nearly every feature is written, but the Windows and macOS sides and the
   portal dialogs were never run, and there is no package; see [Gaps and plans](#gaps-and-plans).
 - **Recording is checked on KDE only.** The KWin screencast and KWin stills were run;
   the portal path (every other desktop) is written but its share dialog was never
@@ -359,6 +370,7 @@ it lives in both codebases, its state and the test that covers it.
 Partly done or not proven:
 
 - **Windows:** every part is written and type-checked, none was ever run.
+- **macOS:** written and type-checked, never run; see the macOS row above for what it has.
 - **Portal dialogs:** screenshots, recording and scrolling capture through the portals are
   written; nobody answered the ScreenCast dialog yet, so no recorded frame came from it. GNOME Shell was
   never run.
@@ -373,7 +385,7 @@ Plans, in order:
 
 1. Use it on a real KDE Plasma session and fix what that finds.
 2. GNOME, wlroots, niri and X11 sessions.
-3. Windows on a real machine.
+3. Windows and macOS on real machines.
 4. Packages and a first release.
 
 ## Dev switches

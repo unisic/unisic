@@ -29,6 +29,10 @@ x11rb = { version = "0.13", features = ["shm", "xfixes", "randr"] }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# poll and fcntl on the encoder's pipe, the stop signal handler.
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # The version gpui's Windows platform already builds; only features are added.
 # The implement macro names this crate; it is the one `windows` already builds on.

@@ -339,6 +339,59 @@ pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)
         .collect()
 }
 
+/// RegisterEventHotKey's virtual key codes (Events.h kVK_*) and Carbon modifiers (cmdKey
+/// 0x100, shiftKey 0x200, optionKey 0x800, controlKey 0x1000) for each chord of a ", "
+/// list. Meta is Command, as gpui reports it. Print and Pause are F13 and F15, the keys
+/// a PC keyboard's Print Screen and Pause send on a Mac. A key with no code is skipped.
+// ponytail: the codes are ANSI positions, so a letter on AZERTY binds the US key there;
+// UCKeyTranslate over the current layout if that matters.
+pub fn mac(list: &str) -> Vec<(u32, u32)> {
+    const LETTERS: [u32; 26] = [0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06];
+    const DIGITS: [u32; 10] = [0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19];
+    const FKEYS: [u32; 20] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A];
+    const PUNCT: &[(char, u32)] = &[('=', 0x18), ('-', 0x1B), (']', 0x1E), ('[', 0x21), ('\'', 0x27), (';', 0x29), ('\\', 0x2A), (',', 0x2B), ('/', 0x2C), ('.', 0x2F), ('`', 0x32)];
+    let code = |key: i32| -> Option<u32> {
+        let named = match key {
+            0x0100_0009 => 0x69,
+            0x0100_0008 => 0x71,
+            0x0100_0004 => 0x24,
+            0x0100_0005 => 0x4C,
+            0x20 => 0x31,
+            0x0100_0000 => 0x35,
+            0x0100_0001 => 0x30,
+            0x0100_0003 => 0x33,
+            0x0100_0007 => 0x75,
+            0x0100_0006 => 0x72,
+            0x0100_0010 => 0x73,
+            0x0100_0011 => 0x77,
+            0x0100_0016 => 0x74,
+            0x0100_0017 => 0x79,
+            0x0100_0012 => 0x7B,
+            0x0100_0013 => 0x7E,
+            0x0100_0014 => 0x7C,
+            0x0100_0015 => 0x7D,
+            k if (F1..F1 + 20).contains(&k) => FKEYS[(k - F1) as usize],
+            _ => u32::MAX,
+        };
+        if named != u32::MAX {
+            return Some(named);
+        }
+        let c = u8::try_from(key).ok()? as char;
+        match c {
+            'A'..='Z' => Some(LETTERS[c as usize - 'A' as usize]),
+            '0'..='9' => Some(DIGITS[c as usize - '0' as usize]),
+            _ => PUNCT.iter().find(|(p, _)| *p == c).map(|(_, code)| *code),
+        }
+    };
+    parse(list)
+        .into_iter()
+        .filter_map(|k| {
+            let mods = [(META, 0x100), (SHIFT, 0x200), (ALT, 0x800), (CTRL, 0x1000)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, c)| m | c);
+            Some((code(k & !MODS)?, mods))
+        })
+        .collect()
+}
+
 /// Print Screen with the modifiers held at its release, as the recorder stores a chord.
 pub fn print_chord(shift: bool, ctrl: bool, alt: bool, meta: bool) -> String {
     let mods = [(shift, SHIFT), (ctrl, CTRL), (alt, ALT), (meta, META)].iter().filter(|(held, _)| *held).fold(0, |m, (_, bit)| m | bit);
@@ -348,6 +401,14 @@ pub fn print_chord(shift: bool, ctrl: bool, alt: bool, meta: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_codes_follow_the_ansi_keyboard() {
+        assert_eq!(mac("Meta+Shift+4"), vec![(0x15, 0x300)]);
+        assert_eq!(mac("Ctrl+Alt+A, Print, F12"), vec![(0x00, 0x1800), (0x69, 0), (0x6F, 0)]);
+        assert_eq!(mac("Meta+/"), vec![(0x2C, 0x100)]);
+        assert!(mac("Menu").is_empty());
+    }
 
     #[test]
     fn windows_virtual_keys_follow_the_originals_map() {

@@ -223,7 +223,14 @@ pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Bo
     Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps)?))
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+/// macOS records the area, or the front window's place on the desktop, through ffmpeg's
+/// AVFoundation screen input, which draws the pointer itself.
+#[cfg(target_os = "macos")]
+pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
+    Ok(Box::new(crate::mac::Avf::open(target, cursor != Pointer::Hidden, fps)?))
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 pub fn open(_: &Target, _: Backend, _: Pointer, _: u32) -> Result<Box<dyn FrameSource>, String> {
     Err(tr("screen recording is not supported on this system yet").into())
 }

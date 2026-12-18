@@ -480,6 +480,10 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.set_global(shell);
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
+    #[cfg(target_os = "macos")]
+    if desktop_enabled("tray") {
+        tray::dock(&cx.global::<Shell>().options.tray_hidden.clone(), supported, cx);
+    }
     notify::start(cx);
     follow_theme_files(cx);
     dialogs::first_run(cx);

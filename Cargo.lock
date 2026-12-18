@@ -6172,6 +6172,8 @@ dependencies = [
  "image",
  "jiff 0.2.46",
  "nested-kwin",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "percent-encoding",
  "rustix",
  "wayland-client",

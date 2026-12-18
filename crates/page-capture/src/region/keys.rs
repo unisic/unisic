@@ -43,14 +43,15 @@ impl Session {
         }
         let measuring = self.drawing.tools.active == Tool::Measure;
         let step = if m.shift { 10 } else { 1 };
+        let cmd = if cfg!(target_os = "macos") { m.platform } else { m.control };
         match key.key.as_str() {
             "escape" if self.deselect() => {}
             "escape" => self.finish(Ok(None), cx),
             "enter" | "space" => self.confirm(cx),
-            "c" if m.control && measuring => self.copy_measures(cx),
-            "c" if m.control && self.purpose.tools() => self.confirm_copy(cx),
+            "c" if cmd && measuring => self.copy_measures(cx),
+            "c" if cmd && self.purpose.tools() => self.confirm_copy(cx),
             "tab" if measuring => self.drawing.measure_box = !self.drawing.measure_box,
-            "a" if m.control => self.whole_screen(index),
+            "a" if cmd => self.whole_screen(index),
             "w" if !m.modified() && self.active_window.is_some() => self.select_window(),
             "c" if !m.modified() && colour.is_some() => {
                 let hex = colour.unwrap_or_default();

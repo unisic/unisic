@@ -33,20 +33,26 @@ pub fn input_list_available() -> bool {
 pub fn application_list_available() -> bool {
     #[cfg(windows)]
     return unisic_record::audio::app_list_available();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return false;
+    #[cfg(not(any(windows, target_os = "macos")))]
     return on_path("pw-record") && on_path("pw-dump");
 }
 
 /// Why the applications cannot be listed here, in the picker's words.
 pub fn application_list_missing() -> &'static str {
-    if cfg!(windows) { tr("Requires Windows 10 version 2004 or later.") } else { tr("Requires the pw-dump and pw-record helpers.") }
+    match () {
+        _ if cfg!(windows) => tr("Requires Windows 10 version 2004 or later."),
+        _ if cfg!(target_os = "macos") => tr("Not available on macOS."),
+        _ => tr("Requires the pw-dump and pw-record helpers."),
+    }
 }
 
 /// The microphones, as (id, label). Blocks: call it off the main thread.
 pub fn microphones() -> Vec<(String, String)> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     return unisic_record::audio::microphones();
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     return input_devices(&nodes());
 }
 
@@ -119,7 +125,7 @@ pub fn applications(nodes: &Value) -> Vec<App> {
 
 /// Real microphones and virtual sources (a processed EasyEffects one), as (id, label).
 /// The id is node.name: the source's pulse name, and it survives a reboot.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub fn input_devices(nodes: &Value) -> Vec<(String, String)> {
     props(nodes)
         .filter(|p| p["media.class"] == "Audio/Source" || p["media.class"] == "Audio/Source/Virtual")

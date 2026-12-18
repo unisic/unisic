@@ -11,36 +11,38 @@ use unisic_tools::{Context, tools::tool_for_shortcut};
 pub fn shortcut(key: &Keystroke, ocr: bool, selection: bool) -> Option<Command> {
     let m = &key.modifiers;
     let k = key.key.as_str();
+    // Command on macOS, as every Mac app.
+    let cmd = if cfg!(target_os = "macos") { m.platform } else { m.control };
     let step = if m.shift { 10. } else { 1. };
     Some(match k {
-        "z" if m.control => {
+        "z" if cmd => {
             if m.shift {
                 Command::Redo
             } else {
                 Command::Undo
             }
         }
-        "y" if m.control => Command::Redo,
-        "s" if m.control && m.shift => Command::SaveAs,
-        "s" if m.control => Command::Save,
-        "w" if m.control => Command::Close,
-        "p" if m.control => Command::Session(SessionCommand::Print),
-        "c" if m.control && ocr => Command::Session(SessionCommand::CopyOcrSelection),
-        "c" if m.control => Command::Copy,
-        "v" if m.control && !ocr => Command::Paste,
-        "a" if m.control && ocr => Command::Session(SessionCommand::OcrSelectAll),
-        "a" if m.control => Command::SelectAll,
-        "d" if m.control && !ocr => Command::Duplicate,
-        "]" | "}" if m.control && !ocr => Command::Arrange(if m.shift || k == "}" { Arrange::ToFront } else { Arrange::Forward }),
-        "[" | "{" if m.control && !ocr => Command::Arrange(if m.shift || k == "{" { Arrange::ToBack } else { Arrange::Backward }),
-        "u" if m.control => Command::Session(SessionCommand::Upload),
-        "+" | "=" if m.control => Command::ZoomIn,
-        "-" if m.control => Command::ZoomOut,
-        "0" if m.control => Command::Fit,
-        "1" if m.control => Command::Actual,
+        "y" if cmd => Command::Redo,
+        "s" if cmd && m.shift => Command::SaveAs,
+        "s" if cmd => Command::Save,
+        "w" if cmd => Command::Close,
+        "p" if cmd => Command::Session(SessionCommand::Print),
+        "c" if cmd && ocr => Command::Session(SessionCommand::CopyOcrSelection),
+        "c" if cmd => Command::Copy,
+        "v" if cmd && !ocr => Command::Paste,
+        "a" if cmd && ocr => Command::Session(SessionCommand::OcrSelectAll),
+        "a" if cmd => Command::SelectAll,
+        "d" if cmd && !ocr => Command::Duplicate,
+        "]" | "}" if cmd && !ocr => Command::Arrange(if m.shift || k == "}" { Arrange::ToFront } else { Arrange::Forward }),
+        "[" | "{" if cmd && !ocr => Command::Arrange(if m.shift || k == "{" { Arrange::ToBack } else { Arrange::Backward }),
+        "u" if cmd => Command::Session(SessionCommand::Upload),
+        "+" | "=" if cmd => Command::ZoomIn,
+        "-" if cmd => Command::ZoomOut,
+        "0" if cmd => Command::Fit,
+        "1" if cmd => Command::Actual,
         "delete" | "backspace" if selection => Command::Delete,
         _ if !m.modified() && !ocr && tool_for_shortcut(k, Context::Editor).is_some() => Command::Pick(tool_for_shortcut(k, Context::Editor)?),
-        "enter" if m.control && !ocr => Command::CopyAndClose,
+        "enter" if cmd && !ocr => Command::CopyAndClose,
         "left" if selection => Command::Nudge(-step, 0.),
         "right" if selection => Command::Nudge(step, 0.),
         "up" if selection => Command::Nudge(0., -step),

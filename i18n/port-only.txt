@@ -44,3 +44,6 @@ Run one program after each capture. Use $input for the capture file and $output 
 Shown tools
 The label stamped onto the capture. In recordings %game% and %date% become the game and the day.
 Advanced
+Not available on macOS.
+Registered directly with macOS (RegisterEventHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.
+macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone.

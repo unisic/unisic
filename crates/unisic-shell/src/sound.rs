@@ -66,7 +66,7 @@ fn player() -> Option<&'static Path> {
     PLAYER
         .get_or_init(|| {
             let path = std::env::var_os("PATH")?;
-            ["pw-play", "paplay", "aplay"].iter().find_map(|p| std::env::split_paths(&path).map(|d| d.join(p)).find(|f| f.is_file()))
+            ["pw-play", "paplay", "aplay", "afplay"].iter().find_map(|p| std::env::split_paths(&path).map(|d| d.join(p)).find(|f| f.is_file()))
         })
         .as_deref()
 }
@@ -181,6 +181,8 @@ fn args(player: &str, file: &Path, volume: i32) -> Vec<String> {
             "pw-play" => args.extend(["--volume".into(), format!("{:.2}", volume as f64 / 100.)]),
             // aplay has no volume flag: it plays at the sample's own level.
             "paplay" => args.extend(["--volume".into(), (volume as f64 / 100. * 65536.).round().to_string()]),
+            // macOS: 1 is the file's own level. It plays no OGG.
+            "afplay" => args.extend(["-v".into(), format!("{:.2}", volume as f64 / 100.)]),
             _ => {}
         }
     }

@@ -177,6 +177,32 @@ impl Tray {
     pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
+/// macOS has the Dock in place of a tray: its icon's menu takes the tray's rows, a click
+/// on it brings the window back, and the app stays when its last window closes.
+// ponytail: the rows are fixed at start, a hide list changed later shows next launch.
+#[cfg(target_os = "macos")]
+pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) {
+    #[derive(Clone, PartialEq, Debug, gpui::Action)]
+    #[action(namespace = unisic, no_json, no_register)]
+    struct DockRow(usize);
+    let mut rows = Vec::new();
+    let mut group = None;
+    for (i, &(_, action, label, g)) in MENU.iter().enumerate() {
+        // The Dock has its own Open and Quit; Capture monitor would need the screens.
+        if g == LOCKED_GROUP || action == Action::CaptureMonitor || hidden.contains(&action) || !supported.contains(&action) {
+            continue;
+        }
+        if group.is_some_and(|last| last != g) {
+            rows.push(gpui::MenuItem::separator());
+        }
+        group = Some(g);
+        rows.push(gpui::MenuItem::action(unisic_i18n::translation("AppContext", "", label).unwrap_or(label).to_owned(), DockRow(i)));
+    }
+    cx.set_dock_menu(rows);
+    cx.on_action(|row: &DockRow, cx| crate::start(MENU[row.0].1, cx));
+    crate::send(crate::Event::Tray(true));
+}
+
 /// The enabled row a native menu reports by `id`, a submenu's rows included; 0 is no choice.
 #[cfg(any(windows, test))]
 fn picked(rows: &[Item], id: i32) -> Option<&Item> {

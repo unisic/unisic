@@ -1,6 +1,7 @@
 // Screenshots after unisic/src/capture. Each platform module tries its backends in
 // the original's order. Everything here blocks; call it off the UI thread.
 
+#[cfg(any(target_os = "linux", windows))]
 mod pixels;
 pub mod stitch;
 #[cfg(target_os = "linux")]
@@ -11,6 +12,10 @@ use linux as platform;
 mod windows;
 #[cfg(windows)]
 use windows as platform;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
 
 use std::{
     fmt, fs,
@@ -118,7 +123,9 @@ pub fn active_window() -> Option<[i32; 4]> {
     return linux::active_window();
     #[cfg(windows)]
     return windows::active_window();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return macos::active_window();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     None
 }
 
@@ -138,7 +145,9 @@ pub fn focused_app() -> Option<Focused> {
     return linux::focused_app();
     #[cfg(windows)]
     return windows::focused_app();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return macos::focused_app();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     None
 }
 
@@ -182,7 +191,9 @@ pub fn screens() -> Vec<(String, u32, u32)> {
     return linux::screens();
     #[cfg(windows)]
     return windows::screen_layout().into_iter().map(|(name, [.., w, h], _)| (name, w as u32, h as u32)).collect();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return macos::screen_layout().into_iter().map(|(name, [.., w, h], _)| (name, w as u32, h as u32)).collect();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     Vec::new()
 }
 
@@ -193,7 +204,9 @@ pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
     return linux::screen_layout();
     #[cfg(windows)]
     return windows::screen_layout();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return macos::screen_layout();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     Vec::new()
 }
 
@@ -207,7 +220,9 @@ pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     return linux::pointer_screen();
     #[cfg(windows)]
     return windows::pointer_screen();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return macos::pointer_screen();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     None
 }
 

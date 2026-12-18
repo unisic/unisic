@@ -1,0 +1,73 @@
+# An unsigned Unisic.app for Apple silicon, as a workflow artifact for testing. Not a
+# release: nothing is notarized, so the first start needs right click > Open, or
+# `xattr -dr com.apple.quarantine Unisic.app`.
+name: macOS app
+
+on:
+  push:
+    branches: [rust]
+  workflow_dispatch:
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Metal compiler
+        # Xcode 26 ships it as a separate component.
+        run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Build
+        run: cargo build --release --locked
+      - name: Bundle
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          app=dist/Unisic.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp target/release/unisic-gpui "$app/MacOS/"
+          cp -R assets "$app/Resources/assets"
+          cp -R crates/unisic-ocr/models "$app/Resources/models"
+          cat > "$app/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleIdentifier</key><string>app.unisic.UnisicGpui</string>
+            <key>CFBundleName</key><string>Unisic</string>
+            <key>CFBundleDisplayName</key><string>Unisic</string>
+            <key>CFBundleExecutable</key><string>unisic-gpui</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>Unisic records your microphone into videos when you turn it on.</string>
+            <key>NSAppleEventsUsageDescription</key><string>Unisic shows notifications and copies files to the clipboard through AppleScript.</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$app/Info.plist"
+          codesign --force --deep --sign - dist/Unisic.app
+          cd dist && ditto -c -k --keepParent Unisic.app Unisic-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unisic-macos-arm64
+          path: dist/Unisic-macos-arm64.zip
+
+  # Apart from the app, so a failing test still leaves something to try.
+  test:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Metal compiler
+        run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Tests
+        run: cargo test --workspace --locked --no-fail-fast

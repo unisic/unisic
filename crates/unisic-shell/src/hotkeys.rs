@@ -24,6 +24,8 @@ pub enum Backend {
     Portal,
     /// RegisterHotKey, the same define's "win32".
     Win32,
+    /// RegisterEventHotKey on macOS: no Accessibility permission needed.
+    Carbon,
 }
 
 #[derive(Debug)]
@@ -54,6 +56,7 @@ pub fn backend_name(cx: &App) -> &'static str {
         Some(Backend::KGlobalAccel) => "kglobalaccel",
         Some(Backend::Portal) => "portal",
         Some(Backend::Win32) => "win32",
+        Some(Backend::Carbon) => "carbon",
         _ => "(none)",
     }
 }
@@ -106,6 +109,15 @@ impl Hotkeys {
             std::thread::spawn(move || linux::run(stored, x11, rx, again));
             tx
         });
+        // Carbon wants the main thread, which this is: no thread and no channel.
+        #[cfg(target_os = "macos")]
+        if desktop {
+            let mut stored = bindings.clone();
+            if !stop.is_empty() {
+                stored.insert(Action::StopRecording, stop.clone());
+            }
+            carbon::start(stored);
+        }
         #[cfg(not(any(target_os = "linux", windows)))]
         let tx = {
             let _ = desktop;
@@ -154,6 +166,10 @@ impl Hotkeys {
 
     /// The user's edit of one row. The row changes when the desktop answers.
     pub fn set(&self, action: Action, list: String) {
+        #[cfg(target_os = "macos")]
+        if carbon::set(action, &list) {
+            return;
+        }
         // No backend to ask (none on this desktop, or its thread gave up): the chord is
         // stored as recorded, for the desktop shortcut stores to bind.
         let sent = self.tx.as_ref().is_some_and(|tx| tx.send(Cmd::Set(action, list.clone())).is_ok());
@@ -179,6 +195,8 @@ impl Hotkeys {
         }
         #[cfg(windows)]
         win32::relay_print(recording.is_some());
+        #[cfg(target_os = "macos")]
+        carbon::listening(recording.is_some());
         self.recording = recording;
     }
 }
@@ -382,6 +400,150 @@ fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl F
         }
     }
     (ids, refused)
+}
+
+/// RegisterEventHotKey, as the global-hotkey crate and most Mac utilities bind keys.
+/// Everything here runs on the main thread: Carbon is not thread-safe, and the pressed
+/// events arrive through the application's event loop, which gpui runs there.
+#[cfg(target_os = "macos")]
+mod carbon {
+    use super::{Backend, Update, taken_elsewhere, wanted};
+    use crate::{Action, Event, keys, send};
+    use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::null_mut};
+
+    type OSStatus = i32;
+    type Ref = *mut c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct EventHotKeyID {
+        signature: u32,
+        id: u32,
+    }
+
+    #[repr(C)]
+    struct EventTypeSpec {
+        class: u32,
+        kind: u32,
+    }
+
+    type Handler = extern "C" fn(call: Ref, event: Ref, data: *mut c_void) -> OSStatus;
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn GetApplicationEventTarget() -> Ref;
+        fn InstallEventHandler(target: Ref, handler: Handler, count: usize, list: *const EventTypeSpec, data: *mut c_void, out: *mut Ref) -> OSStatus;
+        fn RegisterEventHotKey(code: u32, modifiers: u32, id: EventHotKeyID, target: Ref, options: u32, out: *mut Ref) -> OSStatus;
+        fn UnregisterEventHotKey(hotkey: Ref) -> OSStatus;
+        fn GetEventParameter(event: Ref, name: u32, wanted: u32, actual: *mut u32, size: usize, actual_size: *mut usize, data: *mut c_void) -> OSStatus;
+    }
+
+    const SIGNATURE: u32 = u32::from_be_bytes(*b"unsc");
+    const CLASS_KEYBOARD: u32 = u32::from_be_bytes(*b"keyb");
+    const HOT_KEY_PRESSED: u32 = 5;
+    const PARAM_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
+    const TYPE_HOT_KEY_ID: u32 = u32::from_be_bytes(*b"hkid");
+
+    #[derive(Default)]
+    struct State {
+        bindings: HashMap<Action, String>,
+        listening: bool,
+        /// What is registered now: the refs, and the action of each id.
+        refs: Vec<Ref>,
+        ids: HashMap<u32, Action>,
+    }
+
+    thread_local! {
+        static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    }
+
+    extern "C" fn pressed(_call: Ref, event: Ref, _data: *mut c_void) -> OSStatus {
+        let mut id = EventHotKeyID { signature: 0, id: 0 };
+        let size = std::mem::size_of::<EventHotKeyID>();
+        let status = unsafe { GetEventParameter(event, PARAM_DIRECT_OBJECT, TYPE_HOT_KEY_ID, null_mut(), size, null_mut(), (&raw mut id).cast()) };
+        if status == 0 && id.signature == SIGNATURE {
+            let action = STATE.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref()?.ids.get(&id.id).copied()));
+            if let Some(action) = action {
+                send(Event::Run(crate::instance::Run::hotkey(action)));
+            }
+        }
+        0
+    }
+
+    pub fn start(bindings: HashMap<Action, String>) {
+        let spec = EventTypeSpec { class: CLASS_KEYBOARD, kind: HOT_KEY_PRESSED };
+        let mut handler = null_mut();
+        // Installed for the life of the app; the target is the application's own.
+        let status = unsafe { InstallEventHandler(GetApplicationEventTarget(), pressed, 1, &spec, null_mut(), &mut handler) };
+        if status != 0 {
+            unisic_log::warn(&format!("Hotkeys: InstallEventHandler failed ({status})"));
+            return;
+        }
+        let actions: Vec<Action> = bindings.keys().copied().collect();
+        STATE.with(|s| *s.borrow_mut() = Some(State { bindings, ..State::default() }));
+        bind(actions);
+        send(Event::Hotkeys(Update::Backend(Backend::Carbon)));
+    }
+
+    /// Registers what is wanted now and reports `report`'s rows. False before `start`.
+    fn bind(report: Vec<Action>) -> bool {
+        let refused = STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            let s = s.as_mut()?;
+            for hotkey in s.refs.drain(..) {
+                unsafe { UnregisterEventHotKey(hotkey) };
+            }
+            s.ids.clear();
+            let mut refused = Vec::new();
+            for (action, list) in wanted(&s.bindings, s.listening) {
+                let mut ok = false;
+                for (code, mods) in keys::mac(&list) {
+                    let id = EventHotKeyID { signature: SIGNATURE, id: s.ids.len() as u32 + 1 };
+                    let mut hotkey = null_mut();
+                    if unsafe { RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &mut hotkey) } == 0 {
+                        s.refs.push(hotkey);
+                        s.ids.insert(id.id, action);
+                        ok = true;
+                    }
+                }
+                if !ok {
+                    refused.push(action);
+                }
+            }
+            Some((refused, s.bindings.clone()))
+        });
+        let Some((refused, bindings)) = refused else { return false };
+        for action in report {
+            let keys = bindings.get(&action).cloned().unwrap_or_default();
+            let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+            send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
+        }
+        true
+    }
+
+    /// The user's edit of one row; false when Carbon is not serving.
+    pub fn set(action: Action, list: &str) -> bool {
+        let started = STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            let Some(s) = s.as_mut() else { return false };
+            if list.is_empty() {
+                s.bindings.remove(&action);
+            } else {
+                s.bindings.insert(action, list.to_owned());
+            }
+            true
+        });
+        started && bind(vec![action])
+    }
+
+    /// While a recorder listens only the emergency stop stays bound, so the chord it
+    /// waits for reaches the window.
+    pub fn listening(on: bool) {
+        let changed = STATE.with(|s| s.borrow_mut().as_mut().is_some_and(|s| std::mem::replace(&mut s.listening, on) != on));
+        if changed {
+            bind(vec![Action::StopRecording]);
+        }
+    }
 }
 
 #[cfg(windows)]

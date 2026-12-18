@@ -15,6 +15,9 @@ pub mod input;
 pub mod kwin_cast;
 #[cfg(target_os = "linux")]
 pub mod kwin_window;
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod mac;
 mod mkv;
 pub mod overlay;
 #[cfg(target_os = "linux")]
@@ -377,10 +380,10 @@ impl Recorder {
         if pid == 0 || !matches!(self.phase(), Phase::Recording | Phase::Paused) {
             return false;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         // SAFETY: a signal to our own child, which is not reaped before the phase moves on.
         return unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) } == 0;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         false
     }
 

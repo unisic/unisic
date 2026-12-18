@@ -57,7 +57,7 @@ pub(crate) struct Spot {
     pub size: (u32, u32),
     pub rect: Rect,
     /// Every monitor's geometry: the portal's answer is checked against them.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub monitors: Vec<[i32; 4]>,
 }
 
@@ -74,8 +74,9 @@ pub fn supported(cx: &App) -> Task<bool> {
         match compositor {
             "X11" => cfg!(target_os = "linux"),
             "Wayland" => AreaGrabber::open().is_ok() || portal(),
-            // capX11Capture: the desktop grabber is always there on Windows.
-            _ => cfg!(windows),
+            // capX11Capture: the desktop grabber is always there on Windows, and
+            // screencapture on macOS.
+            _ => cfg!(any(windows, target_os = "macos")),
         }
     })
 }
@@ -476,7 +477,7 @@ impl Frames {
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         {
-            let _ = (x11, spot);
+            let _ = (x11, area, spot);
             AreaGrabber::open().map(|g| Some(Frames::Kwin(g))).map_err(|_| unsupported())
         }
     }
@@ -484,6 +485,8 @@ impl Frames {
     /// The newest still of `area`; None when the stream has none newer, unless `again`
     /// asks for its last one once more (finishing reads every tick: the page may not change).
     fn grab(&mut self, area: [i32; 4], again: bool) -> Result<Option<Image>, String> {
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let _ = again;
         match self {
             Frames::Kwin(grabber) => grabber.grab(area).map(Some),
             #[cfg(any(target_os = "linux", windows))]

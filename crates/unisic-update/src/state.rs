@@ -194,6 +194,8 @@ fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool) -> Result<Optio
         (404, _) => Ok(None),
         (403 | 429, _) => Err("GitHub rate limit reached - try again later".into()),
         (status, _) if !(200..300).contains(&status) => Err(arg(tr("the server answered HTTP %1"), &[&status])),
+        // No macOS build is published: the AppImage would match otherwise.
+        _ if cfg!(target_os = "macos") => Ok(None),
         (_, body) => feed::parse(&body, beta, cfg!(windows)).map_err(str::to_owned),
     }
 }

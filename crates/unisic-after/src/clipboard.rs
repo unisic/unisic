@@ -24,8 +24,21 @@ pub fn image_offers(png: Vec<u8>) -> Offers {
 pub fn copy_file(path: &Path) -> Result<&'static str, String> {
     #[cfg(windows)]
     return windows::copy_file(path);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac_copy_file(path);
+    #[cfg(not(any(windows, target_os = "macos")))]
     put(file_offers(path))
+}
+
+/// What Finder puts on the pasteboard for a copied file. Images and text need nothing of
+/// ours on macOS: the pasteboard takes them without a focused window, through gpui.
+#[cfg(target_os = "macos")]
+fn mac_copy_file(path: &Path) -> Result<&'static str, String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let path = path.to_str().ok_or("the path is not UTF-8")?;
+    let script = format!("set the clipboard to POSIX file \"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""));
+    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok("osascript") } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_owned()) }
 }
 
 /// What `copy_file` offers.

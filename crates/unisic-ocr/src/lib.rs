@@ -46,6 +46,8 @@ fn model(file: &str) -> Option<PathBuf> {
     if let Some(bin) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
         dirs.push(bin.join("../share/unisic/models"));
         dirs.push(bin.join("share/unisic/models"));
+        // A macOS app bundle: Contents/MacOS/<bin> beside Contents/Resources.
+        dirs.push(bin.join("../Resources/models"));
     }
     #[cfg(debug_assertions)]
     dirs.push(concat!(env!("CARGO_MANIFEST_DIR"), "/models").into());
@@ -62,7 +64,7 @@ fn runtime_candidates() -> Vec<PathBuf> {
         return vec![path.into()];
     }
     if cfg!(target_os = "macos") {
-        return vec!["libonnxruntime.1.dylib".into(), "libonnxruntime.dylib".into()];
+        return ["libonnxruntime.1.dylib", "libonnxruntime.dylib", "/opt/homebrew/lib/libonnxruntime.dylib", "/usr/local/lib/libonnxruntime.dylib"].map(PathBuf::from).to_vec();
     }
     background::finish_delete();
     let mut paths: Vec<PathBuf> = background::downloaded_runtime().into_iter().collect();

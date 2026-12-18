@@ -1202,12 +1202,13 @@ impl Render for CapturePage {
 
         let session = match cx.compositor_name() {
             _ if cfg!(windows) => "Windows",
+            _ if cfg!(target_os = "macos") => "macOS",
             "X11" => "X11",
             _ => "Wayland",
         };
         let (title, backends, dot) = match &self.backend {
             None => (String::new(), String::new(), TEXT_SECONDARY.rgba()),
-            Some((name, _, true)) => (arg(tr("Ready on %1"), &[&session]), format!("{name} · {}", if cfg!(windows) { "DXGI" } else { "PipeWire" }), rgb(SUCCESS)),
+            Some((name, _, true)) => (arg(tr("Ready on %1"), &[&session]), format!("{name} · {}", if cfg!(windows) { "DXGI" } else if cfg!(target_os = "macos") { "AVFoundation" } else { "PipeWire" }), rgb(SUCCESS)),
             Some((name, _, false)) => (arg(tr("Screenshots only on %1"), &[&session]), name.clone(), TEXT_SECONDARY.rgba()),
         };
         let status = div()

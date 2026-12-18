@@ -27,14 +27,19 @@ actions!(
     ]
 );
 
-// shortcut: reads assets from the source tree, so the binary runs only next to its
-// checkout; embed them (include_bytes! or a build script) before shipping a binary.
+// shortcut: reads assets from the source tree, or from Contents/Resources/assets in a
+// macOS app bundle; embed them (include_bytes! or a build script) before shipping a binary
+// anywhere else.
 struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        let file = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")).join(path);
-        Ok(std::fs::read(file).ok().map(Cow::Owned))
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let dir = DIR.get_or_init(|| {
+            let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("../Resources/assets"))).filter(|d| d.is_dir());
+            bundled.unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/assets").into())
+        });
+        Ok(std::fs::read(dir.join(path)).ok().map(Cow::Owned))
     }
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -977,6 +982,17 @@ fn main() {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
+    // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin, which misses the
+    // ffmpeg and tesseract Homebrew installs; set before any thread starts.
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let brew = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from);
+        if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain(brew)) {
+            // SAFETY: no other thread exists yet to read the environment.
+            unsafe { std::env::set_var("PATH", path) };
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Answered before anything else starts, as the original's are.
     match args.iter().find(|a| *a == "--help" || *a == "--version").map(String::as_str) {
@@ -1076,21 +1092,31 @@ fn main() {
     if unisic_shell::desktop_enabled("portal") {
         std::thread::spawn(unisic_capture::grant_silent_screenshot);
     }
-    application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+    // KeyBinding::new parses without the host OS, so `secondary-` is rejected there.
+    macro_rules! cmd {
+        ($key:literal) => {
+            if cfg!(target_os = "macos") { concat!("cmd-", $key) } else { concat!("ctrl-", $key) }
+        };
+    }
+    let app = application().with_assets(Assets).with_quit_mode(QuitMode::Explicit);
+    // A click on the Dock icon while no window is open.
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|cx| unisic_shell::dispatch(Action::Show, cx));
+    app.run(move |cx: &mut App| {
         unisic_kit::settings::init(cx);
         cx.bind_keys([
-            KeyBinding::new("ctrl-1", ShowCapture, None),
-            KeyBinding::new("ctrl-2", ShowRecord, None),
-            KeyBinding::new("ctrl-3", ShowClips, None),
-            KeyBinding::new("ctrl-4", ShowEdit, None),
-            KeyBinding::new("ctrl-5", ShowHistory, None),
-            KeyBinding::new("ctrl-6", ShowServers, None),
-            KeyBinding::new("ctrl-7", ShowSettings, None),
-            KeyBinding::new("ctrl-,", ShowSettings, None),
-            KeyBinding::new("ctrl-k", FocusSearch, None),
-            KeyBinding::new("ctrl-w", HideWindow, None),
-            KeyBinding::new("ctrl-q", QuitApp, None),
-            KeyBinding::new("ctrl-/", ToggleShortcuts, None),
+            KeyBinding::new(cmd!("1"), ShowCapture, None),
+            KeyBinding::new(cmd!("2"), ShowRecord, None),
+            KeyBinding::new(cmd!("3"), ShowClips, None),
+            KeyBinding::new(cmd!("4"), ShowEdit, None),
+            KeyBinding::new(cmd!("5"), ShowHistory, None),
+            KeyBinding::new(cmd!("6"), ShowServers, None),
+            KeyBinding::new(cmd!("7"), ShowSettings, None),
+            KeyBinding::new(cmd!(","), ShowSettings, None),
+            KeyBinding::new(cmd!("k"), FocusSearch, None),
+            KeyBinding::new(cmd!("w"), HideWindow, None),
+            KeyBinding::new(cmd!("q"), QuitApp, None),
+            KeyBinding::new(cmd!("/"), ToggleShortcuts, None),
         ]);
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {

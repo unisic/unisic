@@ -925,6 +925,11 @@ pub fn head(cx: &App) -> Div {
             tr("Apply hotkeys").into(),
             tr("Shortcuts apply immediately. A key another app already registered is reported as taken.").into(),
         ),
+        Keys::Carbon => (
+            trc("SettingsPage", "Registered directly with macOS (RegisterEventHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.").into(),
+            tr("Apply hotkeys").into(),
+            tr("Shortcuts apply immediately. A key another app already registered is reported as taken.").into(),
+        ),
         Keys::KGlobalAccel => (
             trc("SettingsPage", "Registered through KDE global shortcuts (KGlobalAccel). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.").into(),
             tr("Apply hotkeys").into(),

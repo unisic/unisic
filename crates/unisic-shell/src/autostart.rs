@@ -50,7 +50,9 @@ pub fn enabled(s: &Settings) -> bool {
     }
     #[cfg(windows)]
     return windows::enabled();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return agent().is_ok_and(|p| p.exists());
+    #[cfg(not(any(windows, target_os = "macos")))]
     return cfg!(target_os = "linux") && path().is_ok_and(|p| p.exists());
 }
 
@@ -196,17 +198,62 @@ mod windows {
     }
 }
 
-// shortcut: no autostart off Linux and Windows; the switch is disabled there.
-#[cfg(not(any(target_os = "linux", windows)))]
+// shortcut: no autostart off Linux, Windows and macOS; the switch is disabled there.
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 pub fn set(_on: bool) -> io::Result<()> {
     Err(io::Error::other("start at login is not ported to this system"))
 }
 
 /// False where `set` cannot work: the Settings switch stays, disabled.
-pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows, target_os = "macos"));
+
+/// macOS: a LaunchAgent of the user's that launchd runs at login, the way an app outside
+/// the App Store starts there without SMAppService and a signed helper.
+#[cfg(target_os = "macos")]
+pub(crate) fn agent() -> io::Result<PathBuf> {
+    let home = dirs::home_dir().ok_or_else(|| io::Error::other("no home folder"))?;
+    Ok(home.join("Library").join("LaunchAgents").join(format!("{}.plist", crate::APP_ID)))
+}
+
+#[cfg(target_os = "macos")]
+pub fn set(on: bool) -> io::Result<()> {
+    let path = agent()?;
+    if !on {
+        return match std::fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    std::fs::create_dir_all(path.parent().expect("a file in LaunchAgents"))?;
+    std::fs::write(path, plist(crate::APP_ID, &std::env::current_exe()?.to_string_lossy()))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn plist(label: &str, exe: &str) -> String {
+    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n<dict>\n\
+         \t<key>Label</key>\n\t<string>{}</string>\n\
+         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t\t<string>--tray-only</string>\n\t</array>\n\
+         \t<key>RunAtLoad</key>\n\t<true/>\n\
+         \t<key>ProcessType</key>\n\t<string>Interactive</string>\n\
+         </dict>\n</plist>\n",
+        escape(label),
+        escape(exe)
+    )
+}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_launch_agent_escapes_the_path() {
+        let text = super::plist("app.x", "/Apps/A&B <1>.app/Contents/MacOS/unisic");
+        assert!(text.contains("<string>/Apps/A&amp;B &lt;1&gt;.app/Contents/MacOS/unisic</string>\n\t\t<string>--tray-only</string>"));
+        assert!(text.contains("<key>RunAtLoad</key>\n\t<true/>"));
+    }
+
     #[test]
     fn entry_quotes_the_path_and_starts_in_the_tray() {
         let text = super::entry("/home/a b/unisic \"x\" 100%");

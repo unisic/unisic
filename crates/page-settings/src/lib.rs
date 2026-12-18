@@ -308,8 +308,9 @@ fn probe(what: &str, s: &Settings) -> bool {
         "tesseract" => *TESSERACT.get_or_init(unisic_ocr::tesseract::installed),
         "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
         "mic-monitor" => cfg!(windows) || audio::on_path("ffmpeg"),
-        "window-source" => cfg!(windows) || *WINDOWS.get_or_init(dialogs::screencast_portal),
-        "recording" => cfg!(windows) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
+        "window-source" => cfg!(any(windows, target_os = "macos")) || *WINDOWS.get_or_init(dialogs::screencast_portal),
+        "system-audio" => !cfg!(target_os = "macos"),
+        "recording" => cfg!(any(windows, target_os = "macos")) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
         // App.capCursorMetadata, asked once as the original's CONSTANT property.
@@ -3313,7 +3314,7 @@ const RECORDING: &[Group] = &[
                 "Captures what you hear (system output) into video recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("recordSystemAudio")),
+            .more().set(Bind::Flag("recordSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
             row(
                 "line-mic",
                 "Record microphone",
@@ -3433,7 +3434,7 @@ const CLIPS: &[Group] = &[
         title: "What clips include",
         rows: &[
             note("Separate from the same switches for recordings. The microphone itself is chosen under Recording > Audio."),
-            row("line-volume", "Record system audio", "The game's sound, and everything else you hear.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
+            row("line-volume", "Record system audio", "The game's sound, and everything else you hear.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
             row("line-mic", "Record microphone", "Your voice.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
                 "line-volume",
@@ -4274,7 +4275,7 @@ mod tests {
         let mut missing = vec![];
         let mut same = |text: &str, ours: &str, theirs: &str| {
             let source = text.replace(ours, theirs);
-            if !text.is_empty() && !unisic_i18n::known("SettingsPage", "", &source) {
+            if !text.is_empty() && !unisic_i18n::known("SettingsPage", "", &source) && !own.lines().any(|l| l == source.replace('\n', "\\n")) {
                 missing.push(source);
             }
         };

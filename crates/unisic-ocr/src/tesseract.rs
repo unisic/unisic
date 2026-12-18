@@ -47,7 +47,11 @@ struct Api {
 // Fedora and Arch name the library after 5.x's minor version, Debian after the major one;
 // Ubuntu 22.04 still has 4.x, whose C API is the same.
 fn load() -> Result<Api, String> {
+    #[cfg(not(target_os = "macos"))]
     let names = ["libtesseract.so.5", "libtesseract.so.5.5", "libtesseract.so.5.4", "libtesseract.so.5.3", "libtesseract.so.4", "libtesseract.so"];
+    // Homebrew's prefix is not on the loader's path: Apple silicon, then Intel.
+    #[cfg(target_os = "macos")]
+    let names = ["/opt/homebrew/lib/libtesseract.5.dylib", "/opt/homebrew/lib/libtesseract.dylib", "/usr/local/lib/libtesseract.5.dylib", "libtesseract.dylib"];
     // SAFETY: libtesseract runs no code on load that depends on us.
     let lib = names.into_iter().find_map(|n| unsafe { Library::new(n) }.ok()).ok_or_else(|| "libtesseract not found".to_owned())?;
     // SAFETY: the types are the C API's (tesseract/capi.h), unchanged since 4.0.
@@ -147,7 +151,8 @@ fn tessdata_dirs() -> Vec<PathBuf> {
     if let Some(prefix) = std::env::var_os("TESSDATA_PREFIX").filter(|p| !p.is_empty()) {
         return vec![PathBuf::from(&prefix), Path::new(&prefix).join("tessdata")];
     }
-    ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata"]
+    // The last two are Homebrew's, on Apple silicon and on Intel.
+    ["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/share/tesseract-ocr/5/tessdata", "/usr/share/tesseract-ocr/4.00/tessdata", "/opt/homebrew/share/tessdata", "/usr/local/share/tessdata"]
         .into_iter()
         .map(PathBuf::from)
         .chain(std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share/tessdata"))))

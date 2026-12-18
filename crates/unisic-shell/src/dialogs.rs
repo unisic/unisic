@@ -49,7 +49,7 @@ pub fn toggle_shortcuts(cx: &mut App) {
 }
 
 // RuntimeTools::required. No QtMultimedia row: there is no Qt here to miss.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 const TOOLS: &[(&str, &[&str])] = &[
     ("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]),
     ("wl-clipboard", &["wl-copy"]),
@@ -62,6 +62,9 @@ const TOOLS: &[(&str, &[&str])] = &[
 // through the system's own APIs.
 #[cfg(windows)]
 const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
+// macOS: ffmpeg from Homebrew; screencapture, curl and zip come with the system.
+#[cfg(target_os = "macos")]
+const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"]), ("zip", &["zip"])];
 
 fn find(name: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
@@ -99,7 +102,7 @@ pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
 // not linked here; ask the OCR engine once it is ported.
 pub fn tessdata() -> Vec<String> {
     let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("TESSDATA_PREFIX").into_iter().map(Into::into).collect();
-    dirs.extend(["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/local/share/tessdata"].map(Into::into));
+    dirs.extend(["/usr/share/tesseract/tessdata", "/usr/share/tessdata", "/usr/local/share/tessdata", "/opt/homebrew/share/tessdata"].map(Into::into));
     if let Ok(versions) = std::fs::read_dir("/usr/share/tesseract-ocr") {
         dirs.extend(versions.flatten().map(|v| v.path().join("tessdata")));
     }
@@ -405,8 +408,9 @@ fn wayland_globals() -> Option<Vec<String>> {
 /// InputPermission::probe: the click and key overlays can read the input devices.
 // shortcut: any readable event device counts, the original asks libinput for one with a pointer; the same answer unless only some devices are readable.
 pub fn input_readable() -> bool {
+    // Windows reads them through a low-level hook; macOS has no reader here yet.
     if !cfg!(target_os = "linux") {
-        return true;
+        return cfg!(windows);
     }
     std::fs::read_dir("/dev/input").is_ok_and(|dir| {
         dir.flatten().any(|e| e.file_name().to_string_lossy().starts_with("event") && std::fs::File::open(e.path()).is_ok())

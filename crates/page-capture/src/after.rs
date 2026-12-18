@@ -424,7 +424,7 @@ pub fn save_cli(image: Image, output: &Path, format: &str, cx: &mut gpui::App) -
         let path = save::save_exact(image, output, format, quality).map_err(|e| e.to_string())?;
         // Not cx.open_with_system: its thread would not outlive the quit that follows.
         if unisic_kit::settings::flag(cx, "openAfterSave") {
-            let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&path).spawn();
+            let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&path).spawn();
         }
         return Ok(());
     }

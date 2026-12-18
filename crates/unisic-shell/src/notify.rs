@@ -168,7 +168,19 @@ fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.message(&title, &text, icon == "dialog-warning");
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    // Shows as Script Editor's: an app's own needs UNUserNotificationCenter and a signed bundle.
+    #[cfg(target_os = "macos")]
+    {
+        let _ = icon;
+        let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+        let script = format!("display notification {} with title {}", quote(&text), quote(&title));
+        cx.background_executor().spawn(async move {
+            use std::process::{Command, Stdio};
+            let _ = Command::new("/usr/bin/osascript").args(["-e", &script]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        })
+        .detach();
+    }
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     let _ = (title, text, icon, cx);
 }
 

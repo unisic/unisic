@@ -7,7 +7,7 @@ use std::{cell::RefCell, collections::HashMap, ptr::null, ptr::null_mut, sync::m
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
     Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLOR_MENUTEXT, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetSysColor, HBITMAP},
-    System::LibraryLoader::GetModuleHandleW,
+    System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW},
     UI::{
         Shell::{NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW},
         WindowsAndMessaging::{
@@ -142,10 +142,37 @@ fn drop_glyphs(state: &mut State) {
     }
 }
 
+/// Pop-up menus dark or light with the scheme, through uxtheme's unnamed exports that
+/// Explorer and Notepad use: SetPreferredAppMode (135; ForceDark 2, ForceLight 3) and
+/// FlushMenuThemes (136), from Windows 10 1903. Older or missing ones leave the menu light.
+fn menu_scheme(dark: bool) {
+    type Mode = unsafe extern "system" fn(i32) -> i32;
+    type Flush = unsafe extern "system" fn();
+    static UXTHEME: std::sync::OnceLock<Option<(Mode, Flush)>> = std::sync::OnceLock::new();
+    let calls = UXTHEME.get_or_init(|| unsafe {
+        let lib = LoadLibraryW(wide("uxtheme.dll").as_ptr());
+        if lib.is_null() {
+            return None;
+        }
+        // SAFETY: the ordinals have had these signatures since build 18362.
+        let mode = GetProcAddress(lib, 135 as *const u8)?;
+        let flush = GetProcAddress(lib, 136 as *const u8)?;
+        Some((std::mem::transmute::<_, Mode>(mode), std::mem::transmute::<_, Flush>(flush)))
+    });
+    if let Some((mode, flush)) = calls {
+        unsafe {
+            mode(if dark { 2 } else { 3 });
+            flush();
+        }
+    }
+}
+
 /// Draws the glyphs again when the menu colour or the icon size changed since they
-/// were drawn; the system fonts are read then, for the GIF label.
+/// were drawn; the system fonts are read then, for the GIF label. A dark menu writes
+/// white text whatever COLOR_MENUTEXT says.
 fn glyphs(state: &mut State) -> &HashMap<&'static str, usize> {
-    let (ink, side) = (unsafe { GetSysColor(COLOR_MENUTEXT) }, small_icon());
+    let ink = if state.dark { 0x00FF_FFFF } else { unsafe { GetSysColor(COLOR_MENUTEXT) } };
+    let side = small_icon();
     if state.glyphs.as_ref().is_none_or(|g| (g.0, g.1) != (ink, side)) {
         drop_glyphs(state);
         let options = draw::fonts();
@@ -203,6 +230,7 @@ fn menu(window: HWND) {
             return None;
         }
         let screens = state.now.screens.clone();
+        menu_scheme(state.dark);
         unsafe { fill(menu, &rows, glyphs(state)) };
         Some((menu, rows, screens))
     });

@@ -114,7 +114,6 @@ settings! {
     str video_format set_video_format "videoFormat" "video/format" = "mp4";
     int video_quality_percent set_video_quality_percent "videoQualityPercent" "video/qualityPercent" = 50, 0..=100;
     int video_max_duration_sec set_video_max_duration_sec "videoMaxDurationSec" "video/maxDurationSec" = 0, 0..=i32::MAX;
-    bool record_system_audio set_record_system_audio "recordSystemAudio" "audio/recordSystemAudio" = false;
     bool record_microphone set_record_microphone "recordMicrophone" "audio/recordMicrophone" = false;
     list record_app_audio_apps set_record_app_audio_apps "recordAppAudioApps" "audio/recordAppAudioApps";
     str microphone_source set_microphone_source "microphoneSource" "audio/microphoneSource" = "";
@@ -141,7 +140,7 @@ settings! {
     bool clip_system_audio set_clip_system_audio "clipSystemAudio" "clips/systemAudio" = true;
     bool clip_microphone set_clip_microphone "clipMicrophone" "clips/microphone" = false;
     int clip_system_volume set_clip_system_volume "clipSystemVolume" "clips/systemVolume" = 100, 0..=200;
-    int clip_microphone_volume set_clip_microphone_volume "clipMicrophoneVolume" "clips/microphoneVolume" = 100, 0..=200;
+    int clip_microphone_volume set_clip_microphone_volume "clipMicrophoneVolume" "clips/microphoneVolume" = 100, 0..=400;
     bool clip_keystrokes set_clip_keystrokes "clipKeystrokes" "clips/keystrokes" = false;
     bool clip_status_dot set_clip_status_dot "clipStatusDot" "clips/statusDot" = false;
     str clip_status_corner set_clip_status_corner "clipStatusCorner" "clips/statusCorner" = "top-right";
@@ -197,7 +196,7 @@ settings! {
     bool date_subfolders set_date_subfolders "dateSubfolders" "image/dateSubfolders" = false;
     int filename_counter set_filename_counter "filenameCounter" "image/filenameCounter" = 1, 0..=i32::MAX;
     // ThemeController's own key in the original; an export carries it as themeName.
-    str theme_name set_theme_name "themeName" "ui/theme" = "system";
+    str theme_name set_theme_name "themeName" "ui/theme" = "unisic";
     // ThemeController's too: the bundled theme files the themes folder was given.
     list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
     // The port's own: the original reads no game controller. Pad chords ("Home+RB"), as

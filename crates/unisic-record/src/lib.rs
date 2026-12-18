@@ -543,11 +543,31 @@ pub fn poster(file: &Path) -> Option<unisic_capture::Image> {
 }
 
 /// Where the intermediates go: gigabytes, so the cache folder on disk, never /tmp (often RAM).
+/// Whether raw samples in ffmpeg's `format` hold a sample above -60 dBFS. An application
+/// stream sends zeros, not the silent flag, while its session counts as playing.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn audible(packet: &[u8], format: &str) -> bool {
+    const FLOOR: f64 = 0.001;
+    match format {
+        "f32le" => packet.chunks_exact(4).any(|b| f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]]).abs()) > FLOOR),
+        "s16le" => packet.chunks_exact(2).any(|b| f64::from(i16::from_le_bytes([b[0], b[1]]).unsigned_abs()) > FLOOR * 32768.),
+        "s24le" => packet.chunks_exact(3).any(|b| f64::from((i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8).unsigned_abs()) > FLOOR * 8_388_608.),
+        "s32le" => packet.chunks_exact(4).any(|b| f64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]]).unsigned_abs()) > FLOOR * 2_147_483_648.),
+        _ => packet.iter().any(|&b| b != 0),
+    }
+}
+
+#[test]
+fn audible_reads_the_level() {
+    let f32s = |v: f32| [v, -v].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    assert!(!audible(&f32s(0.0005), "f32le") && audible(&f32s(0.01), "f32le"));
+    assert!(!audible(&[16, 0, 240, 255], "s16le") && audible(&[0, 1, 0, 0], "s16le"));
+    assert!(!audible(&[0; 6], "s24le") && audible(&[0, 0, 0x80, 0, 0, 0], "s24le"));
+    assert!(!audible(&[0; 8], "s32le") && audible(&[0, 0, 0, 1], "s32le"));
+}
+
 pub(crate) fn cache_root() -> Result<PathBuf, String> {
-    std::env::var_os("UNISIC_GPUI_DATA")
-        .map(|data| PathBuf::from(data).join("cache"))
-        .or_else(|| dirs::cache_dir().map(|d| d.join("app.unisic.UnisicGpui")))
-        .ok_or_else(|| "no cache folder".to_string())
+    unisic_log::paths::cache_dir().ok_or_else(|| "no cache folder".to_string())
 }
 
 /// One recording's scratch folder, removed with everything in it on drop.
@@ -849,7 +869,7 @@ fn run(
     // Declared before the encoder, so they outlive it: the audio ends when they do, and
     // ffmpeg would cut the file there (-shortest).
     #[cfg(windows)]
-    let (sound, _captures) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new()) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf(), &shared.problems)? };
+    let (sound, _captures, app_slots) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new(), None) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf())? };
     #[cfg(not(windows))]
     let sound = if output == Output::Gif || !options.audio.any() {
         audio::Plan::default()
@@ -1071,6 +1091,9 @@ fn run(
     drop(input);
     #[cfg(target_os = "linux")]
     drop(app_audio);
+    // The slots' tracks are named for good: what they heard until now.
+    #[cfg(windows)]
+    drop(app_slots);
     drop(stdin); // EOF: the encoder flushes and exits
     if replay {
         // A save still copying keeps its segments: it holds the lock until it is done.

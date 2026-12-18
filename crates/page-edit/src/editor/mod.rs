@@ -18,7 +18,7 @@ pub use layout::Layout;
 pub use parts::resize_zones;
 pub use window::{Defaults, Editor};
 
-use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, point, px, size};
+use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point, px, size};
 use image::RgbaImage;
 use std::path::PathBuf;
 use unisic_i18n::tr;
@@ -72,8 +72,12 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         window_min_size: Some(size(px(layout::MIN_W), px(layout::min_height(layout, &seps, screen.1)))),
         // Frameless like the main window unless useSystemDecoration; a compositor that
         // refuses gets its own title bar.
-        window_decorations: Some(decorations(unisic_kit::settings::get(cx).use_system_decoration())),
-        titlebar: Some(TitlebarOptions { title: Some(tr("Unisic Editor").into()), ..Default::default() }),
+        window_decorations: Some(unisic_kit::chrome::decorations(unisic_kit::settings::get(cx).use_system_decoration())),
+        titlebar: Some(TitlebarOptions {
+            title: Some(tr("Unisic Editor").into()),
+            appears_transparent: unisic_kit::chrome::hide_system_title(),
+            ..Default::default()
+        }),
         app_id: Some(unisic_shell::DESKTOP_ID.into()),
         ..Default::default()
     };
@@ -86,10 +90,4 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         }));
         editor
     })
-}
-
-/// The editor and trim windows' flags: the frameless title bar unless the user opted into
-/// the system's (useSystemDecoration).
-pub fn decorations(system: bool) -> WindowDecorations {
-    if system { WindowDecorations::Server } else { WindowDecorations::Client }
 }

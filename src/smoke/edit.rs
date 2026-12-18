@@ -486,7 +486,7 @@ pub fn stickers() -> String {
     // QColor's HSV saturation and value, 0-255.
     let vivid = |p: Color| {
         let (max, min) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
-        max > 120 && max > 0 && u32::from(max - min) * 255 / u32::from(max) > 120
+        max > 120 && u32::from(max - min) * 255 / u32::from(max) > 120
     };
     let emoji = if count(&c, [150, 150, 100, 100], &vivid) > 500 { "colour emoji" } else { "monochrome emoji, no colour emoji font" };
     let path = scratch("sticker.png");

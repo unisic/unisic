@@ -392,9 +392,13 @@ pub fn options(cx: &App) -> Options {
         keystroke_colors: (rgba8(KEYSTROKE_BG.rgba()), rgba8(KEYSTROKE_TEXT.rgba())),
         countdown_secs: int("recordCountdownSec"),
         audio: Audio {
-            system: flag("recordSystemAudio"),
+            // One system sound switch and volume for recordings and clips, under the clips' keys.
+            system: flag("clipSystemAudio"),
+            system_volume: Some(int("clipSystemVolume")),
             microphone: flag("recordMicrophone"),
             mic_source: settings::text(cx, "microphoneSource"),
+            // One microphone volume for recordings and clips.
+            mic_volume: Some(int("clipMicrophoneVolume")),
             apps: settings::get(cx).record_app_audio_apps(),
             separate_tracks: flag("separateAudioTracks"),
             ..Audio::default()
@@ -787,7 +791,7 @@ impl Render for RecordPage {
                         })
                 }))
             };
-            more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "recordSystemAudio", cx))
+            more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "clipSystemAudio", cx))
             .child(Self::switch_row("mic", tr("Record microphone"), "", "recordMicrophone", cx))
             .child(labeled(tr("Application audio only"), picker))
             .child(Self::switch_row(
@@ -964,6 +968,8 @@ mod tests {
         let rec = Some(Phase::Recording);
         assert_eq!(plan(Action::RecordVideo, false, None, false, false), [Record(Kind::Region, false)]);
         assert_eq!(plan(Action::GifScreen, true, None, false, false), [Record(Kind::Screen, true)]);
+        // A running ring holds no recording back: the two record side by side.
+        assert_eq!(plan(Action::RecordVideo, false, None, true, true), [Record(Kind::Region, false)]);
         // A second press stops; the tray's row does nothing while a recording runs.
         assert_eq!(plan(Action::RecordGif, false, rec, false, false), [Stop]);
         assert_eq!(plan(Action::RecordWindow, true, rec, false, false), []);

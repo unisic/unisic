@@ -152,7 +152,10 @@ fn through_ffmpeg(image: &RgbaImage, args: &[&str]) -> Option<Vec<u8>> {
     let (w, h) = image.dimensions();
     let mut png = Vec::new();
     codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
-    let mut ffmpeg = Command::new("ffmpeg")
+    let mut command = Command::new("ffmpeg");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut ffmpeg = command
         .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-"])
         .args(args)
         .arg("-")

@@ -124,7 +124,7 @@ impl Frame {
 pub const HELPER: &str = "--record-border-helper";
 
 /// The region as fractions of its monitor: the helper's monitor has its own pixels.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 fn fractions(place: &Place) -> [f64; 4] {
     let [gx, gy, gw, gh] = place.geometry.map(f64::from);
     let [x, y, w, h] = place.rect.map(f64::from);
@@ -132,10 +132,20 @@ fn fractions(place: &Place) -> [f64; 4] {
 }
 
 /// The region `fractions` gives on a monitor `w` by `h`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 fn region_on(fractions: [f64; 4], w: f64, h: f64) -> [i32; 4] {
     let [fx, fy, fw, fh] = fractions;
     [fx * w, fy * h, fw * w, fh * h].map(|v| v.round() as i32)
+}
+
+/// `place` on `display`'s logical layout. Windows gives monitors and regions in device
+/// pixels, where a window is placed in logical ones: at 125 % the frame would overhang the
+/// screen and the badge would miss its center.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn on_display(place: Place, display: Bounds<Pixels>) -> Place {
+    let [x, y, w, h] = [display.origin.x, display.origin.y, display.size.width, display.size.height].map(|v| f32::from(v).round() as i32);
+    let [rx, ry, rw, rh] = region_on(fractions(&place), w.into(), h.into());
+    Place { geometry: [x, y, w, h], rect: [x + rx, y + ry, rw, rh], ..place }
 }
 
 /// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|only|badge
@@ -229,8 +239,13 @@ pub async fn open(place: Place, mode: Mode, reference: Option<[f32; 2]>, session
     if !cfg!(test) && helper::wanted(cx.update(|cx| cx.compositor_name())) {
         return in_helper(&place, mode, reference, cx);
     }
-    let [x, y, w, h] = place.geometry.map(|v| v as f32);
     let display = cx.update(|cx| region::display_for(&place.screen, place.geometry, &cx.displays()));
+    #[cfg(windows)]
+    let place = match &display {
+        Some(display) => on_display(place, display.bounds()),
+        None => place,
+    };
+    let [x, y, w, h] = place.geometry.map(|v| v as f32);
     #[cfg(target_os = "linux")]
     let kind = {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
@@ -265,7 +280,11 @@ pub async fn open(place: Place, mode: Mode, reference: Option<[f32; 2]>, session
             // Nothing until the badge is laid out: the frame must never eat a click.
             window.set_input_region(Some(&[]));
             #[cfg(windows)]
-            page_capture::through::pass(window);
+            {
+                page_capture::through::pass(window);
+                page_capture::through::hide_from_capture(window);
+                page_capture::through::no_frame(window);
+            }
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
                 Border {
@@ -513,6 +532,17 @@ mod tests {
         assert_eq!(f, [0.25, 0.25, 0.5, 0.5]);
         assert_eq!(region_on(f, 1280., 720.), [320, 180, 640, 360]);
         assert_eq!(region_on(f, 2560., 1440.), [640, 360, 1280, 720], "an X server at twice the pixels");
+    }
+
+    #[test]
+    fn a_place_in_device_pixels_moves_onto_the_logical_display() {
+        use super::{Place, on_display};
+        use gpui::{Bounds, point, px, size};
+        let place = Place { screen: "DISPLAY1".into(), geometry: [0, 0, 2400, 1350], rect: [600, 300, 1200, 675], scale: 1. };
+        let display = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1080.)));
+        let logical = on_display(place, display);
+        assert_eq!(logical.geometry, [0, 0, 1920, 1080], "125 %: the window covers the screen, not 2400 logical");
+        assert_eq!(logical.rect, [480, 240, 960, 540]);
     }
 
     #[test]

@@ -1,38 +1,52 @@
-// The first start over an install of the original app: a one-time copy of its settings,
-// upload servers, history with its thumbnails, screenshot counts, themes, sounds, tray
-// icons and background-removal model into this app's folders. The original's files are
-// only read, and nothing here is copied over a file this app already has.
-//
-// Linux only: there the original keeps unisic.conf in ~/.config/unisic and its data in
-// ~/.local/share/Unisic/unisic, the folders `dirs` names. On Windows and macOS Qt's
-// folders are not the ones `dirs` gives.
+// The original app's files and this app's. A release build keeps its files in the
+// original's folders (unisic_log::paths): both apps read and write the one unisic.conf,
+// history, upload servers and counts, so there is nothing to copy, apart from what a
+// 0.9.0-beta build kept in folders of its own, taken in once. A debug build, or a run with
+// its folders set, has folders of its own, seeded once from the original's as the
+// original's dev build seeds from its release; the history comes in on every start after.
+// Nothing here writes over a value or a file the target already has.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
+use unisic_settings::{DEFS, ini};
 
-/// Runs once: settings.json is written last, and its presence means done.
-#[cfg(target_os = "linux")]
 pub fn from_original() {
-    let (Some(config), Some(data)) = (dirs::config_dir(), dirs::data_dir()) else { return };
-    let Ok(new_data) = unisic_upload::data_dir() else { return };
-    let (old, new) = ((config.join("unisic"), data.join("Unisic/unisic")), (unisic_settings::config_dir(), new_data));
-    if new.0.join("settings.json").exists() || !old.0.join("unisic.conf").is_file() {
+    let (Some(original), Some(data)) = (unisic_log::paths::original(), unisic_log::paths::data_dir()) else { return };
+    let ours = (unisic_settings::config_dir(), data);
+    if ours == original {
+        let Some(beta) = unisic_log::paths::beta().filter(|beta| *beta != ours && beta.0.join("settings.json").is_file()) else { return };
+        let report = copy_all(&beta, &ours);
+        // Done once: the beta's file stays, under a name that says it was taken in.
+        let _ = fs::rename(beta.0.join("settings.json"), beta.0.join("settings.json.migrated"));
+        unisic_log::info(&format!("took in the 0.9.0-beta files: {report}"));
         return;
     }
-    let Ok(store) = unisic_history::Store::default_location() else { return };
-    let report = copy_all(&old, &new, store.dir());
-    unisic_log::info(&format!("first start: copied from the original app: {report}"));
+    // Builds up to 0.9.0-beta kept the upload servers in the data folder.
+    if !ours.0.join("destinations.json").exists() && ours.1.join("destinations.json").is_file() {
+        let _ = fs::create_dir_all(&ours.0).and_then(|()| fs::rename(ours.1.join("destinations.json"), ours.0.join("destinations.json")));
+    }
+    if !original.0.join("unisic.conf").is_file() {
+        return;
+    }
+    if !ours.0.join("unisic.conf").exists() {
+        let report = copy_all(&original, &ours);
+        unisic_log::info(&format!("first start: copied from the original app: {report}"));
+        return;
+    }
+    match fs::create_dir_all(&ours.1).and_then(|()| history(&original.1, &ours.1)) {
+        Ok(Some(n)) => unisic_log::info(&format!("copied {n} history entries from the original app")),
+        Ok(None) => {}
+        Err(e) => unisic_log::info(&format!("copying the original app's history failed: {e}")),
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn from_original() {}
-
-/// `old` and `new`: the config and the data folder of each app. `history_dir`: where the list
-/// and the counts go, the release build's even for a debug one.
-fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf), history_dir: &Path) -> String {
+/// `old` and `new`: the config and the data folder each. Settings come from old's
+/// unisic.conf, or from the settings.json of a beta build.
+fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> String {
     let mut done = Vec::new();
     for name in ["themes", "sounds", "tray-icons"] {
         match copy_files(&old.0.join(name), &new.0.join(name)) {
@@ -44,12 +58,12 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf), history_dir: &Pa
     if let Err(e) = fs::create_dir_all(&new.1) {
         return format!("nothing, {}: {e}", new.1.display());
     }
-    match fs::create_dir_all(history_dir).and_then(|()| history(&old.1, history_dir)) {
+    match history(&old.1, &new.1) {
         Ok(Some(n)) => done.push(format!("{n} history entries")),
         Ok(None) => {}
         Err(e) => done.push(format!("history failed: {e}")),
     }
-    match copy_new(&old.1.join("unisic.stats"), &history_dir.join("unisic.stats")) {
+    match unisic_history::stats::merge(&old.1.join("unisic.stats"), &new.1.join("unisic.stats")) {
         Ok(true) => done.push("screenshot counts".into()),
         Ok(false) => {}
         Err(e) => done.push(format!("screenshot counts failed: {e}")),
@@ -70,26 +84,29 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf), history_dir: &Pa
             }
         }
     }
-    let mut settings = unisic_settings::Settings::open(new.0.join("settings.json"));
-    let text = fs::read_to_string(old.0.join("unisic.conf")).unwrap_or_default();
-    let mut values = ini(&text);
+    let conf = new.0.join("unisic.conf");
+    let mut settings = unisic_settings::Settings::open(&conf);
+    let mut values = match fs::read_to_string(old.0.join("unisic.conf")) {
+        Ok(text) => ini::read(&text),
+        Err(_) => fs::read_to_string(old.0.join("settings.json")).ok().and_then(|t| unisic_settings::Settings::exported(&t)).unwrap_or_default(),
+    };
+    // A value the file already has stays: the other app's, and the newer one as likely.
+    let have = ini::read(&fs::read_to_string(&conf).unwrap_or_default());
+    values.retain(|k, _| {
+        let raw = k.strip_prefix("General/").unwrap_or(k);
+        let key = DEFS.iter().find(|d| d.name == k || d.key == raw).map_or(raw, |d| d.key);
+        !have.contains_key(&if key.contains('/') { key.to_owned() } else { format!("General/{key}") })
+    });
     for v in values.values_mut() {
         moved(v, old, new);
     }
-    // Where the original saved when its file names no folder (Settings.h defaultSaveDir),
-    // as its own --export-settings writes; not this app's Unisic-gpui folders.
-    for (key, dir, fallback) in [("General/saveDirectory", dirs::picture_dir(), "Pictures"), ("General/videoSaveDirectory", dirs::video_dir(), "Videos")] {
-        if let Some(dir) = dir.or_else(|| dirs::home_dir().map(|h| h.join(fallback))) {
-            values.entry(key).or_insert(dir.join("Unisic").to_string_lossy().into_owned().into());
-        }
-    }
-    // The shortcuts the original wrote into the desktop's config run the original.
-    values.remove("hotkeys/desktopShortcutsInstalled");
+    // The shortcuts the other app wrote into the desktop's config run that app.
+    values.retain(|k, _| !k.ends_with("desktopShortcutsInstalled"));
     // A debug build seeds from the original as its dev build does from the release, with
     // every key unbound (the original still holds them, each press would go there and
     // show as a conflict) and no watched folder (both would upload each new file).
     if cfg!(debug_assertions) {
-        let unbound = unisic_settings::DEFS.iter().filter(|d| d.key.starts_with("hotkeys/") && matches!(d.kind, unisic_settings::Kind::Str(_)));
+        let unbound = DEFS.iter().filter(|d| d.key.starts_with("hotkeys/") && matches!(d.kind, unisic_settings::Kind::Str(_)));
         for key in unbound.map(|d| d.key).chain(["upload/watchFolder"]) {
             values.insert(key.into(), "".into());
         }
@@ -99,12 +116,16 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf), history_dir: &Pa
     if imported.action_disarmed {
         done.push("the external action switched off until checked".into());
     }
-    let servers = new.1.join("destinations.json");
-    if !servers.exists()
-        && let Ok(Value::Array(list)) = fs::read(old.0.join("destinations.json")).map_err(|_| ()).and_then(|b| serde_json::from_slice(&b).map_err(|_| ()))
-    {
-        let n = list.len();
-        match unisic_upload::Uploads::open(&new.1).replace_all(list, &settings.active_destination()) {
+    // Servers by name: one the target lacks is added, at the end.
+    let servers = |dir: &Path| -> Vec<Value> { fs::read(dir.join("destinations.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
+    let mut list = servers(&new.0);
+    let names: HashSet<String> = list.iter().filter_map(|d| d["name"].as_str().map(String::from)).collect();
+    let theirs = [servers(&old.0), servers(&old.1)].into_iter().find(|l| !l.is_empty()).unwrap_or_default();
+    let more: Vec<Value> = theirs.into_iter().filter(|d| d["name"].as_str().is_some_and(|n| !names.contains(n))).collect();
+    if !more.is_empty() {
+        let n = more.len();
+        list.extend(more);
+        match unisic_upload::Uploads::open(&new.0).replace_all(list, &settings.active_destination()) {
             Ok(()) => done.push(format!("{n} upload servers")),
             Err(e) => done.push(format!("upload servers failed: {e}")),
         }
@@ -154,13 +175,25 @@ fn copy_new(from: &Path, to: &Path) -> io::Result<bool> {
 /// our thumbs/ and the entry pointed at the copy: removing an entry deletes its
 /// thumbnail, which must not be the original's.
 fn history(old: &Path, new: &Path) -> io::Result<Option<usize>> {
-    let (from, to) = (old.join("history.json"), new.join("history.json"));
-    if to.exists() || !from.is_file() {
+    let (from, to, taken) = (old.join("history.json"), new.join("history.json"), new.join("history.original.json"));
+    if !from.is_file() {
         return Ok(None);
     }
-    let Value::Array(mut list) = serde_json::from_slice(&fs::read(&from)?).map_err(io::Error::other)? else {
-        return Err(io::Error::other("not a list"));
+    let read = |file: &Path| match serde_json::from_slice(&fs::read(file)?).map_err(io::Error::other)? {
+        Value::Array(list) => Ok(list),
+        _ => Err(io::Error::other("not a list")),
     };
+    let mut list = read(&from)?;
+    let ours = if to.exists() { read(&to)? } else { Vec::new() };
+    // The original's files copied before: one removed from this app's list since stays out.
+    let mut seen: std::collections::HashSet<String> = fs::read(&taken).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // Qt writes "C:/..." where this app writes "C:\...".
+    let file = |entry: &Value| entry.get("file").and_then(Value::as_str).map(|f| f.replace('\\', "/"));
+    let have: std::collections::HashSet<String> = ours.iter().filter_map(file).collect();
+    list.retain(|entry| file(entry).is_some_and(|f| !have.contains(&f) && !seen.contains(&f)));
+    if list.is_empty() {
+        return Ok(None);
+    }
     let (old_thumbs, new_thumbs) = (old.join("thumbs"), new.join("thumbs"));
     fs::create_dir_all(&new_thumbs)?;
     for entry in list.iter_mut().filter_map(Value::as_object_mut) {
@@ -175,127 +208,21 @@ fn history(old: &Path, new: &Path) -> io::Result<Option<usize>> {
             }
         }
     }
+    let added = list.len();
+    seen.extend(list.iter().filter_map(file));
+    // Newest first, as the store keeps it; an entry whose time does not read goes last.
+    let mut all: Vec<Value> = ours.into_iter().chain(list).collect();
+    all.sort_by_cached_key(|entry| std::cmp::Reverse(serde_json::from_value::<unisic_history::Entry>(entry.clone()).ok().map(|e| e.time)));
     let tmp = new.join("history.json.migrate.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(&list).map_err(io::Error::other)?)?;
+    fs::write(&tmp, serde_json::to_vec_pretty(&all).map_err(io::Error::other)?)?;
     fs::rename(&tmp, &to)?;
-    Ok(Some(list.len()))
-}
-
-/// QSettings' INI file as "group/key" to a string, or to a list for a comma list.
-/// [General] keys come as "General/key", which `import_values` folds to the top level.
-/// Values QSettings stores as @Variant or @ByteArray are left out: no setting uses one.
-fn ini(text: &str) -> Map<String, Value> {
-    let mut out = Map::new();
-    let mut group = String::from("General/");
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            group = unpercent(name) + "/";
-        } else if let Some((key, value)) = line.split_once('=').filter(|_| !line.starts_with(';'))
-            && let Some(value) = variant(value.trim())
-        {
-            out.insert(group.clone() + &unpercent(key.trim()), value);
-        }
-    }
-    out
-}
-
-/// QSettings' key escapes: %XX for a Latin-1 character, %UXXXX for any other.
-fn unpercent(key: &str) -> String {
-    let mut out = String::new();
-    let mut rest = key;
-    while let Some(at) = rest.find('%') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at + 1..];
-        let wide = rest.starts_with('U');
-        let digits = if wide { rest.get(1..5) } else { rest.get(..2) };
-        match digits.and_then(|d| u32::from_str_radix(d, 16).ok()).and_then(char::from_u32) {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[if wide { 5 } else { 2 }..];
-            }
-            None => out.push('%'),
-        }
-    }
-    out + rest
-}
-
-/// After QSettingsPrivate::iniUnescapedStringList: quotes keep commas and spaces,
-/// a comma outside them makes a list, backslash escapes as in C.
-fn variant(value: &str) -> Option<Value> {
-    if value.starts_with("@Invalid()") {
-        return Some(Value::Array(Vec::new()));
-    }
-    let value = match value.strip_prefix('@') {
-        Some(rest) if rest.starts_with('@') => rest,
-        Some(_) => return None,
-        None => value,
-    };
-    let mut items = vec![(String::new(), false)];
-    let (mut quoted, mut chars) = (false, value.chars().peekable());
-    while let Some(c) = chars.next() {
-        let item = items.last_mut().expect("never empty");
-        match c {
-            '"' => (quoted, item.1) = (!quoted, true),
-            ',' if !quoted => items.push((String::new(), false)),
-            '\\' => match chars.next() {
-                Some('a') => item.0.push('\x07'),
-                Some('b') => item.0.push('\x08'),
-                Some('f') => item.0.push('\x0c'),
-                Some('n') => item.0.push('\n'),
-                Some('r') => item.0.push('\r'),
-                Some('t') => item.0.push('\t'),
-                Some('v') => item.0.push('\x0b'),
-                Some('x') => {
-                    let mut code = 0;
-                    while let Some(d) = chars.peek().and_then(|c| c.to_digit(16)) {
-                        code = code * 16 + d;
-                        chars.next();
-                    }
-                    item.0.extend(char::from_u32(code));
-                }
-                Some(d @ '0'..='7') => {
-                    let mut code = d.to_digit(8).unwrap_or(0);
-                    while let Some(d) = chars.peek().and_then(|c| c.to_digit(8)) {
-                        code = code * 8 + d;
-                        chars.next();
-                    }
-                    item.0.extend(char::from_u32(code));
-                }
-                Some(other) => item.0.push(other),
-                None => {}
-            },
-            c => item.0.push(c),
-        }
-    }
-    let mut items: Vec<String> = items.into_iter().map(|(s, quoted)| if quoted { s } else { s.trim().to_owned() }).collect();
-    Some(if items.len() == 1 { items.remove(0).into() } else { items.into_iter().map(Value::from).collect() })
+    fs::write(&taken, serde_json::to_vec(&seen).map_err(io::Error::other)?)?;
+    Ok(Some(added))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_what_qsettings_writes() {
-        let v = ini(concat!(
-            "[General]\nautoSave=true\nsoundVolume=50\n",
-            "[capture]\nlastRegion=\"HDMI-A-1|1022,721,398,82\"\n",
-            "[audio]\nrecordAppAudioApps=@Invalid()\n",
-            "[clips]\nrecentGames=1797\\tMarvel\\x2019s, 22\\tOther\n",
-            "[editor]\nfontFamily=Noto Sans Mono\nhiddenTools=\n",
-            "[record]\nportalRestoreTokenMonitor%40HDMI-A-1=x\nraw=@ByteArray(abc)\nat=@@home\n",
-        ));
-        assert_eq!(v["General/autoSave"], "true");
-        assert_eq!(v["General/soundVolume"], "50");
-        assert_eq!(v["capture/lastRegion"], "HDMI-A-1|1022,721,398,82");
-        assert_eq!(v["audio/recordAppAudioApps"], serde_json::json!([]));
-        assert_eq!(v["clips/recentGames"], serde_json::json!(["1797\tMarvel\u{2019}s", "22\tOther"]));
-        assert_eq!(v["editor/fontFamily"], "Noto Sans Mono");
-        assert_eq!(v["editor/hiddenTools"], "");
-        assert!(v.contains_key("record/portalRestoreTokenMonitor@HDMI-A-1"));
-        assert!(!v.contains_key("record/raw"));
-        assert_eq!(v["record/at"], "@home");
-    }
 
     #[test]
     fn copies_once_and_never_points_at_the_originals_files() {
@@ -317,22 +244,22 @@ mod tests {
         let shots = [root.join("x.png"), root.join("y.png")];
         shots.iter().for_each(|f| fs::write(f, b"x").unwrap());
         let list = serde_json::json!([
-            {"file": shots[0], "thumb": thumb, "kind": "image", "ts": "2026-12-16T20:55:33", "fav": true},
-            {"file": shots[1], "thumb": "/elsewhere/u.png", "kind": "image", "ts": "2026-12-16T20:55:34"},
+            {"file": shots[0], "thumb": thumb, "kind": "image", "ts": "2026-12-16T20:55:34", "fav": true},
+            {"file": shots[1], "thumb": "/elsewhere/u.png", "kind": "image", "ts": "2026-12-16T20:55:33"},
         ]);
         fs::write(old.1.join("history.json"), list.to_string()).unwrap();
-        fs::write(old.1.join("unisic.stats"), b"{}").unwrap();
+        unisic_history::stats::record(&old.1.join("unisic.stats"), "2026-03-01".parse().unwrap()).unwrap();
 
-        let report = copy_all(&old, &new, &new.1);
+        let report = copy_all(&old, &new);
         assert!(report.contains("2 history entries") && report.contains("2 upload servers"), "{report}");
-        let s = unisic_settings::Settings::open(new.0.join("settings.json"));
+        let s = unisic_settings::Settings::open(new.0.join("unisic.conf"));
         assert!(!s.auto_save());
         // Tests build in debug: the dev build's seed binds no key, the defaults neither.
         assert_eq!((s.hotkey_region(), s.hotkey_full_screen(), s.watch_folder()), (String::new(), String::new(), String::new()));
         assert_eq!(Path::new(&s.tray_icon_path()), new.0.join("tray-icons/mine.png"));
         assert!(new.0.join("tray-icons/mine.png").is_file() && new.0.join("themes/nord.json").is_file());
         assert!(new.1.join("unisic.stats").is_file());
-        let servers: Value = serde_json::from_slice(&fs::read(new.1.join("destinations.json")).unwrap()).unwrap();
+        let servers: Value = serde_json::from_slice(&fs::read(new.0.join("destinations.json")).unwrap()).unwrap();
         assert_eq!(servers[0]["name"], "b");
         let entries = unisic_history::Store::new(new.1.clone()).load().unwrap();
         assert_eq!(entries.len(), 2);
@@ -342,8 +269,56 @@ mod tests {
 
         // Once: a second run changes nothing this app already has.
         fs::write(old.1.join("history.json"), "[]").unwrap();
-        copy_all(&old, &new, &new.1);
+        copy_all(&old, &new);
         assert_eq!(unisic_history::Store::new(new.1.clone()).load().unwrap().len(), 2);
+
+        // The history on every start: a newer capture of the original comes in, in time
+        // order; one removed here since does not come back.
+        let mut kept = fs::read_to_string(new.1.join("history.json")).unwrap();
+        let ours: Vec<Value> = serde_json::from_str(&kept).unwrap();
+        kept = serde_json::to_string(&ours[..1]).unwrap();
+        fs::write(new.1.join("history.json"), kept).unwrap();
+        let later = root.join("z.png");
+        fs::write(&later, b"z").unwrap();
+        let list = serde_json::json!([
+            {"file": later, "kind": "image", "ts": "2026-12-17T10:00:00"},
+            {"file": shots[1], "kind": "image", "ts": "2026-12-16T20:55:33"},
+        ]);
+        fs::write(old.1.join("history.json"), list.to_string()).unwrap();
+        assert_eq!(history(&old.1, &new.1).unwrap(), Some(1));
+        let entries = unisic_history::Store::new(new.1.clone()).load().unwrap();
+        assert_eq!(entries.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [later.clone(), shots[0].clone()]);
+        assert_eq!(history(&old.1, &new.1).unwrap(), None);
+        fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn a_beta_fills_in_what_the_shared_files_lack() {
+        let root = std::env::temp_dir().join(format!("unisic-migrate-beta-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let beta = (root.join("beta/config"), root.join("beta/data"));
+        let shared = (root.join("shared/config"), root.join("shared/data"));
+        fs::create_dir_all(&beta.0).unwrap();
+        fs::create_dir_all(&beta.1).unwrap();
+        fs::create_dir_all(&shared.0).unwrap();
+        let settings = r#"{"app":"unisic","version":1,"settings":{"autoSave":true,"themeName":"nord","desktopShortcutsInstalled":true}}"#;
+        fs::write(beta.0.join("settings.json"), settings).unwrap();
+        fs::write(shared.0.join("unisic.conf"), "[General]\nautoSave=false\n\n[record]\nkeep=@ByteArray(x)\n").unwrap();
+        fs::write(beta.1.join("destinations.json"), r#"[{"name":"a","type":"Custom"},{"name":"mine","type":"Custom"}]"#).unwrap();
+        fs::write(shared.0.join("destinations.json"), r#"[{"name":"a","type":"Custom","requestURL":"https://shared"}]"#).unwrap();
+        for (dir, day) in [(&beta.1, 1), (&shared.1, 2)] {
+            unisic_history::stats::record(&dir.join("unisic.stats"), format!("2026-03-0{day}").parse().unwrap()).unwrap();
+        }
+
+        let report = copy_all(&beta, &shared);
+        assert!(report.contains("1 upload servers") && report.contains("screenshot counts"), "{report}");
+        let s = unisic_settings::Settings::open(shared.0.join("unisic.conf"));
+        assert!(!s.auto_save() && !s.desktop_shortcuts_installed());
+        assert_eq!(s.theme_name(), "nord");
+        assert!(fs::read_to_string(shared.0.join("unisic.conf")).unwrap().contains("keep=@ByteArray(x)\n"));
+        let servers: Vec<Value> = serde_json::from_slice(&fs::read(shared.0.join("destinations.json")).unwrap()).unwrap();
+        let names: Vec<_> = servers.iter().filter_map(|d| d["name"].as_str()).collect();
+        assert!(names.contains(&"mine") && servers.iter().any(|d| d["requestURL"] == "https://shared"), "{names:?}");
+        assert_eq!(unisic_history::stats::read(&shared.1.join("unisic.stats"), "2026-03-02".parse().unwrap()).total, 2);
         fs::remove_dir_all(&root).unwrap();
     }
 }

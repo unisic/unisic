@@ -232,6 +232,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let build = move |window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
+        #[cfg(windows)]
+        crate::through::no_frame(window);
         cx.new(|cx: &mut Context<Card>| {
             ticking(dev, window, cx);
             Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick, remote: None }
@@ -294,7 +296,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         if let Some(display) = spot.and_then(|(name, geometry, _)| cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()))) {
             layered.display_id = Some(display.id());
             fallback.display_id = layered.display_id;
-            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, display.bounds(), window_size), window_size)));
+            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, display.visible_bounds(), window_size), window_size)));
         }
         let mut opened = Err(None);
         if layer {
@@ -610,7 +612,7 @@ pub fn drag_payload_check() -> String {
 /// Leftovers of a run that did not end well go when the first one is made.
 fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = dirs::cache_dir()?.join(if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" });
+    let dir = unisic_log::paths::cache_dir()?;
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if n == 0 {
         let stale = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("notif-"));
@@ -765,6 +767,8 @@ impl Card {
         let card = cx.weak_entity();
         let listed = servers.clone();
         let build = move |window: &mut Window, cx: &mut App| {
+            #[cfg(windows)]
+            crate::through::no_frame(window);
             let own = window.window_handle();
             let focus = cx.focus_handle();
             window.focus(&focus, cx);

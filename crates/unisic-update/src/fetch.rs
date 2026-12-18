@@ -33,6 +33,8 @@ fn curl(url: &str, secs: u64, limit: u64) -> Result<Command, String> {
     let proto = protocols(url).ok_or(tr("only https addresses are read"))?;
     let program = unisic_upload::find_curl().ok_or(tr("the curl program was not found"))?;
     let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     // -q first: no ~/.curlrc. --globoff: brackets in a release's address are not a range.
     cmd.args(["-q", "-sS", "-L", "--globoff", "--proto", proto, "--proto-redir", proto, "-A", USER_AGENT]);
     cmd.args(["--max-time", &secs.to_string(), "--max-filesize", &limit.to_string()]);

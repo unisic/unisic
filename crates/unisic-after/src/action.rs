@@ -105,6 +105,8 @@ pub fn start(command: &str, input: &Path, remove_input: bool, timeout: Duration)
     let started = expand(command, input).and_then(|(program, args, output)| {
         let (mut said, writer) = std::io::pipe().map_err(|e| arg(tr("Unisic could not start it (%1)."), &[&e]))?;
         let mut cmd = Command::new(program);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
         cmd.args(args).stdin(Stdio::null()).stdout(writer.try_clone().map_err(|e| e.to_string())?).stderr(writer);
         let child = cmd.spawn().map_err(|e| arg(tr("Unisic could not start it (%1)."), &[&e]))?;
         // The pipe ends only once no copy of its writing end is left here.

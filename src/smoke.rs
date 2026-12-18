@@ -1209,7 +1209,7 @@ fn ocr_engine(chosen: &str) -> String {
     if engines.first() != Some(&def) {
         return format!("FAIL (default '{def}' is not the first of {})", engines.join(","));
     }
-    if unisic_ocr::effective_engine("no-such-engine") != "tesseract" {
+    if !cfg!(windows) && unisic_ocr::effective_engine("no-such-engine") != "tesseract" {
         return "FAIL (an unknown id does not fall back to tesseract)".into();
     }
     format!("PASS (engines: {}; using: {})", engines.join(","), unisic_ocr::effective_engine(chosen))

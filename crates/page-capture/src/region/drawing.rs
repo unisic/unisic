@@ -183,7 +183,12 @@ impl Overlay {
             image
         });
         let live = match live {
-            Some((area, live)) => Some((area, self.live_layer.get(s.drawing.rev(), false, |_, _| false, window, || live.image(area)))),
+            Some((area, live)) => Some((area, self.live_layer.get(s.drawing.rev(), false, |_, _| false, window, || {
+                live.image(area, |[x, y, w, h]| {
+                    let r = crate::selection::Rect { left: x as i32, top: y as i32, right: (x + w) as i32, bottom: (y + h) as i32 };
+                    crop(&screen.image, screen.size.0, r)
+                })
+            }))),
             None => {
                 self.live_layer.clear(window);
                 None

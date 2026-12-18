@@ -86,10 +86,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// unisic_upload::data_dir: UNISIC_GPUI_DATA, else the platform's data folder.
 fn data_dir() -> Option<PathBuf> {
-    std::env::var_os("UNISIC_GPUI_DATA")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))
+    unisic_log::paths::data_dir()
 }
 
 fn runtime_dir() -> Option<PathBuf> {

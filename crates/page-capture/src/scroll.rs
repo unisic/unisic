@@ -766,6 +766,8 @@ async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool
     };
     let opened = cx.update(|cx| {
         cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            crate::through::no_frame(window);
             #[cfg(target_os = "linux")]
             let shape = x11.then(|| shape::Shape::new(window, geometry).map(Rc::new));
             #[cfg(not(target_os = "linux"))]

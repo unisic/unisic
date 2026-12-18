@@ -408,6 +408,7 @@ fn unpack_command(pkg: &Path) -> Option<Command> {
     #[cfg(windows)]
     {
         let mut cmd = Command::new(system_tar()?);
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
         cmd.arg("-xf").arg(Path::new("..").join(pkg.file_name()?));
         Some(cmd)
     }

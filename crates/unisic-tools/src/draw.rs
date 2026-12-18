@@ -381,6 +381,8 @@ pub struct Live {
     pub skip: Vec<usize>,
     pub items: Vec<Item>,
     bounds: [f32; 4],
+    /// One of them reads the picture under it (blur, pixelate): `image` needs that part.
+    reads: bool,
 }
 
 impl Live {
@@ -391,11 +393,15 @@ impl Live {
         (r > l && b > t).then_some([l, t, r, b])
     }
 
-    /// The marks on a clear picture covering `area`.
-    pub fn image(&self, [l, t, r, b]: [f32; 4]) -> image::RgbaImage {
+    /// The marks on a clear picture covering `area`. Marks that read the picture read
+    /// `picture(x, y, w, h)`: the untouched picture's pixels there, asked for only then.
+    pub fn image(&self, [l, t, r, b]: [f32; 4], picture: impl FnOnce([u32; 4]) -> image::RgbaImage) -> image::RgbaImage {
         let (w, h) = ((r - l) as u32, (b - t) as u32);
         let mut image = image::RgbaImage::new(w, h);
-        unisic_annotate::composite(&mut image, w, h, [l, t], &self.items);
+        match self.reads.then(|| picture([l as u32, t as u32, w, h])).filter(|under| under.dimensions() == (w, h)) {
+            Some(under) => unisic_annotate::composite_over(&mut image, w, h, [l, t], &under, &self.items),
+            None => unisic_annotate::composite(&mut image, w, h, [l, t], &self.items),
+        }
         image
     }
 }
@@ -476,11 +482,15 @@ impl Drawing {
             (None, Some((_, item))) => (Vec::new(), vec![item.clone()]),
             (None, None) => return None,
         };
+        // A blur or pixelate drawn over its own part of the untouched picture covers whatever
+        // lies under it there, as it does burned in; one moved from under other marks hides
+        // them until the drag ends.
         let bounds = items.iter().try_fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], i| {
-            let [il, it, ir, ib] = i.ink_bounds()?;
+            let [il, it, ir, ib] = i.ink_bounds().or_else(|| i.picture_bounds())?;
             Some([l.min(il), t.min(it), r.max(ir), b.max(ib)])
         })?;
-        Some(Live { press: self.presses, skip, items, bounds })
+        let reads = items.iter().any(|i| i.picture_bounds().is_some());
+        Some(Live { press: self.presses, skip, items, bounds, reads })
     }
 
     /// What goes over the marks: the one being dragged out, and the text being typed (its
@@ -2037,6 +2047,26 @@ mod tests {
     }
 
     #[test]
+    fn a_blur_drag_draws_on_its_own_part_of_the_picture() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        let (none, m) = (|_| None, Mods::default());
+        // Columns of changing gray, so a pixelate cell differs from the pixels around it.
+        let picture = image::RgbaImage::from_fn(200, 200, |x, _| image::Rgba([x as u8, 0, 0, 255]));
+        d.act(Action::Pick(Tool::Pixelate), &mut marks, b);
+        d.press(&mut marks, b, [40., 40.], m, none);
+        d.move_to(&mut marks, b, [140., 90.], true, m);
+        let live = d.live(&marks).expect("a pixelate gets a layer of its own");
+        let area = live.area(b).unwrap();
+        assert_eq!(area, [40., 40., 140., 90.]);
+        let image = live.image(area, |[x, y, w, h]| image::imageops::crop_imm(&picture, x, y, w, h).to_image());
+        // Exactly what burning it into the whole picture gives there.
+        let mut whole = picture.clone();
+        unisic_annotate::composite(&mut whole, 200, 200, [0., 0.], &live.items);
+        assert_eq!(image, image::imageops::crop_imm(&whole, 40, 40, 100, 50).to_image());
+        assert_ne!(image, image::imageops::crop_imm(&picture, 40, 40, 100, 50).to_image());
+    }
+
+    #[test]
     fn a_drag_draws_what_it_changes_on_its_own() {
         let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
         let (none, m) = (|_| None, Mods::default());
@@ -2052,7 +2082,7 @@ mod tests {
         // Only round the moved mark, cut to the picture; its ink lands where it is.
         let area = live.area(b).unwrap();
         assert!(area[0] > 50. && area[2] == 200. && area[1] > 0., "{area:?}");
-        let image = live.image(area);
+        let image = live.image(area, |_| unreachable!("no mark here reads the picture"));
         let at = |x: f32, y: f32| image.get_pixel((x - area[0]) as u32, (y - area[1]) as u32).0;
         assert_eq!((at(120., 100.), at(150., 100.)[3]), (DEFAULT_COLOR, 0));
         d.release(&mut marks, b, [120., 80.], m);

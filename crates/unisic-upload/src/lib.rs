@@ -257,13 +257,9 @@ pub struct Uploads {
     pub problem: Option<String>,
 }
 
-/// UNISIC_GPUI_DATA when set, else ~/.local/share/app.unisic.UnisicGpui (the platform's
-/// data folder elsewhere): our own, never the C++ Unisic's ~/.config/unisic.
+/// The data folder shared with the original app (unisic_log::paths::data_dir).
 pub fn data_dir() -> io::Result<PathBuf> {
-    std::env::var_os("UNISIC_GPUI_DATA")
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|d| d.join(if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" })))
-        .ok_or_else(|| io::Error::other("no data folder"))
+    unisic_log::paths::data_dir().ok_or_else(|| io::Error::other("no data folder"))
 }
 
 /// Atomic, and owner-only from the first byte: the file holds logins and API keys.
@@ -369,7 +365,7 @@ impl Uploads {
     /// The store of this app, with the options of the settings file. Inside the app
     /// set `options` from the settings in memory: they are ahead of the file.
     pub fn open_default() -> io::Result<Self> {
-        let mut this = Self::open(data_dir()?);
+        let mut this = Self::open(unisic_settings::config_dir());
         this.options = Options::of(&unisic_settings::Settings::load());
         Ok(this)
     }

@@ -1576,7 +1576,7 @@ mod tests {
             cx.update(|cx| (unisic_kit::feedback::toast_text(cx), in_flight(cx)))
         };
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             settings::set(cx, "doNotDisturbWhileCapturing", false);
             settings::set(cx, "captureDelayMs", 0);
             cx.set_global(InFlight(true));
@@ -1591,7 +1591,7 @@ mod tests {
     fn the_layout_check_reads_the_last_frame(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-layout-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let entry = |i: usize| Entry::new(Path::new(&format!("/nowhere/{i}.png")), &unisic_capture::image::RgbaImage::new(4, 3));
         let history = cx.new(|_| (0..40).map(entry).collect::<Vec<_>>());
         let (page, cx) = cx.add_window_view(|_, cx| CapturePage::new(history.clone(), cx));

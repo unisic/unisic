@@ -765,7 +765,7 @@ fn settings_round_trip(cx: &App, s: &Settings) -> String {
     let result = (|| {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let first = s.export(&dir.join("first.json"), servers.clone())?;
-        let mut fresh = Settings::open(dir.join("settings.json"));
+        let mut fresh = Settings::open(dir.join("unisic.conf"));
         let imported = fresh.import(&first)?;
         let second = fresh.export(&dir.join("second.json"), servers)?;
         let read = |p: &std::path::Path| std::fs::read_to_string(p).map_err(|e| e.to_string());

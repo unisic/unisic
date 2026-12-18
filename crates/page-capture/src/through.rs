@@ -31,6 +31,22 @@ pub fn pass(window: &gpui::Window) {
     }
 }
 
+/// No system frame line or rounded corners around `window`, a pop-up drawn in its own shape.
+#[cfg(windows)]
+pub fn no_frame(window: &gpui::Window) {
+    if let Some(hwnd) = hwnd(window) {
+        unisic_record::win::through::no_frame(hwnd);
+    }
+}
+
+/// `window` stays out of screen captures, recordings included.
+#[cfg(windows)]
+pub fn hide_from_capture(window: &gpui::Window) {
+    if let Some(hwnd) = hwnd(window) {
+        unisic_record::win::through::hide_from_capture(hwnd);
+    }
+}
+
 /// As [`pass`], except over `rects()`: read every 30 ms until the window closes. One
 /// cursor read and a rectangle test a tick.
 #[cfg(windows)]

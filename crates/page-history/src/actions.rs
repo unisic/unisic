@@ -141,6 +141,8 @@ fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result
 #[cfg(not(unix))]
 fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result<std::process::Output, String> {
     let mut tar = Command::new("tar");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut tar, 0x0800_0000);
     tar.arg("-a").arg("-cf").arg(dest).arg("-C").arg(staging);
     for (member, file) in members {
         let staged = staging.join(member);

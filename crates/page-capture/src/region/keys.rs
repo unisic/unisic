@@ -156,7 +156,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-overlay-keys-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let screen = |name: &str, geometry: [i32; 4], size: (u32, u32)| Screen {
             image: Arc::new(RenderImage::new([Frame::new(unisic_capture::Image::new(size.0, size.1))])),
             size,

@@ -1,9 +1,9 @@
 //! Unisic's persisted settings: every setting of the original `src/Settings.h`, with
-//! the same names and defaults, kept in one JSON file.
+//! the same names, keys and defaults, kept in the original's own unisic.conf.
 //!
 //! ```no_run
 //! use unisic_settings::Settings;
-//! let mut s = Settings::load();          // <config>/settings.json
+//! let mut s = Settings::load();          // <config>/unisic.conf
 //! if s.capture_delay_ms() > 0 { /* ... */ }
 //! s.set_auto_save(false);                // true when the value changed
 //! s.save().ok();                         // also runs when a changed Settings is dropped
@@ -15,13 +15,11 @@
 //!   number setter clamps to the setting's range.
 //! * By name, for a table of controls or an import: [`Settings::get`] and
 //!   [`Settings::set`] with the property name, [`DEFS`] for the whole list.
-//! * The file is `settings.json` in [`config_dir`]: `~/.config/unisic-gpui`, or
-//!   `UNISIC_GPUI_CONFIG` when set. It holds only the values that were set, in the
-//!   layout of an export, so either can be read as the other.
+//! * The file is `unisic.conf` in [`config_dir`], the original's QSettings INI file
+//!   ([`ini`]): both apps read and write the one file. A save writes only the keys set
+//!   here, each on its own line, and leaves every other line as it was.
 //! * [`Settings::problem`] says why changes will not persist (the folder cannot be
-//!   written, the file cannot be read). A file that does not parse is moved aside to
-//!   [`Settings::corrupt_backup`] and the run starts from defaults; it is never
-//!   overwritten.
+//!   written, the file cannot be read). A file that cannot be read is never written.
 //! * [`Settings::export`] and [`Settings::import`] use the JSON of the original's
 //!   `--export-settings`: `{"app": "unisic", "version": 1, "settings": {..}, "destinations": [..]}`.
 //!   The upload destinations are kept by unisic-upload, which this crate cannot see: the
@@ -39,6 +37,7 @@ use unisic_i18n::{arg, tr};
 
 mod defs;
 pub mod filename;
+pub mod ini;
 pub mod icons;
 pub mod themes;
 pub use defs::DEFS;
@@ -180,16 +179,7 @@ macro_rules! accessor {
 }
 pub(crate) use {accessor, kind, settings};
 
-// OcrEngines.h: the default differs on Windows.
-#[cfg(windows)]
-mod platform {
-    pub const OCR_DEFAULT_ENGINE: &str = "windows";
-}
-#[cfg(not(windows))]
-mod platform {
-    pub const OCR_DEFAULT_ENGINE: &str = "paddle";
-}
-pub use platform::*;
+pub const OCR_DEFAULT_ENGINE: &str = "paddle";
 
 /// ExternalActionRunner's bounds for `externalActionTimeoutSec`.
 pub const EXTERNAL_ACTION_TIMEOUT_MIN_SEC: i32 = 10;
@@ -198,13 +188,12 @@ pub const EXTERNAL_ACTION_TIMEOUT_MAX_SEC: i32 = 3600;
 fn user_dir(env: &str, dir: Option<PathBuf>, fallback: &str) -> String {
     let dir = match std::env::var_os(env) {
         Some(dir) => dir.into(),
-        None => dir.or_else(|| dirs::home_dir().map(|h| h.join(fallback))).unwrap_or_default().join("Unisic-gpui"),
+        None => dir.or_else(|| dirs::home_dir().map(|h| h.join(fallback))).unwrap_or_default().join("Unisic"),
     };
     dir.to_string_lossy().into_owned()
 }
 
-/// ~/Pictures/Unisic-gpui, apart from the C++ app's ~/Pictures/Unisic, as
-/// unisic-capture has it; UNISIC_GPUI_PICTURES when set.
+/// ~/Pictures/Unisic, as the original's; UNISIC_GPUI_PICTURES when set.
 pub fn default_save_dir() -> String {
     user_dir("UNISIC_GPUI_PICTURES", dirs::picture_dir(), "Pictures")
 }
@@ -215,19 +204,15 @@ pub fn pictures_dir() -> PathBuf {
     dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_default()
 }
 
-/// ~/Videos/Unisic-gpui; UNISIC_GPUI_VIDEOS when set.
+/// ~/Videos/Unisic; UNISIC_GPUI_VIDEOS when set.
 pub fn default_video_save_dir() -> String {
     user_dir("UNISIC_GPUI_VIDEOS", dirs::video_dir(), "Videos")
 }
 
-/// Where the settings file and the themes folder live: UNISIC_GPUI_CONFIG when set,
-/// else ~/.config/unisic-gpui. Never the C++ app's ~/.config/unisic.
+/// Where the settings file, the upload servers and the themes folder live: the original
+/// app's config folder (unisic_log::paths).
 pub fn config_dir() -> PathBuf {
-    match std::env::var_os("UNISIC_GPUI_CONFIG") {
-        Some(dir) => dir.into(),
-        // A debug build is an app of its own, as the original's dev build: its own settings.
-        None => dirs::config_dir().unwrap_or_default().join(if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" }),
-    }
+    unisic_log::paths::config_dir()
 }
 
 /// VideoQuality.h percentFromCrf: old exports carry the raw CRF as `video/quality`.
@@ -238,15 +223,14 @@ pub fn percent_from_crf(crf: i64) -> i64 {
 
 pub struct Settings {
     path: PathBuf,
-    // Only what was set; a getter falls back to the default. Names this build does
-    // not know stay as they are, so a newer build's file survives an older one.
+    // Only what was set; a getter falls back to the default. Keys this build does not
+    // know are never read: they stay in the file as they are.
     values: Map<String, Value>,
     // The names set since the file was read or written: all that a save puts over it.
     changed: BTreeSet<String>,
     problem: Option<String>,
-    // The file on disk could not be read and could not be moved aside: never write over it.
+    // The file on disk could not be read: never write over it.
     locked: bool,
-    corrupt_backup: Option<PathBuf>,
 }
 
 /// What an import did.
@@ -262,30 +246,32 @@ pub struct Imported {
     pub destinations: Option<Vec<Value>>,
 }
 
+/// Recordings had a system sound switch of their own; it folded into the clips' one,
+/// which is on when either was.
+const OLD_SYSTEM_AUDIO: &str = "recordSystemAudio";
+
 impl Settings {
-    /// The settings of `settings.json` in [`config_dir`].
+    /// The settings of `unisic.conf` in [`config_dir`].
     pub fn load() -> Self {
-        Self::open(config_dir().join("settings.json"))
+        Self::open(config_dir().join("unisic.conf"))
     }
 
     /// The defaults, kept nowhere: for code that runs with no settings file at hand.
     pub fn defaults() -> Self {
         let problem = Some("no settings file is in use".into());
-        Self { path: PathBuf::new(), values: Map::new(), changed: BTreeSet::new(), problem, locked: true, corrupt_backup: None }
+        Self { path: PathBuf::new(), values: Map::new(), changed: BTreeSet::new(), problem, locked: true }
     }
 
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let mut s = Self { path, values: Map::new(), changed: BTreeSet::new(), problem: None, locked: false, corrupt_backup: None };
+        let mut s = Self { path, values: Map::new(), changed: BTreeSet::new(), problem: None, locked: false };
         match fs::read_to_string(&s.path) {
-            Ok(text) => match parse(&text) {
-                Ok((values, _)) => s.values = values,
-                Err(why) => s.set_aside(&why),
-            },
+            Ok(text) => {
+                s.take(&ini::read(&text));
+                s.changed.clear();
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            // Not UTF-8 is a damaged file like any other; the rest (no permission) may
-            // be a good file, so it stays where it is.
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => s.set_aside("it is not text"),
+            // The original's file too: whatever is wrong with it, it stays as it is.
             Err(e) => {
                 s.locked = true;
                 s.problem = Some(format!("cannot read {}: {e}", s.path.display()));
@@ -307,22 +293,6 @@ impl Settings {
         s
     }
 
-    fn set_aside(&mut self, why: &str) {
-        // Dated: a second corrupt file would otherwise replace the first one kept aside.
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let backup = self.path.with_extension(format!("json.corrupt-{secs}"));
-        match fs::rename(&self.path, &backup) {
-            Ok(()) => {
-                eprintln!("settings file was corrupt ({why}): backed up to {} and started fresh", backup.display());
-                self.corrupt_backup = Some(backup);
-            }
-            Err(e) => {
-                self.locked = true;
-                self.problem = Some(format!("{} is corrupt ({why}) and cannot be moved aside: {e}", self.path.display()));
-            }
-        }
-    }
-
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -330,11 +300,6 @@ impl Settings {
     /// Why changes will not survive this run, if they will not.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
-    }
-
-    /// Where the file found at startup was moved, when it did not parse.
-    pub fn corrupt_backup(&self) -> Option<&Path> {
-        self.corrupt_backup.as_deref()
     }
 
     /// Whether a change waits for [`Settings::save`].
@@ -367,18 +332,27 @@ impl Settings {
 
     /// Writes the file, through a temporary one so a crash leaves the old file whole.
     /// As QSettings::sync does, only what was set here goes over what the file holds:
-    /// another process may have written it since (`--import-settings` beside a running
-    /// app), and its values are in force after a restart.
+    /// another process may have written it since (the original app, `--import-settings`
+    /// beside a running app), and its values are in force after a restart.
+    // ponytail: no QLockFile; two apps saving in the same instant can lose one's keys.
     pub fn save(&mut self) -> io::Result<()> {
         if self.locked {
             return Err(io::Error::other(self.problem.clone().unwrap_or_default()));
         }
-        let mut values = match fs::read_to_string(&self.path).map(|text| parse(&text)) {
-            Ok(Ok((on_disk, _))) => on_disk,
-            _ => self.values.clone(),
+        let mut text = match fs::read_to_string(&self.path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+            read => read?,
         };
-        values.extend(self.changed.iter().filter_map(|name| Some((name.clone(), self.values.get(name)?.clone()))));
-        let done = write_private(&self.path, &document(values, Value::Null));
+        for name in &self.changed {
+            let (Some(d), Some(v)) = (def(name), self.values.get(name)) else { continue };
+            text = ini::set(&text, d.key, &ini::value(v));
+            // The recordings' own switch, folded into this one at load: kept equal, or
+            // it would turn this back on at the next start.
+            if name == "clipSystemAudio" {
+                text = ini::set(&text, "audio/recordSystemAudio", &ini::value(v));
+            }
+        }
+        let done = write_private(&self.path, &text);
         self.problem = done.as_ref().err().map(|e| format!("cannot write {}: {e}", self.path.display()));
         if done.is_ok() {
             self.changed.clear();
@@ -418,15 +392,31 @@ impl Settings {
     /// `import` of settings already read: names, or the original's QSettings keys.
     pub fn import_values(&mut self, file: &Map<String, Value>) -> Imported {
         let (armed, command) = (self.external_action_enabled(), self.external_action_command());
-        let mut done = Imported::default();
+        let mut done = self.take(file);
+        if self.external_action_enabled() && (!armed || self.external_action_command() != command) {
+            self.set_external_action_enabled(false);
+            done.action_disarmed = true;
+        }
+        done
+    }
+
+    // The settings `file` names, by name or QSettings key, with the original's own
+    // conversions of older keys.
+    fn take(&mut self, file: &Map<String, Value>) -> Imported {
+        let (mut done, mut system_audio) = (Imported::default(), false);
         for (k, v) in file {
             // Old exports name a setting by its QSettings key, the General ones under
             // a "general" group the original has since folded to the top level.
             let raw = k.strip_prefix("general/").or_else(|| k.strip_prefix("General/")).unwrap_or(k);
             let (name, v) = match DEFS.iter().find(|d| d.name == k || (k.contains('/') && d.key == raw)) {
                 Some(d) => (d.name, v.clone()),
+                None if k == OLD_SYSTEM_AUDIO || raw == "audio/recordSystemAudio" => {
+                    system_audio |= *v == Value::Bool(true) || *v == "true";
+                    done.applied += 1;
+                    continue;
+                }
                 None if raw == "video/quality" && !file.contains_key("video/qualityPercent") => {
-                    ("videoQualityPercent", v.as_i64().map(percent_from_crf).into())
+                    ("videoQualityPercent", v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()).map(percent_from_crf).into())
                 }
                 None => {
                     done.skipped.push(k.clone());
@@ -441,17 +431,23 @@ impl Settings {
                 None => done.skipped.push(k.clone()),
             }
         }
+        // On when recordings or clips had it on; after the loop, which may meet the
+        // clips' own key later.
+        if system_audio {
+            self.set_clip_system_audio(true);
+        }
         // As the original's first run over an old config: languages picked by hand
         // mean automatic detection was never on.
         let has = |a: &str, b: &str| file.contains_key(a) || file.contains_key(b);
         if has("ocr/languages", "ocrLanguages") && !has("ocr/autoLanguage", "ocrAutoLanguage") {
             self.set_ocr_auto_language(false);
         }
-        if self.external_action_enabled() && (!armed || self.external_action_command() != command) {
-            self.set_external_action_enabled(false);
-            done.action_disarmed = true;
-        }
         done
+    }
+
+    /// The settings of an export file's text, by name; None when it is not one.
+    pub fn exported(text: &str) -> Option<Map<String, Value>> {
+        parse(text).ok().map(|(values, _)| values)
     }
 }
 

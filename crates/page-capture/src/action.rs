@@ -134,7 +134,7 @@ mod tests {
         // A wrong guard would trash the file and tidy the History of this data folder.
         unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             // Off: nothing runs.
             settings::set(cx, "externalActionCommand", "sleep 2");
             run(Some(&file), None, cx);

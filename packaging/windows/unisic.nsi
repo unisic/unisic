@@ -1,0 +1,178 @@
+; Per-user Windows installer for the folder the release zip holds (unisic-gpui.exe,
+; onnxruntime.dll, share\unisic\models). Built with NSIS 3 on any OS:
+;
+;   makensis -DVERSION=<x.y.z[-suffix]> -DVERSION_NUMERIC=<x.y.z.0>
+;            -DBUNDLE=<abs path to the zip folder> -DOUTDIR=<abs dir>
+;            packaging/windows/unisic.nsi
+;
+; It installs into %LOCALAPPDATA%\Programs\Unisic and never asks for admin rights.
+; Over the original (Qt) Unisic's per-user install it takes its place: the old
+; files, Start menu entry, uninstall entry and login item go; settings, history and
+; logs are the original's (%LOCALAPPDATA%\unisic, %APPDATA%\Unisic\unisic), shared
+; with it, and are the user's data: uninstall leaves them.
+
+!ifndef VERSION
+  !error "Pass -DVERSION=<x.y.z[-suffix]>"
+!endif
+!ifndef VERSION_NUMERIC
+  !error "Pass -DVERSION_NUMERIC=<x.y.z.0>"
+!endif
+!ifndef BUNDLE
+  !error "Pass -DBUNDLE=<the zip folder, absolute>"
+!endif
+!ifndef OUTDIR
+  !define OUTDIR "."
+!endif
+
+!define EXE "unisic-gpui.exe"
+; The Run value Unisic writes for "Start at login" (unisic_capture::DESKTOP_ID).
+!define APP_ID "app.unisic.UnisicGpui"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+; The original's Inno Setup entry (packaging/windows/unisic.iss in the Qt tree) and Run value.
+!define QT_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\{E5B31D14-31A5-4639-800D-2E19950EFEC3}_is1"
+!define QT_APP_ID "app.unisic.Unisic"
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APPROVED_KEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+Unicode true
+SetCompressor /SOLID lzma
+RequestExecutionLevel user
+ManifestDPIAware true
+
+Name "Unisic"
+OutFile "${OUTDIR}\unisic-${VERSION}-windows-x64-setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\Unisic"
+
+VIProductVersion "${VERSION_NUMERIC}"
+VIAddVersionKey /LANG=0 "ProductName" "Unisic"
+VIAddVersionKey /LANG=0 "FileDescription" "Unisic Setup"
+VIAddVersionKey /LANG=0 "CompanyName" "Unisic"
+VIAddVersionKey /LANG=0 "LegalCopyright" "GPL-3.0-or-later"
+VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
+
+!include "MUI2.nsh"
+!include "x64.nsh"
+
+!define MUI_ICON "${__FILEDIR__}\..\..\resources\unisic.ico"
+!define MUI_UNICON "${__FILEDIR__}\..\..\resources\unisic.ico"
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Polish"
+
+; Unisic stays in the tray, so its files are in use: close it (and the ffmpeg it
+; started) before they are replaced or removed.
+!macro CloseUnisic
+  nsExec::Exec 'taskkill /IM "${EXE}" /T /F'
+  Pop $0
+  nsExec::Exec 'taskkill /IM "unisic.exe" /T /F'
+  Pop $0
+  Sleep 500
+!macroend
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "Unisic needs 64-bit Windows."
+    Abort
+  ${EndIf}
+  !insertmacro MUI_LANGDLL_DISPLAY
+  ; Over the original: its folder, where the user may have moved it.
+  ReadRegStr $0 HKCU "${QT_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIfNot} ${FileExists} "$INSTDIR\${EXE}"
+    StrCpy $INSTDIR $0
+  ${EndIf}
+FunctionEnd
+
+; The original's files go: Qt's bin\, its Inno uninstaller and the entries that
+; point at them. Its settings and history stay where they are, for the copy on
+; the first start. Its login item becomes this app's.
+Function ReplaceOriginal
+  ; Only a folder that holds the original: the user may point the wizard anywhere.
+  ${If} ${FileExists} "$INSTDIR\bin\unisic.exe"
+    RMDir /r "$INSTDIR\bin"
+    RMDir /r "$INSTDIR\share"
+    Delete "$INSTDIR\unins*.exe"
+    Delete "$INSTDIR\unins*.dat"
+    Delete "$INSTDIR\unins*.msg"
+  ${EndIf}
+  DeleteRegKey HKCU "${QT_UNINSTALL_KEY}"
+  ReadRegStr $0 HKCU "${RUN_KEY}" "${QT_APP_ID}"
+  ${If} $0 != ""
+    WriteRegStr HKCU "${RUN_KEY}" "${APP_ID}" '"$INSTDIR\${EXE}" --tray-only'
+  ${EndIf}
+  DeleteRegValue HKCU "${RUN_KEY}" "${QT_APP_ID}"
+  DeleteRegValue HKCU "${APPROVED_KEY}" "${QT_APP_ID}"
+  ; Its desktop shortcut, if the user had one, now starts this app.
+  ${If} ${FileExists} "$DESKTOP\Unisic.lnk"
+    CreateShortcut "$DESKTOP\Unisic.lnk" "$INSTDIR\${EXE}"
+  ${EndIf}
+  ; The first beta installer's own folder.
+  ${If} "$INSTDIR" != "$LOCALAPPDATA\Programs\UnisicGpui"
+    RMDir /r "$LOCALAPPDATA\Programs\UnisicGpui"
+  ${EndIf}
+FunctionEnd
+
+Section "Unisic" SecMain
+  SectionIn RO
+  !insertmacro CloseUnisic
+  ; An upgrade starts from an empty folder, so nothing the new version dropped stays.
+  Call ReplaceOriginal
+  RMDir /r "$INSTDIR\share\unisic"
+  RMDir "$INSTDIR\share"
+  SetOutPath "$INSTDIR"
+  File "${BUNDLE}\${EXE}"
+  File "${BUNDLE}\onnxruntime.dll"
+  File "${BUNDLE}\onnxruntime-LICENSE.txt"
+  File "${BUNDLE}\onnxruntime-ThirdPartyNotices.txt"
+  File /r "${BUNDLE}\share"
+
+  CreateShortcut "$SMPROGRAMS\Unisic.lnk" "$INSTDIR\${EXE}"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Unisic"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Unisic"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://unisic.app"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+SectionEnd
+
+Section /o "$(^DesktopLink)" SecDesktop
+  CreateShortcut "$DESKTOP\Unisic.lnk" "$INSTDIR\${EXE}"
+SectionEnd
+
+Section "Uninstall"
+  !insertmacro CloseUnisic
+  Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\onnxruntime.dll"
+  Delete "$INSTDIR\onnxruntime-LICENSE.txt"
+  Delete "$INSTDIR\onnxruntime-ThirdPartyNotices.txt"
+  RMDir /r "$INSTDIR\share\unisic"
+  RMDir "$INSTDIR\share"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\Unisic.lnk"
+  Delete "$DESKTOP\Unisic.lnk"
+  ; Windows would try to start the deleted exe at every login.
+  DeleteRegValue HKCU "${RUN_KEY}" "${APP_ID}"
+  DeleteRegValue HKCU "${APPROVED_KEY}" "${APP_ID}"
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+SectionEnd
+
+Function un.onInit
+  !insertmacro MUI_UNGETLANGUAGE
+FunctionEnd

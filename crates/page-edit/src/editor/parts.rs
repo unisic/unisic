@@ -7,7 +7,7 @@ use super::{
     window::{Command, Editor, SessionCommand},
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Decorations, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Div, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, ResizeEdge, Role, SharedString, Stateful, Window, canvas, div, img, prelude::*, px, relative,
 };
 use std::{rc::Rc, time::Duration};
@@ -223,7 +223,7 @@ impl Editor {
                 && ((e.position.x - p.x).abs() > px(6.) || (e.position.y - p.y).abs() > px(6.))
             {
                 this.press = None;
-                window.start_window_move();
+                unisic_kit::chrome::start_move(window);
             }
         }))
     }
@@ -427,14 +427,22 @@ impl Editor {
         let save = if floating {
             self.chip("line-save", glyph, format!("{save} (Ctrl+S)"), false, true, size, radius, Command::Save, cx)
         } else {
-            // USplitMenuButton: the action, and the dropdown with the other formats.
-            let main = button("editorSave", save, "line-save", Variant::Outline, true).h(px(h)).rounded(px(radius));
-            let more = icon_button("editorSaveMenu", "line-chevron-down", 14., false).w(px(24.)).h(px(h)).rounded(px(radius)).aria_label(tr("More save options"));
+            // USplitMenuButton: one outlined pill, the action and the dropdown with the other
+            // formats split by a hairline.
+            let (inner, line) = (px(radius - 1.), alpha(ACCENT, 0.14));
+            let main = button("editorSave", save, "line-save", Variant::Outline, true).h(px(h - 2.)).border_0().rounded_l(inner).rounded_r(px(0.));
+            let more = icon_button("editorSaveMenu", "line-chevron-down", 14., false).w(px(28.)).h(px(h - 2.)).rounded_l(px(0.)).rounded_r(inner).aria_label(tr("More save options"));
             div()
                 .relative()
                 .flex()
                 .items_center()
+                .h(px(h))
+                .rounded(px(radius))
+                .border_1()
+                .border_color(line)
+                .bg(rgb(SURFACE))
                 .child(self.on(main, Command::Save, cx))
+                .child(div().w(px(1.)).h_full().bg(line))
                 .child(self.on(more, Command::Menu(MenuKind::Save), cx))
                 .children(self.menu_view(MenuKind::Save, false, cx))
                 .into_any_element()
@@ -478,7 +486,7 @@ impl Editor {
         let (copy, save) = if floating {
             (chip, chip)
         } else {
-            (button_width(window, tr("Copy"), true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Outline) + 24.)
+            (button_width(window, tr("Copy"), true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Outline) + 1. + 28.)
         };
         let buttons = if frameless { gap + 9. + gap + 3. * button + 4. } else { 0. };
         2. * chip + 9. + copy + save + upload + chip + 6. * gap + buttons
@@ -824,11 +832,11 @@ impl Render for Editor {
         let system = unisic_kit::settings::get(cx).use_system_decoration();
         if system != self.system_decoration {
             self.system_decoration = system;
-            window.request_decorations(super::decorations(system));
+            window.request_decorations(unisic_kit::chrome::decorations(system));
         }
         // The compositor may refuse client decorations; then it draws the title bar and
         // the buttons, like the original with useSystemDecoration on.
-        let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
+        let frameless = unisic_kit::chrome::frameless(window);
         let resizable = frameless && !window.is_maximized() && !window.is_fullscreen();
         let (layout, floating) = (self.layout, self.layout.floating());
         let view = window.viewport_size();

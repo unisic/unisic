@@ -10,25 +10,25 @@ fn temp(name: &str) -> PathBuf {
 
 #[test]
 fn defaults_are_the_originals() {
-    let s = Settings::open(temp("defaults").join("settings.json"));
-    assert_eq!(DEFS.len(), 190);
+    let s = Settings::open(temp("defaults").join("unisic.conf"));
+    assert_eq!(DEFS.len(), 189);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 200);
     assert_eq!(s.image_format(), "png");
     assert_eq!(s.filename_template(), "Unisic_%date%_%time%");
     assert_eq!(s.external_action_timeout_sec(), 120);
     assert_eq!(s.notification_action_order(), "edit,copy,link,qr,folder,upload,ocr,trim,delete");
-    assert_eq!(s.theme_name(), "system");
+    assert_eq!(s.theme_name(), "unisic");
     assert_eq!(s.record_app_audio_apps(), Vec::<String>::new());
     assert!(s.discord_presence());
-    assert!(s.save_directory().ends_with("Unisic-gpui") || std::env::var_os("UNISIC_GPUI_PICTURES").is_some());
+    assert!(s.save_directory().ends_with("Unisic") || std::env::var_os("UNISIC_GPUI_PICTURES").is_some());
     assert!(s.problem().is_none() && !s.dirty());
 }
 
 #[cfg(not(windows))]
 #[test]
 fn hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound() {
-    let path = temp("hotkeys").join("settings.json");
+    let path = temp("hotkeys").join("unisic.conf");
     let mut s = Settings::open(&path);
     let defaults = [s.hotkey_full_screen(), s.hotkey_region(), s.hotkey_window(), s.hotkey_record(), s.hotkey_ocr(), s.hotkey_copy_last()];
     assert_eq!(defaults, ["Meta+Shift+1", "Meta+Shift+2", "Meta+Shift+3", "Meta+Shift+R", "Meta+Shift+T", "Meta+Shift+C"]);
@@ -36,8 +36,8 @@ fn hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound() {
     assert_eq!(s.hotkey_emergency_stop(), "Ctrl+Escape");
     assert!(s.set_hotkey_region("") && s.set_hotkey_emergency_stop(""));
     s.save().unwrap();
-    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!((&saved["settings"]["hotkeyRegion"], &saved["settings"]["hotkeyEmergencyStop"]), (&"".into(), &"".into()));
+    let saved = ini::read(&fs::read_to_string(&path).unwrap());
+    assert_eq!((&saved["hotkeys/region"], &saved["hotkeys/emergencyStop"]), (&"".into(), &"".into()));
     let s = Settings::open(&path);
     assert_eq!((s.hotkey_region().as_str(), s.hotkey_emergency_stop().as_str()), ("", ""));
 }
@@ -51,7 +51,7 @@ fn names_and_keys_are_unique() {
 
 #[test]
 fn setters_clamp_and_report_change() {
-    let mut s = Settings::open(temp("clamp").join("settings.json"));
+    let mut s = Settings::open(temp("clamp").join("unisic.conf"));
     assert!(s.set_image_quality(500));
     assert_eq!(s.image_quality(), 100);
     assert!(!s.set_image_quality(100));
@@ -76,7 +76,7 @@ fn other(d: &Def) -> Value {
 
 #[test]
 fn every_setting_survives_a_reopen() {
-    let path = temp("reopen").join("settings.json");
+    let path = temp("reopen").join("unisic.conf");
     let mut s = Settings::open(&path);
     for d in DEFS {
         assert!(s.set(d.name, other(d)), "{}", d.name);
@@ -122,12 +122,12 @@ fn a_fresh_process_reads_what_another_wrote() {
         assert!(out.status.success(), "{child}: {}", String::from_utf8_lossy(&out.stdout));
         assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{child} did not run");
     }
-    assert!(dir.join("settings.json").exists());
+    assert!(dir.join("unisic.conf").exists());
 }
 
 #[test]
 fn a_save_keeps_what_another_process_wrote_since() {
-    let path = temp("merge").join("settings.json");
+    let path = temp("merge").join("unisic.conf");
     let mut running = Settings::open(&path);
     running.set_capture_delay_ms(1000);
     running.save().unwrap();
@@ -147,17 +147,37 @@ fn a_save_keeps_what_another_process_wrote_since() {
 }
 
 #[test]
-fn a_corrupt_file_is_kept_aside_and_reported() {
-    let path = temp("corrupt").join("settings.json");
-    let broken = "{ \"app\": \"unisic\", \"settings\": { \"autoSave\": fal";
-    fs::write(&path, broken).unwrap();
+fn reads_the_originals_file_and_keeps_what_it_does_not_know() {
+    let path = temp("original").join("unisic.conf");
+    let conf = concat!(
+        "[General]\nautoSave=false\nsaveDirectory=/shots\nthemeName=nord\n\n",
+        "[audio]\nrecordSystemAudio=true\n\n[clips]\nsystemAudio=false\n\n",
+        "[record]\nportalRestoreTokenMonitor%40HDMI-A-1=tok\nblob=@ByteArray(\\0\\x1)\n\n",
+        "[ui]\ntheme=nord\nthemesSeededFiles=a.json, b.json\n",
+    );
+    fs::write(&path, conf).unwrap();
     let mut s = Settings::open(&path);
-    let backup = s.corrupt_backup().expect("reported").to_owned();
-    assert_eq!(fs::read_to_string(&backup).unwrap(), broken);
-    assert!(s.auto_save() && s.problem().is_none());
-    s.set_auto_save(false);
+    assert!(!s.auto_save() && s.clip_system_audio() && !s.dirty());
+    assert_eq!((s.save_directory().as_str(), s.theme_name().as_str()), ("/shots", "nord"));
+    s.set_auto_save(true);
+    s.set_clip_system_audio(false);
     s.save().unwrap();
-    assert!(!Settings::open(&path).auto_save());
+    let text = fs::read_to_string(&path).unwrap();
+    let want = conf.replace("autoSave=false", "autoSave=true").replace("recordSystemAudio=true", "recordSystemAudio=false");
+    assert_eq!(text, want);
+    assert!(!Settings::open(&path).clip_system_audio());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_is_never_written() {
+    let path = temp("unreadable").join("unisic.conf");
+    fs::write(&path, b"[General]\nautoSave=\xff\n").unwrap();
+    let mut s = Settings::open(&path);
+    assert!(s.problem().is_some());
+    s.set_auto_save(false);
+    assert!(s.save().is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"[General]\nautoSave=\xff\n");
 }
 
 #[cfg(unix)]
@@ -165,7 +185,7 @@ fn a_corrupt_file_is_kept_aside_and_reported() {
 fn an_unwritable_folder_is_reported_and_nothing_is_lost() {
     use std::os::unix::fs::PermissionsExt;
     let dir = temp("readonly");
-    let path = dir.join("settings.json");
+    let path = dir.join("unisic.conf");
     let mut s = Settings::open(&path);
     s.set_image_format("webp");
     s.save().unwrap();
@@ -189,7 +209,7 @@ fn an_unwritable_folder_is_reported_and_nothing_is_lost() {
 #[test]
 fn export_carries_defaults_and_import_takes_them_back() {
     let dir = temp("export");
-    let mut a = Settings::open(dir.join("a/settings.json"));
+    let mut a = Settings::open(dir.join("a/unisic.conf"));
     a.set_capture_delay_ms(500);
     a.set_theme_name("nord");
     let servers = serde_json::json!([{ "name": "mine", "requestURL": "https://x" }, { "name": "catbox.moe" }]);
@@ -203,7 +223,7 @@ fn export_carries_defaults_and_import_takes_them_back() {
     // The file names the server on top as the active one, as the original keeps them.
     assert_eq!((&root["destinations"], &root["settings"]["activeDestination"]), (&servers, &"mine".into()));
 
-    let mut b = Settings::open(dir.join("b/settings.json"));
+    let mut b = Settings::open(dir.join("b/unisic.conf"));
     let done = b.import(&file).unwrap();
     assert_eq!((done.applied, done.skipped.len(), done.action_disarmed), (DEFS.len(), 0, false));
     assert_eq!(done.destinations.as_deref(), servers.as_array().map(Vec::as_slice));
@@ -225,7 +245,7 @@ fn import_reads_the_originals_file_and_its_old_keys() {
             "externalActionEnabled":true,"externalActionCommand":"rm -rf $input"}}"#,
     )
     .unwrap();
-    let mut s = Settings::open(dir.join("settings.json"));
+    let mut s = Settings::open(dir.join("unisic.conf"));
     let mut done = s.import(&dir.join("old.json")).unwrap();
     // The order is the file's or the alphabet's, by a serde_json feature the workspace may switch on.
     done.skipped.sort();
@@ -237,3 +257,12 @@ fn import_reads_the_originals_file_and_its_old_keys() {
     assert_eq!((s.ocr_languages().as_str(), s.hotkey_region().as_str()), ("pol+eng", "Print"));
 }
 
+
+#[test]
+fn the_recordings_system_sound_switch_folds_into_the_clips_one() {
+    let mut imported = Settings::open(temp("fold-import").join("unisic.conf"));
+    imported.set_clip_system_audio(false);
+    let file: Map<String, Value> = serde_json::from_str(r#"{"audio/recordSystemAudio": true}"#).unwrap();
+    assert_eq!(imported.import_values(&file).applied, 1);
+    assert!(imported.clip_system_audio());
+}

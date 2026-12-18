@@ -482,8 +482,9 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             break;
         }
         if badge.is_some() && now.is_some_and(|s| matches!(s.phase, Phase::Recording | Phase::Paused)) {
-            let hides = session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::hides_own_windows));
-            if let (Some(whole), Some(true)) = (badge.take(), hides) {
+            // Windows leaves the frame's windows out of every capture (border::open).
+            let hides = cfg!(windows) || session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::hides_own_windows)) == Some(true);
+            if let (Some(whole), true) = (badge.take(), hides) {
                 frame = open(whole, Mode::Badge, None, cx).await;
             }
         }
@@ -494,6 +495,12 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // An encode shorter than a poll goes unsaid; "Saved" follows it at once anyway.
         if shown.is_some_and(|(p, _)| p == Phase::Encoding) && seen.is_none_or(|(p, _)| p != Phase::Encoding) {
             hide(owner, false, cx);
+            // Nothing is recorded any more: the frame and its badge go, the toast and then the
+            // notification say how the file is coming along.
+            if let Some(frame) = frame.take() {
+                frame.remove(cx);
+                cx.update(|cx| crate::replay::set_frame(None, cx));
+            }
             cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("Encoding…"), false));
             save.get_or_insert_with(crate::saves::Save::begin);
         }

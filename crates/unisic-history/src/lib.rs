@@ -60,7 +60,7 @@ pub struct Entry {
     pub thumb: Option<PathBuf>,
     /// "image", "gif" or "video".
     pub kind: String,
-    #[serde(rename = "ts", deserialize_with = "timestamp_or_local")]
+    #[serde(rename = "ts", serialize_with = "local", deserialize_with = "timestamp_or_local")]
     pub time: jiff::Timestamp,
     /// The C++ Unisic's list has no sizes: 0 until `read_file`.
     #[serde(default)]
@@ -70,8 +70,9 @@ pub struct Entry {
     /// Bytes, when the capture was saved; `read_file` puts in what the file has now.
     #[serde(default)]
     pub size: u64,
-    /// Starred: Delete and Clear all keep the entry and its file. `fav` in the C++ Unisic's list.
-    #[serde(default, alias = "fav", skip_serializing_if = "std::ops::Not::not")]
+    /// Starred: Delete and Clear all keep the entry and its file. Builds up to 0.9.0-beta
+    /// wrote `favorite`.
+    #[serde(default, rename = "fav", alias = "favorite")]
     pub favorite: bool,
     /// Where an upload put it; empty until one finishes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -90,6 +91,13 @@ fn timestamp_or_local<'de, D: serde::Deserializer<'de>>(de: D) -> Result<jiff::T
     text.parse::<jiff::Timestamp>()
         .or_else(|_| text.parse::<jiff::civil::DateTime>().and_then(|t| t.to_zoned(jiff::tz::TimeZone::system())).map(|z| z.timestamp()))
         .map_err(serde::de::Error::custom)
+}
+
+/// Local time without an offset, as the C++ Unisic writes it, with the nanoseconds the id
+/// needs: Qt::ISODate reads the fraction to the millisecond.
+// ponytail: in the hour a DST change repeats, a time reads back as the earlier of the two.
+fn local<S: serde::Serializer>(time: &jiff::Timestamp, se: S) -> Result<S::Ok, S::Error> {
+    se.collect_str(&time.to_zoned(jiff::tz::TimeZone::system()).datetime())
 }
 
 /// What addresses an entry across reloads and filters: its time, in nanoseconds.
@@ -300,15 +308,18 @@ impl Watch {
     }
 }
 
-// shortcut: a one second poll of the list off Linux, capture folders unwatched;
-// ReadDirectoryChangesW when Windows is a target that runs.
+// ponytail: off Linux a poll, the list's time every second and the capture folders
+// every fifth (a load and a stat a file, about a millisecond for a thousand entries);
+// FindFirstChangeNotificationW per folder if that ever shows.
 #[cfg(not(target_os = "linux"))]
 impl Watch {
     pub fn follow(&mut self, _entries: &[Entry]) {}
 
     pub fn wait(&self) -> io::Result<Change> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static ROUND: AtomicU32 = AtomicU32::new(0);
         std::thread::sleep(Duration::from_secs(1));
-        Ok(Change::List)
+        Ok(if ROUND.fetch_add(1, Ordering::Relaxed) % 5 == 4 { Change::Folder } else { Change::List })
     }
 }
 
@@ -325,16 +336,11 @@ impl Store {
         Self { dir: dir.into() }
     }
 
-    /// UNISIC_GPUI_DATA when set, for dev runs; else ~/.local/share/app.unisic.UnisicGpui
-    /// (the platform's data folder elsewhere), apart from the C++ Unisic's history. A debug
-    /// build shares it with the release one, though its settings and servers are its own.
-    // ponytail: the lock is per process; a dev and a release instance writing in the same
-    // moment can lose one entry. A flock on history.json would close it.
+    /// The data folder shared with the original app (unisic_log::paths::data_dir).
+    // ponytail: the lock is per process; two apps writing in the same moment can lose one
+    // entry. A flock on history.json would close it.
     pub fn default_location() -> io::Result<Self> {
-        let dir = std::env::var_os("UNISIC_GPUI_DATA")
-            .map(PathBuf::from)
-            .or_else(|| dirs::data_dir().map(|d| d.join("app.unisic.UnisicGpui")))
-            .ok_or_else(|| io::Error::other("no data folder"))?;
+        let dir = unisic_log::paths::data_dir().ok_or_else(|| io::Error::other("no data folder"))?;
         Ok(Self::new(std::path::absolute(dir)?))
     }
 
@@ -844,8 +850,9 @@ mod tests {
         let raw = fs::read_to_string(store.json()).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(back, list);
-        for key in ["\"file\"", "\"thumb\"", "\"kind\"", "\"ts\":\"2025-06-14T12:32:08Z\""] {
-            assert!(raw.contains(key), "{key} in {raw}");
+        let local = list[0].time.to_zoned(jiff::tz::TimeZone::system()).datetime();
+        for key in ["\"file\"".to_string(), "\"thumb\"".into(), "\"kind\"".into(), "\"fav\":false".into(), format!("\"ts\":\"{local}\"")] {
+            assert!(raw.contains(&key), "{key} in {raw}");
         }
     }
 

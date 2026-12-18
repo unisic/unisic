@@ -143,6 +143,8 @@ pub fn open(spec: &str, cx: &mut App) -> Result<(), String> {
     let opened = cx.open_window(options, move |window, cx| {
         // Clicks go through: the page is up while the user works.
         window.set_input_region(Some(&[]));
+        #[cfg(windows)]
+        crate::through::no_frame(window);
         cx.new(|_| Page { speed, shown: Instant::now() })
     });
     cx.spawn(async move |cx| {

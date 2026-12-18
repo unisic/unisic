@@ -34,7 +34,10 @@ pub fn encoders() -> &'static HashSet<String> {
     static CACHE: OnceLock<HashSet<String>> = OnceLock::new();
     CACHE.get_or_init(|| {
         let Ok(ffmpeg) = find() else { return HashSet::new() };
-        let out = Command::new(ffmpeg).args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let mut command = Command::new(ffmpeg);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let out = command.args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
         let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
         text.lines()
             .filter_map(|line| {
@@ -99,6 +102,9 @@ impl Child {
 
     fn guard(mut command: Command, name: &'static str, stdin: Stdio, log: &Path) -> Result<Self, String> {
         command.stdin(stdin);
+        // A GUI app's console child opens a console window of its own without it.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         command.stderr(fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?);
         #[cfg(unix)]
         {
@@ -176,7 +182,10 @@ pub fn shortest_buf() -> bool {
     static CACHE: OnceLock<bool> = OnceLock::new();
     *CACHE.get_or_init(|| {
         let Ok(ffmpeg) = find() else { return false };
-        let out = Command::new(ffmpeg).args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
+        let mut command = Command::new(ffmpeg);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let out = command.args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
         out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("-shortest_buf_duration"))
     })
 }
@@ -288,6 +297,8 @@ fn probe_hw(id: &str) -> bool {
     let Ok(ffmpeg) = find() else { return false };
     let source = ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=0.1"];
     let mut command = Command::new(ffmpeg);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
     match id {
         "vaapi" => command.args(["-vaapi_device", VAAPI_DEVICE]).args(source).args(["-vf", "format=nv12,hwupload"]),

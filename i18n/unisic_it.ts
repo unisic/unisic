@@ -7753,6 +7753,11 @@ Si applica alla prossima cattura.</translation>
         <translation>Windows OCR è integrato in Windows e legge le lingue installate per il tuo account Windows. Tesseract usa i propri pacchetti lingua e le impostazioni della lingua qui sotto. Se non è installata alcuna lingua di Windows OCR, Unisic riconosce il testo con Tesseract.</translation>
     </message>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
+        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
+        <translation>PaddleOCR è incluso in Unisic e non richiede pacchetti di lingua. Legge le lingue in alfabeto latino e il cinese.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1758"/>
         <source>Applies when the Unisic window is in front as a capture or recording starts, and the window comes back as soon as it ends. A window behind another app stays where it is, because showing it again would bring it to the front. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
         <translation>Vale quando la finestra di Unisic è in primo piano all&apos;avvio di una cattura o di una registrazione, e la finestra torna appena finisce. Una finestra dietro un&apos;altra app resta dov&apos;è, perché mostrarla di nuovo la porterebbe in primo piano. Disattivalo solo quando il soggetto è Unisic stesso, per esempio per gli screenshot della documentazione.</translation>
@@ -8159,8 +8164,8 @@ Si applica alla prossima cattura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Cattura ciò che senti (uscita di sistema) nelle registrazioni video.</translation>
+        <source>Captures what you hear (system output) into video recordings and clips.</source>
+        <translation>Cattura ciò che senti (uscita di sistema) nelle registrazioni video e nelle clip.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2319"/>
@@ -8266,8 +8271,8 @@ Si applica alla prossima cattura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2709"/>
-        <source>Separate from the same switches for recordings. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>Separati dagli stessi interruttori per le registrazioni. Il microfono si sceglie in Registrazione &gt; Audio.</translation>
+        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
+        <translation>L'audio di sistema usa lo stesso interruttore delle registrazioni; quello del microfono è separato. Il microfono si sceglie in Registrazione &gt; Audio.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2716"/>
@@ -10357,6 +10362,10 @@ Si applica alla prossima cattura.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2745"/>
         <source>How loud your voice is in a clip.</source>
         <translation>Quanto è forte la tua voce in una clip.</translation>
+    </message>
+    <message>
+        <source>How loud your voice is in recordings and clips, up to 400 %.</source>
+        <translation>Quanto è forte la tua voce in registrazioni e clip, fino al 400 %.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2747"/>

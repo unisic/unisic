@@ -333,6 +333,8 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
     let build = || {
         let session = session.clone();
         move |window: &mut Window, cx: &mut App| {
+            #[cfg(windows)]
+            crate::through::no_frame(window);
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -360,9 +362,24 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
             Err(e) => eprintln!("unisic-gpui: {name}: no layer shell ({e}), the overlay goes fullscreen"),
         }
     }
+    // Windows: a pop-up over the whole monitor, the tool window kept on top, with no task
+    // bar button and no opening animation, as the original's frameless overlay.
+    #[cfg(windows)]
+    if dev::fake().is_none() {
+        let opened = cx.update(|cx| cx.open_window(options(WindowKind::PopUp, WindowBounds::Windowed(bounds)), build()));
+        return opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"));
+    }
     let bounds = if dev::fake().is_some() { WindowBounds::Windowed(Bounds::new(bounds.origin, logical)) } else { WindowBounds::Fullscreen(bounds) };
-    let opened = cx.update(|cx| cx.open_window(options(WindowKind::Normal, bounds), build()));
-    opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))
+    let fullscreen = matches!(bounds, WindowBounds::Fullscreen(_));
+    let opened = cx.update(|cx| cx.open_window(WindowOptions { is_resizable: fullscreen, ..options(WindowKind::Normal, bounds) }, build()));
+    let window: AnyWindowHandle = opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))?;
+    // gpui on X11 only sizes a window to Fullscreen bounds; the window manager is never
+    // asked, so it adds a title bar and keeps its panels above. A window manager refuses
+    // fullscreen to a window that cannot resize, hence is_resizable above.
+    if fullscreen {
+        window.update(cx, |_, window, _| if !window.is_fullscreen() { window.toggle_fullscreen() }).ok();
+    }
+    Ok(window)
 }
 
 impl Screen {

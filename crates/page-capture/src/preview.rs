@@ -313,7 +313,7 @@ impl Preview {
                     l.grab = Some(grab);
                     self.carry(ev.position, grab, window, cx);
                 }
-                None => window.start_window_move(),
+                None => unisic_kit::chrome::start_move(window),
             }
         }
     }

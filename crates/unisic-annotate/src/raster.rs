@@ -15,7 +15,26 @@ pub fn composite<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, it
     premultiply(rgba);
     // The picture before any mark, for the marks that sample it.
     let base = items.iter().any(|i| effects::samples_base(&i.shape)).then(|| rgba.to_vec());
-    let base = base.as_deref().and_then(|b| sk::PixmapRef::from_bytes(b, width, height));
+    paint_all(rgba, width, height, origin, base.as_deref(), items);
+}
+
+/// `composite` onto `rgba`, with the marks that sample the picture reading `under` (straight
+/// alpha, the same size) instead: a layer of a few marks over a clear picture, whose blur
+/// still reads what lies under it.
+pub fn composite_over<'a>(rgba: &mut [u8], width: u32, height: u32, origin: Point, under: &[u8], items: impl IntoIterator<Item = &'a Item>) {
+    let items: Vec<&Item> = items.into_iter().collect();
+    if items.is_empty() {
+        return;
+    }
+    premultiply(rgba);
+    let mut base = under.to_vec();
+    premultiply(&mut base);
+    paint_all(rgba, width, height, origin, Some(&base), items);
+}
+
+/// Draws `items` on premultiplied `rgba`, then makes it straight again.
+fn paint_all(rgba: &mut [u8], width: u32, height: u32, origin: Point, base: Option<&[u8]>, items: Vec<&Item>) {
+    let base = base.and_then(|b| sk::PixmapRef::from_bytes(b, width, height));
     if let Some(mut pixmap) = PixmapMut::from_bytes(rgba, width, height) {
         let at = Transform::from_translate(-origin[0], -origin[1]);
         effects::spotlights(&mut pixmap, &items, at, base);

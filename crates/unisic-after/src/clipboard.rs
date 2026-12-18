@@ -20,6 +20,22 @@ pub fn image_offers(png: Vec<u8>) -> Offers {
     vec![("image/png", png), ("x-kde-force-image-copy", Vec::new())]
 }
 
+/// A saved GIF: its own bytes and the file, so a paste keeps it moving, and `png` (its
+/// still) for programs that take no GIF.
+pub fn copy_gif(path: &Path, png: Vec<u8>) -> Result<&'static str, String> {
+    let gif = std::fs::read(path).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    return windows::copy_gif(path, &gif, &png);
+    #[cfg(not(windows))]
+    {
+        // First the GIF: wl-copy, outside Plasma, offers only the first.
+        let mut offers = vec![("image/gif", gif)];
+        offers.extend(file_offers(path));
+        offers.push(("image/png", png));
+        put(offers)
+    }
+}
+
 /// A file as a file manager copies one, for a recording.
 pub fn copy_file(path: &Path) -> Result<&'static str, String> {
     #[cfg(windows)]
@@ -76,7 +92,15 @@ pub fn file_uri(path: &Path) -> String {
 /// One clipboard copy: each mime type with its bytes.
 pub type Offers = Vec<(&'static str, Vec<u8>)>;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn put(offers: Offers) -> Result<&'static str, String> {
+    match offers.iter().find(|(mime, _)| *mime == "image/png") {
+        Some((_, png)) => windows::copy_png(png),
+        None => Err("text goes through gpui".into()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn put(_: Offers) -> Result<&'static str, String> {
     Err("no clipboard backend of our own on this platform".into())
 }
@@ -260,6 +284,29 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(4));
     }
 
+    // As above: wl-paste -l lists image/gif first, then the file and image/png.
+    #[test]
+    #[ignore]
+    fn live_gif_reaches_the_compositor() {
+        let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 172, 214, 255]));
+        let png = crate::save::encode(&image, "png", 90).unwrap().bytes;
+        let gif = std::env::temp_dir().join("unisic-after-live.gif");
+        image::DynamicImage::ImageRgba8(image).save(&gif).unwrap();
+        println!("backend: {}", copy_gif(&gif, png).unwrap());
+        std::thread::sleep(std::time::Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_dib_is_its_header_then_bottom_up_bgra() {
+        let mut image = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 0, 255]));
+        image.put_pixel(0, 0, image::Rgba([10, 20, 30, 40]));
+        let dib = dibv5(&image);
+        assert_eq!(dib.len(), 124 + 16);
+        assert_eq!(u32::from_le_bytes(dib[0..4].try_into().unwrap()), 124);
+        // The top-left pixel is the first of the last row.
+        assert_eq!(&dib[124 + 8..124 + 12], &[30, 20, 10, 40]);
+    }
+
     #[test]
     fn file_uri_escapes_what_a_uri_list_cannot_carry() {
         #[cfg(unix)]
@@ -267,6 +314,35 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(file_uri(Path::new(r"C:\a b\c.png")), "file:///C:/a%20b/c.png");
     }
+}
+
+/// A BITMAPV5HEADER and its BGRA pixels, as CF_DIBV5 carries a picture with alpha.
+#[cfg(any(windows, test))]
+fn dibv5(image: &image::RgbaImage) -> Vec<u8> {
+    let (w, h) = image.dimensions();
+    let mut dib = Vec::with_capacity(124 + image.len());
+    for v in [124u32, w, h] {
+        dib.extend(v.to_le_bytes());
+    }
+    dib.extend(1u16.to_le_bytes());
+    dib.extend(32u16.to_le_bytes());
+    // BI_BITFIELDS, image size, resolution, palette; the BGRA masks; LCS_sRGB.
+    for v in [3u32, w * h * 4, 0, 0, 0, 0, 0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000, 0x7352_4742] {
+        dib.extend(v.to_le_bytes());
+    }
+    // Endpoints and gamma, unused for sRGB.
+    dib.extend([0; 48]);
+    // LCS_GM_IMAGES, no profile.
+    for v in [4u32, 0, 0, 0] {
+        dib.extend(v.to_le_bytes());
+    }
+    // Bottom-up rows: some programs read a top-down DIB upside down.
+    for row in image.rows().rev() {
+        for p in row {
+            dib.extend([p[2], p[1], p[0], p[3]]);
+        }
+    }
+    dib
 }
 
 /// What Explorer puts on the clipboard for a copied file: CF_HDROP, with the path as text
@@ -277,14 +353,21 @@ mod windows {
     use windows_sys::Win32::{
         Foundation::{GlobalFree, HGLOBAL},
         System::{
-            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-            Ole::{CF_HDROP, CF_UNICODETEXT},
+            Ole::{CF_DIBV5, CF_HDROP, CF_UNICODETEXT},
         },
         UI::Shell::DROPFILES,
     };
 
     pub fn copy_file(path: &Path) -> Result<&'static str, String> {
+        let (drop, text) = drop_files(path)?;
+        set(&[(CF_HDROP as u32, &drop), (CF_UNICODETEXT as u32, &text)])?;
+        Ok("CF_HDROP")
+    }
+
+    /// CF_HDROP and the path as text, for `path`.
+    fn drop_files(path: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         let header = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, pt: Default::default(), fNC: 0, fWide: 1 };
@@ -293,19 +376,48 @@ mod windows {
         // The list of paths ends with an empty one.
         drop.extend(wide.iter().chain(&[0]).flat_map(|c| c.to_le_bytes()));
         let text: Vec<u8> = wide.iter().flat_map(|c| c.to_le_bytes()).collect();
+        Ok((drop, text))
+    }
+
+    /// A saved GIF: the "GIF" format browsers and chat paste moving, the file for those
+    /// that upload files, and the still for Paint and Office.
+    pub fn copy_gif(path: &Path, gif: &[u8], png: &[u8]) -> Result<&'static str, String> {
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?.into_rgba8();
+        let (dib, (drop, _)) = (super::dibv5(&image), drop_files(path)?);
+        set(&[(registered("GIF"), gif), (CF_HDROP as u32, &drop), (CF_DIBV5 as u32, &dib), (registered("PNG"), png)])?;
+        Ok("GIF")
+    }
+
+    fn registered(name: &str) -> u32 {
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        // SAFETY: a NUL-terminated name.
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+    }
+
+    /// Empties the clipboard and puts every (format, bytes) on it, in that order; a
+    /// format that failed to register (0) is skipped.
+    fn set(entries: &[(u32, &[u8])]) -> Result<(), String> {
         let _open = Open::new()?;
         // SAFETY: the clipboard is open; a handle the system takes is no longer ours.
         unsafe {
             EmptyClipboard();
-            for (format, bytes) in [(CF_HDROP, drop), (CF_UNICODETEXT, text)] {
-                let handle = global(&bytes)?;
-                if SetClipboardData(format.into(), handle).is_null() {
+            for (format, bytes) in entries.iter().filter(|(f, _)| *f != 0) {
+                let handle = global(bytes)?;
+                if SetClipboardData(*format, handle).is_null() {
                     GlobalFree(handle);
                     return Err(format!("SetClipboardData {format}: {}", std::io::Error::last_os_error()));
                 }
             }
         }
-        Ok("CF_HDROP")
+        Ok(())
+    }
+
+    /// A picture as Windows programs paste one: CF_DIBV5 (the system derives CF_DIB and
+    /// CF_BITMAP from it for Paint and Office), and the PNG itself for browsers and chat.
+    pub fn copy_png(png: &[u8]) -> Result<&'static str, String> {
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?.into_rgba8();
+        set(&[(CF_DIBV5 as u32, &super::dibv5(&image)), (registered("PNG"), png)])?;
+        Ok("CF_DIBV5")
     }
 
     fn global(bytes: &[u8]) -> Result<HGLOBAL, String> {

@@ -95,7 +95,7 @@ fn report(out: &mut impl FnMut(&[u8]), header: &str, when: usize, signal: i32, c
 }
 
 #[cfg(windows)]
-pub(crate) use sys::{LOG, install, synthetic};
+pub(crate) use sys::{LOG, STDERR, install, synthetic};
 
 #[cfg(windows)]
 mod sys {
@@ -122,6 +122,8 @@ mod sys {
 
     /// The open log's handle; the log owns and closes it.
     pub(crate) static LOG: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+    /// The stderr the process started with, once lib.rs has put its pipe in its place.
+    pub(crate) static STDERR: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
     static CRASH_PATH: OnceLock<Vec<u16>> = OnceLock::new();
     static HEADER: OnceLock<String> = OnceLock::new();
     static IN: AtomicBool = AtomicBool::new(false);
@@ -188,7 +190,8 @@ mod sys {
         let frames = frames(&mut buf);
         // SAFETY: handles this process owns; the crash file's is closed here.
         unsafe {
-            write(GetStdHandle(STD_ERROR_HANDLE), signal, code, address, frames);
+            let stderr = STDERR.load(Relaxed);
+            write(if stderr.is_null() { GetStdHandle(STD_ERROR_HANDLE) } else { stderr }, signal, code, address, frames);
             let log = LOG.load(Relaxed);
             if !log.is_null() {
                 write(log, signal, code, address, frames);

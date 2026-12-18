@@ -20,8 +20,16 @@ use unisic_kit::settings;
 const SIZE: (f32, f32) = (420., 76.);
 // Below the top edge, clear of a panel's shadow.
 const TOP: f32 = 32.;
+#[cfg(not(windows))]
 const DOT_SIZE: f32 = 22.;
+#[cfg(not(windows))]
 const DOT_EDGE: f32 = 12.;
+// The same spot, 23 px from the corner, in a window with room around the dot: one this
+// small came out cut on Windows, the dot drawn past its edge.
+#[cfg(windows)]
+const DOT_SIZE: f32 = 44.;
+#[cfg(windows)]
+const DOT_EDGE: f32 = 1.;
 const FADE: Duration = Duration::from_millis(160);
 /// How long the pill's helper stays after its last flash faded.
 #[cfg(target_os = "linux")]
@@ -138,7 +146,10 @@ fn surface<V: Render + 'static>(corner: &str, edge: f32, extent: (f32, f32), cx:
     let opened = cx.open_window(options(corner, edge, extent, cx), |window, cx| {
         window.set_input_region(Some(&[]));
         #[cfg(windows)]
-        page_capture::through::pass(window);
+        {
+            page_capture::through::pass(window);
+            page_capture::through::no_frame(window);
+        }
         build(cx)
     });
     cx.spawn(async move |_| opened.await.ok())

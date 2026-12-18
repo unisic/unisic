@@ -1,10 +1,10 @@
 //! The trim window's picture and sound: frames of a recording decoded by an ffmpeg child,
 //! one at a seek or a paced run of them while playing, and while playing its tracks at
-//! their gains, mixed here and played by pw-play (or paplay).
+//! their gains, mixed here and played by pw-play (or paplay), by WASAPI on Windows.
 
 use crate::trim::{self, Region};
 use crate::ffmpeg;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -33,7 +33,8 @@ struct Shared {
 const RATE: usize = 48_000;
 /// Output frames mixed at a time; a gain change ramps over one of them.
 const CHUNK: usize = 1024;
-/// How far behind the written sound the speaker is (pw-play's default latency).
+/// How far behind the written sound the speaker is (pw-play's default latency, the
+/// WASAPI buffer on Windows).
 const SINK_LATENCY: f64 = 0.1;
 
 /// VideoPreview's _voicedTracks: with a known mix, or once a track is edited, every track
@@ -96,12 +97,42 @@ fn mix(input: &[f32], from: &[f32], to: &[f32]) -> Vec<f32> {
     out
 }
 
-/// The first sound output found: pw-play, else PulseAudio's paplay.
-fn sink(log: &Path) -> Option<ffmpeg::Child> {
-    let rate = RATE.to_string();
-    let pw = ["--raw", "--rate", &rate, "--channels", "2", "--format", "f32", "-"].map(String::from);
-    let pa = ["--raw", "--format=float32le", &format!("--rate={rate}"), "--channels=2"].map(String::from);
-    [("pw-play", &pw[..]), ("paplay", &pa[..])].into_iter().find_map(|(program, args)| ffmpeg::Child::feeder(program, args, log).ok())
+/// Where the mixed sound goes: pw-play, else PulseAudio's paplay; WASAPI on Windows.
+#[cfg(not(windows))]
+struct Speaker {
+    /// Killed when dropped, so what it still buffers is not heard.
+    _child: ffmpeg::Child,
+    stdin: std::process::ChildStdin,
+}
+
+#[cfg(not(windows))]
+impl Speaker {
+    fn open(log: &Path) -> Option<Self> {
+        let rate = RATE.to_string();
+        let pw = ["--raw", "--rate", &rate, "--channels", "2", "--format", "f32", "-"].map(String::from);
+        let pa = ["--raw", "--format=float32le", &format!("--rate={rate}"), "--channels=2"].map(String::from);
+        let mut child = [("pw-play", &pw[..]), ("paplay", &pa[..])].into_iter().find_map(|(program, args)| ffmpeg::Child::feeder(program, args, log).ok())?;
+        let stdin = child.stdin()?;
+        Some(Self { _child: child, stdin })
+    }
+
+    fn write(&mut self, pcm: &[u8]) -> bool {
+        std::io::Write::write_all(&mut self.stdin, pcm).is_ok()
+    }
+}
+
+#[cfg(windows)]
+struct Speaker(crate::win::audio::Speaker);
+
+#[cfg(windows)]
+impl Speaker {
+    fn open(_: &Path) -> Option<Self> {
+        crate::win::audio::Speaker::open(SINK_LATENCY).map(Self)
+    }
+
+    fn write(&mut self, pcm: &[u8]) -> bool {
+        self.0.write(pcm)
+    }
 }
 
 pub struct Player {
@@ -184,7 +215,7 @@ impl Player {
             let log = std::env::temp_dir().join(format!("unisic-preview-audio-{}-{generation}.log", std::process::id()));
             let sink_log = log.with_extension("sink.log");
             let Ok((child, mut out)) = ffmpeg::Child::reader(&args, &log) else { return };
-            let mut speaker: Option<(ffmpeg::Child, std::process::ChildStdin)> = None;
+            let mut speaker: Option<Speaker> = None;
             let mut skip = 0;
             // A chunk is CHUNK / RATE seconds heard, `speed` times that of the file.
             let (step, mut at) = (CHUNK as f64 / RATE as f64 * speed, t);
@@ -200,15 +231,14 @@ impl Player {
                 if speaker.is_none() {
                     // As late frames are shown at once, sound that is already due is dropped.
                     skip = ((began.elapsed().as_secs_f64() + SINK_LATENCY) * RATE as f64) as usize * 2;
-                    let Some(mut child) = sink(&sink_log) else { break };
-                    let Some(stdin) = child.stdin() else { break };
-                    speaker = Some((child, stdin));
+                    let Some(opened) = Speaker::open(&sink_log) else { break };
+                    speaker = Some(opened);
                 }
                 let dropped = skip.min(mixed.len());
                 skip -= dropped;
                 pcm.clear();
                 pcm.extend(mixed[dropped..].iter().flat_map(|s| s.to_le_bytes()));
-                if speaker.as_mut().is_some_and(|(_, stdin)| stdin.write_all(&pcm).is_err()) {
+                if speaker.as_mut().is_some_and(|speaker| !speaker.write(&pcm)) {
                     break;
                 }
             }

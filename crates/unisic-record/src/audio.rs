@@ -26,7 +26,7 @@ pub struct Audio {
     /// Each source on its own named track, behind a first track with the full mix; with the
     /// system sound, every application that plays is a source of its own.
     pub separate_tracks: bool,
-    /// Percent, up to 200; None keeps the source as captured. Only clips have their own.
+    /// Percent, up to 400; None keeps the source as captured.
     pub system_volume: Option<u32>,
     pub mic_volume: Option<u32>,
 }
@@ -127,10 +127,11 @@ pub fn mic_silent(source: &str) -> Option<bool> {
     #[cfg(not(windows))]
     let input = mic_input(Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default"));
     let stats = ["-t", "0.5", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"];
-    let mut child = Command::new(crate::ffmpeg::find().ok()?)
-        .args(["-hide_banner", "-nostats"])
-        .args(input)
-        .args(stats).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().ok()?;
+    let mut command = Command::new(crate::ffmpeg::find().ok()?);
+    command.args(["-hide_banner", "-nostats"]).args(input).args(stats).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command.spawn().ok()?;
     let mut err = child.stderr.take()?;
     let reader = thread::spawn(move || {
         let mut text = String::new();
@@ -342,11 +343,11 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
     Plan { tracks: Tracks { first_slot: first_slot.filter(|_| !plan.tracks.titles.is_empty()).map(|_| plan.tracks.titles.len() - slots), ..plan.tracks }, ..plan }
 }
 
-/// The sources of a Windows recording, opened now, and the plan that reads them. A system
-/// output or a microphone that does not open fails the recording; an application that
-/// cannot be captured costs its track, not the recording, the same as a quiet one.
+/// The sources of a Windows recording, opened now, the plan that reads them, and what
+/// fills the application slots while it runs. A system output or a microphone that does
+/// not open fails the recording.
 #[cfg(windows)]
-pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &std::sync::Mutex<Vec<String>>) -> Result<(Plan, Vec<crate::win::audio::Capture>), String> {
+pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<crate::win::audio::Capture>, Option<crate::win::audio::AppSlots>), String> {
     use crate::win::{Sound, audio::Capture};
     let (mut plan, mut inputs, mut captures) = (Plan::default(), Vec::<Input>::new(), Vec::new());
     let mut add = |capture: Capture, title: String, gain: Option<f64>, mix: bool, stem: bool| {
@@ -354,34 +355,32 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &std::sync:
         inputs.push(Input { index: inputs.len() + 1, title, fifo: false, gain, mix, stem });
         captures.push(capture);
     };
-    // Separate tracks with nothing ticked: as on Linux, every application with an audio
-    // session gets a track of its own, playing ones first. The system sound already mixes
-    // them, so they are tracks only, and it is the mix only. One that starts after the
-    // recording does not get a track.
-    let by_app = audio.system && audio.separate_tracks && audio.apps.is_empty();
+    // As on Linux: ticked applications have a slot each; otherwise, with the system sound
+    // on separate tracks, every application that plays gets one. The system sound keeps a
+    // track of its own too: a slot nothing was heard on is dropped, and a game whose
+    // stream process loopback misses would be in the mix only. The slots never end before
+    // the recording does, so they are plain inputs, not FIFOs.
+    let supported = crate::win::audio::process_loopback_supported();
+    let (slots, by_app) = match () {
+        _ if !supported => (0, false),
+        _ if !audio.apps.is_empty() => (audio.apps.len().min(MAX_APP_SLOTS), false),
+        _ if audio.system && audio.separate_tracks => (MAX_APP_SLOTS, true),
+        _ => (0, false),
+    };
     if audio.system {
-        add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume), true, !by_app);
+        add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume), true, true);
     }
     if audio.microphone {
         add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume), true, true);
     }
-    let apps = if by_app {
-        let mut sessions = crate::win::audio::applications();
-        sessions.sort_by_key(|a| std::cmp::Reverse(a.streams));
-        sessions.into_iter().map(|a| a.id).collect()
-    } else {
-        audio.apps.clone()
-    };
-    // These never end before the recording does, so they are plain inputs, not FIFOs.
-    for (device, label) in crate::win::audio::application_targets(&apps) {
-        match Capture::open(Sound::Application, &device) {
-            Ok(capture) => add(capture, label, if by_app { gain(audio.system_volume) } else { None }, !by_app, true),
-            // One nobody ticked keeps its sound in the mix: losing its own track is no news.
-            Err(e) if by_app => eprintln!("unisic-record: no track of its own for {label}: {e}"),
-            Err(e) => problems.lock().unwrap().push(unisic_i18n::arg(tr("Recording without the sound of %1: %2"), &[&label, &e])),
-        }
+    for _ in 0..slots {
+        add(Capture::open(Sound::Application, "")?, String::new(), if by_app { gain(audio.system_volume) } else { None }, !by_app, true);
     }
-    Ok((lay(plan, inputs, audio.separate_tracks, shortest_buf), captures))
+    plan.tracks.labels = Arc::new(Mutex::new(vec![String::new(); slots]));
+    let plan = lay(plan, inputs, audio.separate_tracks, shortest_buf);
+    let first_slot = (slots > 0 && !plan.tracks.titles.is_empty()).then(|| plan.tracks.titles.len() - slots);
+    let filler = (slots > 0).then(|| crate::win::audio::AppSlots::start(&captures[captures.len() - slots..], audio.apps.clone(), plan.tracks.labels.clone()));
+    Ok((Plan { tracks: Tracks { first_slot, ..plan.tracks }, ..plan }, captures, filler))
 }
 
 struct Input {
@@ -397,7 +396,7 @@ struct Input {
 }
 
 fn gain(volume: Option<u32>) -> Option<f64> {
-    volume.filter(|v| *v != 100).map(|v| f64::from(v.min(200)) / 100.)
+    volume.filter(|v| *v != 100).map(|v| f64::from(v.min(400)) / 100.)
 }
 
 /// The filters and the output options over `inputs`, whose input options `plan` holds.
@@ -659,7 +658,7 @@ mod tests {
         let mixed = louder(Audio { microphone: true, mic_volume: Some(100), ..Default::default() });
         assert_eq!(mixed.filters, ["[1:a]volume=1.50[g1]", "[g1][2:a]amix=inputs=2:duration=longest:normalize=0[aout]"]);
         let stems = louder(Audio { microphone: true, mic_volume: Some(500), separate_tracks: true, ..Default::default() });
-        assert_eq!(stems.filters, ["[1:a]volume=1.50,asplit=2[m1][s1]", "[2:a]volume=2.00,asplit=2[m2][s2]", "[m1][m2]amix=inputs=2:duration=longest:normalize=0[mix]"]);
+        assert_eq!(stems.filters, ["[1:a]volume=1.50,asplit=2[m1][s1]", "[2:a]volume=4.00,asplit=2[m2][s2]", "[m1][m2]amix=inputs=2:duration=longest:normalize=0[mix]"]);
         assert!(stems.output.join(" ").contains("-map [s1] -metadata:s:a:1 title=System audio -map [s2]"));
     }
 

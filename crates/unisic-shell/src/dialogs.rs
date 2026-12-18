@@ -181,12 +181,19 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path, 
         unisic_log::PreviousRun::Unknown => "unknown (no earlier log)",
     };
     out += &format!("\n[Log]\nFile: {file}\nBuffered lines: {}\nPrevious run: {previous}\n", unisic_log::buffered());
+    let tail = unisic_log::previous_tail(40);
+    if !tail.is_empty() {
+        out += &format!("\n[Previous run log, last lines]\n{tail}\n");
+    }
     out
 }
 
 // ffmpegVersionLine: "ffmpeg version 7.1 ...", or None when it fails or takes over 1.5 s.
 fn first_line(exe: &std::path::Path) -> Option<String> {
-    let mut child = std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command
         .arg("-version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -210,7 +217,7 @@ fn first_line(exe: &std::path::Path) -> Option<String> {
 /// hotkey backend reads "(none)".
 pub fn diagnostics_text(cx: Option<&App>) -> String {
     let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
-    let config = cx.map_or_else(|| unisic_settings::config_dir().join("settings.json"), |cx| unisic_kit::settings::get(cx).path().to_owned());
+    let config = cx.map_or_else(|| unisic_settings::config_dir().join("unisic.conf"), |cx| unisic_kit::settings::get(cx).path().to_owned());
     let blur = on_session_bus("org.kde.KWin").then(|| match crate::forceblur::loaded_group() {
         Some(group) => crate::forceblur::blurs(group, capable("layer-shell")).unwrap_or_else(|| "loaded, leaves Unisic alone".into()),
         None => "not loaded".into(),
@@ -815,7 +822,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-dialogs-idle-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = cx.update(|cx| {
-            Shell::install_for_test(&dir.join("settings.json"), cx);
+            Shell::install_for_test(&dir.join("unisic.conf"), cx);
             assert!(cx.global::<Shell>().system_rows.is_empty(), "scanned before anyone asked");
             show(Dialog::SystemCheck, cx);
             assert_eq!(cx.global::<Shell>().system_rows, path_report());

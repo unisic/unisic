@@ -87,8 +87,12 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     window_min_size: Some(size(px(960.), px(600.))),
                     // Frameless like the editor window unless useSystemDecoration; a compositor
                     // that refuses gets its own title bar.
-                    window_decorations: Some(page_edit::editor::decorations(settings::get(cx).use_system_decoration())),
-                    titlebar: Some(TitlebarOptions { title: Some(trc("TrimWindow", "Trim recording").into()), ..Default::default() }),
+                    window_decorations: Some(unisic_kit::chrome::decorations(settings::get(cx).use_system_decoration())),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(trc("TrimWindow", "Trim recording").into()),
+                        appears_transparent: unisic_kit::chrome::hide_system_title(),
+                        ..Default::default()
+                    }),
                     app_id: Some(unisic_shell::DESKTOP_ID.into()),
                     ..Default::default()
                 };
@@ -510,7 +514,8 @@ impl Trim {
             return;
         }
         let kept = self.edit.kept();
-        if kept.len() > 1 && matches!(self.tracks, Loaded::Failed) {
+        let speed = SPEEDS[self.speed];
+        if (kept.len() > 1 || speed != 1.) && matches!(self.tracks, Loaded::Failed) {
             // A cut in parts names every track in its graph: without the list it would drop the sound.
             return unisic_kit::feedback::show_toast(cx, tr("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed"), true);
         }
@@ -525,6 +530,8 @@ impl Trim {
             regions: self.edit.regions.clone(),
             mix_track: tracks.iter().position(|t| t.mix),
             titles: tracks.iter().map(|t| t.label.clone()).collect(),
+            // The speed picked for playback is the clip's speed.
+            speed,
             crop: self.crop(),
             size: (self.probe.width, self.probe.height),
             short_side: SIZES[self.edit.short_side].0,
@@ -1063,7 +1070,7 @@ impl Trim {
                         && ((e.position.x - p.x).abs() > px(6.) || (e.position.y - p.y).abs() > px(6.))
                     {
                         this.press = None;
-                        window.start_window_move();
+                        unisic_kit::chrome::start_move(window);
                     }
                 }))
             })
@@ -1741,11 +1748,11 @@ impl Render for Trim {
         let system = settings::get(cx).use_system_decoration();
         if system != self.system_decoration {
             self.system_decoration = system;
-            window.request_decorations(page_edit::editor::decorations(system));
+            window.request_decorations(unisic_kit::chrome::decorations(system));
         }
         // The compositor may refuse client decorations; then it draws the title bar and
         // the buttons, like the original with useSystemDecoration on.
-        let frameless = matches!(window.window_decorations(), gpui::Decorations::Client { .. });
+        let frameless = unisic_kit::chrome::frameless(window);
         let resizable = frameless && !window.is_maximized() && !window.is_fullscreen();
         let stage = div()
             .absolute()

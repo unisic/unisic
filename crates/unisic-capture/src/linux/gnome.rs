@@ -1,6 +1,7 @@
-// org.gnome.Shell.Screenshot, after unisic/src/capture/GnomeScreenshot.cpp. The shell
-// writes a PNG to a path we name, which we read and remove. GNOME 41+ serves it only
-// to its own tools, so there it comes after the portal; niri serves anyone.
+// org.gnome.Shell.Screenshot, after unisic/src/capture/GnomeScreenshot.cpp, and
+// Cinnamon's org.cinnamon.Screenshot, its fork. The shell writes a PNG to a path we name,
+// which we read and remove. GNOME 41+ serves it only to its own tools, so there it comes
+// after the portal; niri and Cinnamon serve anyone.
 
 use crate::{Image, Target};
 use std::{
@@ -12,18 +13,33 @@ use std::{
 use zbus::blocking::Connection;
 
 pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image, String> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let path = shot_path(std::env::var_os("XDG_RUNTIME_DIR"), NEXT.fetch_add(1, Ordering::Relaxed));
-    let file = path.to_str().ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
     let (dest, obj, iface) =
         (Some("org.gnome.Shell.Screenshot"), "/org/gnome/Shell/Screenshot", Some("org.gnome.Shell.Screenshot"));
     // (include_cursor, flash, filename) and (include_frame, include_cursor, flash, filename).
-    let reply = match target {
-        Target::FullScreen | Target::ActiveScreen => bus.call_method(dest, obj, iface, "Screenshot", &(cursor, false, file)),
+    shot("GNOME Shell", target, |file| match target {
         Target::ActiveWindow => bus.call_method(dest, obj, iface, "ScreenshotWindow", &(true, cursor, false, file)),
-        Target::Screen(name) => return Err(format!("cannot capture one screen ({name}), only all of them")),
-    };
-    let reply = reply.and_then(|r| r.body().deserialize::<(bool, String)>()).map_err(|e| e.to_string());
+        _ => bus.call_method(dest, obj, iface, "Screenshot", &(cursor, false, file)),
+    })
+}
+
+pub fn capture_cinnamon(bus: &Connection, target: &Target, cursor: bool) -> Result<Image, String> {
+    let (dest, obj, iface) = (Some("org.cinnamon.Screenshot"), "/org/cinnamon/Screenshot", Some("org.cinnamon.Screenshot"));
+    // (include_cursor, filename, copy_to_clipboard) and (include_shadow, include_cursor,
+    // filename, copy_to_clipboard). The frame comes with the window, as from KWin.
+    shot("Cinnamon", target, |file| match target {
+        Target::ActiveWindow => bus.call_method(dest, obj, iface, "ScreenshotWindow", &(false, cursor, file, false)),
+        _ => bus.call_method(dest, obj, iface, "Screenshot", &(cursor, file, false)),
+    })
+}
+
+fn shot(shell: &str, target: &Target, call: impl FnOnce(&str) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    if let Target::Screen(name) = target {
+        return Err(format!("cannot capture one screen ({name}), only all of them"));
+    }
+    let path = shot_path(std::env::var_os("XDG_RUNTIME_DIR"), NEXT.fetch_add(1, Ordering::Relaxed));
+    let file = path.to_str().ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+    let reply = call(file).and_then(|r| r.body().deserialize::<(bool, String)>()).map_err(|e| e.to_string());
     // The shell may write elsewhere and say so; that file is ours to remove too.
     let used = match &reply {
         Ok((_, used)) if !used.is_empty() => PathBuf::from(used),
@@ -31,7 +47,7 @@ pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image,
     };
     let image = match reply {
         Ok((true, _)) => image::open(&used).map(|i| i.to_rgba8()).map_err(|e| format!("{}: {e}", used.display())),
-        Ok((false, _)) => Err("GNOME Shell reported failure".into()),
+        Ok((false, _)) => Err(format!("{shell} reported failure")),
         Err(e) => Err(e),
     };
     let _ = fs::remove_file(&path);

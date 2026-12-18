@@ -20,7 +20,7 @@ pub struct Shape {
 
 impl Shape {
     /// The X window behind `window`, put on `geometry` (root pixels): gpui places it 2 px
-    /// right of its bounds and sizes it at its own scale. Shows nothing until `set`.
+    /// right of its bounds and sizes it at its own scale. Shows one clear pixel until `set`.
     pub fn new(window: &Window, geometry: [i32; 4]) -> Result<Self, String> {
         let handle = HasWindowHandle::window_handle(window).map_err(|e| e.to_string())?;
         let RawWindowHandle::Xcb(xcb) = handle.as_raw() else { return Err("the overlay is not an X11 window".into()) };
@@ -43,7 +43,13 @@ impl Shape {
     /// Shows only `visible` and takes input only on `input`, both in logical pixels at `scale`.
     pub fn set(&self, visible: &[Bounds<Pixels>], input: &[Bounds<Pixels>], scale: f32) {
         for (kind, parts) in [(shape::SK::BOUNDING, visible), (shape::SK::INPUT, input)] {
-            let rects: Vec<_> = parts.iter().map(|b| device(b, scale)).collect();
+            let mut rects: Vec<_> = parts.iter().map(|b| device(b, scale)).collect();
+            // An empty bounding shape makes the window fully obscured, and gpui draws no
+            // frame for that: the frame that would set the shape never comes. One clear
+            // pixel keeps it drawing.
+            if kind == shape::SK::BOUNDING && rects.is_empty() {
+                rects.push(Rectangle { x: 0, y: 0, width: 1, height: 1 });
+            }
             // Nothing reads this connection's errors: they are dropped, not queued.
             if let Ok(cookie) = self.conn.shape_rectangles(shape::SO::SET, kind, ClipOrdering::UNSORTED, self.window, 0, 0, &rects) {
                 cookie.ignore_error();
@@ -112,5 +118,6 @@ mod tests {
         assert_eq!(rects(shape::SK::INPUT), [t(device(&badge, 1.))]);
         shape.set(&[], &[], 1.);
         assert!(rects(shape::SK::INPUT).is_empty());
+        assert_eq!(rects(shape::SK::BOUNDING), [(0, 0, 1, 1)]);
     }
 }

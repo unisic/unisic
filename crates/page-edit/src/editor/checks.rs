@@ -588,7 +588,7 @@ mod tests {
     async fn every_check_passes_in_an_editor_of_its_own(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-edit-checks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         for name in super::CHECKS {
             // No screen asked of the desktop; the test window draws at scale 2.
             let before = cx.update(|cx| cx.leak_detector_snapshot());

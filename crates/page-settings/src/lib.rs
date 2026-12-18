@@ -408,8 +408,7 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
 }
 
 // OcrEngines::available, the default first.
-pub const OCR_ENGINES: &[&str] = if cfg!(windows) { &["windows", "tesseract"] } else { &["paddle", "tesseract"] };
-const WINDOWS_OCR_MISSING: &str = "No OCR language is installed in Windows. Tesseract reads the text instead.";
+pub const OCR_ENGINES: &[&str] = if cfg!(windows) { &["paddle"] } else { &["paddle", "tesseract"] };
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const INPUT_GROUP: &str = "sudo usermod -aG input $USER";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
@@ -1641,7 +1640,6 @@ impl SettingsPage {
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
                 tr("This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.").into()
             }
-            (_, Bind::Ids("ocrEngine", _)) if cfg!(windows) && !unisic_ocr::windows_usable() => t(WINDOWS_OCR_MISSING).into(),
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => t(PADDLE_MISSING).into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => tr("Running: the last moments are kept, ready to save as a clip.").into(),
             _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => arg(tr("Could not play the microphone: %1"), &[&self.monitor_error]).into(),
@@ -2711,12 +2709,6 @@ impl SettingsPage {
     fn notices(&self, cx: &Context<Self>) -> Vec<(String, bool)> {
         let s = settings::get(cx);
         let mut out = vec![];
-        if let Some(backup) = s.corrupt_backup() {
-            out.push((
-                format!("The settings file could not be read and was moved to {}. These are the defaults.", backup.display()),
-                true,
-            ));
-        }
         // Under the banner, which says what to do: what exactly went wrong.
         if let Some(why) = s.problem() {
             out.push((why.to_owned(), true));
@@ -3311,10 +3303,10 @@ const RECORDING: &[Group] = &[
             row(
                 "line-volume",
                 "Record system audio",
-                "Captures what you hear (system output) into video recordings.",
-                Ctl::Switch(false),
+                "Captures what you hear (system output) into video recordings and clips.",
+                Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("recordSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
+            .more().set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
             row(
                 "line-mic",
                 "Record microphone",
@@ -3322,6 +3314,13 @@ const RECORDING: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("recordMicrophone")),
+            row(
+                "line-mic",
+                "Microphone volume: 100 %",
+                "How loud your voice is in recordings and clips, up to 400 %.",
+                Ctl::Slider(0.25, 200.),
+            )
+            .set(Bind::Level("clipMicrophoneVolume")).needs("recordMicrophone").hint("Turn on Record microphone first."),
             row(
                 "line-mic",
                 "Microphone input",
@@ -3433,7 +3432,7 @@ const CLIPS: &[Group] = &[
     Group {
         title: "What clips include",
         rows: &[
-            note("Separate from the same switches for recordings. The microphone itself is chosen under Recording > Audio."),
+            note("System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording > Audio."),
             row("line-volume", "Record system audio", "The game's sound, and everything else you hear.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
             row("line-mic", "Record microphone", "Your voice.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
@@ -3445,8 +3444,8 @@ const CLIPS: &[Group] = &[
             row(
                 "line-mic",
                 "Microphone volume: 100 %",
-                "How loud your voice is in a clip.",
-                Ctl::Slider(0.5, 200.),
+                "How loud your voice is in recordings and clips, up to 400 %.",
+                Ctl::Slider(0.25, 200.),
             )
             .hint("Turn on Record microphone first.").set(Bind::Level("clipMicrophoneVolume")).needs("clipMicrophone"),
             row(
@@ -4154,7 +4153,7 @@ const STAMP: &[&str] = &["Text", "Logo image"];
 const PATTERN: &[&str] = &["One stamp", "Tiled", "Diagonal tiled", "Four corners", "Diagonal band"];
 const WATERMARK_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right", "Center"];
 const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%", "250%", "300%", "400%"];
-const OCR: &[&str] = if cfg!(windows) { &["Windows OCR", "Tesseract"] } else { &["PaddleOCR", "Tesseract"] };
+const OCR: &[&str] = if cfg!(windows) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 const CHANNEL: &[&str] = &["Stable", "Beta"];
 const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
@@ -4454,7 +4453,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-page-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("settings.json");
+        let file = dir.join("unisic.conf");
         cx.update(|cx| {
             bind_text_keys(cx);
             let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
@@ -4702,14 +4701,13 @@ mod tests {
     fn the_theme_setting_repaints_the_tokens_at_once(cx: &mut TestAppContext) {
         let (view, cx, file) = page("theme", cx);
         let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
-        let before = rgb(BACKGROUND);
+        let (before, name) = (rgb(BACKGROUND), cx.update(|_, cx| settings::get(cx).theme_name()));
         assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
-        // The headless window is light, and so is "system" there; the tokens are one
-        // table for the whole process, so the other tests' theme is put back.
-        cx.update(|_, cx| settings::update(cx, |s| s.set_theme_name("dark")));
+        // The tokens are one table for the whole process, so the other tests' theme is put back.
+        cx.update(|_, cx| settings::update(cx, |s| s.set_theme_name("light")));
         assert_ne!(rgb(BACKGROUND), before);
-        assert_eq!(saved(&file, cx).theme_name(), "dark");
-        cx.update(|_, cx| settings::update(cx, |s| s.set_theme_name("system")));
+        assert_eq!(saved(&file, cx).theme_name(), "light");
+        cx.update(|_, cx| settings::update(cx, |s| s.set_theme_name(&name)));
         assert_eq!(rgb(BACKGROUND), before);
     }
 

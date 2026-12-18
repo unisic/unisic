@@ -18,6 +18,7 @@ enum Backend {
     KWin,
     Portal,
     Gnome,
+    Cinnamon,
     Screencopy,
 }
 
@@ -27,6 +28,7 @@ impl Backend {
             Backend::KWin => "KWin ScreenShot2",
             Backend::Portal => "xdg-desktop-portal Screenshot",
             Backend::Gnome => "org.gnome.Shell.Screenshot",
+            Backend::Cinnamon => "org.cinnamon.Screenshot",
             Backend::Screencopy => "wlr-screencopy",
         }
     }
@@ -46,6 +48,8 @@ struct Session {
     niri: bool,
     /// org.gnome.Shell.Screenshot is on the bus (GNOME, niri).
     gnome_shell: bool,
+    /// org.cinnamon.Screenshot is on the bus: silent, and the only active window shot there.
+    cinnamon: bool,
 }
 
 impl Session {
@@ -63,6 +67,7 @@ impl Session {
             kwin: std::env::var_os("FLATPAK_ID").is_none() && kwin_on_bus,
             niri: desktops.contains("niri"),
             gnome_shell: on_bus("org.gnome.Shell.Screenshot"),
+            cinnamon: on_bus("org.cinnamon.Screenshot"),
         }
     }
 }
@@ -87,6 +92,8 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
         }
     };
     add(Backend::KWin, s.kwin);
+    // The portal's xapp backend has no active window: it opens a dialog for that.
+    add(Backend::Cinnamon, s.cinnamon);
     add(Backend::Screencopy, screencopy && !s.kde_or_gnome);
     add(Backend::Gnome, s.niri && s.gnome_shell);
     add(Backend::Portal, true);
@@ -110,6 +117,7 @@ fn first_backend(s: Session) -> (String, bool) {
     let word = |backend| match backend {
         Backend::KWin => "KWin ScreenShot2",
         Backend::Gnome => "GNOME Shell",
+        Backend::Cinnamon => "Cinnamon",
         Backend::Portal => "xdg-desktop-portal",
         Backend::Screencopy => "wlr-screencopy",
     };
@@ -161,6 +169,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
         (_, Backend::Portal) => portal::capture(whole, true).and_then(cut),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
+        (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, whole, cursor).and_then(cut),
     })
 }
 
@@ -191,6 +200,7 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
         (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, false).map(|image| split(image, &outputs)),
         (_, Backend::Portal) => portal::capture(&whole, false).map(|image| split(image, &outputs)),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, false).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, &whole, false).map(|image| split(image, &outputs)),
     })
 }
 
@@ -283,6 +293,8 @@ mod tests {
         assert_eq!(both(gnome), [vec![Portal, Gnome, Screencopy], vec![Portal, Gnome]]);
         let niri = Session { niri: true, gnome_shell: true, ..Default::default() };
         assert_eq!(both(niri), [vec![Screencopy, Gnome, Portal], vec![Gnome, Portal]]);
+        let cinnamon = Session { cinnamon: true, ..Default::default() };
+        assert_eq!(both(cinnamon), [vec![Cinnamon, Screencopy, Portal], vec![Cinnamon, Portal]]);
         let wlroots = Session::default();
         assert_eq!(both(wlroots), [vec![Screencopy, Portal], vec![Portal]]);
         let screen = Target::Screen("DP-1".into());
@@ -297,6 +309,8 @@ mod tests {
         assert_eq!(both(gnome_x11), [vec![Portal, Gnome], vec![Portal, Gnome]]);
         let bare_x11 = Session { x11: true, ..Default::default() };
         assert_eq!(both(bare_x11), [vec![Portal], vec![Portal]]);
+        let cinnamon_x11 = Session { x11: true, cinnamon: true, ..Default::default() };
+        assert_eq!(both(cinnamon_x11), [vec![Cinnamon, Portal], vec![Cinnamon, Portal]]);
     }
 
     #[test]

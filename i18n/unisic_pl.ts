@@ -7152,6 +7152,11 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Windows OCR jest wbudowany w system Windows i odczytuje języki zainstalowane dla Twojego konta Windows. Tesseract korzysta z własnych pakietów językowych i z ustawień języka poniżej. Gdy nie jest zainstalowany żaden język Windows OCR, Unisic rozpoznaje tekst za pomocą Tesseract.</translation>
     </message>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
+        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
+        <translation>PaddleOCR jest dołączony do Unisic i nie wymaga pakietów językowych. Odczytuje języki w alfabecie łacińskim oraz chiński.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1931"/>
         <source>Show a pixel loupe while selecting</source>
         <translation>Pokazuj lupę pikselową podczas zaznaczania</translation>
@@ -7887,8 +7892,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2709"/>
-        <source>Separate from the same switches for recordings. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>Niezależne od tych samych przełączników dla nagrań. Sam mikrofon wybierasz w Nagrywanie &gt; Dźwięk.</translation>
+        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
+        <translation>Dźwięk systemu ma ten sam przełącznik co nagrania; przełącznik mikrofonu jest osobny. Sam mikrofon wybierasz w Nagrywanie &gt; Dźwięk.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2716"/>
@@ -8985,6 +8990,10 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Jak głośno w klipie słychać twój głos.</translation>
     </message>
     <message>
+        <source>How loud your voice is in recordings and clips, up to 400 %.</source>
+        <translation>Jak głośno w nagraniach i klipach słychać twój głos, do 400 %.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2747"/>
         <source>Turn on Record microphone first.</source>
         <translation>Najpierw włącz Nagrywaj mikrofon.</translation>
@@ -9903,8 +9912,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Nagrywa to, co słyszysz (wyjście systemowe) do nagrań wideo.</translation>
+        <source>Captures what you hear (system output) into video recordings and clips.</source>
+        <translation>Nagrywa to, co słyszysz (wyjście systemowe) do nagrań wideo i klipów.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2325"/>

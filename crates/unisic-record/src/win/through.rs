@@ -4,7 +4,10 @@
 use windows::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::ScreenToClient,
-    UI::WindowsAndMessaging::{GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_LAYERED, WS_EX_TRANSPARENT},
+    UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT,
+    },
 };
 
 /// Whether clicks on the window `hwnd` fall to what is under it.
@@ -18,6 +21,34 @@ pub fn set(hwnd: isize, through: bool) {
         if wanted != style {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
         }
+    }
+}
+
+/// Leaves the window `hwnd` out of every screen capture, this app's recordings included,
+/// so a badge can sit over the screen being recorded (Windows 10 2004 and later).
+pub fn hide_from_capture(hwnd: isize) {
+    // SAFETY: a stale handle makes the call fail and nothing else.
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(HWND(hwnd as *mut _), WDA_EXCLUDEFROMCAPTURE) } {
+        eprintln!("unisic-gpui: SetWindowDisplayAffinity: {e}");
+    }
+}
+
+/// No frame line, shadow or rounded corners on the window `hwnd`: Windows 11 draws them
+/// around every window with a caption style, which gpui gives its pop-ups too, so a
+/// pop-up drawn in its own shape sat in a gray outline as big as its window.
+pub fn no_frame(hwnd: isize) {
+    use windows::Win32::Graphics::Dwm::{
+        DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmSetWindowAttribute,
+    };
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: each value outlives its call. Windows 10 knows neither the color nor the
+    // corners and draws neither, so its refusal is ignored.
+    let (policy, color, corners) = (DWMNCRP_DISABLED, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND);
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, (&raw const policy).cast(), 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&raw const color).cast(), 4);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4);
     }
 }
 

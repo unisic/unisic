@@ -310,7 +310,7 @@ pub(crate) fn loopback_supported(major: u32, build: u32) -> bool {
     major > 10 || (major == 10 && build >= 19041)
 }
 
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
@@ -325,34 +325,6 @@ pub(crate) fn app_id(exe: &str) -> String {
 pub(crate) fn base_name(path: &str) -> &str {
     let name = file_name(path);
     name.rsplit_once('.').map_or(name, |(base, _)| base)
-}
-
-/// One capture per process tree of `app`, at its topmost process of the same executable:
-/// the capture takes in every child, so a browser whose audio runs in a helper process is
-/// one capture. `processes` is (pid, parent, app id); sorted by pid, so the tracks of two
-/// recordings line up.
-pub(crate) fn app_roots(processes: &[(u32, u32, String)], app: &str, own: u32) -> Vec<u32> {
-    let by_pid: std::collections::HashMap<u32, (u32, &str)> = processes.iter().map(|(pid, parent, id)| (*pid, (*parent, id.as_str()))).collect();
-    let mut roots = Vec::new();
-    for (pid, _, id) in processes {
-        if id != app || *pid == own {
-            continue;
-        }
-        let mut root = *pid;
-        // Bounded: a parent id the snapshot holds can be a reused one.
-        for _ in 0..64 {
-            let parent = by_pid[&root].0;
-            match by_pid.get(&parent) {
-                Some((_, id)) if parent != root && *id == app => root = parent,
-                _ => break,
-            }
-        }
-        if !roots.contains(&root) {
-            roots.push(root);
-        }
-    }
-    roots.sort_unstable();
-    roots
 }
 
 #[cfg(test)]
@@ -399,14 +371,8 @@ mod tests {
     }
 
     #[test]
-    fn an_application_is_captured_at_the_top_of_its_own_tree() {
+    fn an_application_id_is_its_lowercase_file_name() {
         assert_eq!((app_id(r"C:\Program Files\Google\Chrome.EXE"), app_id("mpv"), base_name(r"C:\a\b.c.exe")), ("chrome".into(), "mpv".into(), "b.c"));
-        let p = |pid, parent, id: &str| (pid, parent, id.to_string());
-        // explorer(10) > chrome(20) > chrome(21), chrome(22); a second tree at 40; ours at 50.
-        let all = [p(10, 1, "explorer"), p(21, 20, "chrome"), p(20, 10, "chrome"), p(22, 20, "chrome"), p(40, 10, "chrome"), p(50, 10, "chrome"), p(60, 60, "loop")];
-        assert_eq!(app_roots(&all, "chrome", 50), [20, 40]);
-        assert_eq!(app_roots(&all, "loop", 50), [60]);
-        assert!(app_roots(&all, "mpv", 50).is_empty());
     }
 
     #[test]

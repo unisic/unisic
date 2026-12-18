@@ -165,7 +165,7 @@ fn settings_cli_exports_and_imports_the_servers_too() {
     assert_eq!(settings_cli(&args(&["unisic", "--export-settings"])), Some(2));
     let missing = dir.join("nope.json");
     assert_eq!(settings_cli(&args(&["unisic", "--import-settings", missing.to_str().unwrap()])), Some(1));
-    let mut up = Uploads::open(dir.join("data"));
+    let mut up = Uploads::open(dir.join("config"));
     up.save_destination(dest(serde_json::json!({"name": "mine", "requestUrl": "https://m"})), "").unwrap();
     up.set_active("mine").unwrap();
     let out = dir.join("out.json");
@@ -176,10 +176,10 @@ fn settings_cli_exports_and_imports_the_servers_too() {
     let file = dir.join("in.json");
     std::fs::write(&file, r#"{"app":"unisic","settings":{"activeDestination":"theirs"},"destinations":[{"name":"x","requestUrl":"https://x"},{"name":"theirs","requestUrl":"https://t"}]}"#).unwrap();
     assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
-    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
+    assert_eq!(Uploads::open(dir.join("config")).names()[..2], ["theirs", "x"]);
     std::fs::write(&file, r#"{"app":"unisic","settings":{}}"#).unwrap();
     assert_eq!(settings_cli(&args(&["unisic", "--import-settings", file.to_str().unwrap()])), Some(0));
-    assert_eq!(Uploads::open(dir.join("data")).names()[..2], ["theirs", "x"]);
+    assert_eq!(Uploads::open(dir.join("config")).names()[..2], ["theirs", "x"]);
 }
 
 // tests/UploadUrlTest.cpp: uploadChain

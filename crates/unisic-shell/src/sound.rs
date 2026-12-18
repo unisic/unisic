@@ -193,7 +193,7 @@ fn args(player: &str, file: &Path, volume: i32) -> Vec<String> {
 /// or one of the user's by its bare name, never a path a hand-edited config gives.
 fn file(id: &str) -> Option<PathBuf> {
     if let Some((_, bytes)) = BUNDLED.iter().find(|(b, _)| *b == id) {
-        let dir = dirs::cache_dir()?.join("unisic-gpui").join("sounds");
+        let dir = unisic_log::paths::cache_dir()?.join("sounds");
         let file = dir.join(format!("{id}.wav"));
         // Another size is a cue changed by an update.
         if fs::metadata(&file).map(|m| m.len()).ok() != Some(bytes.len() as u64) {

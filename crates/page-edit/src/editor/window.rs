@@ -873,7 +873,12 @@ impl Editor {
         let image = self.composited();
         let options = unisic_after::Options { format: ext.into(), ..save_options(cx) };
         match self.new_capture(&image, &options, cx) {
-            Ok(to) => self.saved_to(to, image, cx),
+            Ok(to) => {
+                // The whole picture goes on the clipboard too, a GIF as the GIF it saved;
+                // the status keeps the saved name.
+                to_clipboard(&image, (ext == "gif").then(|| to.clone()), cx);
+                self.saved_to(to, image, cx);
+            }
             Err(_) => self.say(tr("Save failed")),
         }
     }
@@ -954,10 +959,7 @@ impl Editor {
     }
 
     pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
-        let image = self.composited();
-        let mut png = std::io::Cursor::new(Vec::new());
-        if image.write_to(&mut png, image::ImageFormat::Png).is_ok() {
-            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, png.into_inner())));
+        if to_clipboard(&self.composited(), None, cx) {
             // A copy counts as taken out, like a save: closing does not ask.
             self.session.copied();
             self.settle();
@@ -1073,6 +1075,40 @@ fn save_options(cx: &App) -> unisic_after::Options {
 
 /// A new file of ours goes into the capture history, which the main window's list
 /// follows on disk (`page_history::follow`).
+/// `image` on the clipboard as a PNG, or with `gif`, that saved file's GIF first; false
+/// when it would not encode.
+fn to_clipboard(image: &RgbaImage, gif: Option<PathBuf>, cx: &mut App) -> bool {
+    let mut png = std::io::Cursor::new(Vec::new());
+    if image.write_to(&mut png, image::ImageFormat::Png).is_err() {
+        return false;
+    }
+    let png = png.into_inner();
+    // gpui offers Windows only the registered "PNG" format, which Paint, Office and most
+    // programs do not paste: ours adds CF_DIBV5, as a capture's copy does. Off the UI
+    // thread, gpui's clipboard only if ours could not take it.
+    // A GIF goes through ours everywhere: gpui would offer its bytes alone, not the file.
+    if cfg!(windows) || gif.is_some() {
+        cx.spawn(async move |cx| {
+            let left = cx
+                .background_spawn(async move {
+                    let copied = match &gif {
+                        Some(path) => unisic_after::clipboard::copy_gif(path, png.clone()),
+                        None => unisic_after::clipboard::copy_image(png.clone()),
+                    };
+                    copied.err().map(|_| gif.and_then(|path| std::fs::read(path).ok()).map_or(Image::from_bytes(ImageFormat::PNG, png), |b| Image::from_bytes(ImageFormat::GIF, b)))
+                })
+                .await;
+            if let Some(image) = left {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+            }
+        })
+        .detach();
+    } else {
+        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, png)));
+    }
+    true
+}
+
 fn record(path: PathBuf, image: RgbaImage, cx: &mut App) {
     cx.background_spawn(async move { _ = unisic_history::record(&path, &image) }).detach();
 }
@@ -1115,7 +1151,7 @@ mod tests {
         unisic_i18n::set_language("en");
         let dir = std::env::temp_dir().join(format!("unisic-edit-follow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
         let pen = |e: &Editor| e.sequence().contains(&Entry::Tool(Tool::Pen));
         view.update(cx, |e, cx| {
@@ -1147,7 +1183,7 @@ mod tests {
         let opened = dir.join("opened.png");
         picture.save(&opened).unwrap();
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             settings::set(cx, "saveDirectory", dir.join("shots").to_string_lossy().into_owned());
             settings::set(cx, "filenameTemplate", "shot_%i%");
             settings::set(cx, "filenameCounter", 7);

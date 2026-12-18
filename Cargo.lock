@@ -4217,6 +4217,7 @@ dependencies = [
  "unisic-history",
  "unisic-i18n",
  "unisic-kit",
+ "unisic-log",
  "unisic-record",
  "unisic-settings",
  "unisic-shell",
@@ -6189,6 +6190,7 @@ name = "unisic-gpui"
 version = "0.9.0-beta"
 dependencies = [
  "dirs",
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "image",
@@ -6231,6 +6233,7 @@ dependencies = [
  "sha2",
  "trash",
  "unisic-i18n",
+ "unisic-log",
  "uuid",
 ]
 
@@ -6247,10 +6250,12 @@ version = "0.9.0-beta"
 dependencies = [
  "gpui",
  "image",
+ "raw-window-handle",
  "resvg 0.49.0",
  "unicode-segmentation",
  "unisic-i18n",
  "unisic-settings",
+ "windows",
 ]
 
 [[package]]
@@ -6276,9 +6281,8 @@ dependencies = [
  "ort",
  "rxing",
  "sha2",
- "unicode-bidi",
- "unicode-segmentation",
  "unisic-i18n",
+ "unisic-log",
  "windows",
 ]
 
@@ -6291,10 +6295,12 @@ dependencies = [
  "libc",
  "pipewire",
  "resvg 0.49.0",
+ "serde",
  "serde_json",
  "sha2",
  "unisic-capture",
  "unisic-i18n",
+ "unisic-log",
  "unisic-settings",
  "wayland-client",
  "wayland-protocols-plasma",
@@ -6314,6 +6320,7 @@ dependencies = [
  "libc",
  "serde_json",
  "unisic-i18n",
+ "unisic-log",
  "windows-sys 0.61.2",
 ]
 
@@ -6390,6 +6397,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unisic-i18n",
+ "unisic-log",
  "unisic-settings",
  "url",
 ]

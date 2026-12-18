@@ -33,6 +33,9 @@ pub struct Games {
     rest: Option<Task<()>>,
     /// What Discord was last asked to show.
     shown: Option<Clipping>,
+    /// The last game's store link and Discord icon, looked up once per game: the name and
+    /// what was found.
+    store: Option<(String, Looked)>,
     /// The Developer pane's "Emulate a game": it counts as detected, whatever the
     /// detector sees.
     emulated: Option<Game>,
@@ -91,7 +94,7 @@ pub fn update(cx: &mut App) {
         set(None, cx);
     }
     presence(cx);
-    let decided = (mode, games.read(cx).game.is_some());
+    let decided = decision(&mode, games.read(cx).game.is_some());
     if games.read(cx).decided == decided {
         return;
     }
@@ -103,6 +106,13 @@ pub fn update(cx: &mut App) {
     } else {
         replay::stop_auto(cx);
     }
+}
+
+/// What the automatic start is decided on. Only "game" follows the game: in "launch" the
+/// detector goes off with a ring the user stopped, and the game it forgets would start
+/// the ring again.
+fn decision(mode: &str, game: bool) -> (String, bool) {
+    (mode.to_owned(), mode == "game" && game)
 }
 
 /// The Developer pane's "Emulate a game": `game` runs as if detected, until the next call.
@@ -145,10 +155,41 @@ fn presence(cx: &mut App) {
     if games.read(cx).shown.as_ref().map(|c| (&c.game, c.steam_app)) == game.as_ref().map(|g| (&g.name, g.steam_app)) {
         return;
     }
-    let clipping = game.map(|g| Clipping { game: g.name, steam_app: g.steam_app, since: jiff::Timestamp::now().as_millisecond() });
+    let known = game.as_ref().and_then(|g| games.read(cx).store.clone().filter(|(n, _)| *n == g.name).map(|(_, looked)| looked));
+    let lookup = game.as_ref().filter(|g| !g.name.is_empty() && known.is_none()).map(|g| (g.name.clone(), g.steam_app));
+    let clipping = game.map(|g| Clipping { store: known.as_ref().and_then(|k| k.0.clone()), icon: known.as_ref().and_then(|k| k.1.clone()), game: g.name, steam_app: g.steam_app, since: jiff::Timestamp::now().as_millisecond() });
     games.update(cx, |g, _| g.shown = clipping.clone());
     discord::show(clipping, cx);
+    // The button and the icon come once they are known, a second or two later.
+    if let Some((name, steam_app)) = lookup {
+        cx.spawn(async move |cx| {
+            let asked = name.clone();
+            let get = |url: &str, headers: &[&str], limit| unisic_upload::get(url, headers, limit);
+            let looked: Looked = cx
+                .background_spawn(async move {
+                    let link = art::store_link(&get, &asked, steam_app).map(|(label, url)| (label.to_string(), url));
+                    (link, art::discord_icon(&get, &art_dir(), &asked))
+                })
+                .await;
+            cx.update(|cx| {
+                let games = self::games(cx);
+                let shown = games.update(cx, |g, _| {
+                    g.store = Some((name.clone(), looked.clone()));
+                    let shown = g.shown.as_mut().filter(|c| c.game == name)?;
+                    (shown.store, shown.icon) = looked;
+                    Some(shown.clone())
+                });
+                if let Some(shown) = shown {
+                    discord::show(Some(shown), cx);
+                }
+            });
+        })
+        .detach();
+    }
 }
+
+/// A game's store button (label, URL) and its icon as Discord shows it.
+type Looked = (Option<(String, String)>, Option<String>);
 
 /// An entry of Settings::recentGames is "<epoch seconds>\t<name>[\t<cover path>]".
 fn remember(mut entries: Vec<String>, now: i64, game: &Game, art_dir: &Path) -> Vec<String> {
@@ -332,6 +373,13 @@ fn set_cover(name: &str, cover: &Path, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_that_comes_or_goes_decides_again_only_in_game_mode() {
+        assert_eq!(decision("launch", true), decision("launch", false), "a stopped ring stays stopped");
+        assert_ne!(decision("game", true), decision("game", false));
+        assert_ne!(decision("launch", false), decision("game", false));
+    }
 
     #[test]
     fn a_game_goes_on_top_once_and_keeps_its_picture() {

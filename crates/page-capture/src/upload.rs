@@ -259,7 +259,7 @@ mod tests {
         let store = unisic_history::Store::default_location().unwrap();
         store.add(&file, &image).unwrap();
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             settings::set(cx, "afterUploadCopyLink", false);
             // The active server leads; the built-in ones are listed too.
             assert_eq!(servers()[0], "Good");

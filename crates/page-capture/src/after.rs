@@ -449,7 +449,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let grey = Image::from_pixel(300, 200, unisic_capture::image::Rgba([90, 90, 90, 255]));
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             assert!(watermark(cx).is_none());
             settings::set(cx, "watermarkEnabled", true);
             settings::set(cx, "watermarkPattern", "band".to_string());

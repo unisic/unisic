@@ -35,7 +35,7 @@ fn url() -> String {
 
 /// <cache>/unisic-gpui/installer, this port's own.
 pub fn cache_dir() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join("unisic-gpui").join("installer"))
+    Some(unisic_log::paths::cache_dir()?.join("installer"))
 }
 
 /// The real installer, not a proxy's login page, and one that knows this port's

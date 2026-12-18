@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+unisic-log = { path = "../unisic-log" }
 unisic-i18n = { path = "../unisic-i18n" }
 # load-dynamic: ONNX Runtime is dlopen()ed at run time, so ort-sys's build script links and downloads nothing.
 # api-20: the oldest runtime the original accepts for PP-OCRv6 (1.20, Fedora 43).
@@ -20,15 +21,10 @@ sha2 = "0.11"
 rxing = { version = "0.9", default-features = false, features = ["decoders", "full_barcode_format_support", "encoding_rs"] }
 
 [target.'cfg(windows)'.dependencies]
-# Both in the tree already: the Windows engine reports words, the editor selects glyphs.
-unicode-segmentation = "1.14"
-unicode-bidi = "0.3"
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_SystemInformation", "Win32_System_WinRT"] }
+# Background removal: the system folder for tar.exe and the memory check.
+windows = { version = "0.62", features = ["Win32_System_SystemInformation"] }
 
 [dev-dependencies]
-# The Windows engine's glyph slicing is tested on every platform.
-unicode-segmentation = "1.14"
-unicode-bidi = "0.3"
 ab_glyph = "0.2"
 rxing = { version = "0.9", default-features = false, features = ["encoders"] }
 # The by-hand background removal test reads and writes a PNG.

@@ -25,7 +25,11 @@ impl NestedKwin {
         Command::new("kwin_wayland").arg("--version").output().ok()?;
         let id = format!("unisic-test-{name}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&id);
-        std::fs::create_dir_all(&dir).ok()?;
+        // Its own runtime and data dirs too: on the user's XDG_RUNTIME_DIR its D-Bus session
+        // started a second document portal, which unmounted the user's /run/user/$UID/doc.
+        let run = dir.join("run");
+        std::fs::create_dir_all(&run).ok()?;
+        std::fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o700)).ok()?;
         // XTEST from an X client goes through KWin's EIS, which asks the user first, and
         // a lone lock key reaches Xwayland without a focused X window only when it
         // eavesdrops on every key.
@@ -39,6 +43,10 @@ impl NestedKwin {
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .env("XDG_CONFIG_HOME", &dir)
+            .env("XDG_RUNTIME_DIR", &run)
+            .env("XDG_DATA_HOME", dir.join("data"))
+            .env("XDG_CACHE_HOME", dir.join("cache"))
+            .env("XDG_STATE_HOME", dir.join("state"))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0)
@@ -61,8 +69,18 @@ impl NestedKwin {
 impl Drop for NestedKwin {
     fn drop(&mut self) {
         // SAFETY: a plain kill(2) of the process group this test started.
-        unsafe { libc::kill(-(self.kwin.id() as i32), libc::SIGTERM) };
+        let group = -(self.kwin.id() as i32);
+        unsafe { libc::kill(group, libc::SIGTERM) };
         let _ = self.kwin.wait();
+        // The rest of the group still writes its state on the way out; the directory goes
+        // once the group is empty, or after 3 s.
+        for _ in 0..30 {
+            // SAFETY: signal 0 only asks whether the group has a member left.
+            if unsafe { libc::kill(group, 0) } != 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

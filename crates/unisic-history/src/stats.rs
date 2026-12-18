@@ -38,7 +38,7 @@ pub struct Counts {
     pub readable: bool,
 }
 
-/// unisic.stats beside the capture history, in this app's own data folder.
+/// unisic.stats beside the capture history.
 pub fn file_path() -> io::Result<PathBuf> {
     Ok(crate::Store::default_location()?.dir().join("unisic.stats"))
 }
@@ -114,11 +114,39 @@ pub fn record(path: &Path, day: Date) -> io::Result<()> {
     let mut days = days_of(&root);
     let n = days.entry(day.to_string()).or_insert(0);
     *n = n.saturating_add(1);
-    let id = match text_of(&root, "id") {
+    write(path, text_of(&root, "id"), &days)
+}
+
+/// Takes the counts of `from`, another install's file, into `into`: per day the larger
+/// count, as `from` may have started as a copy of `into`. Ok(false) when nothing was
+/// added; Err when either file is unreadable or damaged.
+pub fn merge(from: &Path, into: &Path) -> io::Result<bool> {
+    let _lock = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (Loaded::Stats(other), Loaded::Stats(root)) = (load(from), load(into)) else {
+        return Err(io::Error::other("not a readable stats file"));
+    };
+    let mut days = days_of(&root);
+    let mut added = false;
+    for (day, n) in days_of(&other) {
+        let have = days.entry(day).or_insert(0);
+        if n > *have {
+            (*have, added) = (n, true);
+        }
+    }
+    let id = Some(text_of(&root, "id")).filter(|id| !id.is_empty()).unwrap_or(text_of(&other, "id"));
+    if added {
+        write(into, id, &days)?;
+    }
+    Ok(added)
+}
+
+// `id` kept, a new one when empty.
+fn write(path: &Path, id: &str, days: &BTreeMap<String, i32>) -> io::Result<()> {
+    let id = match id {
         "" => uuid::Uuid::new_v4().to_string(),
         id => id.to_owned(),
     };
-    let sig = signature(&id, &days);
+    let sig = signature(&id, days);
     let json = serde_json::to_vec_pretty(&json!({"format": "unisic.stats", "version": 1, "id": id, "screenshots": days, "sig": sig})).map_err(io::Error::other)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -237,6 +265,26 @@ mod tests {
         record(&path, date(2026, 3, 2)).unwrap();
         let root: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(root["id"], id.as_str());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn merge_takes_the_larger_count_per_day_and_keeps_the_id() {
+        let dir = temp("merge");
+        let (ours, theirs) = (dir.join("unisic.stats"), dir.join("other.stats"));
+        for day in [date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2)] {
+            record(&ours, day).unwrap();
+        }
+        for day in [date(2026, 3, 1), date(2026, 3, 3), date(2026, 3, 3)] {
+            record(&theirs, day).unwrap();
+        }
+        let id = |p: &Path| serde_json::from_slice::<Value>(&fs::read(p).unwrap()).unwrap()["id"].clone();
+        let before = id(&ours);
+        assert!(merge(&theirs, &ours).unwrap());
+        assert_eq!(read(&ours, date(2026, 3, 3)), Counts { today: 2, month: 5, year: 5, total: 5, readable: true });
+        assert_eq!(id(&ours), before);
+        assert!(!merge(&theirs, &ours).unwrap());
+        assert!(!merge(&dir.join("missing"), &ours).unwrap());
         fs::remove_dir_all(dir).unwrap();
     }
 

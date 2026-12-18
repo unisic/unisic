@@ -7526,6 +7526,11 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>Windows OCR 内置于 Windows，识别为你的 Windows 帐户安装的语言。Tesseract 使用自己的语言包和下方的语言设置。如果没有安装任何 Windows OCR 语言，Unisic 会改用 Tesseract 识别。</translation>
     </message>
     <message>
+        <location line="+6"/>
+        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
+        <translation>PaddleOCR 随 Unisic 提供，无需语言包。可识别拉丁字母语言和中文。</translation>
+    </message>
+    <message>
         <location line="-620"/>
         <source>Update channel</source>
         <translation>更新通道</translation>
@@ -8159,8 +8164,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-398"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>把你能听到的声音（系统输出）录入视频录制中。</translation>
+        <source>Captures what you hear (system output) into video recordings and clips.</source>
+        <translation>把你能听到的声音（系统输出）录入视频录制和片段中。</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -8491,6 +8496,10 @@ Applies to the next capture.</source>
         <location line="+2"/>
         <source>How loud your voice is in a clip.</source>
         <translation>片段中你的声音的音量。</translation>
+    </message>
+    <message>
+        <source>How loud your voice is in recordings and clips, up to 400 %.</source>
+        <translation>录制和片段中你的声音的音量，最高 400 %。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -8966,8 +8975,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>Separate from the same switches for recordings. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>与录像的同名开关分开。麦克风本身在“录制 &gt; 音频”中选择。</translation>
+        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
+        <translation>系统声音与录像共用同一开关；麦克风开关是分开的。麦克风本身在“录制 &gt; 音频”中选择。</translation>
     </message>
     <message>
         <location line="+7"/>

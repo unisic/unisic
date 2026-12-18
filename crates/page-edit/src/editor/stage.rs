@@ -242,7 +242,9 @@ impl Editor {
             image
         });
         let live = match live {
-            Some((area, live)) => Some((area, self.live_layer.get((drawing.rev(), marks.changes()), false, |_, _| false, window, || live.image(area)))),
+            Some((area, live)) => Some((area, self.live_layer.get((drawing.rev(), marks.changes()), false, |_, _| false, window, || {
+                live.image(area, |[x, y, w, h]| image::imageops::crop_imm(&**marks.base(), x, y, w, h).to_image())
+            }))),
             None => {
                 self.live_layer.clear(window);
                 None
@@ -571,7 +573,7 @@ mod tests {
         use super::{super::menus::MenuKind, Editor, MouseButton, MouseDownEvent, Tool, ops, point, px};
         use image::RgbaImage;
         let dir = std::env::temp_dir().join(format!("unisic-edit-right-{}", std::process::id()));
-        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {

@@ -23,6 +23,111 @@ const USER_AGENT: &str = concat!("User-Agent: Unisic/", env!("CARGO_PKG_VERSION"
 /// One https GET: (url, headers, most bytes) to the HTTP status and the body.
 pub type Get<'a> = dyn Fn(&str, &[&str], u64) -> Result<(u16, Vec<u8>), String> + 'a;
 
+/// Where the game can be bought, for the button on the Discord presence: (label, URL).
+/// Steam first, then GOG, then an Epic Games Store search: Epic has no lookup open to a
+/// client that is not a browser. A Steam AppId asks nothing; otherwise a game is found by
+/// its exact name, one request each to Steam and GOG. None for a game with no name.
+pub fn store_link(get: &Get<'_>, name: &str, steam_app: u32) -> Option<(&'static str, String)> {
+    if steam_app > 0 {
+        return Some(("View on Steam", format!("https://store.steampowered.com/app/{steam_app}")));
+    }
+    let key = name_key(name);
+    if key.is_empty() {
+        return None;
+    }
+    let body = |url: String| match get(&url, &[USER_AGENT], 1 << 20) {
+        Ok((200, body)) => json(&body),
+        Ok((status, _)) => {
+            eprintln!("unisic-gpui: store lookup for {name}: the server answered {status}");
+            Default::default()
+        }
+        Err(e) => {
+            eprintln!("unisic-gpui: store lookup for {name}: {e}");
+            Default::default()
+        }
+    };
+    let same = |v: &serde_json::Value, field: &str| v[field].as_str().is_some_and(|t| name_key(t) == key);
+    let steam = body(format!("https://store.steampowered.com/api/storesearch/?term={}&l=english&cc=US", encode(name)));
+    if let Some(id) = steam["items"].as_array().into_iter().flatten().find(|i| i["type"] == "app" && same(i, "name")).and_then(|i| i["id"].as_u64()) {
+        return Some(("View on Steam", format!("https://store.steampowered.com/app/{id}")));
+    }
+    let gog = body(format!("https://catalog.gog.com/v1/catalog?query={}&limit=10", encode(name)));
+    let on_gog = gog["products"].as_array().into_iter().flatten().filter(|p| p["productType"] != "dlc" && same(p, "title"));
+    if let Some(url) = on_gog.filter_map(|p| p["storeLink"].as_str()).find(|u| u.starts_with("https://www.gog.com/")) {
+        return Some(("View on GOG", url.to_string()));
+    }
+    Some(("Find on Epic Games Store", format!("https://store.epicgames.com/browse?q={}", encode(name))))
+}
+
+const DISCORD_GAMES: &str = "https://discord.com/api/v10/applications/detectable";
+const MAX_GAME_LIST: u64 = 48 << 20;
+/// The list grows by a few games a day; a week old it still knows anything well known.
+const GAME_LIST_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+const GAME_INDEX: &str = "discord-games.tsv";
+
+#[derive(serde::Deserialize)]
+struct Detectable {
+    id: String,
+    name: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    icon_hash: Option<String>,
+}
+
+/// Discord's list of detectable games as "<name key>\t<id>\t<icon hash>" lines, one for the
+/// name and each alias of a game with an icon. 13 MB in, about 1.5 MB out.
+fn game_index(list: &[u8]) -> Option<String> {
+    let games: Vec<Detectable> = serde_json::from_slice(list).ok()?;
+    let mut out = String::new();
+    for game in &games {
+        let Some(icon) = game.icon_hash.as_deref().filter(|h| h.chars().all(|c| c.is_ascii_alphanumeric()) && !h.is_empty()) else { continue };
+        if !game.id.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        for name in std::iter::once(&game.name).chain(&game.aliases) {
+            let key = name_key(name);
+            if !key.is_empty() {
+                out += &format!("{key}\t{}\t{icon}\n", game.id);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The icon Discord shows for `name` in `index`, as a URL.
+fn icon_in(index: &str, name: &str) -> Option<String> {
+    let key = name_key(name);
+    let line = index.lines().find(|l| l.split('\t').next() == Some(key.as_str()))?;
+    let mut fields = line.split('\t').skip(1);
+    let (id, icon) = (fields.next()?, fields.next()?);
+    Some(format!("https://cdn.discordapp.com/app-icons/{id}/{icon}.png?size=512"))
+}
+
+/// The game's icon as Discord itself shows it for a game it detects, for the presence's
+/// large image. The list of detectable games is fetched at most once a week (13 MB, held
+/// only while it is read) and kept in `dir` as a 1.5 MB index; a lookup reads the index.
+/// None for a game the list lacks, or when neither the index nor the list can be had.
+pub fn discord_icon(get: &Get<'_>, dir: &Path, name: &str) -> Option<String> {
+    let path = dir.join(GAME_INDEX);
+    let fresh = fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < GAME_LIST_AGE));
+    let index = match fresh.then(|| fs::read_to_string(&path).ok()).flatten() {
+        Some(index) => index,
+        None => {
+            let fetched = get(DISCORD_GAMES, &[USER_AGENT], MAX_GAME_LIST).ok().filter(|(status, _)| *status == 200).and_then(|(_, body)| game_index(&body));
+            match fetched {
+                Some(index) => {
+                    _ = fs::create_dir_all(dir);
+                    _ = fs::write(&path, &index);
+                    index
+                }
+                // An old index beats none while Discord cannot be reached.
+                None => fs::read_to_string(&path).ok()?,
+            }
+        }
+    };
+    icon_in(&index, name)
+}
+
 /// A name reduced to what two spellings of it share: "Assassin's Creed® II" and
 /// "AssassinsCreedII" give the same key.
 pub fn name_key(name: &str) -> String {
@@ -405,6 +510,27 @@ mod tests {
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n rest";
 
+    #[test]
+    fn the_presence_icon_is_discords_own_and_the_list_is_asked_for_once() {
+        let dir = scratch("discord");
+        let list = br#"[{"id":"363428060604792832","name":"ASTRONEER","aliases":["Astroneer Early Access"],"icon_hash":"442d23f8e118239a3968fb67836a58a1","executables":[]},
+            {"id":"1","name":"No Icon","icon_hash":null},{"id":"2","name":"Odd","icon_hash":"../x"}]"#;
+        let asked = RefCell::new(0);
+        let get = |url: &str, _: &[&str], _| {
+            assert_eq!(url, DISCORD_GAMES);
+            *asked.borrow_mut() += 1;
+            Ok((200, list.to_vec()))
+        };
+        let icon = "https://cdn.discordapp.com/app-icons/363428060604792832/442d23f8e118239a3968fb67836a58a1.png?size=512";
+        assert_eq!(discord_icon(&get, &dir, "Astroneer").as_deref(), Some(icon));
+        assert_eq!(discord_icon(&get, &dir, "ASTRONEER Early Access").as_deref(), Some(icon), "an alias");
+        assert_eq!(discord_icon(&get, &dir, "No Icon"), None);
+        assert_eq!(discord_icon(&get, &dir, "Odd"), None, "a hash that is no hash never reaches a URL");
+        assert_eq!(*asked.borrow(), 1, "the index on disk answers the rest");
+        let offline = |_: &str, _: &[&str], _| Err::<(u16, Vec<u8>), String>("offline".into());
+        assert_eq!(discord_icon(&offline, &scratch("discord-none"), "Astroneer"), None);
+    }
+
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("unisic-art-{}-{tag}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -428,6 +554,23 @@ mod tests {
             self.asked.borrow_mut().push((url.to_string(), headers.iter().map(|h| h.to_string()).collect()));
             Ok(self.pages.iter().find(|(p, ..)| url.starts_with(p)).map_or((404, Vec::new()), |(_, s, b)| (*s, b.clone())))
         }
+    }
+
+    #[test]
+    fn a_store_is_steam_then_gog_then_an_epic_search() {
+        let steam = br#"{"items":[{"type":"app","name":"Celeste Soundtrack","id":2},{"type":"app","name":"Celeste","id":504230}]}"#;
+        let gog = br#"{"products":[{"title":"Stardew Valley Soundtrack","productType":"dlc","storeLink":"https://www.gog.com/en/game/sv_ost"},{"title":"Stardew Valley","productType":"game","storeLink":"https://www.gog.com/en/game/stardew_valley"}]}"#;
+        let net = Net::new(vec![
+            ("https://store.steampowered.com/api/storesearch/?term=Celeste&", 200, steam.to_vec()),
+            ("https://catalog.gog.com/v1/catalog?query=Stardew%20Valley&", 200, gog.to_vec()),
+        ]);
+        let get = |url: &str, headers: &[&str], _| net.get(url, headers, 8 << 20);
+        assert_eq!(store_link(&get, "anything", 7), Some(("View on Steam", "https://store.steampowered.com/app/7".into())));
+        assert!(net.asked.borrow().is_empty());
+        assert_eq!(store_link(&get, "Celeste", 0), Some(("View on Steam", "https://store.steampowered.com/app/504230".into())));
+        assert_eq!(store_link(&get, "Stardew Valley", 0), Some(("View on GOG", "https://www.gog.com/en/game/stardew_valley".into())));
+        assert_eq!(store_link(&get, "Hades II", 0), Some(("Find on Epic Games Store", "https://store.epicgames.com/browse?q=Hades%20II".into())));
+        assert_eq!(store_link(&get, "®", 0), None);
     }
 
     #[test]

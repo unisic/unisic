@@ -1,4 +1,5 @@
 pub mod anim;
+pub mod chrome;
 pub mod combo;
 pub mod dialog;
 pub mod feedback;

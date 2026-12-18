@@ -1,0 +1,2 @@
+// Resource 1 is the icon gpui gives every window (LoadImageW(module, 1)) and Explorer shows.
+1 ICON "unisic.ico"

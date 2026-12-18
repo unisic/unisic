@@ -412,7 +412,7 @@ mod tests {
             cx.run_until_parked();
         };
         cx.update(|cx| {
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
             init(|_, _, _, _| {}, cx);
         });
         tick(cx);

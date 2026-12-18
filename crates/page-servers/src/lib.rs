@@ -1246,7 +1246,7 @@ mod tests {
     fn the_setting_names_the_top_server(cx: &mut TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-servers-agree-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json"))));
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let mut uploads = Uploads::open(&dir);
         let names = uploads.names();
         // A named server moves up on a load.
@@ -1275,7 +1275,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         cx.update(|cx| {
             unisic_kit::input::bind_text_keys(cx);
-            settings::init_with(cx, unisic_settings::Settings::open(dir.join("settings.json")));
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
         });
         let (view, cx) = cx.add_window_view(|_, cx| super::ServersPage::over(Uploads::open(&dir), cx));
         cx.simulate_resize(gpui::size(px(1000.), px(height)));

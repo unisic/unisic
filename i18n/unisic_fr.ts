@@ -8175,6 +8175,11 @@ S’applique à la prochaine capture.</translation>
         <translation>Windows OCR est intégré à Windows et lit les langues installées pour votre compte Windows. Tesseract utilise ses propres packs de langue et les réglages de langue ci-dessous. Si aucune langue Windows OCR n’est installée, Unisic reconnaît le texte avec Tesseract.</translation>
     </message>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
+        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
+        <translation>PaddleOCR est fourni avec Unisic et ne nécessite aucun pack de langue. Il lit les langues en alphabet latin et le chinois.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1485"/>
         <source>Update channel</source>
         <translation>Canal de mise à jour</translation>
@@ -8438,6 +8443,10 @@ S’applique à la prochaine capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2745"/>
         <source>How loud your voice is in a clip.</source>
         <translation>Le volume de votre voix dans un clip.</translation>
+    </message>
+    <message>
+        <source>How loud your voice is in recordings and clips, up to 400 %.</source>
+        <translation>Le volume de votre voix dans les enregistrements et les clips, jusqu’à 400 %.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2747"/>
@@ -8853,8 +8862,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Capture ce que vous entendez (sortie système) dans les enregistrements vidéo.</translation>
+        <source>Captures what you hear (system output) into video recordings and clips.</source>
+        <translation>Capture ce que vous entendez (sortie système) dans les enregistrements vidéo et les clips.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2319"/>
@@ -9951,8 +9960,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2709"/>
-        <source>Separate from the same switches for recordings. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>Indépendants des mêmes interrupteurs des enregistrements. Le micro lui-même se choisit dans Enregistrement &gt; Audio.</translation>
+        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
+        <translation>Le son système partage l'interrupteur des enregistrements ; celui du micro est à part. Le micro lui-même se choisit dans Enregistrement &gt; Audio.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2716"/>

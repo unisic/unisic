@@ -1,5 +1,7 @@
 // The Unisic window in gpui: chrome after unisic/qml/Main.qml (44 px header, 76 px
 // rail, frameless with its own window buttons and resize edges), pages in src/pages.
+// A Windows release build opens no console window: its stderr goes to the log file.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod cli;
 mod migrate;
 mod pages;
@@ -7,9 +9,9 @@ mod search;
 mod smoke;
 
 use gpui::{
-    AnimationExt as _, AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Decorations, Div, Entity, FocusHandle,
+    AnimationExt as _, AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Div, Entity, FocusHandle,
     FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, ScrollHandle, SharedString, Stateful,
-    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowHandle, WindowOptions, actions, div, img,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, size,
 };
 use gpui_platform::application;
@@ -27,19 +29,14 @@ actions!(
     ]
 );
 
-// shortcut: reads assets from the source tree, or from Contents/Resources/assets in a
-// macOS app bundle; embed them (include_bytes! or a build script) before shipping a binary
-// anywhere else.
+// The SVGs under assets/, embedded by build.rs and sorted by path.
+static ASSETS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+
 struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        let dir = DIR.get_or_init(|| {
-            let bundled = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("../Resources/assets"))).filter(|d| d.is_dir());
-            bundled.unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/assets").into())
-        });
-        Ok(std::fs::read(dir.join(path)).ok().map(Cow::Owned))
+        Ok(ASSETS.binary_search_by_key(&path, |(p, _)| p).ok().map(|i| Cow::Borrowed(ASSETS[i].1)))
     }
 
     fn list(&self, _path: &str) -> gpui::Result<Vec<SharedString>> {
@@ -344,7 +341,7 @@ impl Unisic {
                         && ((e.position.x - p.x).abs() > px(6.) || (e.position.y - p.y).abs() > px(6.))
                     {
                         this.press = None;
-                        window.start_window_move();
+                        unisic_kit::chrome::start_move(window);
                     }
                 }))
             })
@@ -564,9 +561,9 @@ impl Render for Unisic {
         let system = unisic_kit::settings::get(cx).use_system_decoration();
         if system != self.system_decoration {
             self.system_decoration = system;
-            window.request_decorations(decorations(system));
+            window.request_decorations(unisic_kit::chrome::decorations(system));
         }
-        let frameless = matches!(window.window_decorations(), Decorations::Client { .. });
+        let frameless = unisic_kit::chrome::frameless(window);
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
         let strip = (frameless && unisic_shell::dialogs::welcome_open(cx)).then(|| self.header(frameless, true, window, cx));
@@ -830,10 +827,6 @@ fn may_close(cx: &mut App) -> bool {
     act(verdict, "main window closed, hide-to-tray off or no tray", cx)
 }
 
-fn decorations(system: bool) -> WindowDecorations {
-    if system { WindowDecorations::Server } else { WindowDecorations::Client }
-}
-
 fn open_window(start: Page, cx: &mut App) {
     if cx.global::<Main>().opening {
         return;
@@ -845,9 +838,10 @@ fn open_window(start: Page, cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(880.), px(560.))),
-            window_decorations: Some(decorations(system_decoration)),
+            window_decorations: Some(unisic_kit::chrome::decorations(system_decoration)),
             titlebar: Some(TitlebarOptions {
                 title: Some("Unisic".into()),
+                appears_transparent: unisic_kit::chrome::hide_system_title(),
                 ..Default::default()
             }),
             app_id: Some(unisic_shell::DESKTOP_ID.into()),
@@ -1252,6 +1246,15 @@ fn supported() -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_embedded_svg_is_found_by_its_path() {
+        assert!(ASSETS.len() > 100);
+        for (path, bytes) in ASSETS {
+            assert_eq!(Assets.load(path).unwrap().as_deref(), Some(*bytes), "{path}");
+        }
+        assert!(Assets.load("icons/no-such-icon.svg").unwrap().is_none());
+    }
 
     #[test]
     fn an_update_restart_waits_for_each_thing_in_the_way_in_the_originals_order() {

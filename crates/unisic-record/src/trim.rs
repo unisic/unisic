@@ -29,7 +29,10 @@ pub struct Track {
 }
 
 fn ffprobe(args: &[&str], path: &Path) -> Result<String, String> {
-    let out = Command::new("ffprobe").args(["-v", "error"]).args(args).arg(path).stdin(Stdio::null()).output().map_err(|_| MISSING_PROBE.to_string())?;
+    let mut command = Command::new("ffprobe");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let out = command.args(["-v", "error"]).args(args).arg(path).stdin(Stdio::null()).output().map_err(|_| MISSING_PROBE.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -124,7 +127,7 @@ fn parse_tracks(json: &str) -> Vec<Track> {
 }
 
 fn cache() -> Result<PathBuf, String> {
-    let dir = dirs::cache_dir().unwrap_or_else(env::temp_dir).join("unisic-gpui");
+    let dir = unisic_log::paths::cache_dir().unwrap_or_else(env::temp_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(dir)
 }
@@ -195,7 +198,10 @@ pub fn filmstrip(path: &Path, duration: f64, tiles: u32, height: u32) -> Result<
 
 /// The frame at `t` at full size, as PNG.
 pub fn frame_png(path: &Path, t: f64) -> Result<Vec<u8>, String> {
-    let out = Command::new(ffmpeg::find()?)
+    let mut command = Command::new(ffmpeg::find()?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let out = command
         .args(["-nostats", "-loglevel", "error", "-ss", &format!("{:.3}", t.max(0.)), "-i"])
         .arg(path)
         .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
@@ -338,14 +344,31 @@ pub fn peaks(path: &Path, tracks: usize, duration: f64, bins: usize) -> Result<V
     }
 }
 
+/// atempo steps for `speed`, None at 1. Each step stays within 0.5..2, which every ffmpeg
+/// takes (older ones refuse more in one).
+fn tempo(speed: f64) -> Option<String> {
+    if !speed.is_finite() || speed <= 0. || (speed - 1.).abs() < 0.001 {
+        return None;
+    }
+    let (mut left, mut steps) = (speed, Vec::new());
+    while !(0.5..=2.).contains(&left) {
+        let step = if left > 2. { 2. } else { 0.5 };
+        steps.push(format!("atempo={step:.1}"));
+        left /= step;
+    }
+    steps.push(format!("atempo={left:.4}"));
+    Some(steps.join(","))
+}
+
 /// The filter graph of a cut in several parts: the kept `segments` of input 0 joined, the
 /// picture through `tail` to [v], every kept track to its own output. Returns the
 /// -filter_complex value and the audio's -map/-metadata arguments.
 /// `gains`: one per source track, below 0 = dropped. `mix_track`: that track is not cut
 /// but rebuilt from the kept ones and written first.
 /// `regions`: per source track, shaped from source second `offset` + a segment's start.
+/// `speed`: the joined clip played that many times as fast, picture and sound.
 #[allow(clippy::too_many_arguments)]
-pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &[Vec<Region>], offset: f64, mix_track: Option<usize>, titles: &[String], mix_title: &str) -> (String, Vec<String>) {
+pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &[Vec<Region>], offset: f64, mix_track: Option<usize>, titles: &[String], mix_title: &str, speed: f64) -> (String, Vec<String>) {
     let kept: Vec<usize> = (0..gains.len()).filter(|i| gains[*i] >= 0. && Some(*i) != mix_track).collect();
     let remix = mix_track.is_some_and(|m| m < gains.len()) && !kept.is_empty();
     let (mut parts, mut concat_in) = (Vec::new(), String::new());
@@ -361,10 +384,16 @@ pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &
     }
     let concat_out: String = kept.iter().map(|t| format!("[c{t}]")).collect();
     parts.push(format!("{concat_in}concat=n={}:v=1:a={}[vc]{concat_out}", segments.len(), kept.len()));
-    parts.push(format!("[vc]{}[v]", if tail.is_empty() { "null" } else { tail }));
+    let mut video: Vec<String> = [tail.to_string()].into_iter().filter(|t| !t.is_empty()).collect();
+    let tempo = tempo(speed);
+    if tempo.is_some() {
+        video.push(format!("setpts=PTS/{speed:.4}"));
+    }
+    parts.push(format!("[vc]{}[v]", if video.is_empty() { "null".to_string() } else { video.join(",") }));
     let mut mix_in = String::new();
     for t in &kept {
-        let vol = if untouched(gains[*t]) { "anull".to_string() } else { format!("volume={:.3}", gains[*t]) };
+        let vol = [(!untouched(gains[*t])).then(|| format!("volume={:.3}", gains[*t])), tempo.clone()].into_iter().flatten().collect::<Vec<_>>().join(",");
+        let vol = if vol.is_empty() { "anull".to_string() } else { vol };
         if remix {
             parts.push(format!("[c{t}]{vol},asplit=2[o{t}][m{t}]"));
             mix_in += &format!("[m{t}]");
@@ -449,6 +478,8 @@ pub struct Export {
     pub regions: Vec<Vec<Region>>,
     pub mix_track: Option<usize>,
     pub titles: Vec<String>,
+    /// Played this many times as fast; 1 as recorded.
+    pub speed: f64,
     pub crop: Option<[u32; 4]>,
     pub size: (u32, u32),
     pub short_side: u32,
@@ -509,7 +540,7 @@ impl Export {
         if is_gif(&self.path) {
             // A GIF cannot be seeked or copied mid-file: the spans are cut in the graph and
             // rendered again through the recorder's two palette passes.
-            let range = clip_graph(&spans, if reframed { &tail } else { "" }, &[], &[], 0., None, &[], "").0;
+            let range = clip_graph(&spans, if reframed { &tail } else { "" }, &[], &[], 0., None, &[], "", self.speed).0;
             let palette = palette.to_string_lossy().into_owned();
             let stats = if self.gif_quality >= 2 { "diff" } else { "full" };
             let dither = ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][self.gif_quality.min(2) as usize];
@@ -526,7 +557,8 @@ impl Export {
             Some(mix) => audio_remix_args(webm, &self.gains, &self.regions, first.0, mix, &self.titles, tr("Mix")),
             None => audio_edit_args(webm, &self.gains, &self.regions, first.0),
         };
-        if self.lossless && spans.len() == 1 && !reframed {
+        let sped = tempo(self.speed).is_some();
+        if self.lossless && spans.len() == 1 && !reframed && !sped {
             // Explicit maps: ffmpeg's own choice keeps one audio stream and would drop the
             // stems. make_zero rebases the timestamps instead of an edit list.
             let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-i", &input, "-t", &format!("{:.3}", first.1 - first.0)]);
@@ -552,14 +584,15 @@ impl Export {
             let encoder = if ffmpeg::hw_fits(&self.encoder, out) { &self.encoder } else { "software" };
             ffmpeg::video_args(false, self.quality_percent, encoder).split_off(if vaapi { 4 } else { 2 })
         };
-        if spans.len() == 1 {
+        // A changed speed goes through the graph even for one span: it retimes every stream.
+        if spans.len() == 1 && !sped {
             args.extend(strings(&["-vf", &tail]));
             args.extend(codec);
             args.extend(strings(&["-map", "0:v:0"]));
             args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
         } else {
             let relative: Vec<(f64, f64)> = spans.iter().map(|(from, to)| (from - first.0, to - first.0)).collect();
-            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, &self.regions, first.0, self.mix_track, &self.titles, tr("Mix"));
+            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, &self.regions, first.0, self.mix_track, &self.titles, tr("Mix"), self.speed);
             args.extend(strings(&["-filter_complex", &filter, "-map", "[v]"]));
             args.extend(codec);
             if !audio.is_empty() {
@@ -575,7 +608,8 @@ impl Export {
     pub fn run(&self, output: &Path, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<(), String> {
         let palette = Temp::new("palette", "png")?;
         let steps = self.steps(output, &palette.0);
-        let kept: f64 = self.spans().iter().map(|(from, to)| to - from).sum();
+        // The progress counts the output's seconds, which the speed shortens or stretches.
+        let kept: f64 = self.spans().iter().map(|(from, to)| to - from).sum::<f64>() / if tempo(self.speed).is_some() { self.speed } else { 1. };
         let count = steps.len() as f64;
         for (i, args) in steps.iter().enumerate() {
             let done = run(args, kept, &|f| progress((i as f64 + f) / count), cancel);
@@ -591,6 +625,14 @@ impl Export {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_speed_is_atempo_steps_ffmpeg_takes() {
+        assert_eq!([1., 0., -1., f64::NAN].map(tempo), [None, None, None, None]);
+        assert_eq!(tempo(2.).as_deref(), Some("atempo=2.0000"));
+        assert_eq!(tempo(0.25).as_deref(), Some("atempo=0.5,atempo=0.5000"));
+        assert_eq!(tempo(1.75).as_deref(), Some("atempo=1.7500"));
+    }
 
     #[test]
     fn probe_lines_are_read_by_key() {
@@ -635,7 +677,7 @@ mod tests {
     // The expected strings are those of the original's ClipGraphTest.
     #[test]
     fn graph_joins_parts_and_rebuilds_the_mix() {
-        let (filter, audio) = clip_graph(&[(0., 1.), (2., 3.5)], EVEN_CROP, &[1., 0.5, -1.], &[], 0., Some(0), &["Mix".into(), "System".into(), "Mic".into()], "Mix");
+        let (filter, audio) = clip_graph(&[(0., 1.), (2., 3.5)], EVEN_CROP, &[1., 0.5, -1.], &[], 0., Some(0), &["Mix".into(), "System".into(), "Mic".into()], "Mix", 1.);
         assert_eq!(
             filter,
             "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[0:a:1]atrim=start=0.000:end=1.000,asetpts=PTS-STARTPTS[a1_0];\
@@ -644,7 +686,7 @@ mod tests {
              [c1]volume=0.500,asplit=2[o1][m1];[m1]amix=inputs=1:duration=longest:normalize=0[mix]"
         );
         assert_eq!(audio.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -map [o1] -metadata:s:a:1 title=System -metadata:s:a:1 handler_name=System");
-        let (filter, audio) = clip_graph(&[(0., 1.)], "", &[], &[], 0., None, &[], "");
+        let (filter, audio) = clip_graph(&[(0., 1.)], "", &[], &[], 0., None, &[], "", 1.);
         assert_eq!(filter, "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[v0]concat=n=1:v=1:a=0[vc];[vc]null[v]");
         assert!(audio.is_empty());
     }
@@ -675,7 +717,7 @@ mod tests {
             "asetnsamples=n=240:p=0,volume='2.000*if(between((t+1.500),2.000,3.000),1-1.000*min(1,min((t+1.500)-2.000,3.000-(t+1.500))/0.05),1)':eval=frame"
         );
         // A part starting at relative 2 of an export from source 10: its own time 0 is 12.
-        let (filter, _) = clip_graph(&[(0., 1.), (2., 3.)], "", &[1.], &[cut[..1].to_vec()], 10., None, &[], "");
+        let (filter, _) = clip_graph(&[(0., 1.), (2., 3.)], "", &[1.], &[cut[..1].to_vec()], 10., None, &[], "", 1.);
         assert!(filter.contains("[0:a:0]atrim=start=2.000:end=3.000,asetpts=PTS-STARTPTS,asetnsamples=n=240:p=0,volume='1.000*if(between((t+12.000),"), "{filter}");
         assert_eq!(audio_edit_args(false, &[1., 1.], &[vec![], cut.to_vec()], 0.).iter().filter(|a| a.starts_with("-filter:a:1")).count(), 1);
     }
@@ -721,6 +763,16 @@ mod tests {
         assert!(out.0.file_name().unwrap().to_string_lossy().ends_with("-trimmed.mp4"));
         assert!((cut.duration - 1.5).abs() < 0.12, "{cut:?}");
         assert_eq!(audio_tracks(&out.0).unwrap().len(), 2);
+
+        // Twice as fast: 1.5 s of source in 0.75 s, every track kept, even with lossless asked.
+        let (out, fast) = export(&source, |e| {
+            (e.lossless, e.speed) = (true, 2.);
+            (e.gains, e.mix_track, e.titles) = (vec![1., 1.], Some(0), vec!["Mix".into(), "System".into()]);
+        });
+        assert!((fast.duration - 0.75).abs() < 0.12, "{fast:?}");
+        assert_eq!(audio_tracks(&out.0).unwrap().len(), 2);
+        let (_, slow) = export(&source, |e| (e.segments, e.speed) = (vec![(1., 2.)], 0.25));
+        assert!((slow.duration - 4.).abs() < 0.2, "{slow:?}");
 
         let (out, copy) = export(&source, |e| (e.lossless, e.segments) = (true, vec![(1., 2.)]));
         // A copy keeps whole packets, so the container runs a little past the cut.

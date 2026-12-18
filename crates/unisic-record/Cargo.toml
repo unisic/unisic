@@ -4,11 +4,14 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+unisic-log = { path = "../unisic-log" }
 dirs = "6"
 jiff = "0.2.46"
 # gpui already builds resvg with these features: tiny-skia draws the stand-in pointer and
 # usvg sets the keystroke badge in a system font, so nothing new is compiled.
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
+# Discord's list of detectable games is 13 MB: read into a few fields, not a Value tree.
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unisic-capture = { path = "../unisic-capture" }
 unisic-i18n = { path = "../unisic-i18n" }
@@ -43,6 +46,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",

@@ -40,10 +40,15 @@ const PONG: u32 = 4;
 pub struct Clipping {
     /// "" while no game is detected.
     pub game: String,
-    /// The Steam AppId, whose store picture is the large image; 0 shows the logo there.
+    /// The Steam AppId, whose store picture is the large image without an icon; 0 and no
+    /// icon show the logo there.
     pub steam_app: u32,
+    /// The game's icon as Discord shows it (art::discord_icon), the large image.
+    pub icon: Option<String>,
     /// Unix milliseconds when clipping this game began.
     pub since: i64,
+    /// Where the game is sold, (label, URL): a button above Unisic's own.
+    pub store: Option<(String, String)>,
 }
 
 /// This build names a Discord application.
@@ -134,9 +139,10 @@ fn set_activity(clipping: Option<&Clipping>, pid: u32, nonce: u64) -> Value {
         // Discord drops a presence whose texts run past 128 characters.
         let game: String = c.game.chars().take(100).collect();
         let mut assets = json!({ "large_image": LOGO, "large_text": "Unisic" });
-        if c.steam_app > 0 {
+        let picture = c.icon.clone().or_else(|| (c.steam_app > 0).then(|| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{}/header.jpg", c.steam_app)));
+        if let Some(picture) = picture {
             assets = json!({
-                "large_image": format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{}/header.jpg", c.steam_app),
+                "large_image": picture,
                 "large_text": game,
                 "small_image": LOGO,
                 "small_text": "Unisic",
@@ -150,6 +156,10 @@ fn set_activity(clipping: Option<&Clipping>, pid: u32, nonce: u64) -> Value {
             "assets": assets,
             "buttons": [{ "label": "Get Unisic", "url": SITE }],
         });
+        // Discord shows at most two buttons, each label at most 32 characters.
+        if let Some((label, url)) = c.store.as_ref().filter(|_| !game.is_empty()) {
+            activity["buttons"] = json!([{ "label": label, "url": url }, { "label": "Get Unisic", "url": SITE }]);
+        }
         if !game.is_empty() {
             activity["name"] = json!(format!("{game} with Unisic"));
             activity["details"] = json!(format!("Clipping {game}"));
@@ -282,7 +292,7 @@ mod tests {
         SOCKET.set(path).unwrap();
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || run(&rx, "123", fake));
-        let clipping = Clipping { game: "Hades II".into(), steam_app: 1145350, since: 1_700_000_000_000 };
+        let clipping = Clipping { game: "Hades II".into(), steam_app: 1145350, icon: None, since: 1_700_000_000_000, store: Some(("View on Steam".into(), "https://store.steampowered.com/app/1145350".into())) };
         tx.send(Some(clipping.clone())).unwrap();
 
         let mut pipe: Box<dyn Pipe> = Box::new(server.accept().unwrap().0);
@@ -294,21 +304,22 @@ mod tests {
         assert_eq!((&activity["details"], &activity["state"], &activity["name"]), (&json!("Clipping Hades II"), &json!("with Unisic"), &json!("Hades II with Unisic")));
         assert_eq!(activity["timestamps"]["start"], 1_700_000_000_000i64);
         assert_eq!(activity["assets"]["large_image"], "https://cdn.cloudflare.steamstatic.com/steam/apps/1145350/header.jpg");
-        assert_eq!((&activity["assets"]["small_image"], &activity["buttons"][0]["url"]), (&json!(LOGO), &json!("https://unisic.app")));
+        assert_eq!((&activity["assets"]["small_image"], &activity["buttons"][0]["url"]), (&json!(LOGO), &json!("https://store.steampowered.com/app/1145350")));
+        assert_eq!(activity["buttons"][1]["url"], "https://unisic.app");
         // A ping first is answered in kind, then the answer to the presence counts.
         write_frame(&mut *pipe, PING, b"{}").unwrap();
         assert_eq!(json_frame(&mut *pipe), (PONG, json!({})));
         reply(&mut *pipe, json!({ "cmd": "SET_ACTIVITY", "nonce": set["nonce"], "evt": null }));
 
         // No game: the app alone, with the logo alone.
-        tx.send(Some(Clipping { game: String::new(), steam_app: 0, since: 1 })).unwrap();
+        tx.send(Some(Clipping { game: String::new(), steam_app: 0, icon: None, since: 1, store: None })).unwrap();
         let (_, set) = json_frame(&mut *pipe);
         let activity = &set["args"]["activity"];
         assert_eq!((&activity["name"], &activity["details"], &activity["state"]), (&json!("Unisic"), &json!("Instant replay on"), &Value::Null));
         reply(&mut *pipe, json!({ "nonce": set["nonce"] }));
 
         // A game Steam did not start shows the logo alone. Discord refuses it: no resend.
-        tx.send(Some(Clipping { game: "Celeste".into(), steam_app: 0, since: 1 })).unwrap();
+        tx.send(Some(Clipping { game: "Celeste".into(), steam_app: 0, icon: None, since: 1, store: None })).unwrap();
         let (_, set) = json_frame(&mut *pipe);
         assert_eq!(set["args"]["activity"]["assets"], json!({ "large_image": LOGO, "large_text": "Unisic" }));
         reply(&mut *pipe, json!({ "cmd": "SET_ACTIVITY", "nonce": set["nonce"], "evt": "ERROR", "data": { "message": "no" } }));

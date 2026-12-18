@@ -2,7 +2,7 @@
 //! and the same lines in <data>/logs/unisic.log so a crash leaves something to attach.
 //! Secrets and the home folder are taken out of a line before it is kept.
 //!
-//! - `install()` once, in the window process: opens the file and, on Unix, takes in
+//! - `install()` once, in the window process: opens the file and takes in
 //!   everything written to stderr, so every crate's `eprintln!` is a log line without
 //!   knowing about this crate. Such lines are level W.
 //! - `info`, `warn`, `record` for a line of a chosen level.
@@ -26,6 +26,8 @@ const MAX_LINE_CHARS: usize = 1000;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MARKER: &str = "<redacted>";
 const CRASH_FILE: &str = "last-crash.log";
+
+pub mod paths;
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod crash;
@@ -207,13 +209,9 @@ pub fn file_path() -> Option<PathBuf> {
     log().file.as_ref().map(|f| f.1.clone())
 }
 
-/// <data>/logs, where <data> is UNISIC_GPUI_DATA or the app's data folder, as the history's.
+/// <data>/logs, beside the history, where the original keeps its logs too.
 pub fn dir() -> PathBuf {
-    std::env::var_os("UNISIC_GPUI_DATA")
-        .map(PathBuf::from)
-        .or_else(|| dirs::data_dir().map(|d| d.join(if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" })))
-        .unwrap_or_default()
-        .join("logs")
+    paths::data_dir().unwrap_or_default().join("logs")
 }
 
 fn now() -> String {
@@ -228,7 +226,7 @@ pub fn install() {
         // No file: the log stays in memory and nothing else changes.
         let _ = log().open(&dir(), &header);
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     capture_stderr();
     let header = format!("unisic-gpui {} pid={}", env!("CARGO_PKG_VERSION"), std::process::id());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -238,12 +236,20 @@ pub fn install() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default(info);
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let message = info.payload_as_str().unwrap_or("non-text payload").lines().next().unwrap_or_default();
+        let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+        let frames = std::backtrace::Backtrace::force_capture();
+        // Straight into the file: a panic that cannot unwind (out of a window procedure on
+        // Windows) aborts past every handler before the stderr thread passes the hook's
+        // text on. try_lock: the panic may have struck with the log locked.
+        if let Ok(mut log) = LOG.try_lock() {
+            let stamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
+            log.record(&stamp, 'F', "", &redacted(&format!("panic on thread {thread}: {message}{at}\n{frames}")));
+        }
         // gpui runs the whole app on the main thread: a panic there ends it, unless caught.
-        if std::thread::current().name() == Some("main") {
-            let message = info.payload_as_str().unwrap_or("non-text payload").lines().next().unwrap_or_default();
-            let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+        if thread == "main" {
             let unix = jiff::Timestamp::now().as_second();
-            let frames = std::backtrace::Backtrace::force_capture();
             *PANIC.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!(
                 "\n=== unisic crash report ===\n{header}\nwhen: unix {unix}\nsignal: panic ({message}{at})\nthread: main\nbacktrace:\n{frames}\n=== end crash report ===\n"
             ));
@@ -334,6 +340,15 @@ fn previous_in(dir: &Path) -> PreviousRun {
     if tail.contains("=== clean exit") { PreviousRun::Clean } else { PreviousRun::Killed }
 }
 
+/// The last `max` lines of the run before this one (unisic.log.1), from its last 16 KiB,
+/// with secrets taken out: what a run that ended without a report was doing.
+pub fn previous_tail(max: usize) -> String {
+    let Ok(log) = std::fs::read(dir().join("unisic.log.1")) else { return String::new() };
+    let text = String::from_utf8_lossy(&log[log.len().saturating_sub(16 * 1024)..]).into_owned();
+    let lines: Vec<&str> = text.lines().collect();
+    redacted(&lines[lines.len().saturating_sub(max)..].join("\n"))
+}
+
 /// The crash notice latch (crashNoticeSeen): keyed on the report, so the same crash is
 /// announced once and a new one again. Empty when the last run did not crash.
 pub fn previous_run_key() -> String {
@@ -367,14 +382,14 @@ pub fn mark_clean_exit() {
 }
 
 // Stderr becomes a pipe; a thread passes what arrives on to the real stderr and keeps it
-// as log lines. The thread never writes to fd 2 itself, or it would feed its own pipe.
+// as log lines. The thread never writes to the stderr it replaced, or it would feed its own pipe.
 #[cfg(unix)]
 fn capture_stderr() {
-    use std::{io::Read, os::fd::FromRawFd};
+    use std::os::fd::FromRawFd;
     let mut ends = [0; 2];
     // SAFETY: plain descriptor calls on descriptors this function owns; on any failure
     // stderr is left as it was.
-    let (mut from, mut real) = unsafe {
+    let (from, real) = unsafe {
         if libc::pipe(ends.as_mut_ptr()) != 0 {
             return;
         }
@@ -389,6 +404,45 @@ fn capture_stderr() {
         crash::STDERR_FD.store(real, std::sync::atomic::Ordering::Relaxed);
         (File::from_raw_fd(ends[0]), File::from_raw_fd(real))
     };
+    pass_on(from, Some(real));
+}
+
+// The same through SetStdHandle, which every later `eprintln!` reads. A GUI-subsystem
+// process has no stderr: then the lines only go to the log.
+#[cfg(windows)]
+fn capture_stderr() {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::{
+            Console::{GetStdHandle, STD_ERROR_HANDLE, SetStdHandle},
+            Pipes::CreatePipe,
+        },
+    };
+    // SAFETY: plain handle calls on handles this function owns; on any failure stderr is
+    // left as it was. The real stderr is kept open for the rest of the process.
+    let (from, real) = unsafe {
+        let real = GetStdHandle(STD_ERROR_HANDLE);
+        let (mut read, mut write) = (std::ptr::null_mut(), std::ptr::null_mut());
+        if CreatePipe(&mut read, &mut write, std::ptr::null(), 0) == 0 {
+            return;
+        }
+        if SetStdHandle(STD_ERROR_HANDLE, write) == 0 {
+            CloseHandle(read);
+            CloseHandle(write);
+            return;
+        }
+        let real = (!real.is_null() && real != INVALID_HANDLE_VALUE).then_some(real);
+        if let Some(real) = real {
+            crash_win::STDERR.store(real, std::sync::atomic::Ordering::Relaxed);
+        }
+        (File::from_raw_handle(read), real.map(|r| File::from_raw_handle(r)))
+    };
+    pass_on(from, real);
+}
+
+fn pass_on(mut from: File, mut real: Option<File>) {
+    use std::io::Read;
     let _ = std::thread::Builder::new().name("log-stderr".into()).spawn(move || {
         let mut buf = [0u8; 4096];
         let mut line = Vec::new();
@@ -396,7 +450,9 @@ fn capture_stderr() {
             if n == 0 {
                 break;
             }
-            let _ = real.write_all(&buf[..n]);
+            if let Some(real) = &mut real {
+                let _ = real.write_all(&buf[..n]);
+            }
             for &b in &buf[..n] {
                 if b != b'\n' {
                     line.push(b);

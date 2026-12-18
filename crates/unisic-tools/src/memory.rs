@@ -114,7 +114,7 @@ mod tests {
     fn app(cx: &mut gpui::TestAppContext) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("unisic-tools-memory-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let store = unisic_settings::Settings::open(dir.join("settings.json"));
+        let store = unisic_settings::Settings::open(dir.join("unisic.conf"));
         cx.update(|cx| settings::init_with(cx, store));
         dir
     }

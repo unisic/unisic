@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn the_settings_hold_what_the_shell_changes() {
         let dir = dir("store");
-        let mut s = Settings::open(dir.join("settings.json"));
+        let mut s = Settings::open(dir.join("unisic.conf"));
         let first = read(&s);
         assert!(first.show_welcome && !first.system_check_seen && first.options.close_to_tray);
         let mut now = first.clone();
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!((s.hidden_tray_items().as_str(), s.capture_popup_position().as_str(), s.ui_language().as_str()), ("measure,ocr-region", "top-right", "pl"));
         assert_eq!((s.instant_replay_auto().as_str(), s.discord_presence()), ("game", false));
         s.save().unwrap();
-        assert_eq!(read(&Settings::open(dir.join("settings.json"))), now);
+        assert_eq!(read(&Settings::open(dir.join("unisic.conf"))), now);
 
         // A theme the tour's picker does not list survives a save of something else.
         s.set_theme_name("custom:nord");
@@ -170,7 +170,7 @@ mod tests {
         let dir = dir("migrate");
         std::fs::write(dir.join("hotkeys.json"), br#"{"capture-region": "Meta+Shift+F9, F8", "nonsense": "F1"}"#).unwrap();
         std::fs::write(dir.join("shell.json"), br#"{"close_to_tray": false, "tray_hidden": ["measure"], "show_welcome": false, "theme": 3}"#).unwrap();
-        let mut s = Settings::open(dir.join("settings.json"));
+        let mut s = Settings::open(dir.join("unisic.conf"));
         assert!(migrate_from(&dir, &mut s));
         assert_eq!((s.hotkey_region().as_str(), s.hidden_tray_items().as_str()), ("Meta+Shift+F9, F8", "measure"));
         assert!(!s.minimize_to_tray_on_close() && !s.show_welcome() && !s.system_check_seen());

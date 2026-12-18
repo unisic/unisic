@@ -5,7 +5,7 @@ pub mod ocr;
 mod raster;
 mod text;
 
-pub use raster::composite;
+pub use raster::{composite, composite_over};
 pub use text::{Layout, TextStyle, callout_at, callout_tail_height, fit_callout, measure, text_bounds};
 
 /// How near a press takes a handle of the selected mark (hitAnnotHandle).
@@ -413,6 +413,21 @@ impl Item {
         let pad = self.width * 3. + self.size + 16.;
         let points = points.into_iter().map(|p| if self.can_rotate() { self.turned(p, false) } else { p });
         let [l, t, r, b] = points.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])]);
+        Some([l - pad, t - pad, r + pad, b + pad])
+    }
+
+    /// Where a mark that reads the picture under it can change pixels or read them: blur,
+    /// pixelate, erase (it samples a few pixels past its edge) and the loupe (its frame sits
+    /// past its edge). Drawn over that much of the untouched picture, it needs nothing else.
+    pub fn picture_bounds(&self) -> Option<[f32; 4]> {
+        let pad = match self.shape {
+            _ if self.redact.is_some() => return None,
+            Shape::Blur(..) | Shape::Pixelate(..) => 0.,
+            Shape::Erase(..) => 4.,
+            Shape::Magnify { .. } => self.width + 2.,
+            _ => return None,
+        };
+        let [l, t, r, b] = self.bounds();
         Some([l - pad, t - pad, r + pad, b + pad])
     }
 
